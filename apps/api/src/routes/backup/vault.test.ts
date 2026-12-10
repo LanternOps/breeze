@@ -124,6 +124,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 import { authMiddleware } from '../../middleware/auth';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 function makeVault(overrides: Record<string, unknown> = {}) {
   return {
@@ -502,6 +503,80 @@ describe('vault routes', () => {
     expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the failed sync status and answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+    selectMock
+      .mockReturnValueOnce(chainMock([makeVault()]))
+      .mockReturnValueOnce(chainMock([{ siteId: SITE_A }]));
+    const pendingWrite = chainMock([]);
+    const failedWrite = chainMock([]);
+    updateMock.mockReturnValueOnce(pendingWrite).mockReturnValueOnce(failedWrite);
+    queueCommandForExecutionMock.mockResolvedValueOnce({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await app.request(`/backup/vault/${VAULT_ID}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: 'snap-ext-002' }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(failedWrite.set).toHaveBeenCalledWith(expect.objectContaining({
+      lastSyncStatus: 'failed',
+      lastSyncError: 'Failed to dispatch sync command to agent',
+    }));
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it("still answers not-found, not 409, for a sync of a vault outside the caller's organization", async () => {
+    queueCommandForExecutionMock.mockResolvedValue({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    selectMock.mockReturnValueOnce(chainMock([]));
+
+    const res = await app.request(`/backup/vault/${VAULT_ID}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: 'snap-ext-002' }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Vault not found' });
+    expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('still answers 403, not 409, for a sync of a vault whose device is on a site the caller cannot reach', async () => {
+    queueCommandForExecutionMock.mockResolvedValue({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    selectMock
+      .mockReturnValueOnce(chainMock([makeVault()]))
+      .mockReturnValueOnce(chainMock([{ siteId: SITE_B }]));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await app.request(`/backup/vault/${VAULT_ID}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: 'snap-ext-002' }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+    expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
   it('denies vault status for a site-restricted caller when the vault device is out-of-site', async () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     selectMock
@@ -600,6 +675,50 @@ describe('vault routes', () => {
       const body = await res.json();
       expect(body.id).toBe(VAULT_ID);
       expect(body.deviceConfig).toEqual({ status: 'failed', error: 'Device not found' });
+    });
+
+    it("marks the configuration push TENANT_INACTIVE when the device's organization or partner is not active, while keeping the saved vault", async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ siteId: SITE_A }]));
+      insertMock.mockReturnValueOnce(chainMock([makeVault()]));
+      queueCommandForExecutionMock.mockResolvedValueOnce({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/backup/vault', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, vaultPath: 'D:/Backups/Vault', retentionCount: 7 }),
+      });
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.id).toBe(VAULT_ID);
+      expect(body.deviceConfig).toEqual({
+        status: 'failed',
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        code: 'TENANT_INACTIVE',
+      });
+    });
+
+    it.each([
+      ['PATCH', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' }, body: JSON.stringify({ retentionCount: 4 }) }],
+      ['DELETE', { method: 'DELETE', headers: { Authorization: 'Bearer token' } }],
+    ])("%s marks the configuration push TENANT_INACTIVE when the device's organization or partner is not active", async (_m, init) => {
+      updateMock.mockReturnValueOnce(chainMock([makeVault()]));
+      queueCommandForExecutionMock.mockResolvedValueOnce({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request(`/backup/vault/${VAULT_ID}`, init as RequestInit);
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).deviceConfig).toEqual({
+        status: 'failed',
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        code: 'TENANT_INACTIVE',
+      });
     });
 
     it('queues vault_configure after updating a vault', async () => {

@@ -1079,6 +1079,57 @@
       "more_specific_level": "it is set at a more specific level",
       "lower_priority_number": "same level, lower priority number",
       "assigned_earlier": "same level and priority, assigned earlier"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} is restricted by",
+      "throughGroup": "through the group \"{{group}}\".",
+      "explain": "The group matches on details the device reports about itself, so this policy can only make settings stricter. The device gets the stricter value of each setting:",
+      "promptUnreadable": "The session prompt settings could not be read, so remote sessions will not start until the policy is saved again.",
+      "restrictionUnreadable": "The restricting policy's settings could not be read, so the device gets no extra destinations while isolated.",
+      "remoteRestrictionUnreadable": "The restricting policy's settings could not be read, so every remote capability is off for this device until the policy is saved again.",
+      "value": {
+        "minutes": "{{value}} min",
+        "hours": "{{value}} h",
+        "none": "None",
+        "never": "Never"
+      },
+      "on": "On",
+      "off": "Off",
+      "settings": {
+        "webrtcDesktop": "Remote desktop",
+        "vncRelay": "VNC relay",
+        "remoteTools": "Remote tools",
+        "enableProxy": "Network proxy",
+        "clipboardHostToViewer": "Clipboard from the device",
+        "clipboardViewerToHost": "Clipboard to the device",
+        "sessionPromptMode": "Session prompt",
+        "consentUnavailableBehavior": "When nobody answers",
+        "requireSignedReleaseToken": "Signed release token required",
+        "autoEnableProxy": "Auto-enable proxy for discovered devices",
+        "defaultAllowedPorts": "Default allowed ports",
+        "maxConcurrentTunnels": "Max concurrent tunnels",
+        "idleTimeoutMinutes": "Idle timeout",
+        "maxSessionDurationHours": "Max session duration",
+        "notifyOnSessionEnd": "Session-ended notice",
+        "showActiveIndicator": "Active-session indicator",
+        "technicianIdentityLevel": "Technician identity",
+        "allowUserEndSession": "Let the user end the session",
+        "deadManMinutes": "Dead-man release"
+      },
+      "promptMode": {
+        "off": "Off",
+        "notify": "Notify",
+        "consent": "Ask for consent"
+      },
+      "noAnswer": {
+        "block": "Block the session",
+        "proceed": "Start the session"
+      },
+      "identity": {
+        "name_email": "Name and email",
+        "name": "Name only",
+        "generic": "Generic"
+      }
     }
   },
   "deviceEventLogViewer": {
@@ -2250,6 +2301,7 @@
       "pending": "Pending Approval",
       "needsApprovalRingTitle": "Update ring {{ring}} does not auto-approve this patch. Approve it manually to install it.",
       "needsApprovalNoRingTitle": "No update ring is linked to this device's patch policy, so this patch installs only after a manual approval.",
+      "needsApprovalDeviceReportTitle": "Waiting for this device to report this update again: its category is not known yet, so category rules and automatic approval do not apply to it. After a manual approval, Install on this device installs it now. Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update whose title this device has not reported or that names a Windows release. The first scheduled run after the device's next scan includes it if the reported category is allowed.",
       "unnamedRing": "the linked update ring",
       "ringLine": "Approvals follow update ring: {{ring}}",
       "noRingLine": "No update ring applies to this device. Patches install only after a manual approval.",
@@ -4833,6 +4885,7 @@
       "cap_exceeded": "This send is larger than the allowed limit.",
       "feature_disabled": "Endpoint messaging is not enabled for this organization.",
       "queue_failed": "The message could not be queued for this device.",
+      "TENANT_INACTIVE": "This device's organization or partner is not active, so the message was not sent.",
       "in_progress": "This message is already being sent. Wait a moment, then check the result.",
       "unavailable": "Message sending is temporarily unavailable. Try again shortly.",
       "no_devices_resolved": "No devices matched this selection.",

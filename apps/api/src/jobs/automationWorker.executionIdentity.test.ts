@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -24,6 +24,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  configPolicyAssignments: { configPolicyId: 'cpas.configPolicyId', level: 'cpas.level', targetId: 'cpas.targetId' },
   automations: {},
   configPolicyAutomations: { id: 'cpa.id', enabled: 'cpa.enabled' },
   configPolicyEffectiveFeatureLinks: {
@@ -62,6 +63,7 @@ vi.mock('../services/automationRuntime', () => ({
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
+  recordConfigPolicyAutomationRun: vi.fn(async () => ({ runId: '99999999-9999-4999-8999-999999999999', reused: false })),
   recordConfigPolicyAutomationRunNotStarted: vi.fn(async () => null),
   formatScheduleTriggerKey: vi.fn(),
   isCronDue: vi.fn(() => true),
@@ -89,13 +91,23 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }))
 import { __testOnly, collectDueConfigPolicyScheduleDispatches } from './automationWorker';
 import { db } from '../db';
 import { configPolicyEffectiveFeatureLinks, configurationPolicies } from '../db/schema';
-import { recordConfigPolicyAutomationRunNotStarted } from '../services/automationRuntime';
+import { recordConfigPolicyAutomationRun, recordConfigPolicyAutomationRunNotStarted } from '../services/automationRuntime';
 import {
   isInMaintenanceWindow,
   resolveAutomationsForDeviceWithPolicy,
   resolveMaintenanceConfigForDevice,
   scanScheduledAutomations,
 } from '../services/featureConfigResolver';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T10:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 const { processTriggerConfigPolicySchedule, processScanSchedules } = __testOnly;
 
@@ -206,7 +218,7 @@ const jobData = {
 } as any;
 
 function automationChain() {
-  return chain([{ id: 'cp-auto-1', featureLinkId: 'fl-parent' }]);
+  return chain([{ id: 'cp-auto-1', featureLinkId: 'fl-parent', triggerType: 'schedule', cronExpression: '0 10 * * *', timezone: 'UTC' }]);
 }
 
 describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASSIGNED policy', () => {
@@ -227,6 +239,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', automations: [] });
     expect(await processTriggerConfigPolicySchedule({ ...jobData, configPolicyId: 'parent', policyId: 'parent' }))
@@ -241,6 +254,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(ownerChain)
       .mockReturnValueOnce(effectiveChain)
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(chain([]) as any); // device resolution → none
 
     await processTriggerConfigPolicySchedule(jobData);
@@ -317,6 +331,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
 
     // dev-1 is governed by this policy; dev-2 is also covered by a closer
@@ -331,7 +346,13 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
 
     expect(result).toEqual({ devicesQueued: 1 });
     const [, payload, opts] = queueAdd.mock.calls[0]!;
-    expect((payload as any).targetDeviceIds).toEqual(['dev-1']);
+    // The devices are recorded on the run row; the job names only the row.
+    expect(vi.mocked(recordConfigPolicyAutomationRun)).toHaveBeenCalledWith(expect.objectContaining({
+      configPolicyId: 'child-a',
+      targetDeviceIds: ['dev-1'],
+    }));
+    expect((payload as any).targetDeviceIds).toBeUndefined();
+    expect((payload as any).runId).toBe('99999999-9999-4999-8999-999999999999');
     expect((payload as any).configPolicyId).toBe('child-a');
     expect(opts!.jobId).toBe('cp-automation-run-cp-auto-1-child-a-202601011000');
     expect(opts!.jobId).not.toContain(':');
@@ -347,6 +368,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue(null);
 
@@ -374,6 +396,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue(
       { configPolicyId: 'other-policy', automations: [{ id: 'cp-auto-1' } as any] } as any,
@@ -393,6 +416,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveMaintenanceConfigForDevice).mockRejectedValueOnce(new Error('lookup down'))
       .mockRejectedValueOnce(new Error('lookup down'));
@@ -416,6 +440,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValueOnce({} as any);
     vi.mocked(isInMaintenanceWindow).mockReturnValueOnce({ active: true, suppressAutomations: true } as any);
@@ -445,6 +470,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(ownerChain)
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(chain([]) as any);
 
     await processTriggerConfigPolicySchedule(legacyJob as any);

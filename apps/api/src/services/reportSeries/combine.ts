@@ -12,7 +12,7 @@
  * joined to organizations of ONE partner; see the allowlist entries in
  * partnerOwnedVisibility.scan.test.ts.
  */
-import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import {
   contacts,
   organizations,
@@ -144,6 +144,8 @@ async function loadLockedGroupRows(partnerId: string, reportIds: readonly string
       eligibleOrgCondition(),
       isNotNull(reports.orgId),
     ))
+    // In id order, as every other writer that locks several report rows does.
+    .orderBy(asc(reports.id))
     .for('update', { of: reports });
 }
 

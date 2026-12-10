@@ -21,6 +21,7 @@ import {
   softwareVersions,
   softwareInstallMethods,
   devices,
+  maintenanceWindows,
 } from '../db/schema';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
@@ -468,6 +469,21 @@ export async function createSoftwareDeploymentFromRequest(params: {
   audit: (event: RouteAuditInput) => void;
 }): Promise<SoftwareOpResult> {
   const { permissions, orgId, payload, createdBy, deliveries, audit } = params;
+
+  // The deployment waits for this window, and the scheduler reads its times:
+  // it must be one of the deployment org's own windows. Checked here so the
+  // version and package-manager paths, the REST route and the AI tool all
+  // pass through it.
+  if (payload.maintenanceWindowId) {
+    const [window] = await db
+      .select({ id: maintenanceWindows.id })
+      .from(maintenanceWindows)
+      .where(and(eq(maintenanceWindows.id, payload.maintenanceWindowId), eq(maintenanceWindows.orgId, orgId)))
+      .limit(1);
+    if (!window) {
+      return { status: 400, body: { error: 'Maintenance window not found in this organization' } };
+    }
+  }
 
   // Package-manager path: the request names a catalog item, not a version.
   if (payload.catalogId) {

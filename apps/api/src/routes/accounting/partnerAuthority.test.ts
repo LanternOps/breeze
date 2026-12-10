@@ -90,6 +90,14 @@ vi.mock('../../db', () => ({
   hasDbAccessContext: () => false,
 }));
 
+// The bulk push route records each request against the company the live
+// connection row points at; the same row the connection fixture names.
+vi.mock('../../services/accounting/accountingOperatorPushRequest', () => ({
+  readOperatorPushDestination: async () => ({
+    connectionId: 'connection-1', provider: 'quickbooks', environment: 'production', company: 'fp1:legacy:00aa',
+  }),
+}));
+
 vi.mock('../../services/accounting/accountingConnectionService', () => ({
   getConnection: effects.getConnection,
   deleteConnection: effects.deleteConnection,

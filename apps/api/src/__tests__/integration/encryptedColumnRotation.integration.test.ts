@@ -54,6 +54,8 @@ describe('reencryptRegisteredSecrets (real Postgres)', () => {
         spec('backup_configs', 'provider_config'),
       ],
       logger: { log: () => {}, warn: () => {}, error: (m: string) => errors.push(m) },
+      // Nothing is under the active key id yet to prove it against.
+      allowUnprovenActiveKey: true,
     });
 
     expect(errors).toEqual([]);
@@ -87,6 +89,8 @@ describe('reencryptRegisteredSecrets (real Postgres)', () => {
       dryRun: false,
       registry: [spec('snmp_devices', 'community')],
       logger: { log: () => {}, warn: () => {}, error: () => {} },
+      // Nothing is under the active key id yet to prove it against.
+      allowUnprovenActiveKey: true,
     });
 
     expect(stats.errors).toEqual([]);

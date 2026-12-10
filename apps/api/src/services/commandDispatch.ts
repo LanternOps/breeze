@@ -35,6 +35,9 @@ import './oemUpdates/revalidation';
 // Side-effect import: registers the `install_patches` delivery eligibility
 // re-check for jobs that name their patches (#12493).
 import './installPatchesRevalidation';
+// Side-effect import: registers the requester re-check for reboot, shutdown,
+// containment and software install.
+import './deviceActionCommandRevalidation';
 
 type DeviceCommandRow = typeof deviceCommands.$inferSelect;
 

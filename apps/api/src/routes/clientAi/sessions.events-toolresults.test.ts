@@ -246,6 +246,25 @@ describe('POST /client-ai/sessions/:id/tool-results', () => {
     });
   });
 
+  it('refreshes the live session\'s write approval before the turn continues, so the next tool request carries it', async () => {
+    const live: { clientWriteApproval?: string } = { clientWriteApproval: 'allow_auto' };
+    managerMock.get.mockReturnValue(live);
+    policyState.policy = { ...policyState.policy, writeApproval: 'ask' };
+    let seenAtResolve: string | undefined;
+    resolveToolResultMock.mockImplementationOnce(() => {
+      seenAtResolve = live.clientWriteApproval;
+      return true;
+    });
+    const res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}/tool-results`, {
+      method: 'POST',
+      headers: AUTHED,
+      body: JSON.stringify({ toolUseId: 'tu-2', status: 'success', output: null }),
+    });
+    expect(res.status).toBe(200);
+    expect(managerMock.get).toHaveBeenCalledWith(SESSION_ID);
+    expect(seenAtResolve).toBe('ask');
+  });
+
   it('404s for an unknown/expired toolUseId', async () => {
     resolveToolResultMock.mockReturnValue(false);
     const res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}/tool-results`, {

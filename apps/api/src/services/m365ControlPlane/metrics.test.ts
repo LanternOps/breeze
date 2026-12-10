@@ -145,6 +145,7 @@ describe('M365 customer Graph read observability', () => {
       'executor_response_invalid',
       'consent_url_build_failed',
       'internal_error',
+      'initiator_not_authorized',
     ]);
   });
 

@@ -58,6 +58,12 @@ import {
   EFFECTIVE_PATCH_SEVERITY_SQL,
 } from './patchSeverityOverlay';
 import {
+  AGGREGATED_EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
+  EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+  EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
+  EFFECTIVE_PATCH_TITLE_SQL,
+} from './patchReportedAttributes';
+import {
   reports,
   reportRuns,
 } from '../db/schema/reports';
@@ -88,6 +94,11 @@ import {
   tooManyTargetDeviceIdsRefusal,
 } from './deploymentWrites';
 import { type UserPermissions } from './permissions';
+import {
+  assertAutomationSoftwareDeployAuthority,
+  codeAuthorityForToolCaller,
+  ConfigPolicyCodeAuthoringError,
+} from './configPolicyCodeAuthoring';
 import { aiCallerPermissions } from './aiToolCallerPermissions';
 import {
   missingReportTypePermission,
@@ -116,6 +127,11 @@ import {
   resolveAutomationTargetDeviceIds,
 } from './automationRuntime';
 import { scanProjectedAutomationRuns } from './automationReadProjection';
+import {
+  AutomationTenantInactiveError,
+  assertAutomationOwnerAcceptsWork,
+  automationTargetsOfActiveTenants,
+} from './tenantWorkEligibility';
 import { assertReportExecutionPreflight } from './reportGenerationService';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
@@ -144,6 +160,7 @@ import {
   type OrgAxisUserReportExecutionAuthority,
 } from './siteScope';
 import { upsertPatchApproval, resolvePartnerIdForOrg, declineAllRingApprovals } from '../routes/patches/helpers';
+import { visibleCatalogIds } from '../routes/patches/catalogVisibility';
 import { sanitizeThrownToolError } from './aiToolErrors';
 import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrgScope } from './aiToolWriteOrg';
 import { listFleetFindings } from './fleetFindings/query';
@@ -267,6 +284,33 @@ function configSetsEmailRecipients(config: unknown): boolean {
   if (!config || typeof config !== 'object') return false;
   const r = (config as Record<string, unknown>).emailRecipients;
   return Array.isArray(r) ? r.length > 0 : Boolean(r);
+}
+
+/** The tool never changes who receives a report. The recipient writers that
+ *  hold a change to the export permission and an MFA-verified session are
+ *  `manage_report_recipients` and the web report builder. */
+const RECIPIENTS_USE_RECIPIENT_TOOL_MESSAGE =
+  'generate_report does not change who receives a report. Add contact recipients with manage_report_recipients, '
+  + 'or edit email recipients in the web report builder (both need the export permission and an MFA-verified session).';
+
+function normalizedRecipientSet(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(
+    value.filter((v): v is string => typeof v === 'string').map((v) => v.trim().toLowerCase()).filter(Boolean),
+  )].sort();
+}
+
+function sameRecipientSet(a: unknown, b: unknown): boolean {
+  const left = normalizedRecipientSet(a);
+  const right = normalizedRecipientSet(b);
+  return left.length === right.length && left.every((v, i) => v === right[i]);
+}
+
+/** The new config with the STORED recipient list carried over at write time,
+ *  so a concurrent recipient change is never reverted by this tool. */
+function configKeepingStoredRecipients(config: Record<string, unknown>): SQL {
+  const { emailRecipients: _ignored, ...rest } = config;
+  return sql`(${JSON.stringify(rest)}::jsonb) || jsonb_strip_nulls(jsonb_build_object('emailRecipients', ${reports.config} -> 'emailRecipients'))`;
 }
 
 /**
@@ -1157,12 +1201,19 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   // can't resolve to a patch this org has never seen). #5585: the AI could
   // only decline by UUID, which the model has no way to know without reading
   // page HTML — this closes that gap for approve/decline/defer.
+  // An explicit patchId must be a catalog row a device the caller can see
+  // reported, the same rule as the approval routes (catalogVisibility.ts).
   async function resolveManagePatchesPatchId(
+    auth: AuthContext,
     orgId: string,
     input: Record<string, unknown>
   ): Promise<{ patchId: string } | { error: string }> {
     if (typeof input.patchId === 'string' && input.patchId) {
-      return { patchId: input.patchId };
+      // Postgres returns uuids lowercase; the caller may send any case.
+      const patchId = input.patchId.toLowerCase();
+      const visible = await visibleCatalogIds(auth, [patchId]);
+      if (!visible.has(patchId)) return { error: 'Patch not found' };
+      return { patchId };
     }
     const patchName = typeof input.patchName === 'string' ? input.patchName.trim() : '';
     if (!patchName) {
@@ -1362,11 +1413,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
             id: patches.id,
             source: patches.source,
             externalId: patches.externalId,
-            title: patches.title,
+            title: EFFECTIVE_PATCH_TITLE_SQL,
             severity: EFFECTIVE_PATCH_SEVERITY_SQL,
             category: EFFECTIVE_PATCH_CATEGORY_SQL,
-            releaseDate: patches.releaseDate,
-            requiresReboot: patches.requiresReboot,
+            releaseDate: EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+            requiresReboot: EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
           };
           const rows = await db.select({ ...patchCols, status: devicePatches.status })
             .from(devicePatches)
@@ -1390,17 +1441,19 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           id: patches.id,
           source: patches.source,
           externalId: patches.externalId,
-          title: patches.title,
+          // One of the caller's own devices' reports, never another tenant's.
+          title: sql<string>`MAX(${EFFECTIVE_PATCH_TITLE_SQL})`,
           severity: AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL,
           category: AGGREGATED_EFFECTIVE_PATCH_CATEGORY_SQL,
-          releaseDate: patches.releaseDate,
-          requiresReboot: patches.requiresReboot,
+          releaseDate: sql<string | null>`MAX(${EFFECTIVE_PATCH_RELEASE_DATE_SQL})`,
+          // The caller's own devices' reports (any of them needs a restart).
+          requiresReboot: AGGREGATED_EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
           createdAt: patches.createdAt,
         })
           .from(patches)
           .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
           .where(and(orgIdIn(devicePatches.orgId, listOrgIds), ...patchListScope, ...catalogConds))
-          .groupBy(patches.id, patches.source, patches.externalId, patches.title, patches.releaseDate, patches.requiresReboot, patches.createdAt)
+          .groupBy(patches.id, patches.source, patches.externalId, patches.createdAt)
           .orderBy(desc(patches.createdAt), desc(patches.id))
           .limit(limit + 1)
           .offset(offset);
@@ -1577,7 +1630,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
       if (action === 'approve' || action === 'decline') {
         if (!orgId) return JSON.stringify({ error: 'Organization context required' });
 
-        const resolvedPatch = await resolveManagePatchesPatchId(orgId, input);
+        const resolvedPatch = await resolveManagePatchesPatchId(auth, orgId, input);
         if ('error' in resolvedPatch) return JSON.stringify({ error: resolvedPatch.error });
         const patchId = resolvedPatch.patchId;
 
@@ -1627,7 +1680,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
       if (action === 'defer') {
         if (!orgId) return JSON.stringify({ error: 'Organization context required' });
 
-        const resolvedPatch = await resolveManagePatchesPatchId(orgId, input);
+        const resolvedPatch = await resolveManagePatchesPatchId(auth, orgId, input);
         if ('error' in resolvedPatch) return JSON.stringify({ error: resolvedPatch.error });
         const patchId = resolvedPatch.patchId;
 
@@ -1660,7 +1713,14 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         let approved = 0;
         const failed: string[] = [];
-        for (const patchId of (input.patchIds as string[]).slice(0, 50)) {
+        // Postgres returns uuids lowercase; the caller may send any case.
+        const requestedPatchIds = [...new Set((input.patchIds as string[]).slice(0, 50).map((id) => id.toLowerCase()))];
+        const visible = await visibleCatalogIds(auth, requestedPatchIds);
+        for (const patchId of requestedPatchIds) {
+          if (!visible.has(patchId)) {
+            failed.push(patchId);
+            continue;
+          }
           try {
             await upsertPatchApproval({
               partnerId: bulkPartnerId,
@@ -2859,7 +2919,10 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const oc = automationWhere(auth);
         if (oc) conditions.push(oc);
 
-        const [existing] = await db.select().from(automations).where(and(...conditions)).limit(1);
+        // Locked for the rest of the tool call: the software-deploy check
+        // below judges these exact actions, so an action saved concurrently
+        // either is seen here or waits until the switch has committed.
+        const [existing] = await db.select().from(automations).where(and(...conditions)).limit(1).for('update');
         if (!existing) return JSON.stringify({ error: 'Automation not found or access denied' });
         // W06 (#5221, Decision 9): a switched Job is frozen; its flow runs it now.
         if (existing.convertedToFlowId) {
@@ -2885,6 +2948,18 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (toggleDenied) return JSON.stringify({ error: toggleDenied });
 
         const enabled = action === 'enable';
+        // The REST routes' rule (routes/automations.ts): turning on an
+        // automation that installs software needs the caller's devices:execute
+        // and MFA; turning one off needs nothing more.
+        try {
+          await assertAutomationSoftwareDeployAuthority(
+            () => codeAuthorityForToolCaller(auth),
+            { actions: existing.actions, turnsOffOnly: !enabled },
+          );
+        } catch (error) {
+          if (error instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(error.body);
+          throw error;
+        }
         // Re-checked after any lock wait: a switch that committed since the read above wins (#10685).
         const toggled = await db.update(automations)
           .set({ enabled, updatedAt: new Date() })
@@ -2928,6 +3003,20 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // run path, routes/automations.ts:815) in case devices/sites drifted.
         const runDenied = await automationSiteDenied(auto);
         if (runDenied) return JSON.stringify({ error: runDenied });
+
+        // An automation runs only for a tenant that is active: no run record
+        // for an organization or partner that is not, nor for a partner-wide
+        // automation none of whose target organizations is.
+        try {
+          const owner = { orgId: auto.orgId, partnerId: auto.partnerId };
+          await assertAutomationOwnerAcceptsWork(owner);
+          if (!auto.orgId) {
+            await automationTargetsOfActiveTenants(owner, await resolveAutomationTargetDeviceIds(auto));
+          }
+        } catch (err) {
+          if (!(err instanceof AutomationTenantInactiveError)) throw err;
+          return JSON.stringify({ error: err.message, code: err.code });
+        }
 
         const [run] = await db.insert(automationRuns).values({
           automationId: auto.id,
@@ -3508,6 +3597,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (isBusinessReportType(input.reportType) && configSetsEmailRecipients(input.config)) {
           return JSON.stringify({ error: BUSINESS_REPORT_RECIPIENTS_MESSAGE });
         }
+        if (configSetsEmailRecipients(input.config)) {
+          return JSON.stringify({ error: RECIPIENTS_USE_RECIPIENT_TOOL_MESSAGE });
+        }
         const authority = await aiLiveReportAuthority(auth, reportOrgId, 'write');
         if (
           !authority
@@ -3547,10 +3639,20 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (isBusinessReportType(existing.type) && configSetsEmailRecipients(input.config)) {
           return JSON.stringify({ error: BUSINESS_REPORT_RECIPIENTS_MESSAGE });
         }
+        const nextConfig = input.config && typeof input.config === 'object'
+          ? input.config as Record<string, unknown>
+          : undefined;
+        if (
+          nextConfig
+          && 'emailRecipients' in nextConfig
+          && !sameRecipientSet(nextConfig.emailRecipients, (existing.config as Record<string, unknown> | null)?.emailRecipients)
+        ) {
+          return JSON.stringify({ error: RECIPIENTS_USE_RECIPIENT_TOOL_MESSAGE });
+        }
 
         const updates: Record<string, unknown> = { updatedAt: new Date() };
         if (typeof input.name === 'string') updates.name = input.name;
-        if (input.config) updates.config = input.config;
+        if (nextConfig) updates.config = configKeepingStoredRecipients(nextConfig);
         if (typeof input.schedule === 'string') updates.schedule = input.schedule;
         if (typeof input.format === 'string') updates.format = input.format;
 

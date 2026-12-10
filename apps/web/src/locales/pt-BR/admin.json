@@ -1210,6 +1210,7 @@
       "sso_provider": "Provedor de SSO",
       "sso_verified_domain": "Domínio verificado de SSO",
       "system": "Sistema",
+      "td_synnex_sftp_integration": "Integração SFTP com TD SYNNEX",
       "tenant_variable": "Variável de tenant",
       "ticket": "Chamado",
       "ticket_approval_request": "Solicitação de aprovação de chamado",

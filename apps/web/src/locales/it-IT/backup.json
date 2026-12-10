@@ -209,8 +209,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyOnlyToTheSelectedRestore": "Queste azioni si applicano solo al punto di ripristino selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisRestorePoint": "per questo punto di ripristino.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "immutableForDays": "Immutabile per (giorni)",
@@ -665,8 +663,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Queste azioni si applicano solo allo snapshot selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisSnapshot": "per questo snapshot.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "applicationImmutabilityDays": "Giorni di immutabilità applicativa",
@@ -1367,5 +1363,12 @@
     "explainer": "Vengono caricati solo i file nuovi o modificati. I file invariati vengono riutilizzati dai backup precedenti eseguiti da questo dispositivo verso la stessa destinazione.",
     "learnMore": "Come funzionano i backup incrementali",
     "resumedAt": "Questa esecuzione ha ripreso un backup interrotto il {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "La pulizia di conservazione è bloccata dal blocco legale di questo snapshot.",
+    "policyLegalHold": "La pulizia di conservazione è bloccata da un blocco legale impostato in un criterio che si applica a questo dispositivo. Rilasciare il blocco solo su questo snapshot non lo rimuove.",
+    "immutable": "La pulizia di conservazione è bloccata dalla finestra di immutabilità di questo snapshot.",
+    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza perché è l’ultimo punto di ripristino per questo dispositivo e questa configurazione.",
+    "unknown": "La pulizia di conservazione è attualmente bloccata per questo snapshot."
   }
 }

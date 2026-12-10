@@ -508,8 +508,7 @@ type CheckPolicyJobData = {
    * enqueue time. Compared against the freshly-reloaded row at dispatch —
    * a mismatch means the policy was edited after this job was queued, so
    * the job is skipped rather than enforcing a policy shape that no longer
-   * applies. `undefined` means the caller did not opt into the check
-   * (existing behavior — reload + isActive check only).
+   * applies. A job without one is skipped too: every producer stamps it.
    */
   generation?: number;
 };
@@ -544,7 +543,7 @@ export async function processScanPolicies(): Promise<{ queued: number }> {
   }
 
   const activePolicies = await db
-    .select({ id: softwarePolicies.id })
+    .select({ id: softwarePolicies.id, approvalGeneration: softwarePolicies.approvalGeneration })
     .from(softwarePolicies)
     .where(eq(softwarePolicies.isActive, true));
 
@@ -561,6 +560,9 @@ export async function processScanPolicies(): Promise<{ queued: number }> {
       data: {
         type: 'check-policy' as const,
         policyId: policy.id,
+        // The check refuses a job whose generation is not the policy's
+        // current one, so a job queued before an edit is not enforced.
+        generation: policy.approvalGeneration,
       },
       opts: {
         jobId: `software-compliance-${policy.id}-${slot}`,
@@ -808,13 +810,20 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     };
   }
 
-  // Site-ceiling gate contract §3: a queued job may carry a generation
+  // Site-ceiling gate contract §3: a queued job carries a generation
   // snapshot from enqueue time. If the policy was edited since, this job's
   // premise (enforce THAT config shape) no longer holds — skip rather than
-  // enforce a superseded policy.
-  if (data.generation !== undefined && policy.approvalGeneration !== data.generation) {
+  // enforce a superseded policy. Every producer stamps the generation (the
+  // slot sweep above and scheduleSoftwareComplianceCheck), so a job without a
+  // numeric one cannot show its premise still holds and is skipped the same
+  // way; the next slot sweep queues the policy again with its generation.
+  if (typeof data.generation !== 'number' || policy.approvalGeneration !== data.generation) {
     console.warn(
-      `[SoftwareComplianceWorker] Policy ${data.policyId} generation mismatch (job=${data.generation}, current=${policy.approvalGeneration}) — skipping superseded job`
+      typeof data.generation !== 'number'
+        // A job queued by an earlier version (or malformed) is not superseded;
+        // it simply cannot show which policy shape it was queued for.
+        ? `[SoftwareComplianceWorker] Policy ${data.policyId} check job carries no approval generation — skipped without evaluating any device; the next policy sweep (every ${SCAN_INTERVAL_MS / 60000} minutes) queues the policy again with its current generation`
+        : `[SoftwareComplianceWorker] Policy ${data.policyId} generation mismatch (job=${data.generation}, current=${policy.approvalGeneration}) — skipping superseded job`
     );
     return {
       policyId: data.policyId,

@@ -349,9 +349,12 @@ async function syncSigninActivity(
       beforePage: () => context.signinLimiter.tryTake(),
     });
   } catch (error) {
-    // Graph answers 403 for signInActivity on a tenant without Entra ID P1.
-    if (error instanceof GraphClientError
-      && (error.code === 'graph_permission_missing' || error.code === 'graph_license_required')) {
+    // Graph answers 403 for signInActivity on a tenant without Entra ID P1;
+    // only that licence error is an unlicensed success. Any other 403
+    // (graph_permission_missing: a revoked grant, a Conditional Access block)
+    // throws and fails the action, as the sign-in events reader does
+    // (isUnlicensedSigninEventsError), so it reaches the needs_consent path.
+    if (error instanceof GraphClientError && error.code === 'graph_license_required') {
       return succeed(action, [], {
         truncated: false, fetchedAt, sources: { signInActivity: 'unlicensed' },
       });

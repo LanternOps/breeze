@@ -421,6 +421,33 @@ describe('durable SSO callback state claim', () => {
     await expect(claimSsoCallbackIssuance(fixture.state)).resolves.toBeNull();
   });
 
+  runDb('consumes a test sign-in state without reserving login issuance', async () => {
+    const fixture = await createCallbackStateFixture();
+    const testState = randomUUID();
+    await getTestDb().insert(ssoSessions).values({
+      providerId: fixture.provider.id,
+      state: testState,
+      nonce: randomUUID(),
+      codeVerifier: 'callback-test-verifier',
+      redirectUrl: '/settings/sso',
+      providerVersion: fixture.provider.configVersion,
+      testUserId: fixture.user.id,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
+
+    const claimed = await claimSsoCallbackIssuance(testState);
+
+    expect(claimed?.kind).toBe('test');
+    expect(claimed && 'capability' in claimed).toBe(false);
+    expect(claimed?.session.testUserId).toBe(fixture.user.id);
+    expect(await getTestDb().select().from(ssoSessions)
+      .where(eq(ssoSessions.state, testState))).toHaveLength(0);
+    await expect(claimSsoCallbackIssuance(testState)).resolves.toBeNull();
+    // The login state started in the same browser is untouched.
+    expect(await getTestDb().select().from(ssoSessions)
+      .where(eq(ssoSessions.state, fixture.state))).toHaveLength(1);
+  });
+
   runDb('leaves callback state untouched when terminal logout owns the transition first', async () => {
     const fixture = await createCallbackStateFixture();
     const [logout, claim] = await queueTransitionRacers(

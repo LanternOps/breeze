@@ -16,6 +16,8 @@ import {
 import { getTrustedClientIp } from "../services/clientIp";
 import { ANONYMOUS_ACTOR_ID, writeAuditEvent } from "../services/auditEvents";
 import { clampTtlToCap } from "../services/enrollmentDefaults";
+import { getActiveOrgTenant } from "../services/tenantStatus";
+import { anonymousInstallerDistributionAllowed } from "./enrollmentKeys";
 import { envInt } from "../utils/envInt";
 import { getDefaultEnrollmentKeyTtlMinutes } from "../services/enrollmentKeyTtlDefault";
 
@@ -195,6 +197,32 @@ async function redeemBootstrapToken(c: Context, token: string) {
       return null;
     }
 
+    // A suspended, deleted or offboarding org, or a partner that is not
+    // active, gets no child key. Its outstanding tokens are expired when it
+    // is suspended; this also covers a token read before that committed and
+    // a partner suspension lifted later (its tokens stay expired). Uncached,
+    // as the enroll path does: redemption is rare.
+    if (!(await getActiveOrgTenant(row.orgId))) {
+      console.error("[installer] bootstrap 404", {
+        reason: "tenant_inactive",
+        tokenId: row.id,
+        ip,
+      });
+      return null;
+    }
+
+    // Installer distribution is decided again at redemption, as on every
+    // other anonymous installer path: a partner restricted after issuing
+    // tokens gets no further child keys from them.
+    if (!(await anonymousInstallerDistributionAllowed(row.orgId, "installer-bootstrap"))) {
+      console.error("[installer] bootstrap 404", {
+        reason: "distribution_not_allowed",
+        tokenId: row.id,
+        ip,
+      });
+      return null;
+    }
+
     // ── 2. Resolve and lock the exact parent credential epoch ─────────
     const [parent] = await db
       .select()
@@ -283,6 +311,16 @@ async function redeemBootstrapToken(c: Context, token: string) {
         and(
           eq(installerBootstrapTokens.id, row.id),
           lt(installerBootstrapTokens.consumedCount, installerBootstrapTokens.maxUsage),
+          // Re-check the token's OWN expiry here, not only at the read above:
+          // a suspension or org merge expires outstanding tokens, and if it
+          // commits while this redemption waits for the row lock, Postgres
+          // re-evaluates this predicate on the new row. clock_timestamp(),
+          // not now(): now() is this transaction's start, which can precede
+          // the expiry the other transaction wrote. This re-check, under the
+          // parent-key lock, is the barrier; a status read before that lock
+          // is only a fast refusal, since a change committing just after it
+          // is not seen.
+          sql`${installerBootstrapTokens.expiresAt} > clock_timestamp()`,
         ),
       )
       .returning();

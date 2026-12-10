@@ -23,6 +23,7 @@ const { events, txState } = vi.hoisted(() => ({
   txState: { impl: null as null | ((fn: () => Promise<unknown>) => Promise<unknown>) },
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => { c.set('auth', authRef.current); await next(); }),
   requireScope: () => async (_c: any, next: any) => next(),
@@ -112,6 +113,11 @@ import { portalUsers as realPortalUsers } from '../db/schema/portal';
 import { authMiddleware } from '../middleware/auth';
 import { registerOrgPortalUsersRoutes } from './orgPortalUsers';
 import { purgePortalSessionsForUsers } from './portal/helpers';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 const ORG_ID = '7c0a1f7e-1111-4222-8333-444455556666';
 const makeApp = () => { const app = new Hono(); app.use('*', authMiddleware as any); registerOrgPortalUsersRoutes(app); return app; };
@@ -331,7 +337,10 @@ describe('POST /organizations/:id/portal-users/invite', () => {
     // 'portal' is the role the INVITE grants — inbound email deliberately
     // claims no role at all.
     expect(input).toMatchObject({ orgId: ORG_ID, email: 'fresh@acme.example', name: 'Fresh Cust', roles: ['portal'] });
-    expect(actor).toEqual({ userId: 'u-1' });
+    expect(actor).toMatchObject({ userId: 'u-1' });
+    expect((actor as { reportRecipientAuthority?: { auth: unknown } }).reportRecipientAuthority?.auth).toBe(authRef.current);
+    // The inviting staff member's own authority judges the portal role this adds.
+    expect(actor).toEqual({ userId: 'u-1', reportRecipientAuthority: expect.objectContaining({ auth: expect.objectContaining({ user: expect.objectContaining({ id: 'u-1' }) }) }) });
     expect(valuesSpy).toHaveBeenCalledWith(expect.objectContaining({ contactId: 'ct-made' }));
   });
 
@@ -1281,5 +1290,60 @@ describe('W7: Google in invites and sso-invite (D12)', () => {
       expect(setSpy).not.toHaveBeenCalled();
       expect(sendInvite).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('the partner\'s Quick Support org', () => {
+  it('refuses a portal invite into it, before any read or write', async () => {
+    selectResult.mockResolvedValueOnce([{ id: ORG_ID }]); // org existence
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+    const res = await makeApp().request(`/organizations/${ORG_ID}/portal-users/invite`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'new@acme.example' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    expect(insertReturning).not.toHaveBeenCalled();
+    expect(sendInvite).not.toHaveBeenCalled();
+  });
+
+  const patchUser = (body: unknown) => makeApp().request(`/organizations/${ORG_ID}/portal-users/pu-1`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const activeRow = { id: 'pu-1', orgId: ORG_ID, email: 'a@acme.example', name: null, passwordHash: 'h', authMethod: 'password', status: 'active', disabledBy: null, authEpoch: 3, browserAccess: 'granted', hasExternalIdentity: false, hasUsableExternalIdentity: false };
+
+  it('still disables an existing portal user there: removing access is not refused', async () => {
+    vi.mocked(managedOrgRefusal).mockImplementation(async () => QUICK_SUPPORT_REFUSAL);
+    try {
+      selectResult.mockResolvedValueOnce([{ id: ORG_ID }]).mockResolvedValueOnce([activeRow]);
+      insertReturning.mockResolvedValueOnce([{ id: 'pu-1', status: 'disabled' }]);
+
+      const res = await patchUser({ status: 'disabled' });
+
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'disabled', disabledBy: 'msp' }));
+      expect(purgePortalSessionsForUsers).toHaveBeenCalledWith(['pu-1']);
+    } finally {
+      vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+    }
+  });
+
+  it.each([
+    ['a reactivation', { status: 'active' }],
+    ['a profile edit', { name: 'Renamed' }],
+    ['a disable that also edits the profile', { status: 'disabled', name: 'Renamed' }],
+  ])('refuses %s there', async (_label, body) => {
+    vi.mocked(managedOrgRefusal).mockImplementation(async () => QUICK_SUPPORT_REFUSAL);
+    try {
+      selectResult.mockResolvedValueOnce([{ id: ORG_ID }]).mockResolvedValueOnce([activeRow]);
+
+      const res = await patchUser(body);
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(setSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+    }
   });
 });

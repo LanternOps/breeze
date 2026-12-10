@@ -50,6 +50,7 @@ import {
   findOwnedNotificationChannel,
   findOwnedScriptIds,
   withOwnedDeviceGroupReads,
+  type ReferenceCallerReach,
   type ScriptReadExecutor,
 } from './ownedReferences';
 import { fleetApprovalScope } from './builtins/fleetApprovalScope';
@@ -66,6 +67,8 @@ export interface BuiltinValidationContext {
   scriptReadExecutor?: ScriptReadExecutor;
   /** #12418 W02: the document's `fleetFilter` and legacy `group` condition groups, judged together for this validation (`checkFleetFilterGroups`). */
   fleetGroupChecks?: FleetGroupChecks;
+  /** The saving or validating caller's reach, when narrower than the owner organization (flowValidator.ts). */
+  callerReach?: ReferenceCallerReach;
 }
 
 /** A flow tool (`flow__<slug>`, W5 Decision 7) — never a step, never an `ai` tool. */
@@ -376,7 +379,10 @@ async function fleetIssues(step: FlowStep, base: string, ctx: BuiltinValidationC
     if (!ctx.owner.orgId) {
       for (const r of groups) out.push(issue('group_in_partner_flow', 'A partner-wide flow cannot name one organization\'s device group.', at(r.path)));
     } else {
-      const ok = await findOwnedDeviceGroupIds(ctx.owner.orgId, groups.map((r) => r.value as string));
+      const ids = groups.map((r) => r.value as string);
+      const ok = ctx.callerReach
+        ? await findOwnedDeviceGroupIds(ctx.owner.orgId, ids, { reach: ctx.callerReach })
+        : await findOwnedDeviceGroupIds(ctx.owner.orgId, ids);
       for (const r of groups) {
         if (!ok.has(r.value as string)) out.push(issue('reference_not_owned', 'This device group is not available to the flow\'s owner.', at(r.path)));
       }
@@ -407,7 +413,10 @@ async function fleetIssues(step: FlowStep, base: string, ctx: BuiltinValidationC
     if (!ctx.owner.orgId) {
       for (const r of devices) out.push(issue('device_in_partner_flow', 'A partner-wide flow cannot name a specific device; use a template such as {{trigger.device.id}}.', at(r.path)));
     } else {
-      const ok = await findOwnedDeviceIds(ctx.owner.orgId, devices.map((r) => r.value as string));
+      const ids = devices.map((r) => r.value as string);
+      const ok = ctx.callerReach
+        ? await findOwnedDeviceIds(ctx.owner.orgId, ids, { reach: ctx.callerReach })
+        : await findOwnedDeviceIds(ctx.owner.orgId, ids);
       for (const r of devices) {
         if (!ok.has(r.value as string)) out.push(issue('device_not_owned', 'This device is not in the flow\'s organization.', at(r.path)));
       }

@@ -155,6 +155,23 @@ export function decideRestoreGate(input: {
   }
 }
 
+/**
+ * True when the gate refuses every privileged restore of the snapshot
+ * outright: whatever the target device, and with or without a confirmed
+ * authorization. That is a snapshot that did not match its attestation, one
+ * whose attestation is still being checked, or one that could not be
+ * resolved. A snapshot that only needs a confirmed authorization is not
+ * refused outright. Backup retention uses this to tell which snapshots can
+ * still be restored.
+ */
+export function restoreGateRefusesSnapshot(integrity: RestoreIntegrity | null): boolean {
+  // The target device decides only between allowing and asking for a
+  // confirmed authorization, never whether the gate refuses, so the source
+  // device stands in for it.
+  const targetDeviceId = integrity?.mode === 'attested' ? integrity.sourceDeviceId : '';
+  return decideRestoreGate({ commandType: CommandTypes.BACKUP_RESTORE, integrity, targetDeviceId }).kind === 'refuse';
+}
+
 export type RestoreActorKind = 'user' | 'ai_agent' | 'system';
 
 /**

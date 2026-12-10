@@ -2451,6 +2451,14 @@
       "created": "Created",
       "expires": "Expires",
       "actions": "Actions"
+    },
+    "baselineState": {
+      "changed": "The baseline has changed since this request was made. Submit a new request to apply the current settings.",
+      "notRecorded": "This request does not record the baseline settings it covers. Submit a new request."
+    },
+    "recordedSettings": {
+      "summary": "Recorded settings ({{count}})",
+      "target": "Operating system: {{osType}} · Profile: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2873,5 +2881,46 @@
       "deletePolicy": "Delete policy {{name}}",
       "togglePolicyActive": "Active: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Confirm your second factor",
+    "introRecoveryKeyReveal": "Revealing this recovery key needs a fresh second-factor check.",
+    "introRecoveryCredentialMint": "Creating this recovery credential needs a fresh second-factor check.",
+    "ssoNote": "Use a factor on your Breeze account. Signing in through single sign-on does not count as this check.",
+    "code": "Authentication code",
+    "smsCode": "Text-message code",
+    "sendSms": "Send code",
+    "smsSent": "A code was sent to your phone.",
+    "smsSendFailed": "Could not send a code. Try again in a few minutes.",
+    "passkey": "You will be asked to use your passkey.",
+    "enrollIntro": "This needs a second factor on your account, and it has none yet. Set up an authenticator app or a passkey on your profile, then select Retry.",
+    "noUsableFactor": "Your account has no second factor this prompt can use. Set up an authenticator app or a passkey on your profile, then select Retry.",
+    "enrollLink": "Set up two-factor authentication",
+    "enrollStillRequired": "Your account still has no second factor. Set one up, then try again.",
+    "failed": "Verification was not accepted. Try again.",
+    "unavailable": "Could not start verification. Try again.",
+    "useAnotherMethod": "Use another method",
+    "methodPasskey": "Use your passkey",
+    "methodCode": "Use an authenticator app code",
+    "methodSms": "Use a text-message code"
+  },
+  "pamRemediationApproval": {
+    "device": "Device",
+    "script": "Script",
+    "action": "Action",
+    "runAs": "Runs as",
+    "parameters": "Parameters",
+    "variables": "Variables (version)",
+    "variableNotSet": "not set",
+    "coverage": "Approving covers exactly this. Any later change needs a new approval.",
+    "values": "Values the script receives",
+    "sourceRuntime": "suggestion",
+    "sourceTenantVariable": "tenant variable",
+    "sourceDeviceCustomField": "device custom field",
+    "sourceBuiltin": "device fact",
+    "sourceTenantSecret": "secret",
+    "secretHidden": "hidden (secret)",
+    "variableWithheld": "set by its tenant variable",
+    "stale": "This request no longer matches the suggestion, its script or a value it reads. Approving it will not let it run; ask for a new request."
   }
 }

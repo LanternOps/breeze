@@ -113,6 +113,12 @@ Their consecutive-failure setting accepts 1–100. A service restart response ca
 its own maximum attempts (0–50, default 3) and cooldown (30–86400 seconds, default
 300). Agent-local restarts continue through the delivered watch configuration.
 The policy's **Agent collection → Check interval** accepts 10–3600 seconds, default 60.
+The API stores check results only for the services and processes currently delivered
+to the device, one per watch per report; a result for a watch the device no longer
+has is dropped. A watch keeps at most one result per half check interval (between 5
+and 30 seconds): a result that arrives sooner replaces the watch's latest result. The
+`details` of a result are kept up to 2 KiB; longer details are cut and marked
+`truncated`.
 
 ### Network check
 

@@ -297,6 +297,26 @@ describe('finalizePatchJobDevice idempotency', () => {
     expectCounterDelta(jobCounterUpdate(), 'devicesPending', '- 1');
   });
 
+  // The completion check zeroes devices_pending when it times a job out. A
+  // result that lands after that still moves the device out of pending, and an
+  // unfloored decrement would take the counter below zero.
+  it('never takes devicesPending below zero for a result that lands after the timeout', async () => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => whereChain([]) as any)
+      .mockImplementationOnce(() => limitChain([]) as any);
+
+    await finalizePatchJobDevice({
+      patchJobId: JOB,
+      deviceId: DEVICE,
+      commandId: COMMAND,
+      terminal: successResult(),
+      completedAt: new Date('2026-10-14T00:00:00.000Z'),
+      source: { kind: 'synchronous', context: CONTEXT },
+    });
+
+    expect(sqlText(jobCounterUpdate()!.devicesPending)).toContain('GREATEST(patchJobs.devicesPending - 1, 0)');
+  });
+
   it('is a no-op the second time — every row is already terminal', async () => {
     vi.mocked(db.select).mockImplementationOnce(
       () =>

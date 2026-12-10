@@ -146,6 +146,8 @@ export const OEM_DISPATCH_REFUSALS = [
   'not_supported',
   'ephemeral',
   'parked',
+  /** The device's organization or partner is not active. */
+  'tenant_inactive',
   'offline',
   'run_in_flight',
   'no_open_categories',
@@ -190,6 +192,7 @@ export const OEM_OBSERVE_REFUSALS = [
   'not_canary',
   'ephemeral',
   'parked',
+  'tenant_inactive',
   'decommissioned',
   'not_applicable',
   'kill_switch',

@@ -1029,11 +1029,12 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     encryption: false,
   };
   let configRow: Record<string, unknown> = CONFIG_ROW;
-  const updateLog: Array<{ table: unknown; payload: Record<string, unknown> }> = [];
+  const updateLog: Array<{ table: unknown; payload: Record<string, unknown>; where?: unknown }> = [];
   let helperProtocols: { backupWriteProtocolVersion: number | null; backupIntegrityProtocolVersion: number | null } = REPORTED_OLD_HELPER;
   let jobStatusRows: Array<{ status: string }> = [];
   let catchUpJobRows: Array<Record<string, unknown>> = [];
   let catchUpClaimRows: Array<{ id: string }> = [{ id: 'job-1' }];
+  const selectWhereLog: Array<{ keys: string[]; where: unknown }> = [];
 
   // Route every db.select() call by the shape of its column-selector argument
   // (all these queries hit different tables/columns, real schema refs — not
@@ -1082,9 +1083,12 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
               limit: vi.fn().mockResolvedValue(rows),
             }),
           }),
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(rows),
-            for: vi.fn().mockResolvedValue(rows),
+          where: vi.fn((where: unknown) => {
+            selectWhereLog.push({ keys, where });
+            return {
+              limit: vi.fn().mockResolvedValue(rows),
+              for: vi.fn().mockResolvedValue(rows),
+            };
           }),
         }),
       };
@@ -1094,8 +1098,8 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
   function wireUpdates() {
     mockDb.update.mockImplementation(((table: unknown) => ({
       set: (payload: Record<string, unknown>) => ({
-        where: () => {
-          updateLog.push({ table, payload });
+        where: (where?: unknown) => {
+          updateLog.push({ table, payload, where });
           // Awaitable as-is, and `.returning()`-able for the conditional writes.
           const settled = Promise.resolve([]) as Promise<unknown[]> & { returning?: () => Promise<unknown[]> };
           settled.returning = async () => catchUpClaimRows;
@@ -1108,6 +1112,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
   beforeEach(() => {
     vi.clearAllMocks();
     updateLog.length = 0;
+    selectWhereLog.length = 0;
     helperProtocols = REPORTED_OLD_HELPER;
     configRow = CONFIG_ROW;
     jobStatusRows = [];
@@ -1118,6 +1123,55 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     agentRelayMock.isAgentConnectedAnywhere.mockReset();
     agentRelayMock.isAgentConnectedAnywhere.mockResolvedValue(true);
     agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+  });
+
+  describe('writes address the job row the payload describes, not the id alone', () => {
+    // Every string reachable from a drizzle condition (column names, bound values).
+    function conditionStrings(node: unknown, seen = new Set<unknown>(), acc: string[] = []): string[] {
+      if (typeof node === 'string') { acc.push(node); return acc; }
+      if (node === null || typeof node !== 'object' || seen.has(node)) return acc;
+      seen.add(node);
+      for (const value of Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)) {
+        conditionStrings(value, seen, acc);
+      }
+      return acc;
+    }
+
+    it('fails a job for a missing config only where the row has the queued org, device and configuration', async () => {
+      configRow = undefined as unknown as Record<string, unknown>;
+
+      await __testOnly.processDispatchBackup(DATA as any);
+
+      const failed = updateLog.find((entry) => entry.payload.status === 'failed');
+      expect(failed).toBeDefined();
+      const strings = conditionStrings(failed!.where);
+      expect(strings).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+    });
+
+    it('fails a job whose command reached no agent only where the row has the queued org, device and configuration', async () => {
+      agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'offline' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await __testOnly.processDispatchBackup(DATA as any);
+
+      const failed = updateLog.filter((entry) => entry.payload.status === 'failed');
+      expect(failed.length).toBeGreaterThan(0);
+      for (const entry of failed) {
+        expect(conditionStrings(entry.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+      }
+      warn.mockRestore();
+    });
+
+    it('fails a job that could not be queued again while waiting only where the row has the queued org, device and configuration', async () => {
+      helperProtocols = UNREPORTED_HELPER;
+      enqueueCapabilityWaitMock.mockRejectedValueOnce(new Error('queue unavailable'));
+
+      await expect(__testOnly.processDispatchBackup(DATA as any)).rejects.toThrow('queue unavailable');
+
+      const failed = updateLog.filter((entry) => entry.payload.status === 'failed');
+      expect(failed).toHaveLength(1);
+      expect(conditionStrings(failed[0]!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+    });
   });
 
   describe('missed-schedule catch-up (#11013)', () => {
@@ -1294,6 +1348,51 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
         expect(updateLog.some((u) => u.payload.status === 'failed'
           && String(u.payload.errorLog).startsWith('Catch-up cancelled:'))).toBe(true);
+      });
+
+      // Every string reachable from a drizzle condition (column names, bound values).
+      function whereStrings(node: unknown, seen = new Set<unknown>(), acc: string[] = []): string[] {
+        if (typeof node === 'string') { acc.push(node); return acc; }
+        if (node === null || typeof node !== 'object' || seen.has(node)) return acc;
+        seen.add(node);
+        for (const value of Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)) {
+          whereStrings(value, seen, acc);
+        }
+        return acc;
+      }
+
+      it('reads the row it re-checks by the queued org, device and configuration, not the id alone', async () => {
+        catchUpJobRows = [pendingCatchUpRow()];
+
+        await __testOnly.processDispatchBackup(CATCH_UP as any);
+
+        const read = selectWhereLog.find((entry) => entry.keys.includes('catchUpUntil'));
+        expect(read).toBeDefined();
+        expect(whereStrings(read!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+      });
+
+      it('cancels a job whose policy no longer applies only where the row has the queued org, device and configuration', async () => {
+        catchUpJobRows = [pendingCatchUpRow()];
+        resolveBackupConfigForDeviceMock.mockResolvedValue(null);
+
+        await __testOnly.processDispatchBackup(CATCH_UP as any);
+
+        const failed = updateLog.filter((u) => u.payload.status === 'failed');
+        expect(failed).toHaveLength(1);
+        expect(whereStrings(failed[0]!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+      });
+
+      it('cancels a job whose catch-up was switched off only where the row has the queued org, device and configuration', async () => {
+        catchUpJobRows = [pendingCatchUpRow()];
+        resolveBackupConfigForDeviceMock.mockResolvedValue(currentPolicy({
+          settings: { schedule: { frequency: 'daily', time: '05:00', runMissedBackupsOnConnect: false } },
+        }));
+
+        await __testOnly.processDispatchBackup(CATCH_UP as any);
+
+        const failed = updateLog.filter((u) => u.payload.status === 'failed');
+        expect(failed).toHaveLength(1);
+        expect(whereStrings(failed[0]!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
       });
 
       it('waits for the next sweep, not a second queue, while the helper has not reported', async () => {

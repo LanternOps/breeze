@@ -6,22 +6,23 @@ import {
   automationRuns,
   automations,
   configPolicyComplianceRules,
-  deviceConfigState,
   deviceDisks,
   deviceGroupMemberships,
-  deviceRegistryState,
   deviceSoftware,
   devices,
   organizations,
   softwareInventory,
 } from '../db/schema';
 import { publishEvent } from './eventBus';
+import { loadDeviceConfigStateRows, loadDeviceRegistryStateRows } from './devicePolicyState';
+import { DEVICE_POLICY_STATE_ROW_LIMIT } from '../routes/agents/policyStateLimits';
 import { captureException } from './sentry';
 import {
   resolveComplianceRulesForDevice,
   scanDueComplianceChecks,
 } from './featureConfigResolver';
 import { isManagedAutomation } from './aiAgents/managedAutomation';
+import { deviceTenantAcceptsAutomationWork } from './tenantWorkEligibility';
 import { isAllowedPolicyConfigProbe, isAllowedPolicyRegistryProbe } from '../routes/agents/policyProbeSafety';
 import {
   MAX_POLICY_STATE_PROBES_PER_ORG,
@@ -36,6 +37,8 @@ import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import { sqlTextArray } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { targetDeviceIncarnationsSql } from './automationRunTargetIncarnations';
+import { comparePolicyRegistryValueMatchKey, isSecretPolicyRegistryValue } from '../routes/agents/policyProbeSafety';
 
 // `pending` (#12130): no rule failed, but at least one rule could not be
 // assessed because its value is not collected. It raises no violation and runs
@@ -227,12 +230,16 @@ type RegistryStateRecord = {
   valueName: string;
   valueData: string | null;
   valueType: string | null;
+  /** valueData is only the start of a longer reported value. */
+  valueTruncated?: boolean;
 };
 
 type ConfigStateRecord = {
   filePath: string;
   configKey: string;
   configValue: string | null;
+  /** configValue is only the start of a longer reported value. */
+  valueTruncated?: boolean;
 };
 
 type RuleEvaluationDetail = {
@@ -248,7 +255,21 @@ type RuleEvaluationDetail = {
 };
 
 /** What a registry_check / config_check found (#11976, #12130). */
-type StateRuleOutcome = 'matched' | 'mismatched' | 'not_found' | 'not_collected';
+type StateRuleOutcome = 'matched' | 'mismatched' | 'not_found' | 'not_collected' | 'value_truncated' | 'value_withheld';
+
+/**
+ * The device reported a value longer than the server stores
+ * (routes/agents/policyStateLimits.ts), so only its start is held and a rule
+ * that compares it cannot be decided either way: not assessed.
+ */
+function truncatedValueDetail(ruleType: string, target: string, data: Record<string, unknown>): RuleEvaluationDetail {
+  return {
+    ruleType,
+    passed: null,
+    message: `Not assessed: the value of ${target} is longer than the server stores, so it cannot be compared.`,
+    data: { ...data, reason: 'value_truncated' },
+  };
+}
 
 /**
  * #12130: a rule whose value is not on the org's probe list, so it was never
@@ -287,7 +308,25 @@ type DeviceEvaluationContext = {
    * both evaluation entry points always set it).
    */
   collectedProbes?: CollectedPolicyStateProbes;
+  /**
+   * The device holds more registry/config rows than evaluation reads
+   * (DEVICE_POLICY_STATE_ROW_LIMIT, newest kept): a value missing from
+   * `registryState`/`configState` may still be stored, so it is not assessed.
+   */
+  registryStateCut?: boolean;
+  configStateCut?: boolean;
 };
+
+/** A value missing from the rows read of a device whose rows were cut. */
+function stateRowsCutDetail(ruleType: string, target: string, data: Record<string, unknown>): RuleEvaluationDetail {
+  return {
+    ruleType,
+    passed: null,
+    message: `Not assessed: ${target} was not among the values read for this device, which holds more stored values `
+      + `than are read for an evaluation (${DEVICE_POLICY_STATE_ROW_LIMIT}). It is assessed after the device next reports its full set.`,
+    data: { ...data, reason: 'state_rows_cut' },
+  };
+}
 
 type DeviceRuleEvaluation = {
   passed: boolean;
@@ -410,12 +449,16 @@ export type RuleEvaluationDebugInput = {
     valueName: string;
     valueData: string | null;
     valueType: string | null;
+    valueTruncated?: boolean;
   }>;
   configState?: Array<{
     filePath: string;
     configKey: string;
     configValue: string | null;
+    valueTruncated?: boolean;
   }>;
+  registryStateCut?: boolean;
+  configStateCut?: boolean;
 };
 
 export type RuleEvaluationDebugOutput = {
@@ -867,8 +910,12 @@ function evaluateRegistryCheckRule(
   // wrote, never the value the device reported. These details are stored and
   // returned to devices:read callers, while reading a registry value live
   // needs devices:execute; the stored detail must not widen that.
+  // A value known to hold a secret is the exception: next to outcome
+  // 'matched', the author's expected value states the device's secret, so its
+  // result records the outcome only.
+  const secretValue = isSecretPolicyRegistryValue(registryPath, valueName);
   const data = (outcome: StateRuleOutcome) =>
-    expectedValue === null ? { outcome } : { outcome, expectedValue };
+    expectedValue === null || secretValue ? { outcome } : { outcome, expectedValue };
 
   // #12130: a value nobody asked the agent for was never read. A stored row
   // for it predates the probe leaving the list and is no longer refreshed.
@@ -885,6 +932,10 @@ function evaluateRegistryCheckRule(
     && normalizeComparable(entry.valueName) === normalizedValueName
   );
 
+  if (!matched && context.registryStateCut) {
+    return stateRowsCutDetail(rule.type, `${registryPath}\\${valueName}`, data('not_collected'));
+  }
+
   if (!matched) {
     return {
       ruleType: rule.type,
@@ -892,6 +943,27 @@ function evaluateRegistryCheckRule(
       message: `Registry value not found: ${registryPath}\\${valueName}.`,
       data: data('not_found'),
     };
+  }
+
+  // A value known to hold a secret is stored only as its match key; the rule's
+  // expected value is compared by its key.
+  if (expectedValue !== null && secretValue) {
+    const comparison = comparePolicyRegistryValueMatchKey(context.device.orgId, matched.valueData, expectedValue);
+    if (comparison === 'withheld') {
+      return {
+        ruleType: rule.type,
+        passed: null,
+        message: `Not assessed: the value of ${registryPath}\\${valueName} is not yet stored in a form that can be compared. It is compared after the device next reports it.`,
+        data: { ...data('value_withheld'), reason: 'value_withheld' },
+      };
+    }
+    return comparison === 'matched'
+      ? { ruleType: rule.type, passed: true, message: `Registry value matches for ${registryPath}\\${valueName}.`, data: data('matched') }
+      : { ruleType: rule.type, passed: false, message: `Registry value mismatch for ${registryPath}\\${valueName}.`, data: data('mismatched') };
+  }
+
+  if (expectedValue !== null && matched.valueTruncated) {
+    return truncatedValueDetail(rule.type, `${registryPath}\\${valueName}`, data('value_truncated'));
   }
 
   if (expectedValue !== null
@@ -947,6 +1019,10 @@ function evaluateConfigCheckRule(
     && normalizeComparable(entry.configKey) === normalizedConfigKey
   );
 
+  if (!matched && context.configStateCut) {
+    return stateRowsCutDetail(rule.type, `${filePath} -> ${configKey}`, data('not_collected'));
+  }
+
   if (!matched) {
     return {
       ruleType: rule.type,
@@ -954,6 +1030,10 @@ function evaluateConfigCheckRule(
       message: `Config key not found: ${filePath} -> ${configKey}.`,
       data: data('not_found'),
     };
+  }
+
+  if (expectedValue !== null && matched.valueTruncated) {
+    return truncatedValueDetail(rule.type, `${filePath} -> ${configKey}`, data('value_truncated'));
   }
 
   if (expectedValue !== null
@@ -1149,6 +1229,8 @@ export function __evaluateRulesForDevice(
     disks: input.disks ?? [],
     registryState: input.registryState ?? [],
     configState: input.configState ?? [],
+    registryStateCut: input.registryStateCut,
+    configStateCut: input.configStateCut,
   });
 
   return {
@@ -1216,12 +1298,20 @@ function buildSoftwareMap(rows: Array<{
   return softwareByDevice;
 }
 
+/** Devices some of whose rows were not read (`stateRowsCut`, see devicePolicyState). */
+function stateRowsCutDevices(rows: ReadonlyArray<{ deviceId: string; stateRowsCut?: boolean | null }>): Set<string> {
+  const cut = new Set<string>();
+  for (const row of rows) if (row.stateRowsCut === true) cut.add(row.deviceId);
+  return cut;
+}
+
 function buildRegistryStateMap(rows: Array<{
   deviceId: string;
   registryPath: string;
   valueName: string;
   valueData: string | null;
   valueType: string | null;
+  valueTruncated?: boolean;
 }>): Map<string, RegistryStateRecord[]> {
   const registryByDevice = new Map<string, RegistryStateRecord[]>();
   for (const row of rows) {
@@ -1231,6 +1321,7 @@ function buildRegistryStateMap(rows: Array<{
       valueName: row.valueName,
       valueData: row.valueData,
       valueType: row.valueType,
+      valueTruncated: row.valueTruncated,
     });
     registryByDevice.set(row.deviceId, state);
   }
@@ -1242,6 +1333,7 @@ function buildConfigStateMap(rows: Array<{
   filePath: string;
   configKey: string;
   configValue: string | null;
+  valueTruncated?: boolean;
 }>): Map<string, ConfigStateRecord[]> {
   const configByDevice = new Map<string, ConfigStateRecord[]>();
   for (const row of rows) {
@@ -1250,6 +1342,7 @@ function buildConfigStateMap(rows: Array<{
       filePath: row.filePath,
       configKey: row.configKey,
       configValue: row.configValue,
+      valueTruncated: row.valueTruncated,
     });
     configByDevice.set(row.deviceId, state);
   }
@@ -1664,6 +1757,11 @@ async function triggerRemediationAutomation(
   // dropped the partner-wide arm for callers that lack it.
   if (automation.orgId === null && !canReadPartnerWideRows(auth, automation.partnerId)) return null;
 
+  // An automation runs only for a tenant that is active: no run record for a
+  // device whose organization or partner is not. A failed read propagates
+  // like the other reads here (no run; this evaluation job fails once).
+  if (!(await deviceTenantAcceptsAutomationWork(device.id))) return null;
+
   const [run] = await db
     .insert(automationRuns)
     .values({
@@ -1673,6 +1771,8 @@ async function triggerRemediationAutomation(
       devicesTargeted: 1,
       devicesSucceeded: 0,
       devicesFailed: 0,
+      targetDeviceIds: [device.id],
+      targetDeviceIncarnations: targetDeviceIncarnationsSql([device.id]),
       logs: [
         {
           timestamp: new Date().toISOString(),
@@ -1833,12 +1933,16 @@ export async function evaluatePolicy(
     valueName: string;
     valueData: string | null;
     valueType: string | null;
+    valueTruncated?: boolean;
+    stateRowsCut?: boolean | null;
   }> = [];
   let configRows: Array<{
     deviceId: string;
     filePath: string;
     configKey: string;
     configValue: string | null;
+    valueTruncated?: boolean;
+    stateRowsCut?: boolean | null;
   }> = [];
 
   if (targetDeviceIds.length > 0) {
@@ -1884,25 +1988,9 @@ export async function evaluatePolicy(
         })
         .from(softwareInventory)
         .where(inArray(softwareInventory.deviceId, targetDeviceIds)),
-      db
-        .select({
-          deviceId: deviceRegistryState.deviceId,
-          registryPath: deviceRegistryState.registryPath,
-          valueName: deviceRegistryState.valueName,
-          valueData: deviceRegistryState.valueData,
-          valueType: deviceRegistryState.valueType,
-        })
-        .from(deviceRegistryState)
-        .where(inArray(deviceRegistryState.deviceId, targetDeviceIds)),
-      db
-        .select({
-          deviceId: deviceConfigState.deviceId,
-          filePath: deviceConfigState.filePath,
-          configKey: deviceConfigState.configKey,
-          configValue: deviceConfigState.configValue,
-        })
-        .from(deviceConfigState)
-        .where(inArray(deviceConfigState.deviceId, targetDeviceIds)),
+      // At most DEVICE_POLICY_STATE_ROW_LIMIT rows per device (newest first).
+      loadDeviceRegistryStateRows(targetDeviceIds),
+      loadDeviceConfigStateRows(targetDeviceIds),
     ]);
 
     existingComplianceRows = existingRows;
@@ -1922,6 +2010,8 @@ export async function evaluatePolicy(
   const softwareByDevice = buildSoftwareMap(softwareRows);
   const registryStateByDevice = buildRegistryStateMap(registryRows);
   const configStateByDevice = buildConfigStateMap(configRows);
+  const registryCutDevices = stateRowsCutDevices(registryRows);
+  const configCutDevices = stateRowsCutDevices(configRows);
 
   for (const device of targetDevices) {
     const existing = existingByDeviceId.get(device.id);
@@ -1931,6 +2021,8 @@ export async function evaluatePolicy(
       disks: disksByDevice.get(device.id) ?? [],
       registryState: registryStateByDevice.get(device.id) ?? [],
       configState: configStateByDevice.get(device.id) ?? [],
+      registryStateCut: registryCutDevices.has(device.id),
+      configStateCut: configCutDevices.has(device.id),
       collectedProbes: readsCollectedState(parsedRules.rules) ? await collectedProbesForOrg(device.orgId) : undefined,
     });
     const checkedAt = new Date();
@@ -2199,25 +2291,9 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
       })
       .from(softwareInventory)
       .where(eq(softwareInventory.deviceId, deviceId)),
-    db
-      .select({
-        deviceId: deviceRegistryState.deviceId,
-        registryPath: deviceRegistryState.registryPath,
-        valueName: deviceRegistryState.valueName,
-        valueData: deviceRegistryState.valueData,
-        valueType: deviceRegistryState.valueType,
-      })
-      .from(deviceRegistryState)
-      .where(eq(deviceRegistryState.deviceId, deviceId)),
-    db
-      .select({
-        deviceId: deviceConfigState.deviceId,
-        filePath: deviceConfigState.filePath,
-        configKey: deviceConfigState.configKey,
-        configValue: deviceConfigState.configValue,
-      })
-      .from(deviceConfigState)
-      .where(eq(deviceConfigState.deviceId, deviceId)),
+    // At most DEVICE_POLICY_STATE_ROW_LIMIT rows (newest first).
+    loadDeviceRegistryStateRows([deviceId]),
+    loadDeviceConfigStateRows([deviceId]),
   ]);
 
   const softwareRows = [...installedSoftwareRows, ...inventoryRows];
@@ -2236,6 +2312,8 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
     disks: buildDiskMap(diskRows).get(deviceId) ?? [],
     registryState: buildRegistryStateMap(registryStateRows).get(deviceId) ?? [],
     configState: buildConfigStateMap(configStateRows).get(deviceId) ?? [],
+    registryStateCut: stateRowsCutDevices(registryStateRows).has(deviceId),
+    configStateCut: stateRowsCutDevices(configStateRows).has(deviceId),
     collectedProbes: complianceRules.some((rule) => readsCollectedState(parsePolicyRules(rule.rules).rules))
       ? await (options.collectedProbesForOrg ?? loadCollectedPolicyStateProbes)(device.orgId)
       : undefined,
@@ -2467,6 +2545,9 @@ async function triggerConfigPolicyRemediation(
 
   if (!automation || !automation.enabled || isManagedAutomation(automation)) return false;
 
+  // Same tenant rule as triggerRemediationAutomation.
+  if (!(await deviceTenantAcceptsAutomationWork(device.id))) return false;
+
   const [run] = await db
     .insert(automationRuns)
     .values({
@@ -2478,6 +2559,8 @@ async function triggerConfigPolicyRemediation(
       devicesTargeted: 1,
       devicesSucceeded: 0,
       devicesFailed: 0,
+      targetDeviceIds: [device.id],
+      targetDeviceIncarnations: targetDeviceIncarnationsSql([device.id]),
       logs: [
         {
           timestamp: new Date().toISOString(),

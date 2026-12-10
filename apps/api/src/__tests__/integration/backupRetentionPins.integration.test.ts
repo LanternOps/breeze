@@ -34,12 +34,27 @@ async function seedOrgDeviceConfig(unique: string) {
   return { orgId: org!.id, deviceId: device!.id, configId: config!.id };
 }
 
+// Retention keeps a device's newest restorable snapshot whatever its expiry.
+// Scenarios about another retention rule first give the device a newer,
+// unexpired snapshot under the same configuration, so the row under test is
+// never that one.
+async function seedNewerSnapshot(orgId: string, deviceId: string, configId: string, unique: string) {
+  const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
+  await db.insert(backupSnapshots).values({
+    orgId, jobId: job!.id, deviceId, configId, snapshotId: `newer-${unique}`, backupType: 'file',
+    storageIdentity: `local::/tmp/gc-test-${unique}`,
+    timestamp: new Date(Date.now() + 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  });
+}
+
 // D18 §3.2: a base-pinned snapshot must survive retention even though its
 // expires_at is in the past -- the pin, not the expiry, decides.
 runDb("skips an expired snapshot pinned as a running job's base and writes no retirement", async () => {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [baseJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [baseSnap] = await db.insert(backupSnapshots).values({
       orgId, jobId: baseJob!.id, deviceId, configId,
@@ -71,6 +86,7 @@ runDb('deletes an unpinned expired snapshot and writes its retirement row', asyn
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({
       orgId, jobId: job!.id, deviceId, configId,
@@ -102,6 +118,7 @@ runDb("one row failing on a unique-constraint collision does not undo an earlier
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const identity = `local::/tmp/gc-test-${unique}`;
     const [job1] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [collideSnap] = await db.insert(backupSnapshots).values({ orgId, jobId: job1!.id, deviceId, configId, snapshotId: `collide-${unique}`, backupType: 'file', storageIdentity: identity, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
@@ -131,6 +148,7 @@ runDb('restore pin holds a snapshot with an in-flight, commanded restore', async
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({ orgId, jobId: job!.id, deviceId, configId, snapshotId: `restore-pin-${unique}`, backupType: 'file', storageIdentity: `local::/tmp/gc-test-${unique}`, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
     const [command] = await db.insert(deviceCommands).values({ deviceId, type: 'backup_restore', payload: {}, status: 'sent' }).returning({ id: deviceCommands.id });
@@ -151,6 +169,7 @@ runDb('a COMMANDLESS pending restore pins only for the linger, not indefinitely'
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({ orgId, jobId: job!.id, deviceId, configId, snapshotId: `commandless-restore-${unique}`, backupType: 'file', storageIdentity: `local::/tmp/gc-test-${unique}`, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
     // commandId NULL, status pending, created recently -- still within the
@@ -169,6 +188,7 @@ runDb('recovery-token pin holds a snapshot with an active BMR token', async () =
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({ orgId, jobId: job!.id, deviceId, configId, snapshotId: `recovery-pin-${unique}`, backupType: 'system_image', storageIdentity: `local::/tmp/gc-test-${unique}`, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
     await db.insert(recoveryTokens).values({
@@ -293,6 +313,7 @@ runDb('processCleanupExpiredSnapshots: an org with a failing row still commits e
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const identity = `local::/tmp/gc-test-${unique}`;
     const [job1] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [okSnap] = await db.insert(backupSnapshots).values({ orgId, jobId: job1!.id, deviceId, configId, snapshotId: `worker-ok-${unique}`, backupType: 'file', storageIdentity: identity, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
@@ -325,6 +346,7 @@ runDb("an ACTIVE MSSQL chain's full snapshot is held by retention and its pointe
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({
       orgId, jobId: job!.id, deviceId, configId, snapshotId: `chain-full-${unique}`, backupType: 'application',
@@ -357,6 +379,7 @@ runDb('an INACTIVE chain does not hold its full snapshot -- the hold releases', 
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({
       orgId, jobId: job!.id, deviceId, configId, snapshotId: `dead-chain-full-${unique}`, backupType: 'application',
@@ -604,6 +627,7 @@ runDb('never retires an expired snapshot written in an unsupported key layout; l
   const past = new Date(Date.now() - 60 * 60 * 1000);
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const insert = async (snapshotId: string, extra: Record<string, unknown>) => {
       const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
       const [row] = await db.insert(backupSnapshots).values({

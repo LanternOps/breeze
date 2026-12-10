@@ -11,15 +11,25 @@
  * on a table the agent path is inserting into) for the whole statement (#4343).
  * Pruning rides `agent_logs_created_at_idx`. The agent-reported `timestamp`
  * remains event evidence and must never extend or shorten the receipt-time TTL.
+ *
+ * Each device may add up to 2,000,000 rows a day, so one capped run can fall
+ * behind. When a run stops at the batch cap with rows left, it queues one
+ * follow-up of itself after FOLLOW_UP_DELAY_MS, up to MAX_FOLLOW_UPS a chain
+ * (AGENT_LOG_RETENTION_MAX_FOLLOW_UPS); past that the remainder waits for the
+ * next scheduled run and the backlog warning fires as before.
  */
 
 import { Queue, Worker, Job } from 'bullmq';
 import { sql } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
+import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 import {
+  jobBatchBound,
+  jobRetentionDays,
+  nextRetentionFollowUp,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -32,6 +42,8 @@ const MAX_RETENTION_DAYS = 365;
 const DEFAULT_RETENTION_DAYS = resolveRetentionDays(process.env.AGENT_LOG_RETENTION_DAYS, 7, MAX_RETENTION_DAYS, LOG_PREFIX);
 const BATCH_SIZE = parsePositiveIntEnv(LOG_PREFIX, 'AGENT_LOG_RETENTION_BATCH_SIZE', 10000);
 const MAX_BATCHES = parsePositiveIntEnv(LOG_PREFIX, 'AGENT_LOG_RETENTION_MAX_BATCHES', 200);
+const MAX_FOLLOW_UPS = parsePositiveIntEnv(LOG_PREFIX, 'AGENT_LOG_RETENTION_MAX_FOLLOW_UPS', 23);
+const FOLLOW_UP_DELAY_MS = 5 * 60 * 1000;
 
 let retentionQueue: Queue | null = null;
 
@@ -48,6 +60,46 @@ interface RetentionJobData {
   retentionDays?: number;
   batchSize?: number;
   maxBatches?: number;
+  /** Position in a follow-up chain; absent on the scheduled run. */
+  followUp?: number;
+}
+
+const FOLLOW_UP_JOB_NAME = 'cleanup-follow-up';
+
+/**
+ * Queue the next run of a chain. One chain at a time: a run that finds a
+ * follow-up already waiting queues nothing (a hand-queued run cannot start a
+ * second chain beside it), and each follow-up's job id is its chain position,
+ * so two runs racing to queue the same position queue it once. The id is
+ * freed when the follow-up finishes (removeOnComplete / removeOnFail), so the
+ * next chain can use it; a failed follow-up is still reported by the worker's
+ * observability. A failure to queue is reported, not thrown: the rows this run
+ * deleted are already gone, and the next scheduled run picks up the remainder.
+ */
+async function queueFollowUp(position: number): Promise<boolean> {
+  try {
+    const queue = getAgentLogRetentionQueue();
+    const pending = await queue.getJobs(['waiting', 'delayed', 'prioritized']);
+    if (pending.some((job) => job?.name === FOLLOW_UP_JOB_NAME)) {
+      console.log(`${LOG_PREFIX} A follow-up run is already waiting; not starting another chain`);
+      return false;
+    }
+    await queue.add(
+      FOLLOW_UP_JOB_NAME,
+      { followUp: position },
+      {
+        jobId: `${QUEUE_NAME}-follow-up-${position}`,
+        delay: FOLLOW_UP_DELAY_MS,
+        removeOnComplete: true,
+        removeOnFail: true,
+      },
+    );
+    return true;
+  } catch (err) {
+    console.error(`${LOG_PREFIX} Failed to queue follow-up run ${position}:`, err);
+    captureException(err);
+    return false;
+  }
 }
 
 async function pruneAgentLogsByReceiptTime(input: {
@@ -71,9 +123,9 @@ export function createAgentLogRetentionWorker(): Worker<RetentionJobData> {
     // each batch commits and releases its locks (see retentionBatch.ts).
     async (job: Job<RetentionJobData>) => {
       const startTime = Date.now();
-      const retentionDays = resolveRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
-      const batchSize = Math.max(1, job.data.batchSize ?? BATCH_SIZE);
-      const maxBatches = Math.max(1, job.data.maxBatches ?? MAX_BATCHES);
+      const retentionDays = jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+      const batchSize = jobBatchBound(job.data.batchSize, BATCH_SIZE);
+      const maxBatches = jobBatchBound(job.data.maxBatches, MAX_BATCHES);
       // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
       const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 
@@ -88,7 +140,13 @@ export function createAgentLogRetentionWorker(): Worker<RetentionJobData> {
       warnOnRetentionBacklog(LOG_PREFIX, 'agent_logs', { deleted: deletedCount, batches, hasMore });
       recordRetentionRun('agent_log_retention', { rowsDeleted: deletedCount, incomplete: hasMore });
 
-      return { durationMs, deletedCount, retentionDays, batches, hasMore };
+      const nextPosition = hasMore ? nextRetentionFollowUp(job.data.followUp, MAX_FOLLOW_UPS) : null;
+      const followUpQueued = nextPosition !== null ? await queueFollowUp(nextPosition) : false;
+      if (followUpQueued) {
+        console.log(`${LOG_PREFIX} Rows remain; queued follow-up run ${nextPosition} of at most ${MAX_FOLLOW_UPS}`);
+      }
+
+      return { durationMs, deletedCount, retentionDays, batches, hasMore, followUpQueued };
     },
     {
       connection: getBullMQConnection(),
@@ -153,5 +211,7 @@ export const __testOnly = {
   DEFAULT_RETENTION_DAYS,
   BATCH_SIZE,
   MAX_BATCHES,
+  MAX_FOLLOW_UPS,
+  FOLLOW_UP_DELAY_MS,
   pruneAgentLogsByReceiptTime,
 };

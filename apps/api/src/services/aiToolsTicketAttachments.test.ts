@@ -277,7 +277,7 @@ describe('manage_ticket_attachments (W06)', () => {
 
   describe('delete', () => {
     it('lets the uploader delete their own attachment: object first, then the row', async () => {
-      m.queue.push([attRow({ storageBackend: 's3' })]);
+      m.queue.push([attRow({ storageBackend: 's3' })], [{ id: ATT }]);
       const res = await run({ action: 'delete', attachmentId: ATT });
       expect(res).toEqual({ deleted: true, attachmentId: ATT });
       expect(m.deleteBytes).toHaveBeenCalledTimes(1);
@@ -290,8 +290,24 @@ describe('manage_ticket_attachments (W06)', () => {
       expect(await run({ action: 'delete', attachmentId: ATT })).toMatchObject({ code: 'ATTACHMENT_NOT_DELETABLE' });
       expect(m.deleteBytes).not.toHaveBeenCalled();
       m.hasPermission.mockReturnValue(true);
-      m.queue.push([attRow({ uploadedByUserId: 'someone-else' })]);
+      m.queue.push([attRow({ uploadedByUserId: 'someone-else' })], [{ id: ATT }]);
       expect(await run({ action: 'delete', attachmentId: ATT })).toMatchObject({ deleted: true });
+    });
+
+    it('reports failure when the row delete matched no row (the ticket moved meanwhile)', async () => {
+      m.queue.push([attRow({ storageBackend: 's3' })], []);
+      m.lock.mockResolvedValueOnce(null);
+      const res = await run({ action: 'delete', attachmentId: ATT });
+      expect(res).toMatchObject({ code: 'ATTACHMENT_DELETE_INCOMPLETE' });
+      expect(res).not.toHaveProperty('deleted');
+      expect(m.deleteBytes).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers not found when another request already deleted the row (a second click)', async () => {
+      m.queue.push([attRow({ storageBackend: 's3' })], []);
+      const res = await run({ action: 'delete', attachmentId: ATT });
+      expect(res).toMatchObject({ code: 'ATTACHMENT_NOT_FOUND' });
+      expect(res).not.toHaveProperty('deleted');
     });
 
     it('a storage fault leaves the row in place (retryable); a merged tombstone is refused before the object delete', async () => {

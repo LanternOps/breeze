@@ -1,5 +1,5 @@
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import type { db } from '../db';
+import { runAfterDbContextExit, type db } from '../db';
 import { deviceCommands } from '../db/schema';
 import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
@@ -7,9 +7,11 @@ import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
+  commandStoredAsCancelled,
   propagateCancelledDeviceCommands,
   type DeviceCommandCancelSubject,
 } from './commandCancelPropagation';
+import { createAuditLogAsync } from './auditService';
 import {
   createDeviceExecuteBatchGate,
   TrustDeniedError,
@@ -378,7 +380,83 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // Every install carries the check, so a lost registration cancels installs
   // (`authority_unavailable`) rather than delivering AI installs unchecked.
   'install_patches',
+  // A requester-issued device action or software install re-checks the
+  // requester's devices:execute, org and site at claim
+  // (services/deviceActionCommandRevalidation.ts). A lost registration cancels
+  // rather than delivering on stale authority.
+  'reboot',
+  'shutdown',
+  'reboot_safe_mode',
+  'force_reboot',
+  'execute_containment',
+  'software_install',
+  'software_uninstall',
+  'software_update',
+  'restart_service',
 ]);
+
+/** Audit action of a claim-time cancel of a type registered with {@link auditClaimCancels}. */
+export const CLAIM_CANCEL_AUDIT_ACTION = 'device_command.claim_cancelled';
+const ZERO_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
+
+const claimCancelAuditTypes = new Set<string>();
+
+/**
+ * A claim-time cancel of these types writes one audit row (action, device,
+ * requester, reason) and names its reason on what the command owned, so the
+ * operator sees why an action they or their automation asked for never ran.
+ */
+export function auditClaimCancels(types: readonly string[]): void {
+  for (const type of types) claimCancelAuditTypes.add(type);
+}
+
+type ClaimCancelAuditSubject = {
+  commandId: string;
+  commandType: string;
+  requesterId: string | null;
+  reason: ClaimCancelReason;
+  /**
+   * `device_commands.submitted_org_id`: the org whose user or automation asked
+   * for the command. The audit row names that requester, so it is written to
+   * that org; a device that moved org since must not carry it to the new one.
+   * NULL only on legacy rows, which are never cancelled for org drift.
+   */
+  submittedOrgId: string | null;
+};
+
+/**
+ * Runs after the claim's context has ended, on its own connection: never while
+ * the claim holds `device_commands` row locks (#1105). Writes only for a
+ * command stored as cancelled, so a claim (or push savepoint) that rolled back
+ * leaves no row.
+ */
+async function writeClaimCancelAudits(device: ClaimEligibilityDevice, subjects: ClaimCancelAuditSubject[]): Promise<void> {
+  for (const subject of subjects) {
+    try {
+      if (!(await commandStoredAsCancelled(subject.commandId))) continue;
+      await createAuditLogAsync({
+        orgId: subject.submittedOrgId ?? device.orgId,
+        actorType: 'system',
+        actorId: ZERO_ACTOR_ID,
+        action: CLAIM_CANCEL_AUDIT_ACTION,
+        resourceType: 'device_command',
+        resourceId: subject.commandId,
+        result: 'denied',
+        details: {
+          commandType: subject.commandType,
+          deviceId: device.id,
+          // The submitting org was deleted, so this row falls back to the
+          // device's current org, which may be another tenant since a move:
+          // it does not name the requester there.
+          ...(subject.reason === 'submitter_org_erased' ? {} : { requesterId: subject.requesterId }),
+          reason: subject.reason,
+        },
+      });
+    } catch (err) {
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+}
 
 /**
  * Register a type's delivery revalidation. With a lock-free `prepare` half, its
@@ -903,6 +981,7 @@ export async function partitionClaimable(
     const completedAt = new Date();
     const byId = new Map(rows.map((r) => [r.id, r]));
     const flipped: DeviceCommandCancelSubject[] = [];
+    const auditSubjects: ClaimCancelAuditSubject[] = [];
     for (const c of cancelled) {
       const [updated] = await tx
         .update(deviceCommands)
@@ -932,6 +1011,7 @@ export async function partitionClaimable(
         source.payload && typeof source.payload === 'object' && !Array.isArray(source.payload)
           ? (source.payload as Record<string, unknown>)
           : null;
+      const audited = claimCancelAuditTypes.has(source.type);
       flipped.push({
         id: c.id,
         type: source.type,
@@ -939,7 +1019,17 @@ export async function partitionClaimable(
         // Only a revalidation that asked for it names its reason on the owning
         // patch result rows; every other claim cancel keeps the generic one.
         ...(c.recordReasonOnOwner ? { patchCancelReason: c.reason } : {}),
+        ...(audited ? { claimCancelReason: c.reason } : {}),
       });
+      if (audited) {
+        auditSubjects.push({
+          commandId: c.id,
+          commandType: source.type,
+          requesterId: source.createdBy,
+          reason: c.reason,
+          submittedOrgId: source.submittedOrgId ?? null,
+        });
+      }
     }
     // Terminalise the OWNING records too, in this same transaction. Without
     // this a cancelled command leaves its script_executions / deployment_results
@@ -948,6 +1038,10 @@ export async function partitionClaimable(
     // cancel-on-event sweeps (routes/devices/moveOrg.ts, core.ts).
     if (flipped.length > 0) {
       await propagateCancelledDeviceCommands(flipped, completedAt, tx);
+    }
+    if (auditSubjects.length > 0) {
+      runAfterDbContextExit('commandClaimEligibility.claimCancelAudit', () =>
+        writeClaimCancelAudits(device, auditSubjects));
     }
   }
 

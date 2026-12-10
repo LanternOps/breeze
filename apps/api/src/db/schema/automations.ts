@@ -166,6 +166,37 @@ export const automationRuns = pgTable('automation_runs', {
    * runs, which are never deduplicated this way.
    */
   occurrenceKey: varchar('occurrence_key', { length: 255 }),
+  /**
+   * The devices this run was created for. The executor dispatches to this
+   * list, never to the device list carried by the queue job. NULL on rows
+   * created before the column existed (bounded by the configured targets).
+   */
+  targetDeviceIds: uuid('target_device_ids').array(),
+  /**
+   * Parallel to `targetDeviceIds`: the install incarnation each target had
+   * when the run was created. The executor refuses a device whose current
+   * incarnation differs. NULL (or a NULL element) where none was recorded.
+   */
+  targetDeviceIncarnations: integer('target_device_incarnations').array(),
+  /**
+   * What an event-triggered run was bound to (alert id, event id, severity,
+   * rule id), written by the trigger path that created the run. The executor
+   * reads it from here, never from the queue job. NULL for runs without a
+   * triggering event and rows created before the column existed.
+   */
+  triggerContext: jsonb('trigger_context').$type<{
+    alertId: string | null;
+    eventId: string | null;
+    severity: 'critical' | 'high' | 'medium' | 'low' | 'info' | null;
+    ruleId: string | null;
+  }>(),
+  /**
+   * The queue job that holds the execute claim on a configuration-policy run,
+   * and when it first claimed it. Set together by the execute stage's single
+   * claim UPDATE; NULL until claimed and on standalone runs.
+   */
+  executionClaimedBy: text('execution_claimed_by'),
+  executionClaimedAt: timestamp('execution_claimed_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   automationOccurrenceUnique: uniqueIndex('automation_runs_automation_occurrence_uq')
@@ -179,6 +210,10 @@ export const automationRuns = pgTable('automation_runs', {
   terminalCompletedIdx: index('automation_runs_terminal_completed_idx')
     .on(table.completedAt)
     .where(sql`${table.status} IN ('completed', 'failed', 'partial', 'cancelled')`),
+  executionClaimCheck: check(
+    'automation_runs_execution_claim_chk',
+    sql`(${table.executionClaimedBy} IS NULL) = (${table.executionClaimedAt} IS NULL)`,
+  ),
 }));
 
 // Per-device execution result for a single automation run (#2023). A child of

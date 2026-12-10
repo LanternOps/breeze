@@ -17,7 +17,10 @@
  *   - in-place re-enrollment onto a parked row writes a second `enrolled` row
  *     with the new key, and revoking either key expires the device;
  *   - a customer-org row or an expired parked row with the same hostname is
- *     never re-enrolled through a deploy key.
+ *     never re-enrolled through a deploy key;
+ *   - an in-place re-enrollment applies the agent-reported role rule: the new
+ *     install's role report does not move the device into or out of the server
+ *     role (one audit row for the withheld report), other changes apply.
  *
  * Run (needs `pnpm test-stack up`):
  *   cd apps/api && npx vitest run --config vitest.integration.config.ts --maxWorkers 1 \
@@ -56,6 +59,7 @@ import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { insertDevice, seedHoldingOrg, seedParkedDevice } from './unassignedPoolFixtures';
 import {
+  auditLogs,
   devicePoolAssignmentEvents,
   devices,
   organizations,
@@ -70,6 +74,7 @@ import { revokeDeployKey, type DeployKeyActor } from '../../services/deployKeys/
 import { PARKED_DEVICES_PER_PARTNER_MAX } from '../../services/unassignedPool/limits';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../../services/unassignedPool/orgType';
 import { createHash } from 'node:crypto';
+import { __resetRefusalAuditAggregatorForTests, flushAggregatedRefusals } from '../../services/refusalAuditAggregator';
 
 const saved: Record<string, string | undefined> = {};
 beforeAll(() => {
@@ -106,7 +111,12 @@ function app(): Hono {
   return a;
 }
 
-async function enroll(enrollmentKey: string, hostname = `parked-${randomUUID().slice(0, 8)}`, headers: Record<string, string> = {}) {
+async function enroll(
+  enrollmentKey: string,
+  hostname = `parked-${randomUUID().slice(0, 8)}`,
+  headers: Record<string, string> = {},
+  extraBody: Record<string, unknown> = {},
+) {
   redisState.calls = 0;
   const res = await app().request('/agents/enroll', {
     method: 'POST',
@@ -120,6 +130,7 @@ async function enroll(enrollmentKey: string, hostname = `parked-${randomUUID().s
       agentVersion: '1.0.0-test',
       hardwareInfo: { serialNumber: `SN-${hostname}`, manufacturer: 'Acme' },
       networkInfo: [{ name: 'eth0', mac: '00:11:22:33:44:55', ip: '10.0.0.5', isPrimary: true }],
+      ...extraBody,
     }),
   });
   return { res, body: await res.json() as Record<string, any> };
@@ -241,6 +252,30 @@ describe('refusals write nothing', () => {
     await expectRefused(generateDeployKey(), 401, 'deploy_key_not_found');
     await expectRefused('bdk_not-a-key', 401, 'deploy_key_not_found');
     expect(await holdingOrg()).toBeNull();
+  });
+
+  it('an unknown deploy key writes no audit row per request; refusals are counted per source and written once', async () => {
+    const { __resetRefusalAuditAggregatorForTests, flushAggregatedRefusals } = await import('../../services/refusalAuditAggregator');
+    __resetRefusalAuditAggregatorForTests();
+    const notFoundRows = async () => Number(Array.from(await getTestDb().execute<{ n: string }>(sql`
+      SELECT count(*)::text AS n FROM audit_logs
+       WHERE action = 'agent.enroll' AND details->>'reason' = 'deploy_key_not_found'`))[0]!.n);
+    const before = await notFoundRows();
+
+    await expectRefused(generateDeployKey(), 401, 'deploy_key_not_found');
+    await expectRefused('bdk_not-a-key', 401, 'deploy_key_not_found');
+    // Fire-and-forget audit writes would have landed by now.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(await notFoundRows()).toBe(before);
+
+    await flushAggregatedRefusals();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const [row] = Array.from(await getTestDb().execute<{ count: string; source: string; result: string }>(sql`
+      SELECT details->>'count' AS count, details->>'source' AS source, result::text AS result FROM audit_logs
+       WHERE action = 'agent.enroll' AND details->>'reason' = 'deploy_key_not_found'
+       ORDER BY timestamp DESC LIMIT 1`));
+    expect(await notFoundRows()).toBe(before + 1);
+    expect(row).toEqual({ count: '2', source: '203.0.113.10', result: 'denied' });
   });
 
   it('a revoked, expired or exhausted key is refused with its own reason, its use count untouched', async () => {
@@ -464,5 +499,63 @@ describe('the collision lookup is scoped to the holding org', () => {
     const [org] = await getTestDb().select({ partnerId: organizations.partnerId, type: organizations.type }).from(organizations).where(eq(organizations.id, body.orgId));
     expect(org).toEqual({ partnerId: other.id, type: UNASSIGNED_POOL_ORG_TYPE });
     expect(await holdingOrg()).toBeNull();
+  });
+});
+
+describe('in-place re-enrollment and the device role the agent reports', () => {
+  const WITHHELD = 'device.role.self_reported_privileged_flip_blocked';
+
+  beforeEach(() => {
+    __resetRefusalAuditAggregatorForTests();
+  });
+
+  async function reenrollWithRole(firstRole: string, secondRole: string) {
+    const key = await seedKey({ imageLabel: `role-${firstRole}-${secondRole}` });
+    const hostname = `role-${randomUUID().slice(0, 8)}`;
+    const first = await enroll(key.plaintext, hostname, {}, { deviceRole: firstRole });
+    expect(first.res.status, JSON.stringify(first.body)).toBe(201);
+    const second = await enroll(key.plaintext, hostname, { 'x-agent-reenrollment-token': first.body.authToken }, { deviceRole: secondRole });
+    expect(second.res.status, JSON.stringify(second.body)).toBe(201);
+    expect(second.body.deviceId).toBe(first.body.deviceId);
+    await flushAggregatedRefusals();
+    const deviceId = first.body.deviceId as string;
+    const [device] = await getTestDb().select({ deviceRole: devices.deviceRole, deviceRoleSource: devices.deviceRoleSource })
+      .from(devices).where(eq(devices.id, deviceId));
+    return { deviceId, device: device! };
+  }
+
+  /** Audit is fire-and-forget: read the withheld-report rows of the device once `n` are there (or after the wait). */
+  async function withheldRows(deviceId: string, n: number) {
+    let rows: Array<typeof auditLogs.$inferSelect> = [];
+    for (let attempt = 0; attempt < 300; attempt++) {
+      rows = await getTestDb().select().from(auditLogs)
+        .where(and(eq(auditLogs.action, WITHHELD), eq(auditLogs.resourceId, deviceId)));
+      if (rows.length >= n) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return rows;
+  }
+
+  it('a parked device in the server role keeps it when the new install reports another role, and the report is audited for that device', async () => {
+    const { deviceId, device } = await reenrollWithRole('server', 'workstation');
+    expect(device).toEqual({ deviceRole: 'server', deviceRoleSource: 'auto' });
+    const rows = await withheldRows(deviceId, 1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ resourceType: 'device', resourceId: deviceId, actorType: 'agent', result: 'denied' });
+    expect(rows[0]!.details).toMatchObject({ sample: { from: 'server', reported: 'workstation' } });
+  });
+
+  it('a re-enrollment does not move a parked device into the server role on its own report', async () => {
+    const { deviceId, device } = await reenrollWithRole('workstation', 'server');
+    expect(device).toEqual({ deviceRole: 'workstation', deviceRoleSource: 'auto' });
+    const rows = await withheldRows(deviceId, 1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.details).toMatchObject({ sample: { from: 'workstation', reported: 'server' } });
+  });
+
+  it('a change between roles outside the server role applies, with no withheld-report row', async () => {
+    const { deviceId, device } = await reenrollWithRole('workstation', 'nas');
+    expect(device).toEqual({ deviceRole: 'nas', deviceRoleSource: 'auto' });
+    expect(await withheldRows(deviceId, 1)).toHaveLength(0);
   });
 });

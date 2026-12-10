@@ -10,8 +10,9 @@
  *     of every policy that attaches it, so a site-restricted caller may not
  *     edit one;
  *   - role: `devices:write`, plus `devices:execute` to switch a set's
- *     auto-quarantine ON (it moves files on devices; turning it off is the
- *     fail-safe direction and stays ungated).
+ *     auto-quarantine ON or to add or edit a rule in a set that has it on
+ *     (it moves files on devices; turning it off and deleting a rule are the
+ *     fail-safe direction and stay ungated).
  *
  * Every rule mutation and every `enabled`/`autoQuarantine` change runs
  * `publishRuleSet` in the same request transaction and returns
@@ -40,6 +41,7 @@ import { requireSecurityReadAccess } from './readAuthorization';
 import { getPolicyOrgId } from './helpers';
 import {
   auditOwner,
+  autoQuarantineRuleWriteDenial,
   loadVisibleSet,
   publishAudit,
   publishBody,
@@ -332,6 +334,8 @@ yaraRoutes.post(
     if (!set) return c.json({ error: 'Rule set not found' }, 404);
     const denial = writeDenial(auth, set);
     if (denial) return c.json({ error: denial }, 403);
+    const armedDenial = autoQuarantineRuleWriteDenial(set, mayEnableAutoQuarantine(c));
+    if (armedDenial) return c.json(armedDenial, 403);
 
     let ruleId: string;
     try {
@@ -341,11 +345,15 @@ yaraRoutes.post(
       // Counting before the lock let two creates at cap-1 both pass.
       const created = await withDbTransaction(async () => {
         const [locked] = await db
-          .select({ id: yaraRuleSets.id })
+          .select({ id: yaraRuleSets.id, autoQuarantine: yaraRuleSets.autoQuarantine })
           .from(yaraRuleSets)
           .where(eq(yaraRuleSets.id, id))
           .for('update');
         if (!locked) return { kind: 'not_found' as const };
+        // Again under the lock: auto-quarantine may have been switched on
+        // since the set was read above.
+        const lockedDenial = autoQuarantineRuleWriteDenial(locked, mayEnableAutoQuarantine(c));
+        if (lockedDenial) return { kind: 'armed' as const, denial: lockedDenial };
 
         const [{ value: existing } = { value: 0 }] = await db
           .select({ value: count() })
@@ -367,6 +375,7 @@ yaraRoutes.post(
         return { kind: 'ok' as const, row };
       });
       if (created.kind === 'not_found') return c.json({ error: 'Rule set not found' }, 404);
+      if (created.kind === 'armed') return c.json(created.denial, 403);
       if (created.kind === 'cap') {
         return c.json({ error: `A rule set holds at most ${YARA_MAX_RULES_PER_SET} rules` }, 400);
       }
@@ -418,6 +427,8 @@ yaraRoutes.patch(
     if (!found) return c.json({ error: 'Rule not found' }, 404);
     const denial = writeDenial(auth, found.set);
     if (denial) return c.json({ error: denial }, 403);
+    const armedDenial = autoQuarantineRuleWriteDenial(found.set, mayEnableAutoQuarantine(c));
+    if (armedDenial) return c.json(armedDenial, 403);
 
     const changes: Partial<typeof yaraRules.$inferInsert> = {};
     if (payload.name !== undefined) changes.name = payload.name;
@@ -431,7 +442,23 @@ yaraRoutes.patch(
     changes.updatedAt = new Date();
 
     try {
-      await withDbTransaction(() => db.update(yaraRules).set(changes).where(eq(yaraRules.id, ruleId)));
+      // Lock the set row (as rule create, rule delete and publishing do), then
+      // re-check auto-quarantine under the lock: it may have been switched on
+      // since the set was read above.
+      const edited = await withDbTransaction(async () => {
+        const [locked] = await db
+          .select({ id: yaraRuleSets.id, autoQuarantine: yaraRuleSets.autoQuarantine })
+          .from(yaraRuleSets)
+          .where(eq(yaraRuleSets.id, found.set.id))
+          .for('update');
+        if (!locked) return { kind: 'not_found' as const };
+        const lockedDenial = autoQuarantineRuleWriteDenial(locked, mayEnableAutoQuarantine(c));
+        if (lockedDenial) return { kind: 'armed' as const, denial: lockedDenial };
+        await db.update(yaraRules).set(changes).where(eq(yaraRules.id, ruleId));
+        return { kind: 'ok' as const };
+      });
+      if (edited.kind === 'not_found') return c.json({ error: 'Rule not found' }, 404);
+      if (edited.kind === 'armed') return c.json(edited.denial, 403);
     } catch (err) {
       if (isPgUniqueViolation(err)) {
         return c.json({ error: `A rule named "${payload.name}" already exists in this set` }, 409);
@@ -469,7 +496,23 @@ yaraRoutes.delete(
     if (!found) return c.json({ error: 'Rule not found' }, 404);
     const denial = writeDenial(auth, found.set);
     if (denial) return c.json({ error: denial }, 403);
+    // A YARA global rule gates every other rule of its set, so a delete can
+    // widen what an auto-quarantining set moves: same gate as add and edit.
+    const armedDenial = autoQuarantineRuleWriteDenial(found.set, mayEnableAutoQuarantine(c));
+    if (armedDenial) return c.json(armedDenial, 403);
 
+    // The set row first, then the rule: the order rule create, rule edit and
+    // publishing take, so a concurrent edit of this rule cannot deadlock.
+    // Auto-quarantine is re-checked under the lock: it may have been switched
+    // on since the set was read above.
+    const [locked] = await db
+      .select({ id: yaraRuleSets.id, autoQuarantine: yaraRuleSets.autoQuarantine })
+      .from(yaraRuleSets)
+      .where(eq(yaraRuleSets.id, found.set.id))
+      .for('update');
+    if (!locked) return c.json({ error: 'Rule not found' }, 404);
+    const lockedDenial = autoQuarantineRuleWriteDenial(locked, mayEnableAutoQuarantine(c));
+    if (lockedDenial) return c.json(lockedDenial, 403);
     await db.delete(yaraRules).where(eq(yaraRules.id, ruleId));
     const publish = await publishRuleSet(found.set.id);
     writeRouteAudit(c, {

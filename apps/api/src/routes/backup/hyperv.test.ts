@@ -212,6 +212,7 @@ import {
   HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
   HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
 } from '../../services/backupWriteHelperGate';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 describe('hyperv routes', () => {
   let app: Hono;
@@ -1326,6 +1327,142 @@ describe('hyperv routes', () => {
       },
       expect.objectContaining({ userId: 'user-123' })
     );
+  });
+
+  describe("when the device's organization or partner is not active", () => {
+    const refusedExecution = {
+      status: 'failed',
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+      provenance: 'no_row',
+    };
+
+    it('answers 409 TENANT_INACTIVE for discovery', async () => {
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request(`/backup/hyperv/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('still answers not-found, not 409, for discovery on a device the caller cannot reach', async () => {
+      executeCommandMock.mockResolvedValue(refusedExecution);
+      authorizeResilienceResourcesMock.mockRejectedValueOnce(
+        new ResilienceAuthorizationError(404, 'resource_not_found')
+      );
+
+      try {
+        const res = await app.request(`/backup/hyperv/discover/${DEVICE_ID}`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token' },
+        });
+
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'resource_not_found' });
+        expect(executeCommandMock).not.toHaveBeenCalled();
+        expect(insertMock).not.toHaveBeenCalled();
+      } finally {
+        executeCommandMock.mockReset();
+      }
+    });
+
+    it('answers 409 TENANT_INACTIVE for a backup and fails the job with the refusal message', async () => {
+      insertMock.mockReturnValueOnce(chainMock([{ id: '44444444-4444-4444-8444-444444444444' }]));
+      queueDestinationConfigSelect();
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request('/backup/hyperv/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, vmName: 'Accounting VM', consistencyType: 'application' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith(
+        '44444444-4444-4444-8444-444444444444',
+        TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      );
+      expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 TENANT_INACTIVE for a restore', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{
+        id: '55555555-5555-4555-8555-555555555555',
+        providerSnapshotId: 'hyperv-accounting-1',
+        metadata: { backupKind: 'hyperv_export' },
+        configId: 'config-1',
+      }]));
+      queueDestinationConfigSelect();
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({
+        ok: false,
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/backup/hyperv/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          deviceId: DEVICE_ID,
+          snapshotId: '55555555-5555-4555-8555-555555555555',
+          vmName: 'Recovered VM',
+          generateNewId: true,
+        }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 TENANT_INACTIVE for a checkpoint operation', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ vmName: 'Accounting VM' }]));
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request(`/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ action: 'create', checkpointName: 'before-update' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 TENANT_INACTIVE for a VM state change', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ vmName: 'Accounting VM' }]));
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request(`/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ state: 'start' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps answering other dispatch failures as before', async () => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'Device is offline' });
+
+      const res = await app.request(`/backup/hyperv/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Device is offline' });
+    });
   });
 });
 

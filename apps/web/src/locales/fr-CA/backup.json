@@ -209,8 +209,6 @@
     "reason": "Raison :",
     "protectionControls": "Contrôles de protection",
     "theseActionsApplyOnlyToTheSelectedRestore": "Ces actions ne s’appliquent qu’au point de restauration sélectionné. La protection des applications est assurée par le nettoyage de la rétention Breeze. La libération de la protection peut rendre un instantané expiré éligible à suppression immédiatement.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Le nettoyage de la rétention est actuellement bloqué par",
-    "forThisRestorePoint": "pour ce point de restauration.",
     "reason2": "Raison",
     "reasonForApplyingOrReleasingProtection": "Raison de la demande ou de la levée de la protection",
     "immutableForDays": "Immuable pendant (jours)",
@@ -665,8 +663,6 @@
     "reason": "Raison :",
     "protectionControls": "Contrôles de protection",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Ces actions s’appliquent uniquement à l’instantané sélectionné. La protection des applications est assurée par le nettoyage de la rétention Breeze. La libération de la protection peut rendre un instantané expiré éligible à suppression immédiatement.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Le nettoyage de la rétention est actuellement bloqué par",
-    "forThisSnapshot": "pour ce cliché.",
     "reason2": "Raison",
     "reasonForApplyingOrReleasingProtection": "Raison de la demande ou de la levée de la protection",
     "applicationImmutabilityDays": "Jours d’immuabilité des applications",
@@ -1367,5 +1363,12 @@
     "explainer": "Seuls les fichiers nouveaux ou modifiés sont téléversés. Les fichiers inchangés sont réutilisés à partir des sauvegardes antérieures de cet appareil vers la même destination.",
     "learnMore": "Fonctionnement des sauvegardes incrémentielles",
     "resumedAt": "Cette exécution a repris une sauvegarde interrompue le {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "Le nettoyage de rétention est bloqué par la détention juridique de cet instantané.",
+    "policyLegalHold": "Le nettoyage de rétention est bloqué par une détention juridique définie dans une politique qui s’applique à cet appareil. Libérer la détention de cet instantané seul ne la lève pas.",
+    "immutable": "Le nettoyage de rétention est bloqué par la fenêtre d’immuabilité de cet instantané.",
+    "lastRestorePoint": "La rétention conserve cet instantané après son expiration, car c’est le dernier point de restauration de cet appareil et de cette configuration.",
+    "unknown": "Le nettoyage de rétention est actuellement bloqué pour cet instantané."
   }
 }

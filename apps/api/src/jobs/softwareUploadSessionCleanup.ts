@@ -32,11 +32,27 @@
  * file), but silently swallowing a non-ENOENT failure would destroy the only
  * record of where that file lives with no operator visibility into the leak.
  *
- * Only files named by the sessions' own temp_path are ever touched — the
- * legacy multipart route's `<uuid>.upload` staging files in the same
- * directory are invisible here. This job never globs or sweeps the
- * breeze-uploads directory; it only unlinks paths read from the temp_path
- * column of a row it just deleted.
+ * The complete and abort routes remove their temp file through the same
+ * `removeUploadSessionTempFile` helper, so a failed unlink there is reported
+ * the same way.
+ *
+ * Orphan sweep: a temp file whose unlink failed (here, or in complete/abort),
+ * or whose row went away while a chunk was still being written, has no row
+ * left to name it. After the row reap has committed, the job lists the
+ * breeze-uploads directory and removes `session-<uuid>.part` files that no
+ * session row references and that have not been written within the idle TTL.
+ * Only that
+ * naming scheme is considered: the legacy multipart route's `<uuid>.upload`
+ * staging files and anything else in the directory are never touched.
+ *
+ * Placement: both the reap's unlinks and the sweep act on the directory of the
+ * process that runs the job, so the job is registered `socket-owner` and runs
+ * on the api container that wrote the files (BREEZE_ROLE=all or api), never in
+ * the worker container: the api and worker containers each mount their own
+ * /tmp tmpfs. With more than one api process, each tick runs on whichever one
+ * takes the job, so a file on another process is only removed on a tick that
+ * process takes (see routes/softwareUploads.ts: one API instance per
+ * deployment is the supported shape).
  *
  * Every /complete failure path in routes/softwareUploads.ts deliberately
  * leaves the temp file and session row in place so the client can retry
@@ -46,7 +62,10 @@
  * "fix" the API to keep last_activity_at warm on failure paths.
  *
  * Scheduling: hourly cron ('15 * * * *'), jobId-deduped across replicas.
- * RLS: runs inside withSystemDbAccessContext (background job, all tenants).
+ * RLS: the reap runs in one withSystemDbAccessContext transaction (background
+ * job, all tenants); the sweep starts after it has committed, opens a short
+ * system transaction for each batch of row lookups and none across its
+ * filesystem work, and a directory it cannot read is reported, not thrown.
  * Idempotent: re-running finds zero stale rows.
  * Env: SOFTWARE_UPLOAD_SESSION_CLEANUP_ENABLED (default on),
  *      SOFTWARE_UPLOAD_SESSION_IDLE_TTL_HOURS (default 2),
@@ -54,7 +73,10 @@
  */
 import { Queue, Worker, Job } from 'bullmq';
 import { and, inArray, lt, or } from 'drizzle-orm';
-import { unlink } from 'node:fs/promises';
+import { lstat, opendir, unlink } from 'node:fs/promises';
+import type { Dir } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareUploadSessions } from '../db/schema';
 import { captureException } from '../services/sentry';
@@ -97,6 +119,127 @@ function getMaxAgeHours(): number {
   return readPositiveIntEnv('SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS', DEFAULT_MAX_AGE_HOURS);
 }
 
+/** Staging directory shared with the legacy multipart route (routes/software.ts). */
+export function uploadSessionTempDir(): string {
+  return join(tmpdir(), 'breeze-uploads');
+}
+
+/**
+ * Temp file for one chunked upload session. The `session-<uuid>.part` naming
+ * is distinct from the legacy route's `<uuid>.upload`, so neither the reap
+ * nor the orphan sweep can ever touch the legacy route's in-flight files.
+ */
+export function uploadSessionTempPath(uploadId: string): string {
+  return join(uploadSessionTempDir(), `session-${uploadId}.part`);
+}
+
+const SESSION_TEMP_FILE_PATTERN =
+  /^session-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.part$/i;
+
+// Bounds the `IN (...)` list of one session-row lookup in the orphan sweep.
+const ORPHAN_LOOKUP_BATCH = 500;
+// Bounds how many orphan temp files one run of the orphan sweep removes. Only
+// removals count: files a live session references, or that cannot be removed,
+// do not use up the run, so a later orphan is still reached.
+const ORPHAN_SWEEP_MAX_REMOVALS = 10_000;
+
+/**
+ * Remove an upload session's temp file. A file that is already gone counts as
+ * removed. Any other failure is logged and reported, never thrown: callers
+ * have already deleted (or are about to delete) the row, and the orphan sweep
+ * retries the file on a later run. Returns whether the file is gone.
+ */
+export async function removeUploadSessionTempFile(tempPath: string, label: string): Promise<boolean> {
+  try {
+    await unlink(tempPath);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return true;
+    console.error(`[SoftwareUploadSessionCleanup] Failed to unlink temp file for ${label} at ${tempPath}:`, err);
+    captureException(err);
+    return false;
+  }
+}
+
+/**
+ * Remove `session-<uuid>.part` files that no session row references and that
+ * were last written before `idleCutoff`. Called with no DB context open: the
+ * directory is streamed, and each batch of candidates is looked up in its own
+ * short system-scope transaction (every tenant's rows visible) that closes
+ * before any file is stat'ed or removed. A run stops once it has removed
+ * ORPHAN_SWEEP_MAX_REMOVALS files; later runs reach the rest. Returns the
+ * number of files removed. A directory that cannot be read is logged and
+ * reported, and counts as nothing removed: the sweep never fails the job run.
+ */
+async function sweepOrphanUploadTempFiles(idleCutoff: Date): Promise<number> {
+  const dir = uploadSessionTempDir();
+  let handle: Dir;
+  try {
+    handle = await opendir(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return 0;
+    console.error(`[SoftwareUploadSessionCleanup] Failed to read upload temp directory ${dir}:`, err);
+    captureException(err);
+    return 0;
+  }
+
+  let removed = 0;
+  let batch = new Map<string, string>(); // session id -> file name
+  try {
+    for await (const entry of handle) {
+      const match = SESSION_TEMP_FILE_PATTERN.exec(entry.name);
+      if (!match?.[1]) continue;
+      batch.set(match[1].toLowerCase(), entry.name);
+      if (batch.size >= ORPHAN_LOOKUP_BATCH) {
+        removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff);
+        batch = new Map();
+        if (removed >= ORPHAN_SWEEP_MAX_REMOVALS) break;
+      }
+    }
+  } catch (err) {
+    console.error(`[SoftwareUploadSessionCleanup] Failed to read upload temp directory ${dir}:`, err);
+    captureException(err);
+  }
+  if (batch.size > 0) removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff);
+  return removed;
+}
+
+/** One batch of the orphan sweep: the row lookup in its own transaction, then the file work with none open. */
+async function removeUnreferencedTempFiles(
+  dir: string,
+  candidates: Map<string, string>,
+  idleCutoff: Date,
+): Promise<number> {
+  const rows = await withSystemDbAccessContext(() => db
+    .select({ id: softwareUploadSessions.id })
+    .from(softwareUploadSessions)
+    .where(inArray(softwareUploadSessions.id, [...candidates.keys()])));
+  const referenced = new Set(rows.map((row) => row.id.toLowerCase()));
+
+  let removed = 0;
+  for (const [id, name] of candidates) {
+    if (referenced.has(id)) continue;
+    const path = join(dir, name);
+    // Measured without following links: only a regular file is ours to
+    // remove. A file written within the idle window is left for a later run,
+    // so a chunk that is still landing is never raced.
+    let info: Awaited<ReturnType<typeof lstat>>;
+    try {
+      info = await lstat(path);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.error(`[SoftwareUploadSessionCleanup] Failed to stat orphan temp file ${path}:`, err);
+        captureException(err);
+      }
+      continue;
+    }
+    if (!info.isFile()) continue;
+    if (info.mtimeMs >= idleCutoff.getTime()) continue;
+    if (await removeUploadSessionTempFile(path, `orphan upload session ${id}`)) removed += 1;
+  }
+  return removed;
+}
+
 let cleanupQueue: Queue | null = null;
 let cleanupWorker: Worker | null = null;
 
@@ -115,13 +258,13 @@ export function createSoftwareUploadSessionCleanupWorker(): Worker {
         console.warn(`[SoftwareUploadSessionCleanup] Ignoring unknown job name: ${job.name}`);
         return { deletedCount: 0, skipped: true };
       }
-      return withSystemDbAccessContext(async () => {
-        const startedAt = Date.now();
-        const idleTtlHours = getIdleTtlHours();
-        const maxAgeHours = getMaxAgeHours();
-        const idleCutoff = new Date(Date.now() - idleTtlHours * 3_600_000);
-        const maxAgeCutoff = new Date(Date.now() - maxAgeHours * 3_600_000);
+      const startedAt = Date.now();
+      const idleTtlHours = getIdleTtlHours();
+      const maxAgeHours = getMaxAgeHours();
+      const idleCutoff = new Date(Date.now() - idleTtlHours * 3_600_000);
+      const maxAgeCutoff = new Date(Date.now() - maxAgeHours * 3_600_000);
 
+      const deletedCount = await withSystemDbAccessContext(async () => {
         // Two independent ceilings, OR'd: idle (no chunk activity) and
         // absolute lifetime (created too long ago, however warm). Built once
         // and reused verbatim in the DELETE below so the SELECT and DELETE
@@ -139,51 +282,53 @@ export function createSoftwareUploadSessionCleanupWorker(): Worker {
           .from(softwareUploadSessions)
           .where(reapCondition);
 
-        if (stale.length === 0) {
-          return { deletedCount: 0, durationMs: Date.now() - startedAt };
-        }
-
-        // Re-apply the SAME cutoff predicates in the DELETE itself (narrow
-        // race guard): a row that revived between the SELECT and here
-        // (last_activity_at bumped by a legitimate chunk append) no longer
-        // matches and is excluded from `RETURNING` — it survives untouched.
-        const deletedRows = await db
-          .delete(softwareUploadSessions)
-          .where(and(
-            inArray(softwareUploadSessions.id, stale.map((s) => s.id)),
-            reapCondition,
-          ))
-          .returning({
-            id: softwareUploadSessions.id,
-            tempPath: softwareUploadSessions.tempPath,
-          });
-
-        // Unlink only rows we actually deleted, and only after the delete —
-        // a session that survived the conditional DELETE above must never
-        // have its temp file touched.
-        for (const session of deletedRows) {
-          try {
-            await unlink(session.tempPath);
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException)?.code;
-            if (code === 'ENOENT') continue; // already gone — success, not an error
-            console.error(
-              `[SoftwareUploadSessionCleanup] Failed to unlink temp file for session ${session.id} at ${session.tempPath}:`,
-              err,
-            );
-            captureException(err);
-          }
-        }
-
-        const durationMs = Date.now() - startedAt;
-        console.log(
-          `[SoftwareUploadSessionCleanup] Deleted ${deletedRows.length} stale upload session(s) (idle>${idleTtlHours}h or age>${maxAgeHours}h) in ${durationMs}ms`,
-        );
-        return { deletedCount: deletedRows.length, durationMs };
+        return stale.length === 0 ? 0 : reapStaleSessions(stale.map((s) => s.id), reapCondition);
       });
+
+      // The orphan sweep runs after the reap's transaction has committed (the
+      // reap has already removed the deleted rows' files, so nothing the sweep
+      // does may roll those deletes back), and holds no transaction across its
+      // filesystem work: it opens one per row lookup.
+      const orphanFilesRemoved = await sweepOrphanUploadTempFiles(idleCutoff);
+
+      const durationMs = Date.now() - startedAt;
+      if (deletedCount > 0 || orphanFilesRemoved > 0) {
+        console.log(
+          `[SoftwareUploadSessionCleanup] Deleted ${deletedCount} stale upload session(s) (idle>${idleTtlHours}h or age>${maxAgeHours}h) and ${orphanFilesRemoved} orphan temp file(s) in ${durationMs}ms`,
+        );
+      }
+      return { deletedCount, orphanFilesRemoved, durationMs };
     },
     { connection: getBullMQConnection(), concurrency: 1 },
   );
+}
+
+async function reapStaleSessions(
+  staleIds: string[],
+  reapCondition: ReturnType<typeof or>,
+): Promise<number> {
+  // Re-apply the SAME cutoff predicates in the DELETE itself (narrow
+  // race guard): a row that revived between the SELECT and here
+  // (last_activity_at bumped by a legitimate chunk append) no longer
+  // matches and is excluded from `RETURNING` — it survives untouched.
+  const deletedRows = await db
+    .delete(softwareUploadSessions)
+    .where(and(
+      inArray(softwareUploadSessions.id, staleIds),
+      reapCondition,
+    ))
+    .returning({
+      id: softwareUploadSessions.id,
+      tempPath: softwareUploadSessions.tempPath,
+    });
+
+  // Unlink only rows we actually deleted, and only after the delete —
+  // a session that survived the conditional DELETE above must never
+  // have its temp file touched.
+  for (const session of deletedRows) {
+    await removeUploadSessionTempFile(session.tempPath, `session ${session.id}`);
+  }
+  return deletedRows.length;
 }
 
 export async function scheduleSoftwareUploadSessionCleanup(

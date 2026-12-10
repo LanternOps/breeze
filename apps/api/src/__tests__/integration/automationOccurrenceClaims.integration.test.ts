@@ -18,6 +18,7 @@
  * (automation.started), the flow slice enqueue. All tenants are synthetic.
  */
 import './setup';
+import { processAtScanTime } from './scheduleClock';
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
@@ -371,7 +372,7 @@ describe('automation occurrence claims — real PostgreSQL (#5221 B2)', () => {
   runDb('a schedule admission claims the ISO minute while automation_runs keeps the compact slot', async () => {
     const f = await fixture('shadow', { trigger: { type: 'schedule', cronExpression: '0 3 * * *', timezone: 'UTC' } });
     const slot = new Date('2027-01-09T03:00:00Z');
-    const result = await __testOnly.processTriggerSchedule({
+    const result = await processAtScanTime(__testOnly.processTriggerSchedule, {
       type: 'trigger-schedule', automationId: f.automationId, slotKey: formatScheduleTriggerKey(slot), scanAt: '2027-01-09T03:00:02.000Z',
     });
     expect(result).toMatchObject({ runId: expect.any(String) });
@@ -395,7 +396,7 @@ describe('automation occurrence claims — real PostgreSQL (#5221 B2)', () => {
 
     // Admission by id: the same three rows.
     const job = scheduled(switchedRow.automationId)[0]!.data as { slotKey: string; scanAt: string };
-    const admit = (id: string, over: Record<string, unknown> = {}) => __testOnly.processTriggerSchedule({
+    const admit = (id: string, over: Record<string, unknown> = {}) => processAtScanTime(__testOnly.processTriggerSchedule, {
       type: 'trigger-schedule', automationId: id, slotKey: job.slotKey, scanAt: job.scanAt, ...over,
     });
     expect(await admit(switchedRow.automationId, { enqueuedWhileUnswitched: false })).toMatchObject({ runId: expect.any(String) });

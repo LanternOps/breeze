@@ -79,6 +79,7 @@ const QUICK_SUPPORT_SPECIFIC: Record<string, string> = {
   'services/vulnerabilityCorrelation.ts': 'skips ephemeral Quick Support devices during correlation; org lists come from feature resolution',
   'services/unassignedPool/assignParkedDevice.ts': 'assignment refuses both hidden types as a destination',
   'services/unassignedPool/visibility.ts': 'the visibility list itself',
+  'services/unassignedPool/protectedOrg.ts': 'protected org writes: the generic org/site surfaces refuse both Breeze-managed types, each with its own message',
 };
 
 describe('contract: the holding org is hidden wherever Quick Support is', () => {
@@ -229,6 +230,12 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 92 → 93 (#13090 W06): services/storageRunway.ts, the Analytics storage runway
  * and query_analytics disk answers (notHoldingOrgCondition() beside the filter,
  * over the organizations join every statement carries).
+ * 93 → 92: the alert sweep (jobs/alertWorker.ts) and the disk runway sweep
+ * (services/monitors/diskRunway/orgSweep.ts) take their ephemeral filter from
+ * services/alertSweepEligibility.ts (alertEligibleDeviceCondition, beside
+ * notParkedDeviceCondition()), which carries it now; two files left, one came in.
+ * 92 → 93: services/deviceIdentityCollisionAlert.ts, the hostname check a
+ * heartbeat rename runs (notParkedDeviceCondition() beside the filter).
  */
 const EPHEMERAL_DISCOVERED_FILES = 93;
 

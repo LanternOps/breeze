@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Context } from 'hono';
-import { effectiveRequestScheme, isCanonicalRequestHost, canonicalHttpsRedirect, isSameOriginRequest } from './requestTransport';
+import { effectiveRequestScheme, isCanonicalRequestHost, canonicalHttpsRedirect, isSameOriginRequest, parsePortalRelaySources } from './requestTransport';
 
 // Mirrors the canonical shim pattern used across services/clientIp.test.ts and
 // routes/auth/helpers.test.ts.
@@ -346,5 +346,19 @@ describe('isSameOriginRequest', () => {
       });
       expect(isSameOriginRequest(c, 'https://evil.example')).toBe(false);
     });
+  });
+});
+
+describe('parsePortalRelaySources', () => {
+  it('keeps exact addresses and host names, and drops ranges and malformed entries', () => {
+    expect(parsePortalRelaySources('portal, 172.30.0.12, fd00::12, Portal.Internal, 172.30.0.0/24, bad host, -x, ')).toEqual({
+      addresses: ['172.30.0.12', 'fd00::12'],
+      hostnames: ['portal', 'portal.internal'],
+    });
+  });
+
+  it('yields nothing for an unset or empty setting', () => {
+    expect(parsePortalRelaySources(undefined)).toEqual({ addresses: [], hostnames: [] });
+    expect(parsePortalRelaySources('  ')).toEqual({ addresses: [], hostnames: [] });
   });
 });

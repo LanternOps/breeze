@@ -371,30 +371,20 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
 
     expect(res.status).toBe(200);
 
-    const [persistedPatch] = await db
-      .select()
-      .from(patches)
-      .where(eq(patches.packageId, 'Mozilla.Firefox'));
-
-    expect(persistedPatch).toEqual(expect.objectContaining({
-      vendor: 'Mozilla',
-      packageId: 'Mozilla.Firefox',
-      source: 'third_party',
-    }));
     // `patches` is a global, un-tenanted catalog row, so an uncurated (raw
-    // agent) report may only FILL the identity columns, never rewrite them: the
-    // conflict update has to render as COALESCE(existing, incoming) rather than
-    // a bare assignment. The real SQL semantics are proven against Postgres in
-    // patches.integration.test.ts; this only pins the generated shape.
-    expect(patchUpsertSet?.packageId).toEqual(expect.objectContaining({
-      op: 'sql',
-      strings: ['COALESCE(', ', ', ')'],
-      values: ['patches.packageId', 'Mozilla.Firefox'],
-    }));
+    // agent) report never writes the package id or vendor there: they are this
+    // device's report and land on its own device_patches row. The real SQL
+    // semantics are proven against Postgres in patches.integration.test.ts;
+    // this only pins the generated shape.
+    expect(patchUpsertSet?.packageId).toBeUndefined();
     expect(patchUpsertSet?.vendor).toEqual(expect.objectContaining({
       op: 'sql',
-      strings: ['COALESCE(', ', ', ')'],
-      values: ['patches.vendor', 'Mozilla'],
+      values: ['patches.vendor'],
+    }));
+    expect(devicePatchValues).toEqual(expect.objectContaining({
+      reportedPackageId: 'Mozilla.Firefox',
+      reportedVendor: 'Mozilla',
+      reportedTitle: 'Mozilla Firefox',
     }));
     // Title is not rewritten at all without curation — it keeps the stored value.
     expect(patchUpsertSet?.title).toEqual(expect.objectContaining({
@@ -428,18 +418,107 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     });
 
     expect(res.status).toBe(200);
+    // The curated entry is looked up by the row's key (here the composed
+    // external id), not by the device's package id.
     expect(enrichmentModule.enrichFromCatalog).toHaveBeenCalledWith(expect.objectContaining({
       source: 'third_party',
-      packageId: 'Mozilla.Firefox',
+      packageId: 'third_party:firefox:121.0',
       title: 'firefox',
     }));
     expect(patchUpsertSet).toEqual(expect.objectContaining({
       title: 'Mozilla Firefox',
       vendor: 'Mozilla',
+      curatedCatalogId: 'cat-1',
     }));
     expectFillUnsetSeverityFragment(patchUpsertSet?.severity, 'important');
 
     vi.mocked(enrichmentModule.enrichFromCatalog).mockRestore();
+  });
+
+  it('an installed report that matches the curated catalog rewrites the shared title and vendor, as a pending report does', async () => {
+    vi.mocked(enrichmentModule.enrichFromCatalog).mockResolvedValue({
+      title: 'Mozilla Firefox',
+      vendor: 'Mozilla',
+      severity: null,
+      category: 'application',
+      matchedCatalogId: 'cat-1',
+    });
+
+    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patches: [],
+        installed: [{ name: 'firefox', source: 'third_party', packageId: 'Mozilla.Firefox', version: '121.0' }],
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    // Readers trust the shared title and vendor once the row is curated, so
+    // the row that becomes curated carries the curated values, not the first
+    // reporter's.
+    expect(patchUpsertSet).toEqual(expect.objectContaining({
+      title: 'Mozilla Firefox',
+      vendor: 'Mozilla',
+      curatedCatalogId: 'cat-1',
+    }));
+
+    vi.mocked(enrichmentModule.enrichFromCatalog).mockRestore();
+  });
+
+  it('an installed report that matches no curated entry keeps the stored title and vendor', async () => {
+    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patches: [],
+        installed: [{ name: 'firefox', source: 'third_party', packageId: 'Mozilla.Firefox', vendor: 'Mozilla', version: '121.0' }],
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(patchUpsertSet?.title).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.title'] }));
+    expect(patchUpsertSet?.vendor).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.vendor'] }));
+  });
+
+  // Writer side of patchReportedAttributes.ts's uncurated fallbacks: what one
+  // tenant's agent can put in the shared title/vendor, and why another tenant
+  // never reads it there.
+  it('an uncurated report inserts the shared row with no vendor and rewrites neither title nor vendor of a stored row', async () => {
+    for (const body of [
+      { patches: [{ name: 'Acme Tool', source: 'third_party', packageId: 'Acme.Tool', vendor: 'Acme', version: '1.0' }] },
+      { patches: [], installed: [{ name: 'Acme Tool', source: 'third_party', packageId: 'Acme.Tool', vendor: 'Acme', version: '1.0' }] },
+    ]) {
+      patchRows = [];
+      patchUpsertSet = undefined;
+      const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      // Assigned by the mocked transaction, which control-flow analysis does not see.
+      const inserted = patchRows[0] as Record<string, unknown> | undefined;
+      const upsertSet = patchUpsertSet as Record<string, unknown> | undefined;
+      expect(inserted?.vendor).toBeNull();
+      expect(upsertSet?.title).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.title'] }));
+      expect(upsertSet?.vendor).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.vendor'] }));
+    }
+  });
+
+  it('refuses a reported update without a name, so every device row an agent writes carries its own title', async () => {
+    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patches: [{ source: 'third_party', packageId: 'Acme.Tool', version: '1.0' }] }),
+    });
+    expect(res.status).toBe(400);
+    const blank = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patches: [], installed: [{ name: '', source: 'third_party', packageId: 'Acme.Tool', version: '1.0' }] }),
+    });
+    expect(blank.status).toBe(400);
   });
 
   it('never lets an uncurated agent report set severity/category, not even on first insert', async () => {
@@ -536,7 +615,7 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     );
   });
 
-  it('only fills patches.version and stores the reported version on device_patches', async () => {
+  it('stores the reported version on device_patches only', async () => {
     const res = await app.request(`/agents/${AGENT_ID}/patches`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -554,11 +633,7 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(patchUpsertSet?.version).toEqual({
-      op: 'sql',
-      strings: ['COALESCE(', ', ', ')'],
-      values: [tables.patches.version, '121.0.1'],
-    });
+    expect(patchUpsertSet?.version).toBeUndefined();
     expect(devicePatchValues).toEqual(expect.objectContaining({
       availableVersion: '121.0.1',
     }));
@@ -581,11 +656,7 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(patchUpsertSet?.version).toEqual({
-      op: 'sql',
-      strings: ['', ''],
-      values: [tables.patches.version],
-    });
+    expect(patchUpsertSet?.version).toBeUndefined();
     expect(devicePatchValues).toEqual(expect.objectContaining({
       availableVersion: null,
     }));
@@ -757,7 +828,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 0, rejected: 0, deferred: 0 });
     expect(tx.update).toHaveBeenCalledWith(tables.devicePatches);
     expect(tx.insert).not.toHaveBeenCalled();
 
@@ -781,7 +852,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 0, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });
@@ -807,7 +878,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, installed: 1, ignored: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, installed: 1, ignored: 0, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).toHaveBeenCalledWith(tables.patches);
     expect(tx.insert).toHaveBeenCalledWith(tables.devicePatches);
@@ -834,7 +905,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, installed: 0, ignored: 1, rejected: 0 });
+    expect(body).toEqual({ success: true, installed: 0, ignored: 1, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });
@@ -885,7 +956,7 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 1, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 1, rejected: 0, deferred: 0 });
 
     expect(tx.update).toHaveBeenCalledTimes(1);
     expect(tx.update).toHaveBeenCalledWith(tables.devicePatches);
@@ -1185,7 +1256,7 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 0, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });

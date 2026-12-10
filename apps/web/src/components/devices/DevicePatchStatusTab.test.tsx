@@ -1172,6 +1172,64 @@ describe('DevicePatchStatusTab', () => {
     expect(badge.getAttribute('title')).not.toContain('category');
   });
 
+  it('explains a third-party update held until its device reports it again (awaiting_device_report)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-1', title: 'Contoso App', source: 'third_party', category: null, status: 'pending',
+            approvalStatus: 'pending', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-1-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    // Install on the device needs only a manual approval; scheduled installs
+    // stay subject to the ring's category lists and feature-update policy
+    // while the category is unknown.
+    expect(badge.getAttribute('title')).toContain('After a manual approval, Install on this device installs it now');
+    expect(badge.getAttribute('title')).toContain(
+      "Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update"
+    );
+    // A held row is taken by the first scheduled run after the device's next
+    // scan, not by the scan itself; and the text holds for a device with no ring.
+    expect(badge.getAttribute('title')).toContain("The first scheduled run after the device's next scan includes it");
+    expect(badge.getAttribute('title')).not.toContain("the ring's");
+    expect(badge.getAttribute('title')).not.toContain('still installs it');
+  });
+
+  it('a manually approved Windows update waiting for its device explains the wait, not another ring', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-2', title: '2026-10 Cumulative Update (KB5066835)', source: 'microsoft', category: null, status: 'pending',
+            approvalStatus: 'approved', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-2-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    expect(badge.getAttribute('title')).toContain('feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update');
+    expect(badge.getAttribute('title')).not.toContain('different update ring');
+  });
+
   it('falls back to the manual approval badge when the ring evaluation is unavailable (#7625)', async () => {
     fetchWithAuthMock.mockResolvedValue(
       makeJsonResponse({

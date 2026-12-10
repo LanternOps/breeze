@@ -81,7 +81,8 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // #9528: the name-level org-list fallback for a partner caller without
   // organizations:read is for people; a machine principal gets the strict gate.
   "routes/orgs.ts:if (auth.scope !== 'partner' || isAutomationPrincipal(auth)) return requireOrgRead(c, next);": 'automation',
-  'services/aiToolsCompliance.ts:if (isAutomationPrincipal(auth)) return EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE;': 'automation',
+  'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) {': 'automation',
+  'services/softwarePolicyExecutableRulesAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
   // A device-acting policy automation needs a person's devices:execute; a machine principal has no role.
   'services/aiToolsConfigPolicy.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'services/aiToolsRestoreAuthorization.ts:if (isAutomationPrincipal(auth)) return fallback;': 'automation',

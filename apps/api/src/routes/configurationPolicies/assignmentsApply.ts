@@ -53,8 +53,20 @@ import type { ConfigAssignmentLevel } from '../../services/configurationPolicy';
 import { computeAssignmentDelta } from '../../services/configPolicyReach';
 import type { AssignmentToExpand } from '../../services/configPolicyAssignmentDevices';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
+import {
+  selfReportedGroupAssignmentWarnings,
+  type GroupAssignmentWarning,
+} from '../../services/configPolicyGroupGating';
 import { applyAssignmentsSchema, idParamSchema } from './schemas';
 import { checkAddArming, checkAddLevel, checkPolicyAssignableBy } from './assignmentGates';
+import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
+import { PamLinkWriteError } from '../../services/configPolicyPamLink';
+import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
+
+/** The notice as English strings (API clients) plus the translatable parts (the web). */
+function warningsBody(warnings: GroupAssignmentWarning[]) {
+  return warnings.length > 0 ? { warnings: warnings.map((w) => w.message), warningDetails: warnings } : {};
+}
 
 export const assignmentApplyRoutes = new Hono();
 const requireConfigPolicyWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action);
@@ -129,6 +141,17 @@ assignmentApplyRoutes.post(
     for (const row of storedRows) ceilingTargets.push({ level: row.level as ConfigAssignmentLevel, targetId: row.targetId });
     const ceiling = await authorizeAssignmentTargets(auth, ceilingTargets);
 
+    // Added device groups keyed on fields the device reports about itself
+    // never grant an execution-gated feature: returned with the dry run (the
+    // preview) and with the Apply, as the single POST does.
+    const addedGroupWarnings = () => selfReportedGroupAssignmentWarnings(
+      id,
+      data.add.flatMap((entry, index) => {
+        const targetId = addTargets[index];
+        return targetId ? [{ level: entry.level, targetId }] : [];
+      }),
+    );
+
     const ceilingRefusal = async (level: ConfigAssignmentLevel, targetId: string, entry: ApplyEntry) => {
       if (ceiling.get(assignmentTargetKey(level, targetId)) === true) return null;
       // The per-target check carries the message. It runs only for the one
@@ -178,8 +201,16 @@ assignmentApplyRoutes.post(
     // before the savepoint, and an update that matched the snapshot would then
     // write a real change.
     if (data.add.length > 0 || data.update.some(updateSetsAField)) {
-      const armingGate = checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, policy);
+      const armingGate = await checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, policy);
       if (!armingGate.ok) return c.json(armingGate.body, armingGate.status);
+    }
+    // PAM, once per Apply as well: a remove hands the devices of a policy that
+    // carries a pam link (own or inherited) to the next policy's settings or
+    // the organization's fallback. Like every gate here it refuses the whole
+    // Apply (and its dry run) before any write.
+    if (data.remove.length > 0 && policyCarriesPamLink(policy)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
     }
 
     // ---- Dry run: the device delta, nothing written -----------------------
@@ -231,8 +262,12 @@ assignmentApplyRoutes.post(
         current.map(toExpand),
         proposed,
       );
-      return c.json({ dryRun: true, delta }, 200);
+      const warnings = await addedGroupWarnings();
+      return c.json({ dryRun: true, delta, ...warningsBody(warnings) }, 200);
     }
+
+    // Worked out before the writes, so a failure here can never undo them.
+    const warnings = await addedGroupWarnings();
 
     // ---- The writes, in one savepoint -------------------------------------
 
@@ -241,18 +276,25 @@ assignmentApplyRoutes.post(
       updated: Array<NonNullable<Awaited<ReturnType<typeof updateAssignment>>>>;
       added: NonNullable<Awaited<ReturnType<typeof assignPolicy>>>[];
     };
+    // A policy that runs a script, a command or a software deployment needs
+    // the caller's authority to author that code, for every add and every
+    // update that widens where it wins (the shared checks in assignPolicy and
+    // updateAssignment; configPolicyCodeAuthoring.ts). One that carries PAM
+    // settings needs pam.manage_policy for every add, update and remove
+    // (configPolicyPamLink.ts).
+    const inEffect = { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) };
     try {
       outcome = await withDbTransaction(async () => {
         const removed: NonNullable<Awaited<ReturnType<typeof unassignPolicy>>>[] = [];
         for (const [index, assignmentId] of data.remove.entries()) {
-          const row = await unassignPolicy(assignmentId, id);
+          const row = await unassignPolicy(assignmentId, id, inEffect);
           if (!row) throw new AssignmentApplyConflictError({ op: 'remove', index });
           removed.push(row);
         }
         const updated: Array<NonNullable<Awaited<ReturnType<typeof updateAssignment>>>> = [];
         for (const [index, entry] of data.update.entries()) {
           const { id: assignmentId, ...patch } = entry;
-          const row = await updateAssignment(assignmentId, id, patch);
+          const row = await updateAssignment(assignmentId, id, patch, undefined, inEffect);
           if (!row) throw new AssignmentApplyConflictError({ op: 'update', index });
           updated.push(row);
         }
@@ -266,6 +308,8 @@ assignmentApplyRoutes.post(
             auth.user.id,
             entry.roleFilter,
             entry.osFilter,
+            undefined,
+            inEffect,
           );
           if (!row) throw new AssignmentApplyConflictError({ op: 'add', index });
           added.push(row);
@@ -279,6 +323,9 @@ assignmentApplyRoutes.post(
         const message = error.entry.op === 'add' ? DUPLICATE_ADD_MESSAGE : CONFLICT_MESSAGE;
         return c.json({ error: 'assignment_conflict', message, entry: error.entry }, 409);
       }
+      // Thrown inside the savepoint, so every write of this Apply rolled back.
+      if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+      if (error instanceof PamLinkWriteError) return c.json(error.body, error.status);
       throw error;
     }
 
@@ -329,6 +376,7 @@ assignmentApplyRoutes.post(
       added: outcome.added,
       updated: outcome.updated.map(({ assignment }) => assignment),
       removed: outcome.removed,
+      ...warningsBody(warnings),
     }, 201);
   }
 );

@@ -34,6 +34,10 @@ vi.mock('./scriptDispatch', () => ({
   dispatchScriptToDevice: vi.fn(),
 }));
 
+vi.mock('./sourcedParameterNames', () => ({
+  loadBuiltinNameContext: vi.fn(async () => ({})),
+}));
+
 vi.mock('./tenantVariableResolution', () => ({
   loadTenantVariableScope: vi.fn().mockResolvedValue({ orgIds: new Set() }),
 }));
@@ -41,6 +45,7 @@ vi.mock('./tenantVariableResolution', () => ({
 import { db } from '../db';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { dispatchScriptToDevice } from './scriptDispatch';
+import { loadBuiltinNameContext } from './sourcedParameterNames';
 import { executeScriptOnDevices } from './scriptExecution';
 
 const scriptSelect = (rows: unknown[]) => ({
@@ -647,5 +652,101 @@ describe('executeScriptOnDevices — queued status for undelivered admitted targ
     expect(result.ok && result.admission.targets[0]).toMatchObject({ admission: 'excluded' });
     // The failure row is INSERTed as 'failed'; nothing is updated to 'queued'.
     expect(setCalls).toEqual([]);
+  });
+});
+
+describe('executeScriptOnDevices beforeDispatch', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.insert).mockReturnValue(insertReturning([{ id: 'batch-default' }]) as never);
+    vi.mocked(db.update).mockReturnValue(updateChain() as never);
+    vi.mocked(dispatchScriptToDevice).mockImplementation(async ({ device: target }) => dispatched(target.id));
+  });
+
+  it('checks the same script row and variable scope that dispatch is given', async () => {
+    const row = script();
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([row]) as never)
+      .mockReturnValueOnce(deviceSelect([device('A')]) as never);
+    const beforeDispatch = vi.fn(() => null);
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A'], auth, permissions, beforeDispatch });
+
+    expect(result.ok).toBe(true);
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    const observed = (beforeDispatch.mock.calls[0] as unknown as [{ script: unknown; variableScope: unknown; devices: Array<{ id: string; orgId: string }> }])[0];
+    const dispatchInput = vi.mocked(dispatchScriptToDevice).mock.calls[0]![0];
+    expect(observed.script).toBe(row);
+    expect((dispatchInput.source as { script: unknown }).script).toBe(row);
+    expect(observed.variableScope).toBe(dispatchInput.variableScope);
+    expect(observed.devices).toEqual([expect.objectContaining({ id: 'A', orgId: 'org-a' })]);
+  });
+
+  it('shows the check the device row and the org and site names that dispatch then uses, read once', async () => {
+    const row = script({ parameters: [{ name: 'site', type: 'string', source: 'builtin', builtinKey: 'site.name' }] });
+    const target = device('A', { customFields: { cleanup_target: 'C:\\Temp' }, hostname: 'FS-01' });
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([row]) as never)
+      .mockReturnValueOnce(deviceSelect([target]) as never);
+    const names = { siteName: 'Head office' };
+    vi.mocked(loadBuiltinNameContext).mockResolvedValueOnce(names);
+    const beforeDispatch = vi.fn((_observed: unknown) => null);
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A'], auth, permissions, beforeDispatch });
+
+    expect(result.ok).toBe(true);
+    const observed = beforeDispatch.mock.calls[0]![0] as {
+      devices: unknown[];
+      builtinNames: ReadonlyMap<string, unknown>;
+    };
+    const dispatchInput = vi.mocked(dispatchScriptToDevice).mock.calls[0]![0] as { device: unknown; builtinNames?: unknown };
+    expect(observed.devices[0]).toBe(target);
+    expect(dispatchInput.device).toBe(target);
+    expect(observed.builtinNames.get('A')).toBe(names);
+    expect(dispatchInput.builtinNames).toBe(names);
+    expect(loadBuiltinNameContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the name lookup to dispatch when no check is given (other callers unchanged)', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('A')]) as never);
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A'], auth, permissions });
+
+    expect(result.ok).toBe(true);
+    expect(loadBuiltinNameContext).not.toHaveBeenCalled();
+    expect(vi.mocked(dispatchScriptToDevice).mock.calls[0]![0]).not.toHaveProperty('builtinNames');
+  });
+
+  it('refuses before any row is written or command dispatched when the check refuses', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('A')]) as never);
+
+    const result = await executeScriptOnDevices({
+      scriptId: 'script-1', deviceIds: ['A'], auth, permissions,
+      beforeDispatch: async () => 'The script changed after approval was requested; request approval again',
+    });
+
+    expect(result).toEqual({
+      ok: false, status: 409, code: 'refused_before_dispatch',
+      error: 'The script changed after approval was requested; request approval again',
+    });
+    expect(dispatchScriptToDevice).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('is not called when no target is admitted (nothing would run)', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('A', { osType: 'windows' })]) as never);
+    const beforeDispatch = vi.fn(() => 'refused');
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A'], auth, permissions, beforeDispatch });
+
+    expect(result.ok).toBe(true);
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(dispatchScriptToDevice).not.toHaveBeenCalled();
   });
 });

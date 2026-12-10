@@ -120,7 +120,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`) |
+| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`). Needs a proven second factor: a session signed in with one, a step-up grant in `secondFactorGrant` (operation `recovery_credential_mint`, resource `{ kind: "bmr_token", snapshotId }`), or a current authenticator code in `reauthMfaCode`. Refused with `TWO_FACTOR_DISABLED` when the server runs with `ENABLE_2FA=false` |
 | GET | `/backup/bmr/tokens/:id` | Get recovery token metadata |
 
 ### Boot Media

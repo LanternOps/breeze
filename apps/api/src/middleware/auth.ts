@@ -68,7 +68,12 @@ export type PrincipalKind =
   // id: consumers that resolve `apiKeyId` against api_keys must check
   // isPartnerServicePrincipal() first. `auth.user` is the principal's owner,
   // borrowed for per-tool RBAC only; it never reaches breeze.user_id.
-  | { kind: 'api_key'; apiKeyId?: string; partnerServicePrincipalId?: string }
+  // `servicePrincipalId` is set only for an org service-principal key
+  // (api_keys.principal_type = 'service') on the MCP endpoint. `auth.user` is
+  // then the user recorded as the key's creator (whoever adopted or last
+  // rotated it), whose role the per-tool check reads; that check also requires
+  // the user to still be an active member (aiGuardrails).
+  | { kind: 'api_key'; apiKeyId?: string; partnerServicePrincipalId?: string; servicePrincipalId?: string }
   | { kind: 'oauth_grant'; grantId?: string }
   | { kind: 'agent'; deviceId?: string }
   | { kind: 'helper'; deviceId?: string }

@@ -364,13 +364,16 @@ describe('approvePortalAccessRequest', () => {
 
   it('self: invited password account with invitedAt/invitedBy, linked contact, outcome invite_pending', async () => {
     h.results.push([pendingRow()], [], [{ id: 'pu-new', authEpoch: 1 }], []);
-    const result = await approvePortalAccessRequest({ orgId: ORG, requestId: REQ, deciderUserId: DECIDER, now: NOW, selfDomainVerified: true });
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    const result = await approvePortalAccessRequest({
+      orgId: ORG, requestId: REQ, deciderUserId: DECIDER, now: NOW, selfDomainVerified: true, reportRecipientAuthority: authority,
+    });
 
     expect(result).toEqual({
       outcome: 'invite_pending', portalUserId: 'pu-new', email: 'ada@customer.test', name: 'Ada', authEpoch: 1, source: 'self',
     });
     expect(linkLoginToContact).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      orgId: ORG, email: 'ada@customer.test', name: 'Ada', actor: { userId: DECIDER }, roles: ['portal'], unionRoles: ['portal'],
+      orgId: ORG, email: 'ada@customer.test', name: 'Ada', actor: { userId: DECIDER, reportRecipientAuthority: authority }, roles: ['portal'], unionRoles: ['portal'],
     }));
     const [account] = inserts();
     expect(account!.args[0]).toBe(portalUsers);
@@ -443,6 +446,26 @@ describe('approvePortalAccessRequest', () => {
       expect((await approvePortalAccessRequest({ orgId: ORG, requestId: REQ, deciderUserId: DECIDER, now: NOW, selfDomainVerified })).outcome)
         .toBe('browser_access_granted');
     }
+  });
+
+  it('hands the decider\'s recipient authority to the contact link (self and entra)', async () => {
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    h.results.push([pendingRow()], [], [{ id: 'pu-new', authEpoch: 1 }], []);
+    await approvePortalAccessRequest({
+      orgId: ORG, requestId: REQ, deciderUserId: DECIDER, now: NOW, selfDomainVerified: true, reportRecipientAuthority: authority,
+    });
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
+
+    h.results.push(
+      [pendingRow({ source: 'entra', issuer: `https://login.microsoftonline.com/${TID}/v2.0`, subject: 'oid-1', entraTenantId: TID })],
+      [{ tenantId: TID }], [], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }], [],
+    );
+    await approvePortalAccessRequest({ orgId: ORG, requestId: REQ, deciderUserId: DECIDER, now: NOW, reportRecipientAuthority: authority });
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
   });
 
   it('entra: identity-only active account (auth_method entra), no legacy entra_* columns (W10), and a jit identity', async () => {

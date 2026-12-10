@@ -6,7 +6,10 @@ vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
 
-import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
+import {
+  checkHpCmslWriteAllowed, overrideDeleteStartsHpCmslCollection, policyStartsHpCmslCollection, warrantyCollectionInForce,
+  warrantyLinkEnablesCollection,
+} from './hpCmslGate';
 import { HP_CMSL_EULA_ID } from '@breeze/shared/validators';
 
 const CONSENT = {
@@ -143,5 +146,32 @@ describe('warrantyLinkEnablesCollection', () => {
     ).toBe(false);
     expect(warrantyLinkEnablesCollection([])).toBe(false);
     expect(warrantyLinkEnablesCollection(undefined)).toBe(false);
+  });
+});
+
+describe('policyStartsHpCmslCollection (the one reading every arming door uses)', () => {
+  const collecting = { featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true, consent: CONSENT } } };
+  const off = { featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } };
+
+  it('reads the policy\'s own warranty link first', () => {
+    expect(policyStartsHpCmslCollection({ featureLinks: [collecting] })).toBe(true);
+    expect(policyStartsHpCmslCollection({ featureLinks: [off], parentPolicyId: 'p', parentPolicy: { featureLinks: [collecting] } })).toBe(false);
+  });
+
+  it('else inherits the parent\'s link whole, and an unresolvable parent fails closed', () => {
+    expect(policyStartsHpCmslCollection({ featureLinks: [], parentPolicyId: 'p', parentPolicy: { featureLinks: [collecting] } })).toBe(true);
+    expect(policyStartsHpCmslCollection({ featureLinks: [], parentPolicyId: 'p', parentPolicy: null })).toBe(true);
+    expect(policyStartsHpCmslCollection({ featureLinks: [], parentPolicyId: null })).toBe(false);
+  });
+});
+
+describe('overrideDeleteStartsHpCmslCollection', () => {
+  const collecting = { featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true, consent: CONSENT } } };
+
+  it('is true when the parent collects or cannot be resolved, false with no parent or a parent that does not collect', () => {
+    expect(overrideDeleteStartsHpCmslCollection({ parentPolicyId: 'p', parentPolicy: { featureLinks: [collecting] } })).toBe(true);
+    expect(overrideDeleteStartsHpCmslCollection({ parentPolicyId: 'p', parentPolicy: null })).toBe(true);
+    expect(overrideDeleteStartsHpCmslCollection({ parentPolicyId: null })).toBe(false);
+    expect(overrideDeleteStartsHpCmslCollection({ parentPolicyId: 'p', parentPolicy: { featureLinks: [] } })).toBe(false);
   });
 });

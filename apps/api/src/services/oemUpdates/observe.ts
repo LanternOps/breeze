@@ -168,6 +168,8 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
       return 'decommissioned';
     case 'device_pending_assignment':
       return 'parked';
+    case 'tenant_inactive':
+      return 'tenant_inactive';
     case 'trust_denied':
       return 'trust_denied';
     case 'backup_helper_update_required':

@@ -56,6 +56,9 @@ export async function intentRequiresPartnerAxisApprover(intent: {
   orgId: string;
 }): Promise<boolean> {
   if (!mayHavePartnerWideEffect(intent.actionName, intent.arguments)) return false;
+  // Only a schedule delete can be shown to stay in the intent's org (an override
+  // there). Every other registered action reaches the partner by definition.
+  if (intent.actionName !== 'manage_ai_agent_schedules') return true;
   try {
     return !(await scheduleStaysInOrg(intent.arguments ?? {}, intent.orgId));
   } catch (err) {

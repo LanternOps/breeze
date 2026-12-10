@@ -60,6 +60,7 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/automationRuntime', () => ({
   AutomationValidationError: class AutomationValidationError extends Error {},
+  assertAutomationHasActiveTargetOrganization: vi.fn(async () => undefined),
   createAutomationRunRecord: vi.fn(async () => ({
     run: {
       id: 'run-1',
@@ -265,6 +266,9 @@ vi.mock('../middleware/auth', () => ({
     return next();
   }),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  // The write routes' requireMfa above admits the request; the shared
+  // software-deploy authority check reads the same claim.
+  hasSatisfiedMfa: vi.fn(() => true),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   withAuthDbAccessContext: vi.fn(async (_auth: any, fn: () => Promise<unknown>) => {
@@ -296,6 +300,7 @@ import { resolveAutomationWebhookOwnerContext } from '../services/automationWebh
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import { getRedis } from '../services/redis';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
+import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
 import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord } from '../services/automationRuntime';
 
 describe('automations routes', () => {
@@ -900,6 +905,232 @@ describe('automations routes', () => {
       const res = await post({ name: '' });
       expect(res.status).toBe(400);
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+    });
+  });
+
+  // An automation's install runs under its creator: the software deployment it
+  // creates carries the creator as requester. Saving an automation that
+  // installs software therefore needs the saving user's own devices:execute
+  // (and MFA), the rule configuration-policy automations already follow
+  // (services/configPolicyCodeAuthoring.ts), judged on what the save keeps.
+  describe('software install action needs the author\'s devices:execute', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const install = { type: 'deploy_software', catalogId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
+    const notify = { type: 'send_notification', notificationChannelId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' };
+    const withoutExecute = {
+      permissions: [{ resource: 'automations', action: 'write' }, { resource: 'devices', action: 'read' }],
+      partnerId: null, orgId: 'org-123', roleId: 'role-1', scope: 'organization',
+    };
+    const withExecute = {
+      ...withoutExecute,
+      permissions: [...withoutExecute.permissions, { resource: 'devices', action: 'execute' }],
+    };
+
+    function stored(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([row]),
+        }) }),
+      } as any);
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    function create(actions: unknown[]) {
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id, name: 'New', orgId: 'org-123', trigger: { type: 'manual' }, enabled: true, actions }]),
+        }),
+      } as any);
+      return app.request('/automations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'New', trigger: { type: 'manual' }, actions }),
+      });
+    }
+
+    it('refuses a new install action from an author without devices:execute, before any write', async () => {
+      mockState.permissions = withoutExecute;
+      const res = await create([install]);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('saves the install action for an author who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      const res = await create([install]);
+      expect(res.status).toBe(201);
+      expect(db.transaction).toHaveBeenCalled();
+    });
+
+    it('saves an automation without an install action for an author without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      const res = await create([notify]);
+      expect(res.status).toBe(201);
+    });
+
+    it.each(['PUT', 'PATCH'])('%s refuses adding an install action without devices:execute', async (method) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions: [notify, install] }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses changing the catalog of an existing install action without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actions: [{ ...install, catalogId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }] }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it.each([
+      ['a rename', { name: 'Renamed' }],
+      ['new targets', { conditions: { deviceIds: ['ffffffff-ffff-4fff-8fff-ffffffffffff'] } }],
+      ['enabling it', { enabled: true }],
+      ['the same install action re-sent', { actions: [{ type: 'deploy_software', catalogId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }] }],
+    ])('refuses %s of an automation that installs software, without devices:execute', async (_label, body) => {
+      mockState.permissions = withoutExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('lets an edit that removes the install action through without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([install, notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions: [notify] }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('edits an automation that installs software for an editor who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    // The save is judged again on the actions stored when its UPDATE takes the
+    // row lock: another editor may have added an install action after this
+    // request read the row.
+    function storedNowAfterUpdate(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates, actions }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    it('refuses a save when an install action was added after it read the automation, without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('binds references from the actions stored when the save takes the row lock', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(200);
+      expect(resolveAutomationReferencesForOwnerMock).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.arrayContaining([expect.objectContaining({ type: 'deploy_software' })]),
+        expect.anything(),
+      );
+    });
+
+    it('adds an install action for an editor who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions: [notify, install] }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    // Turning an install automation off stops installs and starts none, so it
+    // needs automations:write only; any other change in the same save is
+    // still judged as an edit.
+    it.each(['PUT', 'PATCH'])('%s turns an automation that installs software off without devices:execute', async (method) => {
+      mockState.permissions = withoutExecute;
+      const set = stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }),
+      });
+      expect(res.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('turns an automation that installs software off for an editor who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      const set = stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }),
+      });
+      expect(res.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('refuses turning it off together with another change, without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false, name: 'Renamed' }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('deletes an automation that installs software without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions: [install] }]),
+          }) }),
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) }),
+        } as any);
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db));
+      vi.mocked(db.delete).mockReturnValue({
+        where: vi.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), {
+          returning: vi.fn().mockResolvedValue([{ id }]),
+        })),
+      } as any);
+      const res = await app.request(`/automations/${id}`, { method: 'DELETE' });
+      expect(res.status).toBe(200);
+      expect(vi.mocked(db.delete)).toHaveBeenCalled();
     });
   });
 
@@ -1510,6 +1741,25 @@ describe('automations routes', () => {
       expect(vi.mocked(enqueueAutomationRun)).toHaveBeenCalledWith('run-1', ['device-1', 'device-2']);
     });
 
+    it.each(['trigger', 'run'])('POST /:id/%s for a tenant that is not active answers 409 TENANT_INACTIVE and enqueues nothing', async (path) => {
+      mockAutomationRow();
+      vi.mocked(createAutomationRunRecord).mockRejectedValueOnce(new AutomationTenantInactiveError('owner_inactive'));
+
+      const res = await app.request(`/automations/11111111-1111-4111-8111-111111111111/${path}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(vi.mocked(enqueueAutomationRun)).not.toHaveBeenCalled();
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'automation.trigger',
+        result: 'denied',
+        details: expect.objectContaining({ reason: 'owner_inactive' }),
+      }));
+    });
+
     it('a run transaction that rolls back enqueues nothing', async () => {
       mockAutomationRow();
       trackRunAndEnqueue();
@@ -1897,9 +2147,9 @@ describe('automations routes', () => {
       convertedRow();
       const res = await send();
       expect(forwardLegacyWebhook).toHaveBeenCalledTimes(1);
-      // Still the disabled row legacy has always refused.
-      expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: 'Automation not found' });
+      // Still the disabled row legacy has always refused, with the generic refusal.
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Unauthorized' });
     });
   });
 
@@ -2074,9 +2324,7 @@ describe('automations routes', () => {
 	    });
 
 	    expect(res.status).toBe(401);
-	    await expect(res.json()).resolves.toMatchObject({
-	      error: 'Missing webhook signature',
-	    });
+	    await expect(res.json()).resolves.toEqual({ error: 'Unauthorized' });
 	  });
 
 	  it('rejects stale signed automation webhooks', async () => {
@@ -2177,15 +2425,96 @@ describe('automations routes', () => {
 	    expect((await requestWith('event-foreign-resend')).status).toBe(409);
 	  });
 
-	  it('returns 404 without querying the database for a malformed webhook automation id', async () => {
+  describe('every refusal before the signature verifies is the same 401', () => {
+    const AUTO = '11111111-1111-4111-8111-111111111111';
+    // The same body flow ingest answers, which this URL reaches for a switched Job.
+    const GENERIC = { error: 'Unauthorized' };
+    function rowIs(row: Record<string, unknown> | null) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue(row ? [{
+              id: AUTO, name: 'Webhook Automation', orgId: 'org-123', enabled: true,
+              trigger: { type: 'webhook', secret: 'secret-123' },
+              actions: [{ type: 'execute_command', command: 'echo ok' }],
+              ...row,
+            }] : []),
+          }),
+        }),
+      } as any);
+    }
+    function signed(rawBody: string, secret = 'secret-123', at = Date.now()) {
+      const timestamp = String(Math.floor(at / 1000));
+      const signature = `sha256=${createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')}`;
+      return { 'x-breeze-timestamp': timestamp, 'x-breeze-signature': signature };
+    }
+    const post = (path: string, headers: Record<string, string>, body = '{"ping":true}') =>
+      app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body });
+
+    beforeEach(() => {
+      delete process.env.AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET;
+    });
+
+    const cases: Array<[string, () => Promise<Response>]> = [
+      ['a malformed id', async () => post('/automations/webhooks/not-a-uuid', signed('{"ping":true}'))],
+      ['an unknown id', async () => { rowIs(null); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['a disabled automation', async () => { rowIs({ enabled: false }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['an unreadable trigger', async () => { rowIs({ trigger: { type: 'webhook', secret: 'enc:v3:not-a-ciphertext' } }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['a trigger that is not a webhook', async () => { rowIs({ trigger: { type: 'manual' } }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['no configured secret', async () => { rowIs({ trigger: { type: 'webhook' } }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['a bad body under a signature for another body', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}'), '{not json'); }],
+      ['a bad signature', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}', 'wrong-secret')); }],
+      ['a missing signature', async () => { rowIs({}); const { 'x-breeze-timestamp': ts } = signed('{}'); return post(`/automations/webhooks/${AUTO}`, { 'x-breeze-timestamp': ts }); }],
+      ['a malformed timestamp', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, { ...signed('{"ping":true}'), 'x-breeze-timestamp': 'soon' }); }],
+      ['a stale timestamp', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}', 'secret-123', Date.now() - 10 * 60 * 1000)); }],
+      ['no verification at all', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, {}); }],
+      ['a plain header secret while that path is off', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, { 'x-automation-secret': 'secret-123' }); }],
+      ['a query-string secret', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}?secret=secret-123`, {}); }],
+    ];
+
+    it.each(cases)('%s answers the generic 401', async (_label, send) => {
+      const res = await send();
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual(GENERIC);
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+    });
+
+    it('every refusal answers with the same headers, including Cache-Control: no-store', async () => {
+      const seen: Array<[string, string]> = [];
+      for (const [label, send] of cases) {
+        const res = await send();
+        expect(res.status).toBe(401);
+        seen.push([label, JSON.stringify([...res.headers.entries()].sort())]);
+      }
+      const first = seen[0]![1];
+      expect(JSON.parse(first)).toContainEqual(['cache-control', 'no-store']);
+      expect(seen.filter(([, headers]) => headers !== first)).toEqual([]);
+    });
+
+    it('a correctly signed delivery is still accepted', async () => {
+      rowIs({});
+      const body = '{"ping":"generic-401-honest"}';
+      const res = await post(`/automations/webhooks/${AUTO}`, { ...signed(body), 'x-breeze-event-id': 'generic-401-honest' }, body);
+      expect(res.status).toBe(202);
+    });
+
+    it('a correctly signed delivery whose body is not JSON keeps its own 400', async () => {
+      rowIs({});
+      const res = await post(`/automations/webhooks/${AUTO}`, { ...signed('{not json'), 'x-breeze-event-id': 'generic-401-badjson' }, '{not json');
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid JSON payload' });
+    });
+  });
+
+	  it('refuses a malformed webhook automation id without querying the database', async () => {
 	    const res = await app.request('/automations/webhooks/not-a-uuid', {
 	      method: 'POST',
 	      headers: { 'Content-Type': 'application/json' },
 	      body: JSON.stringify({ ping: true })
 	    });
 
-	    expect(res.status).toBe(404);
-	    expect(await res.json()).toEqual({ error: 'Automation not found' });
+	    expect(res.status).toBe(401);
+	    expect(await res.json()).toEqual({ error: 'Unauthorized' });
 	    expect(db.select).not.toHaveBeenCalled();
 	  });
 
@@ -2212,7 +2541,7 @@ describe('automations routes', () => {
 	      body: JSON.stringify({ ping: true })
 	    });
 
-	    expect(res.status).toBe(403);
+	    expect(res.status).toBe(401);
 	  });
 
 	  it('stores signed automation webhook replay nonces in Redis when available', async () => {
@@ -2978,6 +3307,85 @@ describe('automations routes', () => {
         details: expect.objectContaining({ reason: 'owner_inactive' }),
       }),
     );
+  });
+
+  it('refuses a verified webhook with 403 and an audit trace when no target organization is active', async () => {
+    mockAutomationReads([WEBHOOK_ROW]);
+    vi.mocked(createAutomationRunRecord).mockRejectedValueOnce(
+      new AutomationTenantInactiveError('no_active_target_organization'),
+    );
+
+    const res = await signedWebhookRequest('event-no-active-target-1');
+
+    expect(res.status).toBe(403);
+    expect(enqueueAutomationRun).not.toHaveBeenCalled();
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: 'automation.trigger.webhook',
+        result: 'denied',
+        details: expect.objectContaining({ reason: 'no_active_target_organization' }),
+      }),
+    );
+  });
+
+  const PARTNER_ID = '22222222-2222-4222-8222-222222222222';
+  const PARTNER_WEBHOOK_ROW = { ...WEBHOOK_ROW, orgId: null, partnerId: PARTNER_ID };
+
+  it('the denied entry of a partner-wide automation whose partner is not active carries that partner', async () => {
+    mockAutomationReads([PARTNER_WEBHOOK_ROW]);
+    vi.mocked(resolveAutomationWebhookOwnerContext).mockResolvedValueOnce(null);
+
+    const res = await signedWebhookRequest('event-partner-inactive-1');
+
+    expect(res.status).toBe(403);
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), {
+      orgId: null,
+      partnerId: PARTNER_ID,
+      action: 'automation.trigger.webhook',
+      resourceType: 'automation',
+      resourceId: PARTNER_WEBHOOK_ROW.id,
+      resourceName: PARTNER_WEBHOOK_ROW.name,
+      actorType: 'system',
+      details: { triggeredBy: 'webhook', reason: 'owner_inactive' },
+      result: 'denied',
+    });
+  });
+
+  it('the denied entry of a partner-wide automation with no active target organization carries its partner', async () => {
+    mockAutomationReads([PARTNER_WEBHOOK_ROW]);
+    vi.mocked(createAutomationRunRecord).mockRejectedValueOnce(
+      new AutomationTenantInactiveError('no_active_target_organization'),
+    );
+
+    const res = await signedWebhookRequest('event-partner-no-target-1');
+
+    expect(res.status).toBe(403);
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), {
+      orgId: null,
+      partnerId: PARTNER_ID,
+      action: 'automation.trigger.webhook',
+      resourceType: 'automation',
+      resourceId: PARTNER_WEBHOOK_ROW.id,
+      resourceName: PARTNER_WEBHOOK_ROW.name,
+      actorType: 'system',
+      details: { triggeredBy: 'webhook', reason: 'no_active_target_organization' },
+      result: 'denied',
+    });
+  });
+
+  it('the denied entry of an organization-owned automation names its organization and no partner', async () => {
+    mockAutomationReads([WEBHOOK_ROW]);
+    vi.mocked(resolveAutomationWebhookOwnerContext).mockResolvedValueOnce(null);
+
+    await signedWebhookRequest('event-org-inactive-attr-1');
+
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    const entry = vi.mocked(writeAuditEvent).mock.calls[0]![1];
+    expect(entry).toMatchObject({ orgId: 'org-123', result: 'denied' });
+    expect(entry).not.toHaveProperty('partnerId');
   });
 
   it('does not resolve the owner for a caller whose signature fails (#7363)', async () => {

@@ -53,6 +53,9 @@ export function describeApproverReason(reason: string | null): string | null {
   if (reason === 'legacy_path_on_ios') {
     return 'This phone’s app build doesn’t include hardware attestation yet. Update to the latest version from the App Store, then sign in again.';
   }
+  if (reason === 'ownership_unavailable') {
+    return 'This phone’s existing approver registration could not be checked with the server, so it was kept and no new one was made. Try again when the server is reachable.';
+  }
   if (reason === 'http_401' || reason === 'http_403') {
     return 'The server rejected this phone’s one-time registration grant (it expires a few minutes after sign-in).';
   }

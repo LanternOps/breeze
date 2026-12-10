@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
@@ -10,6 +10,7 @@ import { computeAndPersistOrgSecurityPosture } from '../services/securityPosture
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -143,25 +144,31 @@ export function getSecurityPostureQueue(): Queue<SecurityPostureJobData> {
   return securityPostureQueue;
 }
 
+// Quick Support exclusion: ephemeral devices (`devices.is_ephemeral`) live in
+// the hidden per-partner 'quick_support' org and are a stranger's personal
+// machine borrowed for one ~20-minute session. That org stays inside
+// technicians' accessibleOrgIds for RLS reasons, so this fleet-wide sweep is
+// NOT filtered for us; excluding the devices also drops the hidden org out of
+// the fan-out entirely (it holds nothing but ephemeral devices). Only orgs
+// that are live under a live partner are scanned.
+export async function findSecurityPostureOrgRows(): Promise<Array<{ orgId: string }>> {
+  return db
+    .select({ orgId: devices.orgId })
+    .from(devices)
+    .where(and(
+      sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`,
+      orgIsLiveTenant(devices.orgId),
+    ))
+    .groupBy(devices.orgId);
+}
+
 async function processScanOrgs(now: Date): Promise<{ queued: number }> {
   // #1105 (BREEZE-K class): read the org list in its own short-lived context so
   // the fan-out enqueue below runs AFTER the transaction closes — addBulk is a
   // Redis round-trip that must not run while a pooled Postgres connection sits
   // idle-in-transaction. Mirrors metricAnomalies.ts; the worker handler
   // deliberately does not wrap this job type.
-  // Quick Support exclusion: ephemeral devices (`devices.is_ephemeral`) live in
-  // the hidden per-partner 'quick_support' org and are a stranger's personal
-  // machine borrowed for one ~20-minute session. That org stays inside
-  // technicians' accessibleOrgIds for RLS reasons, so this fleet-wide sweep is
-  // NOT filtered for us; excluding the devices also drops the hidden org out of
-  // the fan-out entirely (it holds nothing but ephemeral devices).
-  const orgRows = await runWithSystemDbAccess(async () =>
-    db
-      .select({ orgId: devices.orgId })
-      .from(devices)
-      .where(sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`)
-      .groupBy(devices.orgId)
-  );
+  const orgRows = await runWithSystemDbAccess(findSecurityPostureOrgRows);
 
   if (orgRows.length === 0) {
     return { queued: 0 };
@@ -196,7 +203,18 @@ async function processComputeOrg(data: ComputeOrgJobData): Promise<{
   devicesAudited: number;
   changedEventsPublished: number;
   changedEventsFailed: number;
+  skipped?: 'tenant_inactive';
 }> {
+  // The sweep queued this org while it was live; it may not be any more.
+  if (!(await isLiveTenantOrg(db, data.orgId))) {
+    return {
+      orgId: data.orgId,
+      devicesAudited: 0,
+      changedEventsPublished: 0,
+      changedEventsFailed: 0,
+      skipped: 'tenant_inactive',
+    };
+  }
   const result = await computeAndPersistOrgSecurityPosture(data.orgId);
   const published = await publishSecurityScoreChangedEvents(
     result.changedDevices,

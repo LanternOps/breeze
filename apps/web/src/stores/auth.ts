@@ -2535,9 +2535,17 @@ export async function apiForgotPassword(email: string): Promise<{
   }
 }
 
+// The code the API puts on its one body for a reset link it will not honour
+// (unknown, used, expired, superseded or not issued by it). The body is kept
+// identical across those cases on purpose, so the page can only learn "this
+// link is dead". Keyed on the code, not the English wording.
+const RESET_LINK_INVALID_CODE = 'reset_link_invalid';
+
 export async function apiResetPassword(token: string, password: string): Promise<{
   success: boolean;
   error?: string;
+  /** The link itself was refused: the user needs a new one, not a new password. */
+  linkInvalid?: boolean;
 }> {
   try {
     const response = await fetch(buildApiUrl('/auth/reset-password'), {
@@ -2551,7 +2559,14 @@ export async function apiResetPassword(token: string, password: string): Promise
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      return { success: false, error: extractApiError(data, 'Failed to reset password') };
+      const error = extractApiError(data, 'Failed to reset password');
+      return {
+        success: false,
+        error,
+        linkInvalid: response.status === 400
+          && typeof data === 'object' && data !== null
+          && (data as { code?: unknown }).code === RESET_LINK_INVALID_CODE,
+      };
     }
 
     return { success: true };

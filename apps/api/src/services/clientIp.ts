@@ -20,6 +20,11 @@ function shouldTrustProxyHeaders(): boolean {
   return isTruthy(mode);
 }
 
+/** Whether proxy-forwarded client headers may be honoured at all (TRUST_PROXY_HEADERS). */
+export function proxyHeaderTrustEnabled(): boolean {
+  return shouldTrustProxyHeaders();
+}
+
 function trustCloudflareConnectingIp(): boolean {
   // CF-Connecting-IP is only trustworthy when the deployment is genuinely
   // behind Cloudflare: CF's edge overwrites the header on every request, but a
@@ -307,24 +312,50 @@ export function getTrustedClientIp(c: RequestLike, fallback = 'unknown'): string
   //    the chain (now that `trusted_proxies` + `client_ip_headers` is set,
   //    see docker/Caddyfile.prod). Fallback for non-CF deployments / dev.
   // 3. X-Real-IP — single-IP variant some proxies emit instead of XFF.
+  return clientIpFromForwardedHeaders({
+    cfConnectingIp: c.req.header('cf-connecting-ip') ?? c.req.header('CF-Connecting-IP'),
+    forwardedFor: c.req.header('x-forwarded-for') ?? c.req.header('X-Forwarded-For'),
+    realIp: c.req.header('x-real-ip') ?? c.req.header('X-Real-IP'),
+  }) ?? fallback;
+}
+
+/** The client-address headers a trusted proxy sets, by role. */
+export interface ForwardedClientIpHeaders {
+  cfConnectingIp?: string;
+  forwardedFor?: string;
+  realIp?: string;
+}
+
+// The precedence getTrustedClientIp documents above, applied to headers that
+// came from a trusted proxy. Null when none of them holds a valid address.
+function clientIpFromForwardedHeaders(headers: ForwardedClientIpHeaders): string | null {
   if (trustCloudflareConnectingIp()) {
-    const cloudflare = normalizeIpCandidate(c.req.header('cf-connecting-ip') ?? c.req.header('CF-Connecting-IP') ?? '');
-    if (cloudflare) {
-      return cloudflare;
-    }
+    const cloudflare = normalizeIpCandidate(headers.cfConnectingIp ?? '');
+    if (cloudflare) return cloudflare;
   }
+  const forwarded = firstValidIpFromCsv(headers.forwardedFor);
+  if (forwarded) return forwarded;
+  return normalizeIpCandidate(headers.realIp ?? '');
+}
 
-  const forwarded = firstValidIpFromCsv(c.req.header('x-forwarded-for') ?? c.req.header('X-Forwarded-For'));
-  if (forwarded) {
-    return forwarded;
-  }
-
-  const realIp = normalizeIpCandidate(c.req.header('x-real-ip') ?? c.req.header('X-Real-IP') ?? '');
-  if (realIp) {
-    return realIp;
-  }
-
-  return fallback;
+/**
+ * The client address for a request another service of ours received and is
+ * now relaying to the API (the portal's server-side rendering): `peer` is the
+ * socket address that service saw, `headers` the client-address headers that
+ * request carried. The same trust rules as getTrustedClientIp apply, to that
+ * hop instead of this one: the headers count only when forwarded headers are
+ * trusted at all and `peer` is in TRUSTED_PROXY_CIDRS; otherwise the address
+ * is `peer` itself. Null when `peer` is not an IP address.
+ *
+ * Callers must first establish that the relaying service is one of ours (see
+ * getRateLimitClientIp in services/requestTransport.ts); this function only
+ * evaluates the relayed values.
+ */
+export function resolveRelayedClientIp(peer: string | undefined, headers: ForwardedClientIpHeaders): string | null {
+  const normalizedPeer = normalizeIpCandidate(peer ?? '');
+  if (!normalizedPeer) return null;
+  if (!shouldTrustProxyHeaders() || !isTrustedProxySource(normalizedPeer)) return normalizedPeer;
+  return clientIpFromForwardedHeaders(headers) ?? normalizedPeer;
 }
 
 /**

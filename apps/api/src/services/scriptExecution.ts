@@ -18,14 +18,15 @@ import { deliverDeferredDispatch } from './scriptDeferredDelivery';
 import { TrustDeniedError } from './partnerTrust.commands';
 import type { TrustDenyCode } from './partnerTrust';
 import { captureException } from './sentry';
-import { loadTenantVariableScope } from './tenantVariableResolution';
+import { loadTenantVariableScope, type TenantVariableScope } from './tenantVariableResolution';
+import { scriptNeedsVariableScope, type SourcedParameterNameContext } from './sourcedParameters';
+import { loadBuiltinNameContext } from './sourcedParameterNames';
 import {
   findDevicesOutsideRequesterScriptAuthority,
   REQUESTER_NO_SCRIPT_AUTHORITY_CODE,
   REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
   REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
 } from './scriptRequesterAuthority';
-import { scriptNeedsVariableScope } from './sourcedParameters';
 
 export type ScriptExecutionAuth = {
   user: { id: string };
@@ -60,31 +61,41 @@ type ExecuteScriptOnDevicesInput = {
    * must too, or it reopens that race.
    */
   runInDbContext?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /**
+   * A last check on exactly what will run, called once after the script row
+   * is read and the tenant variables are loaded, and before any row is
+   * written or command sent. It receives the very script row and variable
+   * scope that dispatch then uses, so nothing is read again after it. A
+   * returned string refuses the run (`refused_before_dispatch`). Not called
+   * when no target is admitted. The remediation approval binding uses it to
+   * compare what runs with what was approved.
+   */
+  beforeDispatch?: (observed: ScriptDispatchObservation) => Promise<string | null> | string | null;
+};
+
+/**
+ * What `beforeDispatch` is shown: the script row, variable scope, admitted
+ * device rows and the org/site names for `builtin` parameters, each the very
+ * object dispatch then uses.
+ */
+export type ScriptDispatchObservation = {
+  script: typeof scripts.$inferSelect;
+  variableScope: TenantVariableScope;
+  devices: Array<typeof devices.$inferSelect>;
+  /** Per admitted device id; `{}` when the script binds no org or site name. */
+  builtinNames: ReadonlyMap<string, SourcedParameterNameContext>;
 };
 
 type ExecuteScriptOnDevicesFailure =
-  | {
-      ok: false;
-      status: 404;
-      error: string;
-    }
-  | {
-      // #13624 — every requested device is one the requester has no authority
-      // over that the delivery-time check would accept. Nothing was written.
-      ok: false;
-      status: 403;
-      code: typeof REQUESTER_NO_SCRIPT_AUTHORITY_CODE;
-      error: string;
-    }
-  | {
-      // #13482 — the partner trust gate denied a device's command. The denial
-      // rolled back the dispatch transaction: no execution, batch or command
-      // row of the run remains.
-      ok: false;
-      status: 403;
-      code: TrustDenyCode;
-      error: string;
-    };
+  | { ok: false; status: 404; error: string }
+  | { ok: false; status: 409; code: 'refused_before_dispatch'; error: string }
+  // #13624 — every requested device is one the requester has no authority
+  // over that the delivery-time check would accept. Nothing was written.
+  | { ok: false; status: 403; code: typeof REQUESTER_NO_SCRIPT_AUTHORITY_CODE; error: string }
+  // #13482 — the partner trust gate denied a device's command. The denial
+  // rolled back the dispatch transaction: no execution, batch or command row
+  // of the run remains.
+  | { ok: false; status: 403; code: TrustDenyCode; error: string };
 
 type ExecuteScriptOnDevicesSuccess = {
   ok: true;
@@ -337,6 +348,27 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
     scriptNeedsVariableScope(script) ? [...new Set(executableDevices.map((d) => d.orgId))] : []
   );
 
+  // With a check, the org and site names `builtin` parameters read are loaded
+  // here once and handed to both the check and dispatch, so what is checked
+  // is what is sent. Without one, dispatch loads them itself, as before.
+  let builtinNames: Map<string, SourcedParameterNameContext> | undefined;
+  if (input.beforeDispatch && executableDevices.length > 0) {
+    const loaded = new Map<string, SourcedParameterNameContext>();
+    await run(async () => {
+      for (const device of executableDevices) {
+        loaded.set(device.id, await loadBuiltinNameContext(script.parameters, device));
+      }
+    });
+    builtinNames = loaded;
+    const refusal = await input.beforeDispatch({
+      script,
+      variableScope,
+      devices: [...executableDevices],
+      builtinNames: loaded,
+    });
+    if (refusal) return { ok: false, status: 409, code: 'refused_before_dispatch', error: refusal };
+  }
+
   const batchIdByOrg = new Map<string, string>();
   // A Set, not an array: see `ignoredParameters` on the success type. Insertion
   // order is preserved so the reported order matches definition order.
@@ -531,6 +563,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
         targetSessionId: input.targetSessionId,
         batchId: batchIdByOrg.get(device.orgId) ?? null,
         variableScope,
+        ...(builtinNames ? { builtinNames: builtinNames.get(device.id) ?? {} } : {}),
         ...(deferDelivery ? { deferDelivery: true } : {}),
       });
       if (dispatch.ok && dispatch.deliver) {

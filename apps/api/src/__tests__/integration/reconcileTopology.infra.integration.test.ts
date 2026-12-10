@@ -6,9 +6,16 @@ import { and, eq } from 'drizzle-orm';
 import { withSystemDbAccessContext } from '../../db';
 import { networkTopology, discoveredAssets } from '../../db/schema';
 import { reconcileTopology, MEASURED_EDGE_AGEOUT_MS } from '../../jobs/reconcileTopology';
-import type { DeviceAdjacency } from '../../jobs/discoveryWorker';
+import type { DeviceAdjacency, DiscoveredHostResult } from '../../jobs/discoveryWorker';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
+
+// The agent reports adjacency only for hosts it scanned, so each fixture scan
+// names its adjacency sources as hosts of the same result, inside the job's targets.
+function reconcileScan(orgId: string, siteId: string, adjacency: DeviceAdjacency[]) {
+  const hosts = adjacency.map((block) => ({ ip: block.sourceDeviceIp, assetType: 'network_device' })) as DiscoveredHostResult[];
+  return reconcileTopology(orgId, siteId, hosts, adjacency, { includedTargets: hosts.map((h) => h.ip), excludedTargets: [] });
+}
 
 const adjacency: DeviceAdjacency[] = [{
   sourceDeviceIp: '10.0.0.1',
@@ -69,7 +76,7 @@ describe('reconcileTopology (real DB)', () => {
   });
 
   it('upserts an infra edge and is idempotent across two scans (one row, bumped last_verified_at)', async () => {
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     const first = await getTestDb().select().from(networkTopology).where(eq(networkTopology.orgId, orgId));
     expect(first).toHaveLength(1);
     const firstEdge = first[0];
@@ -83,7 +90,7 @@ describe('reconcileTopology (real DB)', () => {
     const firstVerified = firstEdge.lastVerifiedAt;
 
     await new Promise((r) => setTimeout(r, 5));
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     const second = await getTestDb().select().from(networkTopology).where(eq(networkTopology.orgId, orgId));
     expect(second).toHaveLength(1); // upsert, not a duplicate
     const secondEdge = second[0];
@@ -92,13 +99,13 @@ describe('reconcileTopology (real DB)', () => {
   });
 
   it('(c) ages out a walked source whose specific neighbor disappeared', async () => {
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     // backdate the edge beyond the floor, then re-walk the SAME source (10.0.0.1)
     // but with no neighbors → that source's edge is in scope and not re-observed.
     await getTestDb().update(networkTopology)
       .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_MS - 10_000) })
       .where(eq(networkTopology.orgId, orgId));
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], [{
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, [{
       sourceDeviceIp: '10.0.0.1', lldp: [], cdp: [], fdb: [],
     }]));
     const rows = await getTestDb().select().from(networkTopology).where(eq(networkTopology.orgId, orgId));
@@ -107,13 +114,13 @@ describe('reconcileTopology (real DB)', () => {
 
   it('(a) keeps an lldp edge whose source device is NOT walked this scan', async () => {
     // seed the edge sourced from 10.0.0.1, backdate it well past the floor.
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     await getTestDb().update(networkTopology)
       .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_MS - 10_000) })
       .where(eq(networkTopology.orgId, orgId));
     // re-scan walking a DIFFERENT source (the core, 10.0.0.254) with no neighbors.
     // The edge's source (10.0.0.1) is not in this scan's walked set → it survives.
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], [{
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, [{
       sourceDeviceIp: '10.0.0.254', lldp: [], cdp: [], fdb: [],
     }]));
     const rows = await getTestDb().select().from(networkTopology).where(eq(networkTopology.orgId, orgId));
@@ -121,18 +128,18 @@ describe('reconcileTopology (real DB)', () => {
   });
 
   it('(b) empty adjacency deletes nothing', async () => {
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     await getTestDb().update(networkTopology)
       .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_MS - 10_000) })
       .where(eq(networkTopology.orgId, orgId));
     // empty array → no device walked → wipe nothing, even though the edge is stale.
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], []));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, []));
     const rows = await getTestDb().select().from(networkTopology).where(eq(networkTopology.orgId, orgId));
     expect(rows.filter((r) => r.method === 'lldp')).toHaveLength(1);
   });
 
   it('(d) a re-observed edge survives with a bumped last_verified_at', async () => {
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     await getTestDb().update(networkTopology)
       .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_MS - 10_000) })
       .where(eq(networkTopology.orgId, orgId));
@@ -140,7 +147,7 @@ describe('reconcileTopology (real DB)', () => {
     const staleVerified = stale[0]?.lastVerifiedAt;
     if (!staleVerified) throw new Error('expected a backdated edge');
     // re-walk the same source AND re-report the same neighbor → edge re-observed.
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     const rows = await getTestDb().select().from(networkTopology).where(eq(networkTopology.orgId, orgId));
     const live = rows.filter((r) => r.method === 'lldp');
     expect(live).toHaveLength(1);
@@ -160,7 +167,7 @@ describe('reconcileTopology (real DB)', () => {
       confidence: 'asserted',
       lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_MS - 60_000),
     });
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
     const manual = await getTestDb().select().from(networkTopology)
       .where(and(eq(networkTopology.orgId, orgId), eq(networkTopology.method, 'manual')));
     expect(manual).toHaveLength(1); // survived

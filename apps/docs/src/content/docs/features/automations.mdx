@@ -459,6 +459,8 @@ The only field you configure is which catalog item to deploy:
 
 Deployment uses the same built-in or uploaded package that the **Software → Deployment** catalog provides. To use this action with Huntress or SentinelOne, the relevant EDR integration must first be configured (see [EDR Integrations](/features/edr-integrations/)).
 
+The install runs as the person who created the automation. Saving an automation that has a `deploy_software` action, including renaming it or changing its targets, and turning one on need the `devices:execute` permission and MFA, as starting a software deployment directly does. This holds in the web app, the API, the AI assistant and the MCP `manage_automations` tool. Turning one off (a save whose only change is `enabled: false`, or the tool's `disable`) and deleting one need only the automation write permission, because they stop installs and start none; turning it off together with any other change counts as an edit. A save that removes the action needs neither permission. When the install reaches a device, Breeze checks again that the creator still holds `devices:execute` for that device, its organization and its site. If not, the install is cancelled, the run's deployment result says why, and the cancel is recorded in the audit log.
+
 ---
 
 ## Viewing Runs via API
@@ -536,7 +538,9 @@ curl -X POST https://your-breeze-host/automations/webhooks/:id \
   -d "$BODY"
 ```
 
-The signature is verified within a 5-minute window and protected against replay by the event-id nonce. If the signature is missing, malformed, stale, or replayed, the request is rejected with `401 Unauthorized` and no run is created.
+The signature is verified within a 5-minute window and protected against replay by the event-id nonce. No run is created for a delivery that does not verify.
+
+Every delivery that does not verify gets the same response: `401` with the body `{"error":"Unauthorized"}`. That includes an unknown or disabled automation, an automation that is not a webhook Job or has no secret, and a signature that is missing, malformed, stale or wrong. The response never says which. The API log line `[automation-webhook] delivery refused before verification` names the automation and the reason, so check the API logs when a sender gets a `401`. A delivery that verifies and repeats one already accepted gets `409`.
 
 #### Legacy shared-secret header (deprecated)
 
@@ -593,7 +597,7 @@ Verify the cron expression is valid and the timezone is a recognized IANA timezo
 The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Triggered` are different values. Confirm the automation is enabled and that its policy assignment covers the device generating the event. Use `POST /automations/:id/trigger` to verify the action configuration is valid separately from the event matching.
 
 **Webhook not received.**
-Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID. If a secret is configured, ensure it is passed as the `x-automation-secret` header with the exact value.
+Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
 
 **Run status is `partial`.**
 Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue` or `notify`, later actions may have still executed on devices that had earlier failures — review logs per `actionIndex` separately.

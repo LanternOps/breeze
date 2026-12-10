@@ -32,6 +32,9 @@ const state = vi.hoisted(() => ({
   deleteRows: null as unknown[] | null,
   authScope: 'organization' as string,
   ruleContactIds: vi.fn(),
+  insertReturning: null as unknown[] | null,
+  restamp: vi.fn(),
+  lock: vi.fn(),
 }));
 
 function selectChain(result: unknown[]) {
@@ -70,7 +73,7 @@ function database() {
             return { returning: vi.fn(() => Promise.resolve([{ id: 'recipient-1' }])) };
           }),
           onConflictDoNothing: vi.fn(() => ({
-            returning: vi.fn(() => Promise.resolve([{ id: 'recipient-1' }])),
+            returning: vi.fn(() => Promise.resolve(state.insertReturning ?? [{ id: 'recipient-1' }])),
             then: (resolve: (value: unknown) => unknown) =>
               Promise.resolve(undefined).then(resolve),
           })),
@@ -199,6 +202,12 @@ vi.mock('./helpers', () => ({
   getReportWithOrgCheck: state.getReport,
 }));
 
+vi.mock('./recipientRestamp', () => ({
+  lockReportForRecipientChange: (...args: unknown[]) => state.lock(...args),
+  restampAfterRecipientChange: state.restamp,
+  restampForRecipientChange: state.restamp,
+}));
+
 vi.mock('../../services/contacts/audit', () => ({
   contactCreateAuditEvent: state.contactCreateAuditEvent,
   writeContactAudit: state.writeContactAudit,
@@ -246,6 +255,15 @@ describe('report recipient routes', () => {
     state.deleteRows = null;
     state.authScope = 'organization';
     state.ruleContactIds.mockReset();
+    state.insertReturning = null;
+    state.restamp.mockReset();
+    state.restamp.mockResolvedValue(true);
+    // By default the locked row agrees with the unlocked load.
+    state.lock.mockReset();
+    state.lock.mockImplementation(async () => {
+      const loaded = await state.getReport.mock.results.at(-1)?.value;
+      return { seriesId: loaded?.seriesId ?? null };
+    });
     const tx = database();
     rootDb.current = {
       ...database(),
@@ -680,6 +698,92 @@ describe('report recipient routes', () => {
     });
   });
 
+  describe('every contact recipient that adds a delivery needs export + MFA', () => {
+    const writeOnly = { permissions: [{ resource: 'reports', action: 'read' }, { resource: 'reports', action: 'write' }] };
+
+    it('refuses a contact recipient on a standalone report without an MFA-verified session', async () => {
+      state.gateMfa = false;
+      state.results.push([{ id: CONTACT_ID }]);
+
+      const response = await app().request(`/${REPORT_ID}/recipients`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ contactId: CONTACT_ID }),
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual(RECIPIENTS_NEED_EXPORT_AND_MFA_BODY);
+      expect(state.inserted).toHaveLength(0);
+    });
+
+    it('refuses a contact recipient on a standalone report without the export permission', async () => {
+      state.permissionSet = writeOnly;
+      state.results.push([{ id: CONTACT_ID }]);
+
+      const response = await app().request(`/${REPORT_ID}/recipients`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ contactId: CONTACT_ID }),
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual(RECIPIENTS_NEED_EXPORT_AND_MFA_BODY);
+      expect(state.inserted).toHaveLength(0);
+    });
+
+    it('refuses convert without the export permission, before any contact is created', async () => {
+      state.permissionSet = writeOnly;
+      state.results.push([]);
+
+      const response = await app().request(`/${REPORT_ID}/recipients/convert`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-mfa': 'satisfied' },
+        body: JSON.stringify({ email: 'alex@example.test' }),
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual(RECIPIENTS_NEED_EXPORT_AND_MFA_BODY);
+      expect(state.createContact).not.toHaveBeenCalled();
+      expect(state.inserted).toHaveLength(0);
+      expect(state.updated).toHaveLength(0);
+    });
+
+    it('convert moves only an address already in the report email recipients', async () => {
+      state.results.push([]);
+
+      const response = await app().request(`/${REPORT_ID}/recipients/convert`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-mfa': 'satisfied' },
+        body: JSON.stringify({ email: 'someone-new@example.test' }),
+      });
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: 'recipient_not_in_report_email_recipients' });
+      expect(state.createContact).not.toHaveBeenCalled();
+      expect(state.inserted).toHaveLength(0);
+      expect(state.updated).toHaveLength(0);
+    });
+
+    it('an export holder with MFA still adds and converts', async () => {
+      state.permissionSet = { permissions: [...writeOnly.permissions, { resource: 'reports', action: 'export' }] };
+      state.results.push([{ id: CONTACT_ID }]);
+      const added = await app().request(`/${REPORT_ID}/recipients`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ contactId: CONTACT_ID }),
+      });
+      expect(added.status).toBe(201);
+
+      state.results.push([]);
+      const converted = await app().request(`/${REPORT_ID}/recipients/convert`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-mfa': 'satisfied' },
+        body: JSON.stringify({ email: 'alex@example.test' }),
+      });
+      expect(converted.status).toBe(201);
+    });
+  });
+
   describe('series child recipient overrides (W02)', () => {
     const SERIES_ID = '77777777-7777-4777-8777-777777777777';
     const child = () => ({ id: REPORT_ID, orgId: ORG_ID, seriesId: SERIES_ID, config: { emailRecipients: ['noc@msp.test'] } });
@@ -858,5 +962,146 @@ describe('report recipient routes', () => {
       });
     });
   });
-});
 
+  describe('a recipient change re-stamps who the report runs as', () => {
+    const PERMS = { permissions: [{ resource: '*', action: '*' }] };
+    const add = () => app().request(`/${REPORT_ID}/recipients`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ contactId: CONTACT_ID }),
+    });
+
+    it('a new contact recipient re-stamps the report to the caller who added it', async () => {
+      state.results.push([{ id: CONTACT_ID }]);
+      const res = await add();
+      expect(res.status).toBe(201);
+      expect(state.restamp).toHaveBeenCalledTimes(1);
+      expect(state.restamp).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: REPORT_ID, orgId: ORG_ID }),
+        expect.objectContaining({ user: { id: 'user-1' } }),
+        PERMS,
+      );
+    });
+
+    it('adding a contact that is already a recipient changes nothing and keeps the stamp', async () => {
+      state.results.push([{ id: CONTACT_ID }]);
+      state.insertReturning = [];
+      const res = await add();
+      expect(res.status).toBe(200);
+      expect(state.restamp).not.toHaveBeenCalled();
+    });
+
+    it('an add refused by the recipient rule writes nothing and keeps the stamp', async () => {
+      state.gateMfa = false;
+      const res = await add();
+      expect(res.status).toBe(403);
+      expect(state.inserted).toHaveLength(0);
+      expect(state.restamp).not.toHaveBeenCalled();
+    });
+
+    it('a removed contact recipient asks for a re-stamp (the shared rule decides whether the caller qualifies)', async () => {
+      const res = await app().request(`/${REPORT_ID}/recipients/${CONTACT_ID}`, { method: 'DELETE' });
+      expect(res.status).toBe(200);
+      expect(state.restamp).toHaveBeenCalledTimes(1);
+      expect(state.restamp).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: REPORT_ID }),
+        expect.anything(),
+        PERMS,
+      );
+    });
+
+    it('removing a contact that is not a recipient keeps the stamp', async () => {
+      state.deleteRows = [];
+      const res = await app().request(`/${REPORT_ID}/recipients/${CONTACT_ID}`, { method: 'DELETE' });
+      expect(res.status).toBe(404);
+      expect(state.restamp).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['caller_cannot_cover', 404],
+      ['not_found', 404],
+      ['caller_fails_rule', 403],
+    ] as const)('an add whose re-stamp under the lock answers %s is refused and rolls its insert back', async (outcome, status) => {
+      state.results.push([{ id: CONTACT_ID }]);
+      state.restamp.mockResolvedValueOnce(outcome);
+      const res = await add();
+      expect(res.status).toBe(status);
+      // The refusal is thrown inside the transaction, so the insert is undone.
+      await expect(rootDb.current.transaction.mock.results[0]!.value).rejects.toBeDefined();
+    });
+
+    describe('the add branch is chosen from the report row under its lock', () => {
+      const SERIES_ID = '77777777-7777-4777-8777-777777777777';
+
+      it('a report detached from its series before the lock is added as a standalone recipient and re-stamped', async () => {
+        state.getReport.mockResolvedValue({ id: REPORT_ID, orgId: ORG_ID, seriesId: SERIES_ID, config: {} });
+        state.lock.mockResolvedValue({ seriesId: null });
+        state.results.push([{ id: CONTACT_ID }]);
+        const res = await add();
+        expect(res.status).toBe(201);
+        expect(state.inserted[0]?.value).toEqual({ reportId: REPORT_ID, orgId: ORG_ID, contactId: CONTACT_ID });
+        expect(state.conflictUpdates).toHaveLength(0);
+        expect(state.restamp).toHaveBeenCalledTimes(1);
+      });
+
+      it('a report adopted into a series before the lock gets a series override and keeps its stamp', async () => {
+        state.lock.mockResolvedValue({ seriesId: SERIES_ID });
+        state.results.push([{ id: CONTACT_ID }]);
+        const res = await add();
+        expect(res.status).toBe(201);
+        expect(state.inserted[0]?.value).toMatchObject({ reportId: REPORT_ID, contactId: CONTACT_ID, mode: 'add' });
+        expect(state.restamp).not.toHaveBeenCalled();
+      });
+
+      it("a 'remove' override on a report detached before the lock is refused and writes nothing", async () => {
+        state.getReport.mockResolvedValue({ id: REPORT_ID, orgId: ORG_ID, seriesId: SERIES_ID, config: {} });
+        state.lock.mockResolvedValue({ seriesId: null });
+        state.results.push([{ id: CONTACT_ID }]);
+        const res = await app().request(`/${REPORT_ID}/recipients`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ contactId: CONTACT_ID, mode: 'remove' }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'recipient_mode_requires_series' });
+        expect(state.inserted).toHaveLength(0);
+      });
+
+      it('a report gone by the time it is locked is not found and nothing is inserted', async () => {
+        state.lock.mockResolvedValue(null);
+        state.results.push([{ id: CONTACT_ID }]);
+        const res = await add();
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'Report not found' });
+        expect(state.inserted).toHaveLength(0);
+        expect(state.restamp).not.toHaveBeenCalled();
+      });
+    });
+
+    it('a convert whose re-stamp under the lock the caller cannot cover is refused and rolls back', async () => {
+      state.results.push([]);
+      state.restamp.mockResolvedValueOnce('caller_cannot_cover');
+      const res = await app().request(`/${REPORT_ID}/recipients/convert`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-mfa': 'satisfied' },
+        body: JSON.stringify({ email: 'alex@example.test' }),
+      });
+      expect(res.status).toBe(404);
+      await expect(rootDb.current.transaction.mock.results[0]!.value).rejects.toBeDefined();
+    });
+
+    it('a convert re-stamps the report inside the conversion transaction', async () => {
+      state.results.push([]);
+      const res = await app().request(`/${REPORT_ID}/recipients/convert`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-mfa': 'satisfied' },
+        body: JSON.stringify({ email: 'alex@example.test' }),
+      });
+      expect(res.status).toBe(201);
+      expect(state.restamp).toHaveBeenCalledTimes(1);
+      expect(state.restamp.mock.calls[0]![0]).not.toBe(rootDb.current);
+    });
+  });
+});

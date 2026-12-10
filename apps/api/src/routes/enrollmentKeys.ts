@@ -72,6 +72,11 @@ import { evaluateCapability, requireCapability } from "../services/partnerTrust"
 import { partnerTrustMode } from "../config/partnerTrustMode";
 
 import { notHiddenOrgType } from '../services/unassignedPool/visibility';
+import {
+  managedOrgRefusal,
+  QUICK_SUPPORT_PROTECTED_ORG_ERROR,
+  type ManagedOrgRefusal,
+} from '../services/unassignedPool/protectedOrg';
 // ============================================================
 // Signing-spend caps for the authenticated installer endpoint.
 // These bound how many costly MSI-sign / child-key operations
@@ -288,6 +293,22 @@ async function loadVisibleEnrollmentKey(
   if (!(await ensureOrgAccess(row.orgId, auth))) return null;
   if (!canUseEnrollmentKeySite(auth, row.siteId)) return null;
   return row;
+}
+
+/**
+ * Refusal for deriving an installer (a child key, an installer link or a
+ * bootstrap token) from a parent key in an org Breeze manages, or from a key
+ * that belongs to a Quick Support session; null for an ordinary key. Direct
+ * key creation refuses those orgs the same way; a derived key follows the
+ * same rule.
+ */
+async function managedParentKeyRefusal(
+  parentKey: Pick<typeof enrollmentKeys.$inferSelect, "orgId" | "supportSessionId">,
+): Promise<ManagedOrgRefusal | null> {
+  const managedOrg = await managedOrgRefusal(parentKey.orgId);
+  if (managedOrg) return managedOrg;
+  if (parentKey.supportSessionId != null) return QUICK_SUPPORT_PROTECTED_ORG_ERROR;
+  return null;
 }
 
 /**
@@ -1374,6 +1395,9 @@ enrollmentKeyRoutes.post(
     const orgTarget = await resolveKeyOrg(auth, data.orgId);
     if (!orgTarget.ok) return c.json({ error: orgTarget.error }, orgTarget.status);
     const orgId = orgTarget.orgId;
+    // No key in an org Breeze manages: it would enroll devices there.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap
     // (fix round 1, #2776 task 3.4). This route has TWO paths to an expiry —
@@ -1550,6 +1574,8 @@ enrollmentKeyRoutes.post(
     const orgTarget = await resolveKeyOrg(auth, requestedOrgId);
     if (!orgTarget.ok) return c.json({ error: orgTarget.error }, orgTarget.status);
     const orgId = orgTarget.orgId;
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const siteError = await checkKeySite(auth, orgId, siteId);
     if (siteError) return c.json({ error: siteError.error }, siteError.status);
@@ -2010,6 +2036,8 @@ enrollmentKeyRoutes.get(
     if (!parentKey) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    const managedParent = await managedParentKeyRefusal(parentKey);
+    if (managedParent) return c.json(managedParent, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap.
     // Must run after the parent key load — parentKey.orgId is required.
@@ -2500,6 +2528,8 @@ enrollmentKeyRoutes.post(
     if (!parent) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    const managedParent = await managedParentKeyRefusal(parent);
+    if (managedParent) return c.json(managedParent, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap, or
     // above the 30-day bootstrap-token maximum.
@@ -2582,6 +2612,8 @@ enrollmentKeyRoutes.post(
     if (!parentKey) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    const managedParent = await managedParentKeyRefusal(parentKey);
+    if (managedParent) return c.json(managedParent, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap.
     const capError = await assertTtlWithinCap(parentKey.orgId, childTtlMinutes);
@@ -3155,7 +3187,7 @@ export const publicEnrollmentRoutes = new Hono();
 
 export async function anonymousInstallerDistributionAllowed(
   orgId: string,
-  route: "public-download" | "short-link" | "invite-landing",
+  route: "public-download" | "short-link" | "invite-landing" | "installer-bootstrap",
 ): Promise<boolean> {
   if (partnerTrustMode() === "off") return true;
 
@@ -3287,24 +3319,7 @@ publicShortLinkRoutes.get("/:code", async (c) => {
     // Atomic claim: decrement usage budget with a combined WHERE that
     // includes the expiry check. If this matches zero rows, return 410
     // without ever inserting a child key.
-    const claim = await db
-      .update(enrollmentKeys)
-      .set({ usageCount: sql`${enrollmentKeys.usageCount} + 1` })
-      .where(
-        and(
-          eq(enrollmentKeys.id, row.id),
-          row.maxUsage !== null
-            ? lt(enrollmentKeys.usageCount, row.maxUsage)
-            : sql`true`,
-          or(
-            isNull(enrollmentKeys.expiresAt),
-            sql`${enrollmentKeys.expiresAt} > NOW()`,
-          ),
-        ),
-      )
-      .returning({ id: enrollmentKeys.id });
-
-    if (claim.length === 0) {
+    if (!(await claimShortLinkUse(row))) {
       return c.json(
         { error: "This link has expired or reached its maximum usage limit." },
         410,
@@ -3394,6 +3409,39 @@ publicShortLinkRoutes.get("/:code", async (c) => {
  * no savepoint (#11225): a failed statement fails the route's commit, which rolls
  * back the mint and the claim, so no live download key outlives a failed redemption.
  */
+/**
+ * Claim one use of a short link: bump its usage count if it is under its
+ * limit and not expired, in one statement. Returns false when nothing was
+ * claimed.
+ *
+ * The expiry is compared with clock_timestamp(), not now(): now() is this
+ * transaction's start, and a suspension that expires the link while this
+ * statement waits on its row lock stamps a later time, which now() would
+ * still accept.
+ */
+export async function claimShortLinkUse(link: {
+  id: string;
+  maxUsage: number | null;
+}): Promise<boolean> {
+  const claim = await db
+    .update(enrollmentKeys)
+    .set({ usageCount: sql`${enrollmentKeys.usageCount} + 1` })
+    .where(
+      and(
+        eq(enrollmentKeys.id, link.id),
+        link.maxUsage !== null
+          ? lt(enrollmentKeys.usageCount, link.maxUsage)
+          : sql`true`,
+        or(
+          isNull(enrollmentKeys.expiresAt),
+          sql`${enrollmentKeys.expiresAt} > (clock_timestamp() AT TIME ZONE 'UTC')`,
+        ),
+      ),
+    )
+    .returning({ id: enrollmentKeys.id });
+  return claim.length > 0;
+}
+
 async function releaseFailedShortLinkClaim(
   c: Context,
   linkKeyId: string,

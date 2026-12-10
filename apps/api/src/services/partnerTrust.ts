@@ -1,9 +1,10 @@
 import type { MiddlewareHandler } from 'hono';
+import { eq, sql } from 'drizzle-orm';
 import { partnerTrustMode, type PartnerTrustMode } from '../config/partnerTrustMode';
-import type { PartnerTrustState } from '../db/schema/orgs';
-import { runAfterDbContextExit } from '../db';
+import { partners, type PartnerTrustState } from '../db/schema/orgs';
+import { runAfterDbContextExit, type db as Db } from '../db';
 import { ANONYMOUS_ACTOR_ID } from './auditEvents';
-import { createAuditLog } from './auditService';
+import { createAuditLog, createAuditLogAsync } from './auditService';
 import { partnerForDevice, partnerForOrg, readTrust, writeTrust, type WriteTrustExtra } from './partnerTrust.repo';
 import { getRedis } from './redis';
 import { sendTrustApprovedEmail } from './partnerTrustPartnerMail';
@@ -280,8 +281,9 @@ export async function recordCapabilityDenial(
   ctx: GateContext,
   denial: { code: TrustDenyCode; reason: string },
   mode: PartnerTrustMode,
+  write: (params: Parameters<typeof createAuditLog>[0]) => Promise<void> = createAuditLog,
 ): Promise<void> {
-  await createAuditLog({
+  await write({
     orgId: ctx.orgId ?? null,
     actorType: ctx.userId ? 'user' : 'system',
     actorId: ctx.userId ?? ANONYMOUS_ACTOR_ID,
@@ -352,6 +354,67 @@ export function evaluateCapabilityContinuationForState(
   return { allow: false, code: denial.code, capability: cap, reason: denial.reason };
 }
 
+/** A transaction handle, as `db.transaction` passes it to its callback. */
+export type TrustAdmissionTx = Parameters<Parameters<typeof Db.transaction>[0]>[0];
+
+export interface AgentEnrollAdmission {
+  partnerId: string;
+  orgId: string;
+  userId?: string;
+  /** Which lane is adding the device, recorded on a denial audit. */
+  via?: string;
+}
+
+/**
+ * The partner trust rule for adding a credentialed device to a partner's
+ * fleet, run inside the caller's device transaction: lock the partner row,
+ * decide `agent_enroll` from that locked row, and count a probation
+ * enrollment in the same transaction, so concurrent admissions cannot pass
+ * the probation cap and a refused or rolled-back device spends nothing.
+ * Console provisioning (routes/devices/provision.ts) admits through this;
+ * agent enrollment (routes/agents/enrollment.ts) runs the same sequence
+ * inline. Mode semantics follow `evaluateCapability`: off reads nothing,
+ * shadow admits (and counts) while recording what enforce would refuse.
+ */
+export async function admitAgentEnrollTrust(tx: TrustAdmissionTx, ctx: AgentEnrollAdmission): Promise<GateDecision> {
+  const mode = partnerTrustMode();
+  if (mode === 'off') return { allow: true };
+  const [row] = await tx
+    .select({ trustState: partners.trustState, probationEnrollments: partners.probationEnrollments })
+    .from(partners)
+    .where(eq(partners.id, ctx.partnerId))
+    .for('update');
+  if (!row) return unresolvedPartnerDecision('agent_enroll');
+  if (row.trustState === 'trusted') return { allow: true };
+
+  const gateCtx: GateContext = {
+    partnerId: ctx.partnerId,
+    orgId: ctx.orgId,
+    userId: ctx.userId,
+    // The locked count, as enrollment records it on its denial audit.
+    detail: { probationEnrollments: row.probationEnrollments, ...(ctx.via ? { via: ctx.via } : {}) },
+  };
+  const denial = decide('agent_enroll', row, gateCtx);
+  if (denial) {
+    // The audit write uses its own pooled connection: start it once the
+    // device transaction (which holds the partner row lock) has settled, so
+    // the lock is never held across it and a failed write cannot turn the
+    // decision into a 500. The retrying writer, since the deferred hook only
+    // logs a failure.
+    runAfterDbContextExit('partnerTrust.capabilityDenial', () =>
+      recordCapabilityDenial('agent_enroll', gateCtx, denial, mode, createAuditLogAsync),
+    );
+    if (mode !== 'shadow') {
+      return { allow: false, code: denial.code, capability: 'agent_enroll', reason: denial.reason };
+    }
+  }
+  await tx
+    .update(partners)
+    .set({ probationEnrollments: sql`${partners.probationEnrollments} + 1` })
+    .where(eq(partners.id, ctx.partnerId));
+  return denial ? { allow: true, shadowDenied: denial } : { allow: true };
+}
+
 export const UNRESOLVED_PARTNER_DENIAL = Object.freeze({ code: 'TRUST_RESTRICTED' as const, reason: 'partner_unresolved' });
 
 /**
@@ -414,18 +477,33 @@ export function trustDenyBody(d: Extract<GateDecision, { allow: false }>, review
   };
 }
 
-/** Route-level convenience: friendly early 403. The chokepoints remain the control. */
+/**
+ * Route-level convenience: friendly early 403. The chokepoints remain the control.
+ *
+ * The partner gated is the session's partner, or for a session that carries
+ * none, the partner owning its organization. A system session has no partner
+ * by design and is not gated. Any other session whose partner cannot be
+ * resolved is refused the way an unresolvable partner is everywhere else
+ * (`unresolvedPartnerDecision`), never waved through.
+ */
 export function requireCapability(cap: GatedCapability): MiddlewareHandler {
   return async (c, next) => {
+    if (partnerTrustMode() === 'off') return next();
     const auth = c.get('auth');
-    if (!auth?.partnerId) return next();
+    if (!auth?.partnerId && auth?.scope === 'system') return next();
+    const partnerId = auth?.partnerId ?? (auth?.orgId ? await partnerIdForOrg(auth.orgId) : null);
+    if (!partnerId) {
+      const d = await unresolvedPartnerDecision(cap);
+      if (!d.allow) return c.json(trustDenyBody(d, false), 403);
+      return next();
+    }
     const d = await evaluateCapability(cap, {
-      partnerId: auth.partnerId,
-      userId: auth.user?.id,
-      orgId: auth.orgId ?? undefined,
+      partnerId,
+      userId: auth?.user?.id,
+      orgId: auth?.orgId ?? undefined,
     });
     if (!d.allow) {
-      const row = await readTrust(auth.partnerId);
+      const row = await readTrust(partnerId);
       return c.json(trustDenyBody(d, !!row?.trustReviewRequestedAt), 403);
     }
     return next();

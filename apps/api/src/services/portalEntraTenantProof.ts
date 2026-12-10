@@ -24,7 +24,7 @@ import { listActivePartnerAdmins } from './partnerAdminRecipients';
 import { getPortalPasswordFallbackImpact, portalPasswordFallbackAuditEvent } from './portalPasswordFallback';
 import { captureException } from './sentry';
 import { PROTECTED_ORG_ERROR } from './unassignedPool/orgType';
-import { isHoldingOrg } from './unassignedPool/protectedOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 
 /**
  * Entra tenant proof (portal registration W4 #11381; spec §5.4, plan D1/D7).
@@ -287,7 +287,7 @@ export async function recordEntraTenantProof(input: RecordEntraProofInput, now: 
   if (!tenantId) throw new Error('recordEntraTenantProof: invalid Entra tenant id');
 
   const displaced = await withSystemDbAccessContext(async () => {
-    if (await isHoldingOrg(input.orgId)) throw protectedOrg();
+    if (await managedOrgRefusal(input.orgId)) throw protectedOrg();
     try {
       return await withDbTransaction(() => recordInTransaction(input, tenantId, now));
     } catch (err) {
@@ -497,7 +497,7 @@ export async function proveEntraTenantFromM365Connection(
   assertNoHeldContext('proveEntraTenantFromM365Connection');
   if (!UUID_RE.test(orgId)) throw new Error('proveEntraTenantFromM365Connection: invalid org id');
   const connection = await withSystemDbAccessContext(async () => {
-    if (await isHoldingOrg(orgId)) throw protectedOrg();
+    if (await managedOrgRefusal(orgId)) throw protectedOrg();
     return findVerifiedConnection(orgId);
   }, 'portalEntraTenantProof.connection');
   if (!connection) {

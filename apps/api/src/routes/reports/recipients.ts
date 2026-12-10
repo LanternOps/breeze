@@ -18,6 +18,12 @@ import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveSeriesRuleContactIds } from '../../services/reportSeries/recipients';
 import { parseSeriesRecipientRule, seriesManagedRefusal } from '../../services/reportSeries/types';
 import { callerMaySetEmailRecipients, RECIPIENTS_NEED_EXPORT_AND_MFA } from './recipientGate';
+import {
+  lockReportForRecipientChange,
+  restampAfterRecipientChange,
+  restampForRecipientChange,
+  type RecipientRestampOutcome,
+} from './recipientRestamp';
 import { createContact } from '../../services/contacts/crud';
 import {
   contactCreateAuditEvent,
@@ -125,6 +131,41 @@ export type RecipientOutcome<T> =
 const refuse = (status: 400 | 403 | 404 | 409, body: Record<string, unknown>) => ({ ok: false as const, status, body });
 const REPORT_NOT_FOUND = { error: 'Report not found' } as const;
 
+/**
+ * Thrown inside a recipient-adding transaction when the re-stamp, decided
+ * under the report's row lock, refuses the caller: the recipient write rolls
+ * back with it, and the caller answers outside the transaction.
+ */
+class RecipientRestampRefused extends Error {
+  constructor(readonly outcome: RecipientRestampOutcome) {
+    super(`recipient re-stamp refused: ${outcome}`);
+    this.name = 'RecipientRestampRefused';
+  }
+}
+
+/** Throws when the locked re-stamp refuses the caller (see RecipientRestampRefused). */
+async function restampOrRefuse(
+  tx: Parameters<typeof restampForRecipientChange>[0],
+  report: Parameters<typeof restampForRecipientChange>[1],
+  auth: ReportAuth,
+  permissions: ReportPermissions,
+): Promise<void> {
+  const outcome = await restampForRecipientChange(tx, report, auth, permissions as UserPermissions | undefined);
+  if (outcome === 'caller_cannot_cover' || outcome === 'caller_fails_rule' || outcome === 'not_found') {
+    throw new RecipientRestampRefused(outcome);
+  }
+}
+
+/**
+ * The answer for a refused re-stamp. A report the caller cannot cover under
+ * the lock is answered as not found, as PUT answers it.
+ */
+function restampRefusal(err: RecipientRestampRefused) {
+  return err.outcome === 'caller_fails_rule'
+    ? refuse(403, RECIPIENTS_NEED_EXPORT_AND_MFA)
+    : refuse(404, REPORT_NOT_FOUND);
+}
+
 export type ReportRecipientRow = { id: string; contactId: string; name: string | null; email: string | null; mode: string };
 
 export async function listReportRecipients(
@@ -177,9 +218,9 @@ export async function listReportRecipients(
 }
 
 /**
- * `requireDeliveryGate` (the AI tool, Decision 5): every add needs
- * `reports:export` + MFA, as the series-child delivery gate below already does
- * for a series 'add'. REST keeps the conditional gate.
+ * Every 'add' adds a delivery, so it needs `reports:export` + MFA: the gate
+ * the typed-address writers and the series-child override already use.
+ * `requireDeliveryGate` (the AI tool) also gates a series 'remove' override.
  */
 export async function addReportRecipient(
   reportId: string,
@@ -197,12 +238,14 @@ export async function addReportRecipient(
   const seriesChild = typeof report.seriesId === 'string';
   // 'remove' means "exclude this rule match" — without a series rule it
   // would be silently ignored while the contact kept receiving the report.
+  // Re-checked under the row lock below.
   if (mode === 'remove' && !seriesChild) {
     return refuse(400, { error: 'recipient_mode_requires_series' });
   }
-  // INDEX recipient delivery gate: an 'add' on a series child adds a delivery.
+  // INDEX recipient delivery gate: an 'add' adds a delivery, on a standalone
+  // report as much as on a series child.
   if (
-    (opts.requireDeliveryGate || (seriesChild && (mode ?? 'add') === 'add'))
+    (opts.requireDeliveryGate || (mode ?? 'add') === 'add')
     && !callerMaySetEmailRecipients(auth, permissions as UserPermissions | undefined)
   ) {
     return refuse(403, RECIPIENTS_NEED_EXPORT_AND_MFA);
@@ -217,27 +260,47 @@ export async function addReportRecipient(
     .limit(1);
   if (!contact) return refuse(404, { error: 'Contact not found' });
 
-  if (seriesChild) {
-    const overrideMode = mode ?? 'add';
-    const [override] = await db.insert(reportScheduleRecipients).values({
-      reportId: report.id,
-      orgId,
-      contactId,
-      mode: overrideMode,
-    }).onConflictDoUpdate({
-      target: [reportScheduleRecipients.reportId, reportScheduleRecipients.contactId],
-      set: { mode: overrideMode },
-    }).returning();
-    return { ok: true, status: 201, value: override ?? null, orgId };
+  // The branch is chosen from the report row as it stands under its lock, not
+  // from the copy loaded above: a report detached from its series (or adopted
+  // into one) in between gets the write its current shape needs. The row is
+  // locked before any recipient write, as PUT locks it before its write.
+  //
+  // A standalone report: the new recipient makes the caller (who passed the
+  // gate above) the report's execution user, in the same transaction as the
+  // insert. When the re-stamp under that lock refuses the caller (the report's
+  // scope is now wider than the caller's), the insert rolls back with it.
+  try {
+    return await db.transaction(async (tx): Promise<RecipientOutcome<unknown>> => {
+      const locked = await lockReportForRecipientChange(tx, report.id);
+      if (!locked) return refuse(404, REPORT_NOT_FOUND);
+
+      if (typeof locked.seriesId === 'string') {
+        const overrideMode = mode ?? 'add';
+        const [override] = await tx.insert(reportScheduleRecipients).values({
+          reportId: report.id,
+          orgId,
+          contactId,
+          mode: overrideMode,
+        }).onConflictDoUpdate({
+          target: [reportScheduleRecipients.reportId, reportScheduleRecipients.contactId],
+          set: { mode: overrideMode },
+        }).returning();
+        return { ok: true, status: 201, value: override ?? null, orgId };
+      }
+
+      if (mode === 'remove') return refuse(400, { error: 'recipient_mode_requires_series' });
+      const [inserted] = await tx.insert(reportScheduleRecipients).values({
+        reportId: report.id,
+        orgId,
+        contactId,
+      }).onConflictDoNothing().returning();
+      if (inserted) await restampOrRefuse(tx, report, auth, permissions);
+      return { ok: true, status: inserted ? 201 : 200, value: inserted ?? null, orgId };
+    });
+  } catch (err) {
+    if (err instanceof RecipientRestampRefused) return restampRefusal(err);
+    throw err;
   }
-
-  const [recipient] = await db.insert(reportScheduleRecipients).values({
-    reportId: report.id,
-    orgId,
-    contactId,
-  }).onConflictDoNothing().returning();
-
-  return { ok: true, status: recipient ? 201 : 200, value: recipient ?? null, orgId };
 }
 
 export async function removeReportRecipient(
@@ -257,14 +320,23 @@ export async function removeReportRecipient(
   // fails it can never widen delivery through this route.
   const mayRestoreRuleMatch = typeof report.seriesId !== 'string'
     || callerMaySetEmailRecipients(auth, permissions as UserPermissions | undefined);
-  const rows = await db.delete(reportScheduleRecipients)
-    .where(and(
-      eq(reportScheduleRecipients.reportId, report.id),
-      eq(reportScheduleRecipients.orgId, orgId),
-      eq(reportScheduleRecipients.contactId, contactId),
-      ...(mayRestoreRuleMatch ? [] : [eq(reportScheduleRecipients.mode, 'add')]),
-    ))
-    .returning({ id: reportScheduleRecipients.id });
+  const rows = await db.transaction(async (tx) => {
+    await lockReportForRecipientChange(tx, report.id);
+    const deleted = await tx.delete(reportScheduleRecipients)
+      .where(and(
+        eq(reportScheduleRecipients.reportId, report.id),
+        eq(reportScheduleRecipients.orgId, orgId),
+        eq(reportScheduleRecipients.contactId, contactId),
+        ...(mayRestoreRuleMatch ? [] : [eq(reportScheduleRecipients.mode, 'add')]),
+      ))
+      .returning({ id: reportScheduleRecipients.id });
+    // A narrowing: the shared rule re-stamps only a caller who passes the
+    // recipient gate, and never a series child.
+    if (deleted.length > 0) {
+      await restampAfterRecipientChange(tx, report, auth, permissions as UserPermissions | undefined);
+    }
+    return deleted;
+  });
 
   if (rows.length === 0) {
     if (!mayRestoreRuleMatch) {
@@ -302,10 +374,10 @@ export type ConvertedRecipient = {
  * contact-create audit event from `createdContact` (the route through its Hono
  * context, the tool through `auditToolWrite`).
  *
- * `requireDeliveryGate` and `requireLegacyAddress` (the AI tool, Decision 5):
- * the caller must hold `reports:export` + MFA, and the address must already be
- * in the locked report's `config.emailRecipients` — checked under the row lock,
- * before anything is written — so convert can only move an existing delivery.
+ * Every caller (the route and the AI tool) must hold `reports:export` + MFA,
+ * and the address must already be in the locked report's
+ * `config.emailRecipients` — checked under the row lock, before anything is
+ * written — so convert can only move an existing delivery, never add one.
  */
 export async function convertReportRecipient(
   reportId: string,
@@ -313,7 +385,6 @@ export async function convertReportRecipient(
   permissions: ReportPermissions,
   input: { email: string; name?: string },
   actorUserId: string,
-  opts: { requireDeliveryGate?: boolean; requireLegacyAddress?: boolean } = {},
 ): Promise<RecipientOutcome<ConvertedRecipient>> {
   const { report, orgId } = await loadOrgOwnedDefinition(reportId, auth, permissions);
   if (!report) return refuse(404, REPORT_NOT_FOUND);
@@ -322,7 +393,7 @@ export async function convertReportRecipient(
   // Multi-org report series W02: convert rewrites config.emailRecipients,
   // which on a child IS the series internal CC.
   if (report.seriesId) return refuse(409, seriesManagedRefusal(report.seriesId));
-  if (opts.requireDeliveryGate && !callerMaySetEmailRecipients(auth, permissions as UserPermissions | undefined)) {
+  if (!callerMaySetEmailRecipients(auth, permissions as UserPermissions | undefined)) {
     return refuse(403, RECIPIENTS_NEED_EXPORT_AND_MFA);
   }
 
@@ -344,8 +415,7 @@ export async function convertReportRecipient(
     const reportConfig = lockedReport.config as Record<string, unknown>;
     const rawEmailRecipients = reportConfig.emailRecipients;
     if (
-      opts.requireLegacyAddress
-      && !(Array.isArray(rawEmailRecipients)
+      !(Array.isArray(rawEmailRecipients)
         && rawEmailRecipients.some((value: unknown) => typeof value === 'string' && value.trim().toLowerCase() === email))
     ) {
       return { kind: 'not_legacy' as const };
@@ -402,11 +472,19 @@ export async function convertReportRecipient(
       eq(reports.orgId, orgId),
       isNull(reports.seriesId),
     ));
+    // Refused under the lock (the report's scope is now wider than the
+    // caller's): the contact, recipient row and config change roll back.
+    await restampOrRefuse(tx, report, auth, permissions);
 
     return { kind: 'converted' as const, contact: contact!, createdContact };
+  }).catch((err: unknown) => {
+    // Outside the transaction: it has already rolled back.
+    if (err instanceof RecipientRestampRefused) return { kind: 'restamp_refused' as const, err };
+    throw err;
   });
 
   if (!result) return refuse(404, REPORT_NOT_FOUND);
+  if (result.kind === 'restamp_refused') return restampRefusal(result.err);
   if (result.kind === 'series_managed') return refuse(409, seriesManagedRefusal(result.seriesId));
   if (result.kind === 'not_legacy') return refuse(409, RECIPIENT_NOT_A_LEGACY_ADDRESS);
   return { ok: true, status: 201, value: { orgId, contact: result.contact, createdContact: result.createdContact } };

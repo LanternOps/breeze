@@ -91,7 +91,12 @@ async function insertOutstandingPatch(orgId: string, deviceId: string, over: { r
       severity: over.severity ?? 'critical', requiresReboot: true, releaseDate: over.releaseDate ?? '2026-01-01',
     })
     .returning());
-  await withSystemDbAccessContext(() => db.insert(devicePatches).values({ deviceId, orgId, patchId: patch!.id, status: 'pending' }));
+  // The device's own classification: the shared row's is not read on Windows
+  // Update rows (services/patchSeverityOverlay.ts).
+  await withSystemDbAccessContext(() => db.insert(devicePatches).values({
+    deviceId, orgId, patchId: patch!.id, status: 'pending',
+    reportedSeverity: over.severity ?? 'critical', reportedCategory: 'security',
+  }));
   return patch!;
 }
 

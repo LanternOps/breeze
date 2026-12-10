@@ -16,6 +16,12 @@ import {
   resolveOutstandingDeviceScope
 } from '../../services/patchOutstandingDevices';
 import { catalogEffectivePatchCategorySql, catalogEffectivePatchSeveritySql } from '../../services/patchSeverityOverlay';
+import {
+  catalogEffectiveDescriptionSql,
+  catalogEffectiveIdentitySql,
+  catalogEffectiveRequiresRebootSql,
+  catalogRowVisibleSql,
+} from '../../services/patchReportedAttributes';
 
 // Whitelist mapping sort keys (validated by listPatchesSchema) to real columns.
 // Never pass raw user input into orderBy — only keys present here are honored.
@@ -81,6 +87,8 @@ listRoutes.get(
     // filter, and the severity sort all use this one expression, so they
     // cannot disagree.
     const resolvedSeverity = catalogEffectivePatchSeveritySql(deviceScope);
+    // Identity the caller's own devices reported (patchReportedAttributes.ts).
+    const identity = catalogEffectiveIdentitySql(deviceScope);
     const resolvedCategory = catalogEffectivePatchCategorySql(deviceScope);
 
     // Build conditions
@@ -97,15 +105,16 @@ listRoutes.get(
       conditions.push(sql`${sql.param(query.os)} = ANY(${patches.osTypes})`);
     }
 
-    // Org scoping. The `patches` table is a global vendor-published catalog
-    // with no `org_id` column — the only way "patches for org X" is meaningful
-    // is via the device_patches join showing which patches are present on
-    // devices in that org. When the caller passes `?orgId=<uuid>`, narrow to
-    // patches present on devices in that org via EXISTS. Without an explicit
-    // orgId we preserve the prior behavior (full catalog for partner/system
-    // scope) to keep this change minimum-risk; a follow-up can decide whether
-    // partner-no-orgId callers should also auto-narrow.
-    if (query.orgId) {
+    // Visibility. `patches` is a global catalog with no `org_id`, and its rows
+    // exist because devices reported them, so which rows a tenant's devices
+    // carry is that tenant's data. Organization- and partner-scope callers see
+    // only rows a device in their device scope has reported (any status);
+    // `deviceScope` already carries ?orgId= and the site restriction. System
+    // scope can read every tenant's devices and keeps the whole catalog
+    // (catalogRowVisibleSql), narrowed only by an explicit ?orgId=.
+    if (auth.scope !== 'system') {
+      conditions.push(catalogRowVisibleSql(deviceScope));
+    } else if (query.orgId) {
       conditions.push(sql`EXISTS (
         SELECT 1 FROM ${devicePatches} dp
         INNER JOIN ${devices} d ON d.id = dp.device_id
@@ -127,9 +136,13 @@ listRoutes.get(
     // callers. Wiring the web to send these (and thereby drop the page walk) is
     // a follow-up — see the severity NOTE on PATCH_SORT_COLUMNS
     // above before doing so.
+    // `severity` and `title` sort on the resolved expression the list
+    // returns, so a row sits on the page its displayed value puts it.
     const sortColumn: Column | SQL = query.sortBy === 'severity'
       ? resolvedSeverity
-      : (query.sortBy && PATCH_SORT_COLUMNS[query.sortBy]) || patches.createdAt;
+      : query.sortBy === 'title'
+        ? identity.title
+        : (query.sortBy && PATCH_SORT_COLUMNS[query.sortBy]) || patches.createdAt;
     const sortDirection = query.sortDir ?? (query.sortBy ? 'asc' : 'desc');
     // `id` is a mandatory tiebreaker, NOT a cosmetic nicety: every sortable
     // column here has mass ties. `created_at` is `defaultNow()` and patch
@@ -148,14 +161,15 @@ listRoutes.get(
     const patchList = await db
       .select({
         id: patches.id,
-        title: patches.title,
-        description: patches.description,
+        title: identity.title,
+        // The caller's own devices' reports (patchReportedAttributes.ts).
+        description: catalogEffectiveDescriptionSql(deviceScope),
         source: patches.source,
         // Catalog identity: the web tells same-title rows apart with it (#9533).
         externalId: patches.externalId,
-        vendor: patches.vendor,
-        packageId: patches.packageId,
-        version: patches.version,
+        vendor: identity.vendor,
+        packageId: identity.packageId,
+        version: identity.version,
         cveIds: patches.cveIds,
         severity: resolvedSeverity,
         // #13576: effective category, scoped like the severity, so the patch
@@ -170,8 +184,8 @@ listRoutes.get(
           ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
           LIMIT 1
         )`,
-        releaseDate: patches.releaseDate,
-        requiresReboot: patches.requiresReboot,
+        releaseDate: identity.releaseDate,
+        requiresReboot: catalogEffectiveRequiresRebootSql(deviceScope),
         downloadSizeMb: patches.downloadSizeMb,
         createdAt: patches.createdAt
       })
@@ -379,17 +393,39 @@ listRoutes.get(
   zValidator('param', patchIdParamSchema),
   async (c) => {
     const { id } = c.req.valid('param');
+    const auth = c.get('auth');
 
-    const [patch] = await db
-      .select()
+    // Same visibility and per-device values as the list: a row no device in
+    // the caller's scope reported answers like one that does not exist.
+    const deviceScope = resolveOutstandingDeviceScope(auth, {
+      allowedSiteIds: (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds
+    });
+    const conditions: SQL[] = [eq(patches.id, id)];
+    if (auth.scope !== 'system') conditions.push(catalogRowVisibleSql(deviceScope));
+
+    const identity = catalogEffectiveIdentitySql(deviceScope);
+    const [row] = await db
+      .select({
+        patch: patches,
+        description: catalogEffectiveDescriptionSql(deviceScope),
+        requiresReboot: catalogEffectiveRequiresRebootSql(deviceScope),
+        severity: catalogEffectivePatchSeveritySql(deviceScope),
+        category: catalogEffectivePatchCategorySql(deviceScope),
+        title: identity.title,
+        vendor: identity.vendor,
+        packageId: identity.packageId,
+        version: identity.version,
+        releaseDate: identity.releaseDate,
+      })
       .from(patches)
-      .where(eq(patches.id, id))
+      .where(and(...conditions))
       .limit(1);
 
-    if (!patch) {
+    if (!row) {
       return c.json({ error: 'Patch not found' }, 404);
     }
 
-    return c.json(patch);
+    const { patch, ...effective } = row;
+    return c.json({ ...patch, ...effective });
   }
 );

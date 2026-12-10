@@ -8,7 +8,7 @@ import { devices, deviceChangeLog } from '../../db/schema';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { submitChangesSchema } from './schemas';
 import { getRedis } from '../../services/redis';
-import { checkAndConsumeIngestQuota } from '../../services/ingestQuota';
+import { checkAndConsumeDeviceThenOrgIngestQuota } from '../../services/ingestQuotaScopes';
 import { envInt } from '../../utils/envInt';
 import { stripNul } from '../../utils/stripNul';
 import { isPgDataException, pgErrorCode, pgErrorNode } from '../../utils/pgErrors';
@@ -176,34 +176,25 @@ changesRoutes.put('/:id/changes', async (c) => {
   if (rows.length > 0) {
     const batchBytes = Buffer.byteLength(JSON.stringify(rows), 'utf-8');
     const redis = getRedis();
-    const [deviceQuota, orgQuota] = await Promise.all([
-      checkAndConsumeIngestQuota({
-        redis,
-        prefix: 'agent_changes',
-        scope: 'device',
-        id: device.id,
-        rows: rows.length,
-        bytes: batchBytes,
-        maxRows: AGENT_CHANGES_MAX_ROWS_PER_DEVICE_PER_DAY,
-        maxBytes: AGENT_CHANGES_MAX_BYTES_PER_DEVICE_PER_DAY,
-      }),
-      checkAndConsumeIngestQuota({
-        redis,
-        prefix: 'agent_changes',
-        scope: 'org',
-        id: device.orgId,
-        rows: rows.length,
-        bytes: batchBytes,
-        maxRows: AGENT_CHANGES_MAX_ROWS_PER_ORG_PER_DAY,
-        maxBytes: AGENT_CHANGES_MAX_BYTES_PER_ORG_PER_DAY,
-      }),
-    ]);
+    // Device first: a batch the device's own budget refuses is not charged
+    // to the org (services/ingestQuotaScopes.ts).
+    const quota = await checkAndConsumeDeviceThenOrgIngestQuota({
+      redis,
+      prefix: 'agent_changes',
+      deviceId: device.id,
+      orgId: device.orgId,
+      rows: rows.length,
+      bytes: batchBytes,
+      device: { maxRows: AGENT_CHANGES_MAX_ROWS_PER_DEVICE_PER_DAY, maxBytes: AGENT_CHANGES_MAX_BYTES_PER_DEVICE_PER_DAY },
+      org: { maxRows: AGENT_CHANGES_MAX_ROWS_PER_ORG_PER_DAY, maxBytes: AGENT_CHANGES_MAX_BYTES_PER_ORG_PER_DAY },
+    });
 
-    if (!deviceQuota.allowed || !orgQuota.allowed) {
+    if (!quota.allowed) {
       console.warn(
         `[Changes] Daily ingest budget exceeded for device ${device.id} org ${device.orgId} `
-        + `(device rows=${deviceQuota.rowsUsed} bytes=${deviceQuota.bytesUsed}, `
-        + `org rows=${orgQuota.rowsUsed} bytes=${orgQuota.bytesUsed}) — dropping ${rows.length} row(s)`,
+        + `(device rows=${quota.device.rowsUsed} bytes=${quota.device.bytesUsed}, `
+        + `org ${quota.org ? `rows=${quota.org.rowsUsed} bytes=${quota.org.bytesUsed}` : 'not charged'}) `
+        + `— dropping ${rows.length} row(s)`,
       );
       return c.json({ error: 'Daily change ingest budget exceeded', count: 0, dropped: rows.length }, 429);
     }

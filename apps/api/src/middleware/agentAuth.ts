@@ -4,12 +4,13 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { devices, organizations } from '../db/schema';
-import { getRedis, rateLimiter } from '../services';
+import { getRedis, rateLimiter, refundRateLimitEntries } from '../services';
+import { AGENT_LANE_SOURCE_LIMIT, chargeCredentialLookupSource } from '../services/credentialLookupSourceLimit';
 import { isolationBlocksTokenSuspension, type AgentTokenSuspendReason } from '../services/agentTokenSuspension';
 import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolationUnresolvedError, type UnresolvedIsolation } from '../services/networkIsolation/lifecycle';
 import { captureMessage } from '../services/sentry';
 import { enforceAgentCertificateBinding, readAgentCertificateAssertion } from '../services/agentCertificateBinding';
-import { createAuditLogAsync } from '../services/auditService';
+import { claimLastSeenIpWrite, recordAgentSourceAddressChange } from '../services/agentSourceAddressChange';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import {
   checkDeviceStatus,
@@ -176,11 +177,9 @@ export const AGENT_RATE_WINDOW_SECONDS = 60;
 // IP can no longer eat the legit agent's 120/min budget — it has its own
 // smaller 30/min ceiling, and the legit agent keeps its own.
 const AGENT_PER_IP_RATE_LIMIT = 30;
+/** The per-(agent, source) bucket's source when the client address cannot be resolved. */
+const UNRESOLVED_AGENT_SOURCE = 'unresolved';
 export const AGENT_PER_IP_RATE_WINDOW_SECONDS = 60;
-// Dedup TTL for `agent.source.ip.changed` audits: log a given (device, IP)
-// pair at most once per day so noisy mobile/roaming agents don't drown ops
-// in events.
-const AGENT_IP_CHANGE_AUDIT_DEDUP_SECONDS = 24 * 60 * 60;
 // Per-org budget. Previously a flat 600/min for every tenant regardless of
 // fleet size, which silently dropped patch inventory on any org past ~100-300
 // devices (#2728). Now scaled by enrolled device count between a floor and a
@@ -751,6 +750,15 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     return terminalAgentAuthRejection(kind);
   };
 
+  // `/api/v1/agents/` is outside the global per-IP limiter and the per-device
+  // buckets below run only after the lookup, so meter the source before the
+  // system-context lookup a presented token triggers. A cached rejection above
+  // costs neither. The slot is given back once every gate admits the request
+  // (below), so the budget counts refused requests and agents behind one
+  // address are not refused for their own traffic.
+  const sourceCharge = await chargeCredentialLookupSource(c, 'agent-auth', AGENT_LANE_SOURCE_LIMIT);
+  if (sourceCharge.refusal) return sourceCharge.refusal;
+
   // #13615 — a caller-supplied read that shares the lookup's transaction.
   const lookupRead = c.get('agentAuthLookupRead');
 
@@ -895,6 +903,17 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   }
 
   const redis = getRedis();
+  // The shared buckets this request was charged (per agent, org, reserved
+  // lane, or the storage-session and proxy-result windows that meter their
+  // paths instead), so a request the certificate binding gate refuses below gives them
+  // back: a bearer holder that fails binding must not spend the budget the
+  // device's own traffic and its org depend on. The per-(device, source)
+  // bucket of a resolved address is the caller's own and stays charged, so a
+  // refused caller is still held to its 30 a minute per address.
+  const chargedBuckets: Array<{ key: string; entries: readonly string[] }> = [];
+  const noteCharge = (key: string, result: { entries?: readonly string[] }): void => {
+    if (result.entries && result.entries.length > 0) chargedBuckets.push({ key, entries: result.entries });
+  };
 
   const pathSegments = (c.req.path ?? '').split('/').filter(Boolean);
   // Brokered storage sessions (`storage-sessions/<sessionId>/<op>` and the
@@ -923,6 +942,8 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       c.header('Retry-After', String(storageCheck.retryAfterSeconds));
       return c.json({ error: 'storage_session_rate_limit_exceeded' }, 429);
     }
+    // Given back, like the general buckets below, if a later gate refuses the request.
+    for (const bucket of storageCheck.charged ?? []) noteCharge(bucket.key, bucket);
   }
 
   // #11464 — an older agent's REST acknowledgement of a Network Proxy
@@ -943,6 +964,7 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       c.header('Retry-After', String(tunnelResultCheck.retryAfterSeconds));
       return c.json({ error: 'tunnel_result_rate_limit_exceeded' }, 429);
     }
+    for (const bucket of tunnelResultCheck.charged ?? []) noteCharge(bucket.key, bucket);
   }
   /** Metered above by a dedicated limiter, so it skips the general agent buckets below. */
   const meteredSeparately = isStorageSessionPath || isTunnelResultPath;
@@ -952,93 +974,37 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // its own 30/min bucket. Runs BEFORE the per-agent limit so a spraying
   // attacker doesn't also charge the per-agent bucket on rejected requests.
   const sourceIp = getTrustedClientIp(c);
-  if (sourceIp && sourceIp !== 'unknown') {
-    // Bucket identity, not the address: rateLimitIpKey folds IPv6 to its /64
-    // so a stolen token can't mint a fresh per-IP bucket per request by walking
-    // the low 64 bits of a subnet it already owns. `sourceIp` below stays raw —
-    // the IP-change audit signal needs the real address.
-    if (!meteredSeparately) {
-      const perIpKey = `agent_rate_ip:${device.id}:${rateLimitIpKey(sourceIp)}`;
-      // refundOnReject: a refused request is taken back out of the window, so
-      // an agent that retries while throttled does not keep itself throttled
-      // and the Retry-After below is when room actually returns. Admitted
-      // volume per (agent, IP) is still capped at the limit.
-      const perIpCheck = await rateLimiter(
-        redis,
-        perIpKey,
-        AGENT_PER_IP_RATE_LIMIT,
-        AGENT_PER_IP_RATE_WINDOW_SECONDS,
-        1,
-        { refundOnReject: true },
-      );
-      if (!perIpCheck.allowed) {
-        c.header('Retry-After', String(Math.ceil((perIpCheck.resetAt.getTime() - Date.now()) / 1000)));
-        throw new HTTPException(429, { message: 'Agent per-source-IP rate limit exceeded' });
-      }
+  // Bucket identity, not the address: rateLimitIpKey folds IPv6 to its /64
+  // so a token presented from elsewhere can't mint a fresh per-IP bucket per
+  // request by walking the low 64 bits of a subnet its holder already owns. `sourceIp` below stays raw —
+  // the IP-change audit signal needs the real address. A client address that
+  // cannot be resolved (a proxy the deployment does not trust) is metered as
+  // one fixed source per device rather than not at all: every caller of the
+  // device then shares the one bucket its own traffic would use from one
+  // address.
+  const sourceResolved = Boolean(sourceIp) && sourceIp !== 'unknown';
+  if (!meteredSeparately) {
+    const perIpKey = `agent_rate_ip:${device.id}:${sourceResolved ? rateLimitIpKey(sourceIp) : UNRESOLVED_AGENT_SOURCE}`;
+    // refundOnReject: a refused request is taken back out of the window, so
+    // an agent that retries while throttled does not keep itself throttled
+    // and the Retry-After below is when room actually returns. Admitted
+    // volume per (agent, IP) is still capped at the limit.
+    const perIpCheck = await rateLimiter(
+      redis,
+      perIpKey,
+      AGENT_PER_IP_RATE_LIMIT,
+      AGENT_PER_IP_RATE_WINDOW_SECONDS,
+      1,
+      { refundOnReject: true },
+    );
+    if (!perIpCheck.allowed) {
+      c.header('Retry-After', String(Math.ceil((perIpCheck.resetAt.getTime() - Date.now()) / 1000)));
+      throw new HTTPException(429, { message: 'Agent per-source-IP rate limit exceeded' });
     }
-
-    // Task 19: detect source-IP changes. The legit agent typically lives at
-    // one fairly stable IP, so a sudden change is a compromise signal worth
-    // a security audit. Dedup at one event / device / IP / 24h so noisy
-    // mobile or roaming agents don't drown the audit log.
-    if (device.lastSeenIp && device.lastSeenIp !== sourceIp) {
-      const dedupKey = `agent_ip_change:${device.id}:${sourceIp}`;
-      let shouldAudit = false;
-      try {
-        const result = await redis?.set(
-          dedupKey,
-          '1',
-          'EX',
-          AGENT_IP_CHANGE_AUDIT_DEDUP_SECONDS,
-          'NX',
-        );
-        shouldAudit = result === 'OK';
-      } catch (err) {
-        // Dedup-lookup failure: skip the audit rather than risk a flood.
-        // The next request from this IP will retry.
-        console.error('[agentAuth] ip-change dedup lookup failed:', err);
-      }
-
-      if (shouldAudit) {
-        void createAuditLogAsync({
-          orgId: device.orgId,
-          actorType: 'agent',
-          actorId: device.id,
-          action: 'agent.source.ip.changed',
-          resourceType: 'device',
-          resourceId: device.id,
-          resourceName: device.hostname ?? undefined,
-          details: { previousIp: device.lastSeenIp, newIp: sourceIp },
-          ipAddress: sourceIp,
-          result: 'success',
-        });
-      }
-    }
-
-    // Persist the new IP fire-and-forget so the request path is never
-    // blocked on a write. The next authenticated request will see the
-    // updated value. Note: we update even on the first request (when
-    // lastSeenIp is NULL) so the first IP-change comparison has something
-    // to compare to.
-    //
-    // #3986 — this runs BEFORE the drain route gate below, so a device inside
-    // the device-remove uninstall drain does update `last_seen_ip`. Kept
-    // deliberately: the column means "the last source IP we saw this token
-    // used from", and that stays literally true (and forensically useful) for
-    // a machine collecting its own uninstall. It is NOT a liveness signal —
-    // `last_seen_at` is, and that one is guarded on terminal status in the
-    // heartbeat handler, so the device still reads as Removed in the UI.
-    //
-    // #8318 §6.4: bound to the identity that authenticated (id + agent_id), so
-    // a request the previous install authenticated just before a reattach
-    // confirm matches 0 rows instead of stamping the new install's row.
-    if (device.lastSeenIp !== sourceIp) {
-      void withSystemDbAccessContext(async () => {
-        await updateOwnDeviceRow(db, { deviceId: device.id, agentId: device.agentId }, { lastSeenIp: sourceIp });
-      }).catch((err) => {
-        console.error('[agentAuth] last_seen_ip update failed:', err);
-      });
-    }
+    // The fixed bucket is the one the device's own traffic uses too, so a
+    // request the binding gate refuses gives it back like the shared buckets;
+    // a resolved caller's own address bucket stays charged.
+    if (!sourceResolved) noteCharge(perIpKey, perIpCheck);
   }
 
   // General agent buckets (per agent, then per org). Storage-session calls and
@@ -1061,6 +1027,7 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       c.header('Retry-After', String(Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000)));
       throw new HTTPException(429, { message: 'Agent rate limit exceeded' });
     }
+    noteCharge(rateKey, rateCheck);
 
     // Rate limiting per org (applied AFTER per-agent so we don't bill the org bucket
     // for requests that already failed the per-agent check). Protects against a
@@ -1073,6 +1040,11 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       orgLimit,
       AGENT_ORG_RATE_WINDOW_SECONDS,
     );
+    // Noted even when over the limit: the limiter still recorded this request
+    // in the org bucket, so an upload the reserved lane admits and the
+    // certificate binding then refuses gives that entry back too. A request
+    // refused with 429 below never reaches the refund.
+    noteCharge(orgRateKey, orgRateCheck);
 
     if (!orgRateCheck.allowed) {
       // #2728 — reserved lane. The org bucket is shared with no per-device
@@ -1083,14 +1055,16 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       // reserved bucket. Only consulted on the overflow path, so the steady-state
       // request path pays no extra Redis round-trip.
       const reserved = isReservedIngestPath(c.req.path);
+      const reservedKey = `agent_org_rate_reserved:${device.orgId}`;
       const reservedCheck = reserved
         ? await rateLimiter(
             redis,
-            `agent_org_rate_reserved:${device.orgId}`,
+            reservedKey,
             computeReservedIngestLimit(orgLimit),
             AGENT_ORG_RATE_WINDOW_SECONDS,
           )
         : null;
+      if (reservedCheck?.allowed) noteCharge(reservedKey, reservedCheck);
 
       if (!reservedCheck?.allowed) {
         // Per-device detail so a stale-posture report is diagnosable from logs
@@ -1214,7 +1188,62 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     pathClass: 'rest',
   });
   if (!bindingDecision.allowed) {
+    await Promise.all(chargedBuckets.map(({ key, entries }) => refundRateLimitEntries(redis, key, entries)));
     throw new HTTPException(401, { message: 'Invalid agent credentials' });
+  }
+  // Admitted by every gate above: give the pre-lookup source slot back, so
+  // the source budget counts only refused requests.
+  await sourceCharge.refund();
+
+  // Source-address bookkeeping runs only for a request every gate above
+  // admitted (rate buckets, tenant, drain, parked, certificate binding), so a
+  // refused request writes no change record, key or address update. The change
+  // records themselves have a per-device daily ceiling
+  // (services/agentSourceAddressChange.ts); `last_seen_ip` is updated so it
+  // stays correct for a device that moves networks.
+  if (sourceIp && sourceIp !== 'unknown') {
+    // Detect source-address changes. An agent typically lives at one fairly
+    // stable address, so a change is worth an audit row; repeats are grouped
+    // the way the per-source bucket groups addresses.
+    if (device.lastSeenIp && device.lastSeenIp !== sourceIp) {
+      await recordAgentSourceAddressChange(redis, {
+        id: device.id,
+        orgId: device.orgId,
+        hostname: device.hostname ?? null,
+        lastSeenIp: device.lastSeenIp,
+      }, sourceIp);
+    }
+
+    // Persist the new IP fire-and-forget so the request path is never
+    // blocked on a write. The next authenticated request will see the
+    // updated value. Note: we update even on the first request (when
+    // lastSeenIp is NULL) so the first IP-change comparison has something
+    // to compare to.
+    //
+    // #3986 — a device inside the device-remove uninstall drain still updates
+    // `last_seen_ip` on the routes the drain admits. The column means "the
+    // last source IP we saw this token used from", which stays literally true
+    // (and forensically useful) for a machine collecting its own uninstall. It
+    // is NOT a liveness signal — `last_seen_at` is, and that one is guarded on
+    // terminal status in the heartbeat handler, so the device still reads as
+    // Removed in the UI.
+    //
+    // Calls metered separately (storage sessions, proxy results) run at a far
+    // higher rate than the general buckets admit, so there the update is
+    // limited to one per device per LAST_SEEN_IP_WRITE_INTERVAL_SECONDS; a
+    // later request writes the address once the interval has passed.
+    //
+    // #8318 §6.4: bound to the identity that authenticated (id + agent_id), so
+    // a request the previous install authenticated just before a reattach
+    // confirm matches 0 rows instead of stamping the new install's row.
+    if (device.lastSeenIp !== sourceIp
+      && (!meteredSeparately || await claimLastSeenIpWrite(redis, device.id))) {
+      void withSystemDbAccessContext(async () => {
+        await updateOwnDeviceRow(db, { deviceId: device.id, agentId: device.agentId }, { lastSeenIp: sourceIp });
+      }).catch((err) => {
+        console.error('[agentAuth] last_seen_ip update failed:', err);
+      });
+    }
   }
 
   if (match.tokenRotationRequired) {

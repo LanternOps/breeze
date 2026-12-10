@@ -179,7 +179,7 @@ quoteRoutes.post('/quotes/:id/accept', zValidator('param', idParam), zValidator(
     // Org ownership is already verified by the org-scoped lookup above. The
     // public path (quotesPublic.ts) wraps acceptQuote the same way.
     const res = await runOutsideDbContext(() => withSystemDbAccessContext(() => acceptQuote({
-      quoteId: id, signerName, signerEmail: auth.user.email,
+      quoteId: id, orgIds: [auth.user.orgId], signerName, signerEmail: auth.user.email,
       ipAddress: getTrustedClientIpOrUndefined(c) ?? null, userAgent: c.req.header('user-agent') ?? null, actorUserId: null,
       contractRenderData,
     })));

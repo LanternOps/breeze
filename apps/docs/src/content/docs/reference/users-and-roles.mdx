@@ -383,7 +383,7 @@ Provider status can be `active`, `inactive`, or `testing`. Only `active` provide
 <Steps>
 1. The browser navigates to `GET /sso/login/:orgId`. Breeze generates a PKCE challenge, state, and nonce, stores them in an `sso_sessions` record, and redirects to the identity provider's authorization URL.
 2. The user authenticates with the identity provider.
-3. The identity provider redirects back to `GET /sso/callback` with an authorization code.
+3. The identity provider redirects back to the provider's redirect URI, `GET /sso/callback/:providerId` (or the shared `GET /sso/callback` for a provider that has not switched; see [Single Sign-On](/reference/sso/#redirect-uris)), with an authorization code.
 4. Breeze exchanges the code for tokens, verifies the ID token claims, retrieves user info, and maps attributes.
 5. If the user does not exist and `autoProvision` is enabled, a new user and organisation membership are created.
 6. A short-lived token exchange code is generated and the user is redirected to the application with `#ssoCode=...`.
@@ -758,7 +758,8 @@ SSO endpoints are mounted under `/api/v1/sso`.
 | `POST` | `/sso/providers/:id/status` | Authenticated | Set provider status (`active`, `inactive`, `testing`). |
 | `POST` | `/sso/providers/:id/test` | Authenticated | Test OIDC provider discovery. |
 | `GET` | `/sso/login/:orgId` | Public | Initiate SSO login (redirects to identity provider). |
-| `GET` | `/sso/callback` | Public | OIDC callback handler. |
+| `GET` | `/sso/callback/:providerId` | Public | OIDC callback for one provider. |
+| `GET` | `/sso/callback` | Public | Shared OIDC callback, for providers that have not switched to their own redirect URI. |
 | `POST` | `/sso/exchange` | Public | Exchange SSO code for JWT tokens. |
 | `GET` | `/sso/check/:orgId` | Public | Check if an organisation has SSO enabled. |
 

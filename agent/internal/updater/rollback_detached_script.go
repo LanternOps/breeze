@@ -19,6 +19,11 @@ type windowsRollbackScriptOptions struct {
 	JournalPath string
 	Journal     rollbackSwapJournal
 	Operation   windowsRollbackOperation
+	// BackupDigests holds the SHA-256 (lowercase hex) of each journal
+	// entry's backup, taken by the agent from the checked file
+	// (rollbackBackupDigests). The helper copies a backup only when the
+	// bytes it reads have this digest.
+	BackupDigests []string
 }
 
 func rollbackJournalPayload(journal rollbackSwapJournal, state string, next int) (string, error) {
@@ -31,11 +36,16 @@ func rollbackJournalPayload(journal rollbackSwapJournal, state string, next int)
 	return psscript.EscapeSingleQuoted(string(payload)), nil
 }
 
-func appendWindowsRecovery(lines []string, journal rollbackSwapJournal, journalPath string, indent string) []string {
-	for _, entry := range journal.Artifacts {
+func appendWindowsRecovery(lines []string, journal rollbackSwapJournal, digests []string, journalPath string, indent string) []string {
+	// Every backup is checked before the first copy, so a backup that no
+	// longer matches stops recovery before any live file changes.
+	for index, entry := range journal.Artifacts {
+		lines = append(lines, fmt.Sprintf("%sTest-RecoveryFile '%s' '%s'", indent, psscript.EscapeSingleQuoted(entry.BackupPath), psscript.EscapeSingleQuoted(digests[index])))
+	}
+	for index, entry := range journal.Artifacts {
 		recoveryPath := entry.LivePath + ".breeze-recover-" + rollbackPathToken(journal.DirectiveID)
 		lines = append(lines,
-			fmt.Sprintf("%sCopy-RecoveryFile '%s' '%s'", indent, psscript.EscapeSingleQuoted(entry.BackupPath), psscript.EscapeSingleQuoted(recoveryPath)),
+			fmt.Sprintf("%sCopy-RecoveryFile '%s' '%s' '%s'", indent, psscript.EscapeSingleQuoted(entry.BackupPath), psscript.EscapeSingleQuoted(recoveryPath), psscript.EscapeSingleQuoted(digests[index])),
 			fmt.Sprintf("%sMove-WriteThrough '%s' '%s'", indent, psscript.EscapeSingleQuoted(recoveryPath), psscript.EscapeSingleQuoted(entry.LivePath)),
 		)
 	}
@@ -58,6 +68,16 @@ func buildWindowsRollbackScript(opts windowsRollbackScriptOptions) (string, erro
 	}
 	if opts.Operation != windowsRollbackSwap && opts.Operation != windowsRollbackRecover {
 		return "", fmt.Errorf("invalid Windows rollback operation")
+	}
+	// Both operations can copy backups: recovery always, the swap when it
+	// fails part way and restores the old set.
+	if len(opts.BackupDigests) != len(opts.Journal.Artifacts) {
+		return "", fmt.Errorf("the Windows rollback script needs a digest for every backup")
+	}
+	for _, digest := range opts.BackupDigests {
+		if !validDirectiveDigest(digest) || digest != strings.ToLower(digest) {
+			return "", fmt.Errorf("invalid Windows rollback backup digest")
+		}
 	}
 
 	lines := []string{
@@ -82,11 +102,29 @@ func buildWindowsRollbackScript(opts windowsRollbackScriptOptions) (string, erro
 		"  try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }",
 		fmt.Sprintf("  Move-WriteThrough $tempPath '%s'", psscript.EscapeSingleQuoted(opts.JournalPath)),
 		"}",
-		"function Copy-RecoveryFile([string]$source, [string]$target) {",
+		// Get-StreamDigest hashes an open stream; the callers open the backup
+		// sharing it for reading only, so nothing can change it while open.
+		"function Get-StreamDigest([IO.Stream]$reader) {",
+		"  $sha = [Security.Cryptography.SHA256]::Create()",
+		"  try { return (-join ($sha.ComputeHash($reader) | ForEach-Object { $_.ToString('x2') })) } finally { $sha.Dispose() }",
+		"}",
+		"function Test-RecoveryFile([string]$source, [string]$expected) {",
+		"  $reader = [IO.File]::Open($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)",
+		"  try { $actual = Get-StreamDigest $reader } finally { $reader.Dispose() }",
+		"  if ($actual -ne $expected) { throw \"rollback backup $source does not match the checked backup\" }",
+		"}",
+		// Copy-RecoveryFile hashes and copies through one handle: the bytes
+		// copied are the bytes that matched.
+		"function Copy-RecoveryFile([string]$source, [string]$target, [string]$expected) {",
 		"  Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue",
-		"  $input = [IO.File]::Open($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)",
-		"  $output = [IO.FileStream]::new($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough)",
-		"  try { $input.CopyTo($output); $output.Flush($true) } finally { $output.Dispose(); $input.Dispose() }",
+		"  $reader = [IO.File]::Open($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)",
+		"  try {",
+		"    $actual = Get-StreamDigest $reader",
+		"    if ($actual -ne $expected) { throw \"rollback backup $source does not match the checked backup\" }",
+		"    $reader.Position = 0",
+		"    $writer = [IO.FileStream]::new($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough)",
+		"    try { $reader.CopyTo($writer); $writer.Flush($true) } finally { $writer.Dispose() }",
+		"  } finally { $reader.Dispose() }",
 		"}",
 		"Start-Sleep -Seconds 2",
 		"try {",
@@ -113,7 +151,7 @@ func buildWindowsRollbackScript(opts windowsRollbackScriptOptions) (string, erro
 		}
 		lines = append(lines, fmt.Sprintf("  Write-RollbackJournal '%s'", payload))
 	} else {
-		lines = appendWindowsRecovery(lines, opts.Journal, opts.JournalPath, "  ")
+		lines = appendWindowsRecovery(lines, opts.Journal, opts.BackupDigests, opts.JournalPath, "  ")
 	}
 
 	lines = append(lines,
@@ -124,7 +162,7 @@ func buildWindowsRollbackScript(opts windowsRollbackScriptOptions) (string, erro
 	if opts.Operation == windowsRollbackSwap {
 		// A partial target swap must never be restarted. Restore every old
 		// component while all owned processes are still stopped.
-		lines = appendWindowsRecovery(lines, opts.Journal, opts.JournalPath, "  ")
+		lines = appendWindowsRecovery(lines, opts.Journal, opts.BackupDigests, opts.JournalPath, "  ")
 	}
 	lines = append(lines,
 		"  Start-Service -Name 'BreezeAgent' -ErrorAction SilentlyContinue",

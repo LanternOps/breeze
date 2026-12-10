@@ -375,6 +375,33 @@ describe('auditRefusedExecutionGroups', () => {
     auditRefusedExecutionGroups(ORG, 'device_group.execution_target_refused_agent_reported_fields', [orgRefused], { partnerId: PARTNER });
     expect(writeAuditEventMock.mock.lastCall![1]).not.toHaveProperty('partnerId');
   });
+
+  it('adds the per-group details a function returns beside the refused fields, reason and cause group', () => {
+    const first: RefusedExecutionGroup = { id: G(21), refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G(22) };
+    const second: RefusedExecutionGroup = { id: G(23), refusedFields: ['os_version'], reason: 'refused_fields', causeGroupId: G(23) };
+    const detailsFor = vi.fn((group: RefusedExecutionGroup) => ({ policyId: 'policy-1', features: [`feature-for-${group.id}`] }));
+    auditRefusedExecutionGroups(ORG, 'device_group.execution_target_refused_agent_reported_fields', [first, second], detailsFor);
+
+    expect(detailsFor.mock.calls.map(([group]) => group.id)).toEqual([G(21), G(23)]);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(2);
+    const [firstRow, secondRow] = writeAuditEventMock.mock.calls.map(([, row]) => row);
+    expect(firstRow).toMatchObject({ orgId: ORG, resourceType: 'device_group', resourceId: G(21) });
+    expect(firstRow.details).toEqual({
+      policyId: 'policy-1',
+      features: [`feature-for-${G(21)}`],
+      refusedFields: ['hostname'],
+      reason: 'refused_fields',
+      causeGroupId: G(22),
+    });
+    expect(secondRow.details).toEqual({
+      policyId: 'policy-1',
+      features: [`feature-for-${G(23)}`],
+      refusedFields: ['os_version'],
+      reason: 'refused_fields',
+      causeGroupId: G(23),
+    });
+    expect(firstRow).not.toHaveProperty('partnerId');
+  });
 });
 
 describe('execution target visibility (#10521 W1)', () => {

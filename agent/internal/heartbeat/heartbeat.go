@@ -2506,6 +2506,23 @@ func bootstrapThenListenWithRetry(ctx context.Context, bootstrap func() error, l
 	}
 }
 
+// startSessionServices starts the services that sit beside the helper session
+// broker. Called by Start before the session collector starts.
+func (h *Heartbeat) startSessionServices() {
+	if h.sessionBroker != nil {
+		h.startDarwinDesktopWatcher()
+		h.startSessionBannerSweep()
+		// Linux + desktop_wayland_helper only; a no-op otherwise.
+		h.startLinuxDesktopHelperManager()
+	}
+	// Linux only: breeze group membership from logind's graphical sessions.
+	// It runs with or without a broker: a Linux agent started while a
+	// display socket exists has no broker in this run, and the group must
+	// still be right for the helpers of later runs. Before sessionCol.Start,
+	// which feeds it session events.
+	h.startLinuxIPCGroupReconciler()
+}
+
 func (h *Heartbeat) Start() {
 	h.startHardwareHealth()
 	h.startContainment()
@@ -2580,12 +2597,7 @@ func (h *Heartbeat) Start() {
 	} else if h.sessionBroker != nil {
 		go h.sessionBroker.Listen(h.stopChan)
 	}
-	if h.sessionBroker != nil {
-		h.startDarwinDesktopWatcher()
-		h.startSessionBannerSweep()
-		// Linux + desktop_wayland_helper only; a no-op otherwise.
-		h.startLinuxDesktopHelperManager()
-	}
+	h.startSessionServices()
 	if h.promptHost != nil {
 		promptCtx, promptCancel := context.WithCancel(context.Background())
 		go func() { <-h.stopChan; promptCancel() }()
