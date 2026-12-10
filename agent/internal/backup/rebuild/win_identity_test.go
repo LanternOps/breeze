@@ -10,7 +10,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/winhive"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // newWinIdentityRun: a run whose SYSTEM/SOFTWARE hives are already loaded

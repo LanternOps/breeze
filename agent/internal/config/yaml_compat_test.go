@@ -4,13 +4,14 @@ import (
 	"reflect"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // The agent rewrites agent.yaml, secrets.yaml and the helper files with
 // yaml.Marshal, and edits some of them through yaml.Node to keep comments.
 // These pin the exact bytes so a YAML library change that alters what the
-// agent writes on disk fails here first.
+// agent writes on disk fails here first. The one difference from
+// gopkg.in/yaml.v3 v3.0.1 is that a literal "<<" value is now quoted.
 
 var yamlCompatValues = map[string]any{
 	"agent_id":            "0123abcd",
@@ -46,7 +47,7 @@ heartbeat_interval: 60
 looks_bool: "yes"
 looks_null: "~"
 looks_number: "0755"
-merge_key_text: <<
+merge_key_text: "<<"
 nested:
     a: "1"
     b: 2
