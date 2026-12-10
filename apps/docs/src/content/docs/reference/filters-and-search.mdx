@@ -23,7 +23,7 @@ Both systems enforce multi-tenant access control. Organization-scoped users see 
 
 Saved filters let you define a set of conditions that dynamically match devices in your fleet. Users in the same organization can share filters and preview matching devices.
 
-Unreleased: the web app no longer creates, edits or deletes saved filters; save a filter as a [device group](/features/device-groups/#saving-a-filter-as-a-group) instead. Where unconverted saved filters appear in the web app is described under [Saved filters](/features/device-groups/#saved-filters). The API endpoints below remain until they are removed.
+From v0.132.0, the web app no longer creates, edits or deletes saved filters; save a filter as a [device group](/features/device-groups/#saving-a-filter-as-a-group) instead. Where unconverted saved filters appear in the web app is described under [Saved filters](/features/device-groups/#saved-filters). The API endpoints below remain until they are removed.
 
 ### Conversion to Device Groups
 
@@ -234,7 +234,7 @@ The Devices list keeps its own `/` (focus the filter bar) and `?` (filter syntax
 
 For device filtering beyond substring search, build a filter: structured conditions with typed operators, nested AND/OR logic, and field-specific matching across hardware specs, metrics, software inventory, network details, and more (see [Filter Rule Syntax](#filter-rule-syntax)). You build one in the Devices list filter bar or on a target picker's **Advanced Filter** tab.
 
-Unreleased: to keep a filter, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group). The web app no longer creates saved filters. Deployments, automations and flows target the group, so they all act on the same set of devices, and a change to the group's rule reaches every one of them.
+From v0.132.0, to keep a filter, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group). The web app no longer creates saved filters. Deployments, automations and flows target the group, so they all act on the same set of devices, and a change to the group's rule reaches every one of them.
 
 The two systems complement each other:
 

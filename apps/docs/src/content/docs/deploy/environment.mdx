@@ -880,7 +880,7 @@ The four `OFFLINE_DETECTOR_REEVAL_*` variables were removed in v0.118.0. The job
 
 ## Breeze Assist rollout
 
-**Unreleased.** Two switches turn on [Breeze Assist requests and per-person sign-in](/agents/helper/#requests) for partners on this server. They are rollout switches, not settings: move one partner at a time from `off` to `canary` to `on`. All four are mapped in both shipped Compose files, and leaving them out of `.env` keeps every partner at `off`.
+**v0.132.0+.** Two switches turn on [Breeze Assist requests and per-person sign-in](/agents/helper/#requests) for partners on this server. They are rollout switches, not settings: move one partner at a time from `off` to `canary` to `on`. All four are mapped in both shipped Compose files, and leaving them out of `.env` keeps every partner at `off`.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -891,7 +891,7 @@ The four `OFFLINE_DETECTOR_REEVAL_*` variables were removed in v0.118.0. The job
 
 - A change takes effect when the API restarts with the new value. No further agent release is needed once devices run this release's agent and Assist.
 - The rollout values are `off`, `canary` and `on`, in lower case, and a partner list holds UUIDs only. Any other value stops the API from booting. A blank value means `off` or an empty list.
-- Each switch also needs this release's agent and Breeze Assist on the device; see [What requests need](/agents/helper/#what-requests-need) and the [upgrade notes](/deploy/upgrades/#unreleased--breeze-assist-requests-and-per-person-sign-in).
+- Each switch also needs this release's agent and Breeze Assist on the device; see [What requests need](/agents/helper/#what-requests-need) and the [upgrade notes](/deploy/upgrades/#v01320-breeze-assist-requests-and-per-person-sign-in).
 
 ## Database
 
@@ -985,10 +985,10 @@ with its own rollout gate. See [Rollout Modes](/deploy/rollout-modes/).
 | `LEARNED_NETWORKS_INGEST_ENABLED` | `true` | **v0.131.0+.** The server records the network attachments agents report in their heartbeat. This is groundwork: no screen uses it yet. Set `false` to stop recording. Any value other than a boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`) stops the API at boot. Mapped in both Compose files. |
 | `BACKUP_INDEX_DELTA_PUBLISH` | `off` | **v0.131.0+, not available yet.** Rollout switch for a new backup file index format. Leave it unset. Mapped in both Compose files. |
 | `BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS` | empty | **v0.131.0+, not available yet.** Organization IDs for the rollout above. Leave it unset. Mapped in both Compose files. |
-| `BACKUP_HYPERV_CHECKPOINT` | `off` | **Next release, not available yet.** Rollout switch for the Hyper-V checkpoint backup method: `off`, `canary` (only the organizations in `BACKUP_HYPERV_CHECKPOINT_ORG_IDS`) or `on`. With `off`, a policy set to the checkpoint method runs the export method; restores are never blocked. Leave it unset. Mapped in both Compose files. |
-| `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` | empty | **Next release, not available yet.** Comma-separated organization IDs that have the Hyper-V checkpoint method when `BACKUP_HYPERV_CHECKPOINT` is `canary`. Leave it unset. Mapped in both Compose files. |
+| `BACKUP_HYPERV_CHECKPOINT` | `off` | **v0.132.0+, not available yet.** Rollout switch for the Hyper-V checkpoint backup method: `off`, `canary` (only the organizations in `BACKUP_HYPERV_CHECKPOINT_ORG_IDS`) or `on`. With `off`, a policy set to the checkpoint method runs the export method; restores are never blocked. Leave it unset. Mapped in both Compose files. |
+| `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` | empty | **v0.132.0+, not available yet.** Comma-separated organization IDs that have the Hyper-V checkpoint method when `BACKUP_HYPERV_CHECKPOINT` is `canary`. Leave it unset. Mapped in both Compose files. |
 | `AI_TOOL_EXAMPLES` | `auto` | **v0.131.0+.** Accepted (`auto` or `off`), but it has no effect yet. Leave it unset. Mapped in both Compose files. |
-| `SAVED_FILTER_CONVERSION_MODE` | `report` | **Next release.** Hourly job that turns saved device filters into dynamic device groups. `off` stops it. `report` logs how many filters it would convert or skip, and why, and writes nothing. `enforce` converts each saved filter into a dynamic device group. Nothing is converted until you set `enforce`. Any other value runs `report` and logs a warning. Mapped in both Compose files. |
+| `SAVED_FILTER_CONVERSION_MODE` | `report` | **v0.132.0+.** Hourly job that turns saved device filters into dynamic device groups. `off` stops it. `report` logs how many filters it would convert or skip, and why, and writes nothing. `enforce` converts each saved filter into a dynamic device group. Nothing is converted until you set `enforce`. Any other value runs `report` and logs a warning. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST` | empty (all partners) | **v0.127.0+.** Comma-separated partner IDs. When set, only those partners get vendor updates. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_DISABLED_LANES` | empty | **v0.127.0+.** Kill switch: comma-separated makers (`dell`, `surface`, `hp`, `lenovo`) whose new runs stop after the API restarts. An unknown maker stops the API at boot. Mapped in both Compose files. |
 | `BREEZE_VENDOR_CANARY_PARTNER_IDS` | empty (off) | **v0.130.0+, canary only.** Comma-separated partner IDs (UUIDs, at most 3) allowed to run the read-only vendor observe steps for vendor updates, Wake-on-LAN and HP warranty on Surface, HP and Lenovo hardware. The steps report what a device would be offered or whether prerequisites are present; they never install, flash or reboot. Empty keeps every vendor canary off. A malformed value or more than 3 IDs stops the API at boot. Leave it unset unless you are asked to canary. Mapped in both Compose files. |

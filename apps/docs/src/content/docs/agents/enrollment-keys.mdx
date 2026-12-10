@@ -251,6 +251,10 @@ curl -X DELETE https://breeze.yourdomain.com/api/v1/enrollment-keys/KEY_UUID \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+### Organizations Breeze manages
+
+Breeze manages two kinds of organization itself: each partner's Quick Support organization and the holding organization for unassigned devices. Enrollment keys cannot be created in them, and installers, installer links and bootstrap tokens cannot be made from a key in them or from a key that belongs to a Quick Support session. From v0.132.0, rotating a key in one of these organizations is refused too, and the key is left unchanged. Each refusal answers `409` with code `ORG_PROTECTED`. Deleting such a key still works, and keys in ordinary organizations are created and rotated as before.
+
 ### Automatic Purge of Expired Keys
 
 Expired enrollment keys are hard-deleted automatically by a daily sweep that runs at **04:00 UTC**. A key is only purged once it has been expired for a grace period of `ENROLLMENT_KEY_PURGE_AFTER_DAYS` days (default **7**), so a recently expired key remains visible long enough to audit or rotate. Keys with no expiration date are never auto-purged. Set `ENROLLMENT_KEY_CLEANUP_ENABLED=false` to disable the sweep entirely.
