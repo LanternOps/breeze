@@ -1,9 +1,9 @@
 {
   "schema": "breeze.perf.kpi/v1",
   "profile": "nightly-200",
-  "gitSha": "52bf271833fa7f3b78af07d67d50e97a095647c7",
-  "runId": "20261106T042620Z-9344b1",
-  "measuredAt": "2026-11-06T04:50:00Z",
+  "gitSha": "929c5751a8b842c36b5e9dfe885dd9af79364a26",
+  "runId": "20261210T185157Z-c0cb21",
+  "measuredAt": "2026-12-10T19:15:38Z",
   "hardware": {
     "cpuModel": "Intel(R) Xeon(R) Platinum 8358 CPU @ 2.60GHz",
     "cpus": 4,
@@ -19,25 +19,43 @@
     "e2eMode": true
   },
   "window": {
-    "start": "2026-11-06T04:29:40.075Z",
-    "end": "2026-11-06T04:49:40.075Z",
+    "start": "2026-12-10T18:55:17.714Z",
+    "end": "2026-12-10T19:15:17.714Z",
     "seconds": 1200,
     "agentMinutes": 4000
   },
   "kpis": {
-    "agentCostCpuMsPerAgentMin": 70.303014188125,
-    "heartbeatP95Ms": 89.09614518247747,
-    "dbTxPerAgentMin": 19.3904625,
-    "heartbeatP50Ms": 49.187388075573644,
-    "heartbeatP99Ms": 140.49564578053867,
-    "idleCpuMsPerMin": 1927.9657894736827,
-    "requestsPerAgentMin": 5.21675,
+    "agentCostCpuMsPerAgentMin": 51.84031724594544,
+    "heartbeatP95Ms": 90.87806808612703,
+    "dbTxPerAgentMin": 12.845219895454546,
+    "heartbeatP50Ms": 50.171135837085124,
+    "heartbeatP99Ms": 158.22091634826944,
+    "idleCpuMsPerMin": 3254.30052631579,
+    "requestsPerAgentMin": 2.479,
     "elu": {
-      "mean": 0.19824579204183249,
-      "max": 0.5366993364242588
+      "mean": 0.1523845414302856,
+      "max": 0.7989802642109639
     },
-    "lagMaxSeconds": 0.049414143,
-    "poolWaitingMax": 0
+    "lagMaxSeconds": 0.06327500700000001,
+    "poolWaitingMax": 0,
+    "dbTxByLabel": {
+      "unlabelled": 10.854110854545455,
+      "topology diagnostic intent discovery": 0.29993214999999995,
+      "agentWs.commandResult.finalize": 0.1995503409090909,
+      "topology collection candidates": 0.1499922181818182,
+      "topology repair candidates": 0.1499922181818182,
+      "topology template application pending discovery": 0.1499922181818182,
+      "flows.eventTrigger.candidates": 0.06908995454545454,
+      "callerVerification.publisher": 0.059874027272727275,
+      "topology diagnostic sweep": 0.059874027272727275,
+      "offlineEffects.due": 0.05974416363636364,
+      "offlineEffects.prune": 0.05974416363636364,
+      "offlineEffects.claim": 0.038699363636363636,
+      "offlineEffects.admit": 0.03817990909090909,
+      "agentWs.onClose.markOffline": 0.025972727272727272,
+      "topology alert transitions": 0.01993215
+    },
+    "dbTxUnattributedPerAgentMin": 0.3888689318181928
   },
   "notes": [],
   "sources": {
