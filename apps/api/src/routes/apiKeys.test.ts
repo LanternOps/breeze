@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { MCP_GRANTABLE_DOMAINS, normalizeMcpDomainsInput } from '@breeze/shared';
 import { apiKeyRoutes } from './apiKeys';
@@ -192,42 +193,6 @@ describe('api keys routes', () => {
     expect(body.pagination.total).toBe(1);
   });
 
-  it.skip('should create an API key', async () => {
-    // Skipped: Requires crypto mock for key generation
-    vi.mocked(db.insert).mockReturnValue({
-      values: vi.fn().mockReturnValue({
-        returning: vi.fn().mockResolvedValue([{
-          id: KEY_ID,
-          orgId: ORG_ID,
-          name: 'Primary Key',
-          keyPrefix: 'brz_abc12345',
-          scopes: ['read'],
-          expiresAt: null,
-          rateLimit: 1000,
-          createdBy: 'user-123',
-          createdAt: new Date(),
-          status: 'active'
-        }])
-      })
-    } as any);
-
-    const res = await app.request('/api-keys', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        orgId: ORG_ID,
-        name: 'Primary Key',
-        scopes: ['read'],
-        rateLimit: 1000
-      })
-    });
-
-    expect(res.status).toBe(201);
-    const body = await res.json();
-    expect(body.key).toMatch(/^brz_/);
-    expect(body.warning).toBeDefined();
-  });
-
   describe('creator epoch snapshot at mint (#7489)', () => {
     function mockInsertCapture() {
       const captured: { values?: Record<string, unknown> } = {};
@@ -338,6 +303,21 @@ describe('api keys routes', () => {
         creatorMfaEpoch: 2,
         creatorCredentialEpoch: 3,
       });
+    });
+
+    it('returns the full key once, with a storage warning', async () => {
+      const captured = mockInsertCapture();
+      authWithToken({ aep: 5, mep: 2 });
+      mockLiveCreatorRow([{ credentialEpoch: 3 }]);
+
+      const res = await createKey();
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.key).toMatch(/^brz_/);
+      expect(body.key.startsWith(captured.values?.keyPrefix as string)).toBe(true);
+      expect(captured.values?.keyHash).toBe(createHash('sha256').update(body.key).digest('hex'));
+      expect(body.warning).toBeDefined();
     });
 
     it('refuses to mint when the session epochs no longer match the creator live row', async () => {

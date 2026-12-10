@@ -2863,8 +2863,7 @@ describe('mobile routes', () => {
   });
 
   describe('GET /mobile/summary', () => {
-    it.skip('should return summary statistics', async () => {
-      // Skipped: Complex aggregation mock required
+    it('should return summary statistics', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(
           mockSelectWhereChain([
@@ -2887,8 +2886,7 @@ describe('mobile routes', () => {
       expect(body.alerts.critical).toBe(1);
     });
 
-    it.skip('should return zeros when partner has no orgs', async () => {
-      // Skipped: Complex partner scope mock required
+    it('should return zeros when partner has no orgs', async () => {
       vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
         c.set('auth', {
           user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
