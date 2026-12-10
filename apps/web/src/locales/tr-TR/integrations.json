@@ -865,6 +865,12 @@
     "connectPax8": "Pax8'i bağlayın",
     "never": "Hiçbir zaman",
     "notYetRun": "Henüz çalıştırılmadı",
+    "lastSyncFailed": "Son eşitleme başarısız oldu",
+    "syncStates": {
+      "success": "Başarılı",
+      "failed": "Başarısız",
+      "running": "Çalışıyor"
+    },
     "observingQuantity": "miktarı gözlemleyerek",
     "observationPaused": "gözlem duraklatıldı",
     "pauseObservations": "Gözlemleri duraklat",
