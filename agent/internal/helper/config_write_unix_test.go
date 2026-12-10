@@ -263,3 +263,70 @@ func TestConfigWriteOwnerAsRoot(t *testing.T) {
 		t.Fatalf("config uid=%d mode=%o, want uid=%d mode=600", uid, fi.Mode().Perm(), sessionUID)
 	}
 }
+
+// The owner comes from the directory, not from the process doing the write:
+// "/" belongs to root even when the tests run as another user. As root this
+// cannot tell the two apart; TestConfigWriteOwnerAsRoot covers that case.
+func TestDirOwnerUIDReadsTheDirectoryOwner(t *testing.T) {
+	if got := dirOwnerUID("/"); got != 0 {
+		t.Fatalf("dirOwnerUID(/) = %d, want 0", got)
+	}
+	dir := t.TempDir()
+	if got := dirOwnerUID(dir); got != os.Geteuid() {
+		t.Fatalf("dirOwnerUID(%s) = %d, want %d", dir, got, os.Geteuid())
+	}
+	if got := dirOwnerUID(filepath.Join(dir, "missing")); got != -1 {
+		t.Fatalf("dirOwnerUID(missing) = %d, want -1", got)
+	}
+}
+
+// As root, an entry the session user plants at the config path is replaced,
+// and the file it points to keeps its owner and content: only the new file,
+// through its own descriptor, goes to the session user.
+func TestConfigWriteOwnerAsRootLeavesPlantedTargetAlone(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to chown")
+	}
+	const sessionUID = 65534
+	plants := map[string]func(target, at string) error{
+		"symlink":  os.Symlink,
+		"hardlink": os.Link,
+	}
+	for name, plant := range plants {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Chown(dir, sessionUID, -1); err != nil {
+				t.Fatal(err)
+			}
+			// Same filesystem as dir, so a hard link is possible.
+			outside := filepath.Join(filepath.Dir(dir), name+"-outside.yaml")
+			if err := os.WriteFile(outside, []byte(outsideContent), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(outside) })
+			path := filepath.Join(dir, configFileName)
+			if err := plant(outside, path); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeHelperConfigFile(path, []byte(helperConfigFixture), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ofi, err := os.Lstat(outside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if uid := ofi.Sys().(*syscall.Stat_t).Uid; uid != 0 || ofi.Mode().Perm() != 0o644 {
+				t.Fatalf("planted target uid=%d mode=%o, want uid=0 mode=644", uid, ofi.Mode().Perm())
+			}
+			assertFileBytes(t, outside, outsideContent)
+			fi, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !fi.Mode().IsRegular() || fi.Sys().(*syscall.Stat_t).Uid != sessionUID || fi.Mode().Perm() != 0o600 {
+				t.Fatalf("config mode=%s uid=%d, want a regular file, uid=%d, mode 600", fi.Mode(), fi.Sys().(*syscall.Stat_t).Uid, sessionUID)
+			}
+			assertFileBytes(t, path, helperConfigFixture)
+		})
+	}
+}
