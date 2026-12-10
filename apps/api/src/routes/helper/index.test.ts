@@ -21,6 +21,13 @@ const { resolveSessionTurnMock, chooseSessionModelMock } = vi.hoisted(() => ({
   chooseSessionModelMock: vi.fn(),
 }));
 // W03: helper turns (Task 7) and session create (Task 9) resolve through the registry.
+// Test requests carry no socket address; the per-source budget in front of
+// Helper token lookups is covered by middleware/helperAuth.test.ts and
+// services/credentialLookupSourceLimit*.test.ts.
+vi.mock('../../services/credentialLookupSourceLimit', () => ({
+  HELPER_SOURCE_LIMIT: { limit: 6000, windowSeconds: 60 },
+  enforceCredentialLookupSourceLimit: vi.fn(async () => null),
+}));
 vi.mock('../../services/aiModels/sessionModel', () => ({
   resolveSessionTurn: (...args: unknown[]) => resolveSessionTurnMock(...args),
   chooseSessionModel: (...args: unknown[]) => chooseSessionModelMock(...args),

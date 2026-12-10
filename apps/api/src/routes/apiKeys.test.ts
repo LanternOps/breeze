@@ -106,6 +106,8 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn() }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
+
 // The delegation ceiling (same permission set as scope delegation) is covered in
 // apiKeys.mutationCeiling.test.ts; stub it so the widening re-check below is the
 // only thing that can deny a PATCH.
@@ -117,6 +119,12 @@ vi.mock('../services/delegationCeiling', async (importActual) => ({
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { createAuditLogAsync } from '../services/auditService';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 describe('api keys routes', () => {
   let app: Hono;
@@ -226,6 +234,85 @@ describe('api keys routes', () => {
     const body = await res.json();
     expect(body.key).toMatch(/^brz_/);
     expect(body.warning).toBeDefined();
+  });
+
+  describe('the partner\'s Quick Support org', () => {
+    function asPartnerMember() {
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          scope: 'partner',
+          partnerId: 'partner-1',
+          orgId: null,
+          token: { mfa: true },
+          user: { id: 'user-123', email: 'test@example.com' },
+          canAccessOrg: () => true,
+        });
+        c.set('permissions', {
+          permissions: [{ resource: '*', action: '*' }],
+          partnerId: 'partner-1',
+          orgId: null,
+          roleId: 'role-1',
+          scope: 'partner',
+        });
+        return next();
+      });
+    }
+
+    function existingKeyInOrg() {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(() => Promise.resolve([{
+              id: KEY_ID, orgId: ORG_ID, name: 'Key', status: 'active', scopes: [], createdBy: 'user-123',
+            }])),
+          })),
+        })),
+      } as any);
+    }
+
+    it('refuses to create an API key on it', async () => {
+      asPartnerMember();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request('/api-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: ORG_ID, name: 'Key', scopes: [], rateLimit: 1000 }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses to change an API key on it', async () => {
+      asPartnerMember();
+      existingKeyInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request(`/api-keys/${KEY_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Renamed' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to rotate an API key on it', async () => {
+      asPartnerMember();
+      existingKeyInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request(`/api-keys/${KEY_ID}/rotate`, { method: 'POST' });
+
+      expect(res.status).toBe(409);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('creator epoch snapshot at mint (#7489)', () => {

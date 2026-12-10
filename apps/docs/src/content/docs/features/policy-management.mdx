@@ -95,8 +95,8 @@ Checks a Windows registry value. Automatically passes on non-Windows devices.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"registry_check"` | Yes | Rule discriminator |
-| `registryPath` | string | Yes | Full registry path (e.g. `HKLM\SOFTWARE\Policies\...`) |
-| `registryValueName` | string | Yes | Value name to read |
+| `registryPath` | string | Yes | Full registry path (e.g. `HKLM\SOFTWARE\Policies\...`), up to 1,024 characters |
+| `registryValueName` | string | Yes | Value name to read, up to 512 characters |
 | `registryExpectedValue` | string | No | Expected value. If omitted, only checks for existence. |
 
 ### `config_check`
@@ -206,6 +206,13 @@ Policy evaluation depends on device telemetry that the Breeze agent collects and
 | `devices` | OS type, OS version | `os_version` |
 
 The agent periodically reports this data during heartbeat cycles. The evaluation service loads the relevant context data for all target devices in a single batch query before evaluating rules.
+
+Registry and config state are bounded per device:
+
+- A device holds at most 512 rows in each of `device_registry_state` and `device_config_state`, twice the per-organization probe limit. A complete collection replaces the device's rows. A partial collection always stores every entry it carries; when that takes the device past 512 rows, rows not in that report are removed, first those for checks the organization no longer has, then the least recently reported.
+- Limits apply to each entry, never to the whole report. A value longer than 8,192 characters (registry) or 4,096 characters (config) is stored cut to that length and marked truncated; a rule that compares it reports **not assessed** until a shorter value is reported, and a rule that only checks existence still passes. An entry whose registry path (1,024), value name (512), config file path (4,096) or key (256 characters) is longer is skipped. A check with such a path or name is not collected.
+- A registry value known to hold a password, the Windows autologon password (`DefaultPassword` and `AltDefaultPassword` under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`, in either registry view), is never stored. Breeze keeps only a keyed match key for it, specific to the device's organization (the same password in two organizations gives unrelated keys), so a `registry_check` with an expected value still passes or fails by comparing match keys, and an existence check still works. A value stored before this applied, before an encryption key rotation, or before the device moved to another organization, reports **not assessed** until the device reports it again.
+- Evaluation reads at most each device's 512 most recently updated rows per table.
 
 ### Version comparison
 

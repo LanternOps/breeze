@@ -2499,7 +2499,8 @@
         "errors": {
           "requestFailed": "Request failed ({{status}})",
           "submissionFailed": "Submission failed ({{status}})",
-          "network": "Network error"
+          "network": "Network error",
+          "notThisBrowser": "This authorization request can't be completed in this browser. It was started in another browser, was replaced by a newer request started in this browser, or the session it was started in has ended or changed. Start the connection again from this browser."
         },
         "loading": "Loading authorization request…",
         "signInTitle": "Sign in to continue",
@@ -2523,6 +2524,8 @@
         "approving": "Approving…",
         "approve": "Approve",
         "deny": "Deny",
+        "mfaNextStep": "To approve, sign in again with your second factor, or set one up first:",
+        "mfaSetupAction": "Set up a second factor",
         "revokeHint": "You can revoke this access anytime from Settings → Connected apps.",
         "scopeIntro": "This will allow the app to:",
         "scopes": {

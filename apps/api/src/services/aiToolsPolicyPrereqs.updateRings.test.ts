@@ -6,6 +6,8 @@ const { insertMock, updateMock, selectMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),

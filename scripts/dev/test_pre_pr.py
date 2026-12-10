@@ -44,7 +44,7 @@ class PrePrTests(unittest.TestCase):
         return log.getvalue().splitlines()
 
     def test_heap_for_each_typecheck(self):
-        for options, heap in [("", 12288), ("--trace-warnings --max-old-space-size=2048", 12288),
+        for options, heap in [("", 14336), ("--trace-warnings --max-old-space-size=2048", 14336),
                               ("--trace-warnings --max-old-space-size=16384", 16384)]:
             with self.subTest(options=options), \
                  patch.dict(pre_pr.os.environ, NODE_OPTIONS=options), \

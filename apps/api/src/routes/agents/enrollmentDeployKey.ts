@@ -84,6 +84,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { devicePoolAssignmentEvents, devices, partnerDeployKeys } from '../../db/schema';
 import { collectAgentCredentialHashes } from '../../services/agentCredentialHashes';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import { recordAgentEnrollment } from '../../services/anomalyMetrics';
 import { captureException } from '../../services/sentry';
 import { getRedis } from '../../services/redis';
@@ -122,9 +123,11 @@ import {
   getProvidedExistingDeviceToken,
   mintEnrollmentCredentials,
   reenrollDeviceSet,
+  withheldReenrollmentRole,
   writeEnrollmentInventory,
   type EnrollBody,
 } from './enrollmentDeviceWrite';
+import { recordWithheldAgentReportedRole } from '../../services/agentReportedDeviceRole';
 
 /** Seconds an agent is told to wait after the device write lost every lock race. */
 const ENROLLMENT_CONTENDED_RETRY_AFTER_SECONDS = 2;
@@ -209,12 +212,24 @@ export async function enrollWithDeployKey(
   };
 
   const refuseKey = (reason: DeployKeyKeyRefusalReason, key: ResolvedKey | null) => {
-    deny({
-      orgId: null,
-      reason,
-      message: KEY_REFUSAL_MESSAGE[reason],
-      details: key ? { deployKeyId: key.id, partnerId: key.partnerId } : {},
-    });
+    if (key) {
+      deny({
+        orgId: null,
+        reason,
+        message: KEY_REFUSAL_MESSAGE[reason],
+        details: { deployKeyId: key.id, partnerId: key.partnerId },
+      });
+    } else {
+      // No key, so no partner is known: counted per source and written once
+      // per interval, the way the org-key path records an unknown key.
+      recordAggregatedRefusal(c, {
+        action: 'agent.enroll',
+        reason,
+        resourceType: 'device',
+        errorMessage: KEY_REFUSAL_MESSAGE[reason],
+        sample: { hostname: data.hostname },
+      });
+    }
     return c.json({ error: KEY_REFUSAL_MESSAGE[reason], reason }, 401);
   };
 
@@ -304,6 +319,8 @@ export async function enrollWithDeployKey(
     | {
         device: { id: string; siteId: string };
         inPlace: boolean;
+        /** The role report an in-place re-enrollment kept off the row, if any. */
+        withheldRole: { from: string | null; reported: string } | null;
         replacedAgentId?: string;
         replacedCredentialHashes?: string[];
         mtls: Awaited<ReturnType<typeof issueMtlsCertForDevice>>;
@@ -408,7 +425,7 @@ export async function enrollWithDeployKey(
           // own-device-row-allowlisted: deploy-key-reenroll-matched-parked-row
           [dev] = await tx
             .update(devices)
-            .set(reenrollDeviceSet({ data, credentials, enrollmentIp }))
+            .set(reenrollDeviceSet({ data, credentials, enrollmentIp, existing: inPlace }))
             .where(and(
               eq(devices.id, inPlace.id),
               eq(devices.agentId, inPlace.agentId),
@@ -523,6 +540,7 @@ export async function enrollWithDeployKey(
     return {
       device: written.device,
       inPlace: Boolean(inPlace),
+      withheldRole: inPlace ? withheldReenrollmentRole(inPlace, data) : null,
       replacedAgentId: inPlace?.agentId,
       replacedCredentialHashes: inPlace ? collectAgentCredentialHashes(inPlace) : undefined,
       mtls,
@@ -567,6 +585,15 @@ export async function enrollWithDeployKey(
   }
 
   recordAgentEnrollment('success', partnerId);
+  // As the org-key path does: the role report the re-enrollment kept off the row.
+  if (outcome.withheldRole) {
+    recordWithheldAgentReportedRole(c, {
+      orgId: pool.orgId,
+      deviceId: outcome.device.id,
+      agentId: credentials.agentId,
+      ...outcome.withheldRole,
+    });
+  }
   writeAuditEvent(c, {
     orgId: pool.orgId,
     actorType: 'agent',

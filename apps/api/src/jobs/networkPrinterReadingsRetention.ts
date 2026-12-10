@@ -37,7 +37,11 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
 import { getBullMQConnection } from '../services/redis';
-import { resolveRetentionDays, retentionEnforceFromEnv } from './retentionBatch';
+import {
+  jobBatchBound,
+  resolveRetentionDays,
+  retentionEnforceFromEnv,
+} from './retentionBatch';
 import {
   runRetentionTargets,
   type RetentionKnobs,
@@ -129,8 +133,8 @@ export async function runNetworkPrinterReadingsRetention(
 ): Promise<RetentionTargetResult[]> {
   const knobs: RetentionKnobs = {
     retentionDays: RETENTION_DAYS,
-    batchSize: Math.max(1, Math.trunc(job.batchSize ?? BATCH_SIZE)),
-    maxBatches: Math.max(1, Math.trunc(job.maxBatches ?? MAX_BATCHES)),
+    batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+    maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
     enforce: ENFORCE && job.forceReport !== true,
   };
   // A target that throws is captured and marked incomplete on its own metric

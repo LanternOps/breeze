@@ -250,6 +250,20 @@ describe('heartbeatSchema — Layer A tolerance', () => {
     if (malformed.success) expect(malformed.data.rollbackComponentVersions).toBeUndefined();
   });
 
+  it('keeps an inventory that names only the components installed on the device', () => {
+    // The agent leaves out a component that is not installed (no Assist, no
+    // user helper on macOS/Linux). Such an inventory is complete, not malformed.
+    for (const inventory of [
+      { agent: '2.0.0' },
+      { agent: '2.0.0', watchdog: '2.0.0', backup: '2.0.0' },
+      { agent: '2.0.0', helper: '2.0.0', 'user-helper': '2.0.0' },
+    ]) {
+      const parsed = heartbeatSchema.safeParse({ ...minimal, rollbackComponentVersions: inventory });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.rollbackComponentVersions).toEqual(inventory);
+    }
+  });
+
   it('parses a full battery snapshot (#2142)', () => {
     const result = heartbeatSchema.safeParse({
       ...minimal,
@@ -1283,5 +1297,64 @@ describe('heartbeatSchema — ECH keys (#8869)', () => {
       expect(r.data.echActive).toBeUndefined();
       expect(r.data.filterSignatureSeenAt).toBeUndefined();
     }
+  });
+});
+
+// Free-text fields stored per beat (device_metrics.interface_stats, the
+// watchdog restart log row) carry a length bound like every other string.
+describe('heartbeatSchema — stored string bounds', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const iface = (name: string) => ({
+    name,
+    inBytesPerSec: 1,
+    outBytesPerSec: 1,
+    inBytes: 1,
+    outBytes: 1,
+    inPackets: 1,
+    outPackets: 1,
+    inErrors: 0,
+    outErrors: 0,
+  });
+  const withIfaces = (names: string[]) => ({
+    ...minimal,
+    metrics: {
+      cpuPercent: 1,
+      ramPercent: 1,
+      ramUsedMb: 1,
+      diskPercent: 1,
+      diskUsedGb: 1,
+      interfaceStats: names.map(iface),
+    },
+  });
+
+  it('keeps interface stats with ordinary names', () => {
+    const r = heartbeatSchema.safeParse(
+      withIfaces(['Ethernet', 'Intel(R) Ethernet Connection (7) I219-V #2', 'x'.repeat(256)]),
+    );
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.metrics?.interfaceStats).toHaveLength(3);
+  });
+
+  it('drops interface stats carrying a 10,000-character name and keeps the beat', () => {
+    const r = heartbeatSchema.safeParse(withIfaces(['Ethernet', 'x'.repeat(10_000)]));
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.metrics).toBeDefined();
+      expect(r.data.metrics?.interfaceStats).toBeUndefined();
+    }
+  });
+
+  it('keeps every watchdog state the watchdog sends', () => {
+    for (const state of ['CONNECTING', 'MONITORING', 'RECOVERING', 'STANDBY', 'FAILOVER']) {
+      const r = heartbeatSchema.safeParse({ ...minimal, role: 'watchdog', watchdogState: state });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.watchdogState).toBe(state);
+    }
+  });
+
+  it('drops a 10,000-character watchdog state and keeps the beat', () => {
+    const r = heartbeatSchema.safeParse({ ...minimal, role: 'watchdog', watchdogState: 'F'.repeat(10_000) });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.watchdogState).toBeUndefined();
   });
 });

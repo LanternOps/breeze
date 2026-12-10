@@ -569,8 +569,12 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   'PUT /agents/:id/disks': { transactions: 2, statements: 14 },
   'PUT /agents/:id/network': { transactions: 2, statements: 13 },
   'PUT /agents/:id/connections': { transactions: 2, statements: 11 },
-  'PUT /agents/:id/registry-state': { transactions: 2, statements: 10 },
-  'PUT /agents/:id/config-state': { transactions: 2, statements: 10 },
+  // 10 -> 11 for the per-device lock that serializes reported-state writes
+  // (lockDeviceTable in services/devicePolicyState.ts): one
+  // pg_advisory_xact_lock per write. A complete collection with no entries
+  // takes it too, so that it queues behind an overlapping merge.
+  'PUT /agents/:id/registry-state': { transactions: 2, statements: 11 },
+  'PUT /agents/:id/config-state': { transactions: 2, statements: 11 },
   'PUT /agents/:id/management/posture': { transactions: 2, statements: 9 },
   // Self-managed. getDeviceEventLogSettings is Redis-cached for 120 s, but the
   // agent sends every ~15 min, so steady state is the cache miss: device,

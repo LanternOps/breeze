@@ -17,11 +17,15 @@ The header shows whether isolation is applying, verifying, or verified, plus the
 
 Release requests are not confirmation that rules are gone. Wait for the agent to report release. After investigating `released_locally` or `self_released`, use **Acknowledge local release** to resolve the episode. Other states do not offer this action.
 
+An episode ends as `expired` only once its expiry time has passed on the Breeze server, with one minute allowed for clock difference. If the agent reports expiry earlier, the episode shows `self_released`, an alert says it ended on the device before its expiry time, and it waits for acknowledgement like any other self-release. Two honest causes produce this: a device clock that runs ahead of the server, or a device clock that moved back by more than five minutes across a restart (for example a drained clock battery or a manual change; the agent then ends the episode at once rather than trust the clock). Check the device's clock and time sync, acknowledge the release, then isolate the device again if it is still needed. If a release was already pending, the early report completes that release instead.
+
 ## What stays reachable
 
 The server builds the allowlist; operators cannot supply arbitrary destinations in an isolation request. The allowlist permits the Breeze control plane, configured backup endpoint, ECH DNS-over-HTTPS endpoints, and configured TURN relay when remote relay is enabled. A transport proxy is permitted only as needed for Breeze traffic.
 
 The baseline permits loopback, DHCP lease renewal, DNS to currently configured resolvers, IPv6 neighbor/address discovery and path-MTU traffic, required IPv4 fragmentation notifications, and replies for permitted flows. Everything else is dropped in both directions. Existing non-permitted connections are cut, not grandfathered.
+
+A containment policy (**Configuration Policies → Containment**) can add extra destinations. A containment policy assigned through a dynamic group that matches on details the device reports about itself only narrows what the device can reach; see [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets).
 
 Breeze terminal, file browser, tunnels, and script control traffic continue through the agent management connection. On Windows and Linux, script and terminal child processes do not inherit the agent's network permit: a remediation script cannot download arbitrary tools. Agent updates use the control plane while isolated.
 
@@ -106,7 +110,7 @@ Residual risks remain:
 
 ## Dead-man release (opt-in)
 
-The dead-man release is **off by default**. A containment policy can turn it on with a window of 15 minutes to 24 hours (**Configuration Policies → Containment**). When it is on, an isolated device whose agent has had no authenticated contact with Breeze for the whole window releases itself. The episode then shows `self_released`, an alert fires, and Breeze does **not** isolate the device again on its own: acknowledge the episode, then start a new isolation if one is still needed.
+The dead-man release is **off by default**. A containment policy can turn it on with a window of 15 minutes to 24 hours (**Configuration Policies → Containment**). A containment policy assigned through a dynamic group that matches on details the device reports about itself can only turn it off or lengthen it. When it is on, an isolated device whose agent has had no authenticated contact with Breeze for the whole window releases itself. The episode then shows `self_released`, an alert fires, and Breeze does **not** isolate the device again on its own: acknowledge the episode, then start a new isolation if one is still needed.
 
 Weigh the trade-off before turning it on. Anything that cuts the device off from Breeze for the window releases it, whether that is a local network problem or an outage on the Breeze side, and every isolated device that loses contact at the same time releases at the same time. It suits teams that put availability ahead of containment. Expiry, the offline break-glass code and `--force` work whether the dead-man is on or off.
 

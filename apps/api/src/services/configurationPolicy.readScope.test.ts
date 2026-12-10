@@ -54,9 +54,11 @@ import {
   getConfigPolicy,
   listConfigPolicies,
   listEligibleParentPolicies,
+  listFeatureLinks,
   previewEffectiveConfig,
   PolicyNotReadableError,
 } from './configurationPolicy';
+import { projectFeatureLinksForReader } from './configPolicyLinkProjection';
 import { readablePolicyIds } from './configPolicyReach';
 import { db } from '../db';
 
@@ -176,6 +178,73 @@ describe('list reads', () => {
     vi.mocked(db.select).mockClear();
     expect(await readablePolicyIds(auth, [])).toEqual([]);
     expect(db.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('getConfigPolicy parent embed', () => {
+  const CHILD = { id: 'child-1', orgId: 'org-a', partnerId: null, parentPolicyId: 'parent-1', name: 'Child', orgName: 'Org A' };
+  const parentRow = (orgId: string | null) => ({ id: 'parent-1', name: 'MSP baseline', status: 'active', orgId });
+  const AUTOMATION_LINK = { id: 'link-1', configPolicyId: 'parent-1', featureType: 'automation', featurePolicyId: null, inlineSettings: null };
+  const AUTOMATION_ROWS = [{
+    name: 'Nightly', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', timezone: 'UTC', eventType: null,
+    onFailure: 'stop', sortOrder: 0,
+    actions: [
+      { type: 'execute_command', command: 'net user svc value /add', shell: 'cmd' },
+      { type: 'run_script', scriptId: 'script-1', parameters: { apiKey: 'value' }, runAs: 'system' },
+      { type: 'send_notification', notificationChannelId: 'channel-1', title: 'Done' },
+    ],
+  }];
+  const queueChildWithParent = (parentOrgId: string | null) => {
+    // policy, own links, parent row, parent links, parent automation rows, children
+    queue.push([CHILD], [], [parentRow(parentOrgId)], [AUTOMATION_LINK], AUTOMATION_ROWS, []);
+  };
+  const parentActions = (policy: Awaited<ReturnType<typeof getConfigPolicy>>) =>
+    ((policy?.parentPolicy?.featureLinks[0]?.inlineSettings as { items: Array<{ actions: Array<Record<string, unknown>> }> }).items[0]!.actions);
+
+  it("withholds a partner-wide parent's command text, script parameters and delivery ids from organization scope", async () => {
+    queueChildWithParent(null);
+    const actions = parentActions(await getConfigPolicy('child-1', auth, { access: 'read' }));
+    expect(actions[0]).not.toHaveProperty('command');
+    expect(actions[0]).toMatchObject({ type: 'execute_command', shell: 'cmd' });
+    expect(actions[1]).not.toHaveProperty('parameters');
+    expect(actions[1]).toMatchObject({ type: 'run_script', scriptId: 'script-1' });
+    expect(actions[2]).not.toHaveProperty('notificationChannelId');
+    expect(actions[2]).toMatchObject({ type: 'send_notification', title: 'Done' });
+  });
+
+  it('a partner-scope reader still gets the partner-wide parent in full', async () => {
+    queueChildWithParent(null);
+    const partnerAuth = { ...auth, scope: 'partner' } as unknown as AuthContext;
+    const actions = parentActions(await getConfigPolicy('child-1', partnerAuth, { access: 'read' }));
+    expect(actions[0]).toMatchObject({ command: 'net user svc value /add' });
+    expect(actions[1]).toMatchObject({ parameters: { apiKey: 'value' } });
+  });
+
+  it("an org-owned parent is the caller's own policy and stays in full", async () => {
+    queueChildWithParent('org-a');
+    const actions = parentActions(await getConfigPolicy('child-1', auth, { access: 'read' }));
+    expect(actions[0]).toMatchObject({ command: 'net user svc value /add' });
+  });
+
+  it("a partner-wide policy read directly by organization scope gets its own links display-safe too", async () => {
+    // policy (partner-wide, no parent), own links, own automation rows, children
+    queue.push([{ ...POLICY, id: 'parent-1' }], [AUTOMATION_LINK], AUTOMATION_ROWS, []);
+    const policy = await getConfigPolicy('parent-1', auth, { access: 'read' });
+    const actions = (policy?.featureLinks[0]?.inlineSettings as { items: Array<{ actions: Array<Record<string, unknown>> }> }).items[0]!.actions;
+    expect(actions[0]).not.toHaveProperty('command');
+    expect(actions[1]).not.toHaveProperty('parameters');
+  });
+
+  it('projectFeatureLinksForReader (the GET /:id/features and assistant read path) applies the same projection', async () => {
+    queue.push([AUTOMATION_LINK], AUTOMATION_ROWS);
+    const links = projectFeatureLinksForReader(await listFeatureLinks('parent-1'), null, auth);
+    const actions = (links[0]?.inlineSettings as { items: Array<{ actions: Array<Record<string, unknown>> }> }).items[0]!.actions;
+    expect(actions[0]).not.toHaveProperty('command');
+
+    queue.push([AUTOMATION_LINK], AUTOMATION_ROWS);
+    const own = projectFeatureLinksForReader(await listFeatureLinks('child-1'), 'org-a', auth);
+    expect((own[0]?.inlineSettings as { items: Array<{ actions: Array<Record<string, unknown>> }> }).items[0]!.actions[0])
+      .toMatchObject({ command: 'net user svc value /add' });
   });
 });
 

@@ -15,6 +15,7 @@ const {
   updateMock,
   resolveConnectionMock,
   resolveLiveConnectionMock,
+  assertConnectionStillLiveMock,
   syncMappedEntityMock,
   enqueueAccountingInvoiceVoidMock,
   enqueuePaymentPushMock,
@@ -47,6 +48,7 @@ const {
     updateMock: vi.fn(),
     resolveConnectionMock: vi.fn(),
     resolveLiveConnectionMock: vi.fn(),
+    assertConnectionStillLiveMock: vi.fn(),
     syncMappedEntityMock: vi.fn(),
     enqueueAccountingInvoiceVoidMock: vi.fn(),
     enqueuePaymentPushMock: vi.fn(),
@@ -70,6 +72,7 @@ vi.mock('../../db', () => ({
 vi.mock('./accountingMappingService', () => ({
   resolveConnection: resolveConnectionMock,
   resolveLiveConnection: resolveLiveConnectionMock,
+  assertConnectionStillLive: assertConnectionStillLiveMock,
   syncMappedEntity: syncMappedEntityMock,
   AccountingMappingError,
 }));
@@ -1498,9 +1501,101 @@ describe('pushInvoiceToAccounting', () => {
   });
 });
 
+describe('each write door re-reads the connection right before the provider call', () => {
+  const refusals = [
+    ['disconnected', () => new AccountingMappingError('not_connected', 404, 'QuickBooks is not connected for this partner'), 'not_connected'],
+    ['reconnected to another company', () => new AccountingMappingError('not_connected', 404, 'QuickBooks was reconnected to a different company; this sync was stopped'), 'not_connected'],
+    ['needs reconnecting', () => new AccountingMappingError('reauth_required', 409, 'QuickBooks needs to be reconnected'), 'reauth_required'],
+  ] as const;
+
+  it.each(refusals)('invoice push: no provider call when the connection was %s right before the write', async (_case, error, code) => {
+    resolveLiveConnectionMock.mockImplementation(async (c: { id: string }) => {
+      // Runs after the prep phase committed, with no context held.
+      expect(ctx.depth).toBe(0);
+      expect(c.id).toBe(CONN_ID);
+      throw error();
+    });
+
+    await expect(pushInvoiceToAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({ code });
+    expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('invoice push: writes with the re-read connection when it is still live', async () => {
+    await pushInvoiceToAccounting(INVOICE, PARTNER, runCtx);
+    expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+    expect(pushInvoiceMock).toHaveBeenCalledOnce();
+    expect(pushInvoiceMock.mock.calls[0]![0]).toMatchObject({ accessToken: liveConn().accessToken });
+  });
+
+  const pushedVoidSetup = () => setup({ invoice: { status: 'void' },
+    mappings: [
+      orgMappingRow(),
+      {
+        id: 'map-inv-1', integrationId: CONN_ID, partnerId: PARTNER, breezeEntityType: 'invoice', breezeEntityId: INVOICE,
+        remoteEntityType: 'Invoice', remoteEntityId: 'qb-inv-1', remoteSyncToken: '3',
+        remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'confirmed', syncStatus: 'synced', lastError: null,
+      },
+    ],
+  });
+
+  it.each(refusals)('invoice void: no provider call when the connection was %s right before the write', async (_case, error, code) => {
+    pushedVoidSetup();
+    resolveLiveConnectionMock.mockImplementation(async (c: { id: string }) => {
+      expect(ctx.depth).toBe(0);
+      expect(c.id).toBe(CONN_ID);
+      throw error();
+    });
+
+    await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({ code });
+    expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+    expect(voidInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('invoice void: writes with the re-read connection when it is still live', async () => {
+    pushedVoidSetup();
+    await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
+    expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+    expect(voidInvoiceMock).toHaveBeenCalledOnce();
+    expect(voidInvoiceMock.mock.calls[0]![0]).toMatchObject({ accessToken: liveConn().accessToken });
+  });
+});
+
+describe('an invoice push rechecks the connection before each retried provider write', () => {
+  it('hands the provider a recheck of the connection it resolved, run with no context held', async () => {
+    assertConnectionStillLiveMock.mockImplementation(async () => { expect(ctx.depth).toBe(0); });
+    pushInvoiceMock.mockImplementation(async (_c: unknown, _p: unknown, _l: unknown, hooks?: { beforeRetry?: () => Promise<void> }) => {
+      expect(hooks?.beforeRetry, 'the provider is given a recheck').toBeTypeOf('function');
+      await hooks!.beforeRetry!();
+      return { id: 'qb-inv-1', remoteVersion: '0', docNumber: 'INV-2026-0001', remoteTaxTotal: '7.00', remoteTotal: '107.00' };
+    });
+
+    await pushInvoiceToAccounting(INVOICE, PARTNER, runCtx);
+
+    expect(assertConnectionStillLiveMock).toHaveBeenCalledOnce();
+    expect(assertConnectionStillLiveMock.mock.calls[0]![0]).toMatchObject({ id: CONN_ID });
+  });
+
+  it('a recheck that finds another company stops the push as not_connected, even through the provider error wrapper', async () => {
+    assertConnectionStillLiveMock.mockRejectedValue(
+      new AccountingMappingError('not_connected', 404, 'QuickBooks was reconnected to a different company; this sync was stopped'),
+    );
+    pushInvoiceMock.mockImplementation(async (_c: unknown, _p: unknown, _l: unknown, hooks?: { beforeRetry?: () => Promise<void> }) => {
+      // The QuickBooks transport wraps anything thrown inside it.
+      try { await hooks!.beforeRetry!(); } catch (cause) { throw Object.assign(new Error('QuickBooks invoice push failed'), { cause }); }
+      return { id: 'never' };
+    });
+
+    await expect(pushInvoiceToAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
+      code: 'not_connected', message: expect.stringContaining('different company'),
+    });
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('voidInvoiceInAccounting', () => {
   it('resolves without calling the provider when the invoice was never pushed', async () => {
-    setup({ mappings: [orgMappingRow()] }); // no invoice mapping row at all
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow()] }); // no invoice mapping row at all
 
     await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).resolves.toBeUndefined();
     expect(voidInvoiceMock).not.toHaveBeenCalled();
@@ -1512,7 +1607,7 @@ describe('voidInvoiceInAccounting', () => {
     // The push coordinator's Phase 1b has claimed the row but its Phase 2 has
     // not landed the remote id yet. Returning "nothing to void" here would
     // leave the invoice open in QuickBooks forever once that push completes.
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1530,7 +1625,7 @@ describe('voidInvoiceInAccounting', () => {
   });
 
   it('still no-ops for an errored mapping with no remote id (that push never reached QuickBooks)', async () => {
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1553,7 +1648,7 @@ describe('voidInvoiceInAccounting', () => {
   // marker with a generic QuickBooks error, silently reopening the door for
   // a later push to re-create the invoice — the same bug via a different path.
   it('no-ops for an already remote-deleted mapping and preserves the marker, never calling the provider', async () => {
-    setup({ mappings: [orgMappingRow(), remoteDeletedInvoiceMappingRow()] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), remoteDeletedInvoiceMappingRow()] });
 
     await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).resolves.toBeUndefined();
     expect(voidInvoiceMock).not.toHaveBeenCalled();
@@ -1562,8 +1657,30 @@ describe('voidInvoiceInAccounting', () => {
     expect(row?.syncStatus).toBe('error');
   });
 
-  it('calls provider.voidInvoice with the stored mapping for a pushed invoice, and leaves sync_status/last_error untouched on success', async () => {
+  it.each(['paid', 'sent', 'partially_paid'])('refuses a void job for a pushed invoice that is %s in Breeze, without calling the provider', async (status) => {
     setup({
+      invoice: { status },
+      mappings: [
+        orgMappingRow(),
+        {
+          id: 'map-inv-1', integrationId: CONN_ID, partnerId: PARTNER, breezeEntityType: 'invoice', breezeEntityId: INVOICE,
+          remoteEntityType: 'Invoice', remoteEntityId: 'qb-inv-1', remoteSyncToken: '3',
+          remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'confirmed', syncStatus: 'synced', lastError: null,
+        },
+      ],
+    });
+
+    await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
+      code: 'invoice_not_pushable', status: 409,
+    });
+    expect(voidInvoiceMock).not.toHaveBeenCalled();
+    const mapping = currentMappings.find((m) => m.id === 'map-inv-1')!;
+    expect(mapping.syncStatus).toBe('synced');
+    expect(mapping.lastError).toBeNull();
+  });
+
+  it('calls provider.voidInvoice with the stored mapping for a pushed invoice, and leaves sync_status/last_error untouched on success', async () => {
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1589,7 +1706,7 @@ describe('voidInvoiceInAccounting', () => {
   it('persists the SyncToken the void returned, so the NEXT write does not start stale', async () => {
     // The void bumps the Invoice's revision. Leaving the old token stored just
     // hands the next push a guaranteed 5010 (walk item 37).
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1616,7 +1733,7 @@ describe('voidInvoiceInAccounting', () => {
     // path an unnecessary round trip that can race a concurrent edit. The
     // Payment's revision did not become unknown just because the reply omitted
     // it.
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1640,7 +1757,7 @@ describe('voidInvoiceInAccounting', () => {
   // `quickbooks_error`, and BullMQ burned five attempts (and five Sentry
   // alerts) on an answer that could never change.
   it('classifies a QuickBooks "payment applied" refusal as the NON-retryable void_blocked_by_payments', async () => {
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1680,7 +1797,7 @@ describe('voidInvoiceInAccounting', () => {
   });
 
   it('on provider void failure, marks the mapping error with a sanitized message and rethrows', async () => {
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1708,7 +1825,7 @@ describe('voidInvoiceInAccounting', () => {
   });
 
   it('on provider void failure, tags the Sentry event with the QBO fault code (qbo_fault_code) beside the core keys', async () => {
-    setup({
+    setup({ invoice: { status: 'void' },
       mappings: [
         orgMappingRow(),
         {
@@ -1853,7 +1970,7 @@ describe('connection target threading (Xero W01)', () => {
   });
 
   it('voidInvoiceInAccounting passes its target through', async () => {
-    setup({ mappings: [orgMappingRow()] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow()] });
     const target = { connectionId: CONN_ID };
     await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx, target);
     expect(resolveConnectionMock).toHaveBeenCalledWith(PARTNER, target);
@@ -1941,7 +2058,7 @@ describe('rate limiting (ruling P6)', () => {
   it('a 429 on void writes NO marker (P6a: the synced row is left untouched), raises no Sentry event, throws rate_limited 429', async () => {
     // The void claims no row, so nothing can be stranded — and a marker written
     // here would outlive the delayed void's success (that path never clears it).
-    setup({ mappings: [orgMappingRow(), pushedInvoiceMapping()] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), pushedInvoiceMapping()] });
     voidInvoiceMock.mockRejectedValueOnce(throttle(45_000));
 
     await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx))
@@ -1953,7 +2070,7 @@ describe('rate limiting (ruling P6)', () => {
   });
 
   it('after a throttled void, the delayed void succeeds and the row still reads synced with no error', async () => {
-    setup({ mappings: [orgMappingRow(), pushedInvoiceMapping()] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), pushedInvoiceMapping()] });
     voidInvoiceMock.mockRejectedValueOnce(throttle(45_000));
     await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({ code: 'rate_limited' });
 
@@ -1964,7 +2081,7 @@ describe('rate limiting (ruling P6)', () => {
   });
 
   it('a throttled token refresh on void throws rate_limited without touching the mapping', async () => {
-    setup({ mappings: [orgMappingRow(), pushedInvoiceMapping()] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), pushedInvoiceMapping()] });
     resolveLiveConnectionMock.mockRejectedValueOnce(
       new AccountingMappingError('rate_limited', 429, 'throttled', { retryAfterMs: 8_000 }),
     );
@@ -2001,7 +2118,7 @@ describe('rate limiting (ruling P6)', () => {
   });
 
   it('a local throttle on void is worded as Breeze\'s pacing and carries source + cause, still writing nothing', async () => {
-    setup({ mappings: [orgMappingRow(), pushedInvoiceMapping()] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), pushedInvoiceMapping()] });
     const original = sourced('local', 'QuickBooks invoice void');
     voidInvoiceMock.mockRejectedValueOnce(original);
 
@@ -2114,7 +2231,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
   });
 
   it('an insufficient_scope void is provider_permission; a payment_linked void keeps its existing message', async () => {
-    setup({ mappings: [orgMappingRow(), { ...orgMappingRow({ id: 'map-inv-1', breezeEntityType: 'invoice', breezeEntityId: INVOICE, remoteEntityType: 'Invoice', remoteEntityId: 'xi-inv-1', remoteSyncToken: null }) }] });
+    setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), { ...orgMappingRow({ id: 'map-inv-1', breezeEntityType: 'invoice', breezeEntityId: INVOICE, remoteEntityType: 'Invoice', remoteEntityId: 'xi-inv-1', remoteSyncToken: null }) }] });
     voidInvoiceMock.mockRejectedValueOnce(refusal('insufficient_scope'));
     await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({ code: 'provider_permission', status: 409 });
     voidInvoiceMock.mockRejectedValueOnce(new AccountingProviderError({ kind: 'payment_linked', provider: 'xero', operation: 'Xero invoice void' }));
@@ -2136,7 +2253,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
         return { id: 'xi-lost', remoteVersion: 'v1' };
       });
       providerExtras.findRemoteInvoice = findRemoteInvoice;
-      setup({ mappings: [orgMappingRow(), errorRow()] });
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
       voidInvoiceMock.mockResolvedValueOnce({ remoteVersion: 'v2' });
 
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
@@ -2148,7 +2265,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
 
     it('a duplicate_key ambiguity from the recovery lookup is terminal remote_ambiguous, persisted, no Sentry', async () => {
       providerExtras.findRemoteInvoice = vi.fn(async () => { throw refusal('duplicate_key'); });
-      setup({ mappings: [orgMappingRow(), errorRow()] });
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
 
       await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
         code: 'remote_ambiguous', status: 409,
@@ -2174,7 +2291,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
     // silently) is what a fully-mocked unit file CAN prove.
     it('the recovery persist UPDATE conditions on the row not already carrying a remoteEntityId (SQL-level regression guard)', async () => {
       providerExtras.findRemoteInvoice = vi.fn(async () => ({ id: 'xi-lost', remoteVersion: 'v1' }));
-      setup({ mappings: [orgMappingRow(), errorRow()] });
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
       voidInvoiceMock.mockResolvedValueOnce({ remoteVersion: 'v2' });
 
       let capturedWhereCond: unknown;
@@ -2199,7 +2316,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
 
     it('nothing found → no void call and no write (today\'s no-op)', async () => {
       providerExtras.findRemoteInvoice = vi.fn(async () => null);
-      setup({ mappings: [orgMappingRow(), errorRow()] });
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
       expect(voidInvoiceMock).not.toHaveBeenCalled();
       expect(updatedPatches).toHaveLength(0);
@@ -2207,7 +2324,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
 
     it('a provider without the lookup keeps today\'s no-op, with no token refresh (QuickBooks unchanged)', async () => {
       resolveConnectionMock.mockResolvedValue(conn());
-      setup({ mappings: [orgMappingRow(), errorRow()] });
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
       expect(resolveLiveConnectionMock).not.toHaveBeenCalled();
       expect(voidInvoiceMock).not.toHaveBeenCalled();

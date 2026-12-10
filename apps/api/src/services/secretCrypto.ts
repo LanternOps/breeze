@@ -153,6 +153,31 @@ export function hmacFingerprint(value: string): string {
   return `fp1:${activeKeyId ?? 'legacy'}:${hex}`;
 }
 
+/**
+ * `hmacFingerprint(value)` as every key generation this process still holds
+ * would have computed it, the active generation first. For comparing a
+ * fingerprint recorded before a key rotation with the value it was taken of.
+ *
+ * Includes the unlabelled (`legacy`) fingerprint under APP_ENCRYPTION_KEY even
+ * when a key id is active: the documented first rotation keeps that key
+ * unchanged and lists it in the keyring under a new label, so a fingerprint
+ * taken before any key id was set is still named here.
+ */
+export function hmacFingerprintsUnderRetainedKeys(value: string): string[] {
+  const { active, retained } = getSecretEncryptionKeyMaterials();
+  const generations: Array<{ keyId: string | null; key: Buffer }> = [active, ...retained];
+  if (active.keyId !== null) {
+    try {
+      generations.push({ keyId: null, key: getEncryptionKey() });
+    } catch {
+      // No unlabelled key material configured: no fingerprint was taken under it.
+    }
+  }
+  const fingerprints = generations.map(({ keyId, key }) =>
+    `fp1:${keyId ?? 'legacy'}:${createHmac('sha256', key).update(value).digest('hex')}`);
+  return [...new Set(fingerprints)];
+}
+
 function getActiveKeyId(): string | null {
   const keyId = process.env.APP_ENCRYPTION_KEY_ID || process.env.SECRET_ENCRYPTION_KEY_ID;
   if (!keyId) {
@@ -169,6 +194,17 @@ function getActiveKeyId(): string | null {
 
 export function getActiveSecretEncryptionKeyId(): string | null {
   return getActiveKeyId();
+}
+
+/**
+ * The key ids this process holds material for: every keyring entry and the
+ * active key id. Ids only; no key material is derived for the active id here.
+ */
+export function listConfiguredSecretKeyIds(): string[] {
+  const ids = [...getEncryptionKeyring().keys()];
+  const activeKeyId = getActiveKeyId();
+  if (activeKeyId && !ids.includes(activeKeyId)) ids.push(activeKeyId);
+  return ids.sort();
 }
 
 function getKeyringEnv(): string | undefined {
@@ -248,7 +284,8 @@ function getSecretEncryptionKeyMaterials(): SecretEncryptionKeyMaterials {
 }
 
 /**
- * Derive service-scoped HMAC keys without exposing encryption-at-rest keys.
+ * Derive service-scoped 32-byte keys without exposing encryption-at-rest
+ * keys: used as HMAC keys or as AES-256-GCM keys, one use per domain.
  * Different domains are cryptographically independent namespaces.
  */
 export function getSecretDerivedKeyMaterials(domain: string): SecretDerivedKeyMaterials {

@@ -37,10 +37,10 @@ vi.mock('../../stores/auth', () => {
   };
 });
 
-const featureState = vi.hoisted(() => ({ cfEnabled: false, load: vi.fn() }));
+const featureState = vi.hoisted(() => ({ cfEnabled: false, load: vi.fn(), features: {} as Record<string, boolean> }));
 vi.mock('../../stores/featuresStore', () => {
   const useFeaturesStore = Object.assign(
-    (selector: (state: unknown) => unknown) => selector({ features: {}, load: featureState.load }),
+    (selector: (state: unknown) => unknown) => selector({ features: featureState.features, load: featureState.load }),
     { getState: () => ({ cfAccessLogin: { enabled: featureState.cfEnabled } }) },
   );
   return { useFeaturesStore };
@@ -69,6 +69,12 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const navigationState = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: navigationState.navigate }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+const scopeState = vi.hoisted(() => ({ scope: 'partner' as 'partner' | 'organization' | 'system' | null }));
+vi.mock('../../lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: scopeState.scope, orgId: null, partnerId: null } }),
+  getJwtClaims: () => ({ scope: scopeState.scope, orgId: null, partnerId: null }),
+}));
 
 import Header from './Header';
 
@@ -349,5 +355,37 @@ describe('Header mobile menu button', () => {
     const button = await screen.findByTestId('mobile-menu-toggle');
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(button).toHaveAttribute('aria-controls', 'mobile-nav-drawer');
+  });
+});
+
+// The billing portal (POST /billing/portal) is open to partner and system
+// sessions only, so an organization session is not offered a menu item that
+// would always answer 403. Contact support stays open to every scope.
+describe('Header account menu: Billing item by scope', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    });
+    featureState.features = { billing: true, support: true };
+  });
+  afterEach(() => { featureState.features = {}; scopeState.scope = 'partner'; });
+
+  const openMenu = () => {
+    render(<Header />);
+    fireEvent.click(screen.getByLabelText('layout.header.accountMenu'));
+  };
+
+  it('does not offer Billing to an organization session, and keeps Contact support', () => {
+    scopeState.scope = 'organization';
+    openMenu();
+    expect(screen.queryByText('layout.header.billing')).toBeNull();
+    expect(screen.getByText('layout.header.contactSupport')).toBeInTheDocument();
+  });
+
+  it.each(['partner', 'system'] as const)('offers Billing to a %s session', (scope) => {
+    scopeState.scope = scope;
+    openMenu();
+    expect(screen.getByText('layout.header.billing')).toBeInTheDocument();
   });
 });

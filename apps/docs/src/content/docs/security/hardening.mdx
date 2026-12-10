@@ -59,12 +59,12 @@ Before going live, verify every item:
 ### Agent Security
 
 - [ ] Agent tokens stored as SHA-256 hashes (automatic for new enrollments)
-- [ ] Agent token rotation tested (`POST /agents/:id/rotate-token`) — both old and new tokens are valid for a 5-minute grace period, and the agent picks up the new token on its next heartbeat with no downtime
+- [ ] Agent token rotation tested (`POST /agents/:id/rotate-token`) — both old and new tokens are valid for a 5-minute grace period, and the agent picks up the new token on its next heartbeat with no downtime. A device can start a rotation at most once every five minutes, counted from the issue of its current token (by enrollment, re-enrollment or a confirmed rotation) or from its last staged rotation. A sooner request is refused with `429`, a `Retry-After` header and `retryAfterSeconds` in the body. When two requests for one device arrive together, one is staged and the other is refused with `409` and the code `rotation_stale_current`, and nothing is staged for it. After a token reset the device has no watchdog credential, and the rotation that restores it is not refused for the age of the reset token
 - [ ] Config file permissions: `0750` for `/etc/breeze/`, `0640` for `agent.yaml`, `0600` for `secrets.yaml`
 - [ ] Agent rate limiting enabled (120 req/60s per agent via Redis)
 - [ ] Enrollment keys set with expiry and usage limits
 - [ ] Cross-tenant probe detection enabled — if an agent token is used to access a device in another tenant, the token is automatically suspended and re-enrollment is blocked until an admin reviews the device.
-- [ ] Source-IP tracking active — every heartbeat records the agent's source IP, and an `agent.source.ip.changed` audit event fires when it shifts, surfacing token theft or NAT changes.
+- [ ] Source-IP tracking active — every heartbeat records the agent's source IP, and an `agent.source.ip.changed` audit event fires when it shifts, surfacing token theft or NAT changes. Each device writes at most 24 of these a day, then one `agent.source.ip.change_limit_reached` event.
 - [ ] Consider enabling [Cloudflare mTLS](/security/mtls/) for zero-trust agent auth
 - [ ] Helper (device) authentication now enforces the full device-credential lifecycle — a suspended agent token, a decommissioned or quarantined device, or a suspended/severed tenant all deny a Helper session with the same opaque response a stale token would get. The Helper's database access context also no longer carries partner-axis write access; it is scoped to its own organization only.
 - [ ] Partner trust review requests require partner-wide manage access (`canManagePartnerWidePolicies`) — an org-scoped caller can no longer request a review on the partner's behalf.
@@ -143,6 +143,11 @@ Breeze implements Redis-backed sliding window rate limiting:
 | Agent (per device) | 120 requests | 60 seconds |
 | Agent (per organization) | `max(600, devices × 12)`, capped at 20,000 | 60 seconds |
 | Enrollment (per source IP) | 10 attempts (`AGENT_ENROLL_RATE_LIMIT`) | 60 seconds (`AGENT_ENROLL_RATE_WINDOW_SECONDS`) |
+| Agent certificate renewal (per source IP, before the token is checked) | 3,000 requests | 60 seconds |
+| Breeze Helper (per source IP, before the token is checked) | 6,000 requests | 60 seconds |
+| Bare-metal recovery download without a recognized token (per source IP) | 120 requests | 60 seconds |
+
+The certificate renewal, Breeze Helper and recovery download budgets are charged before the presented token is looked up, so they also bound requests carrying a token that matches nothing. Each budget is kept in Redis, so all API processes share it, and is counted per source address; an IPv6 source is grouped by its /64 network. A refused request is not counted against the budget, so clients behind one address that keep retrying above the limit are still admitted up to the limit every minute. They are sized well above what a fleet behind one address sends: a device renews its certificate a few times per certificate lifetime, a Helper calls the API only while someone uses it, and a recovery gives its charge back as soon as its token is recognized. When proxy-header trust is on but the proxy is not in `TRUSTED_PROXY_CIDRS`, the client address cannot be resolved: these budgets then key on the connecting peer and are 20 times larger. When `TRUST_PROXY_HEADERS` is off, the connecting address is treated as the client, so behind a proxy every device shares the proxy's budget. In both cases requests above the budget are refused, and the API logs one warning naming both settings at the first such request. A forwarded header from a client the installation does not trust never changes which budget a request is charged to.
 
 The per-user limit is checked right after authentication, before the request transaction opens and before permission and validation checks, so a limited request never holds a database connection. A request those later checks reject still counts against the budget. Since v0.127.0 each signed-in user has their own budget, so technicians who share an office IP address no longer throttle each other; the per-IP ceiling for signed-in sessions only bounds raw volume from one address. API keys are not sessions and keep the shared per-IP limit plus the key's own hourly limit.
 

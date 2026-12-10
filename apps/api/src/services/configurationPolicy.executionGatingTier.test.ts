@@ -190,3 +190,138 @@ describe('resolveEffectiveConfig — refused device_group tiering', () => {
     expect(r!.features.remote_access).toBeUndefined();
   });
 });
+
+// Membership decided by fields the device reports about itself may restrict a
+// device but never grant it anything. A remote_access row from such a group is
+// not used as the winner (it could otherwise widen nothing, but its absence
+// widens everything), so the resolver hands it back as a restriction to apply
+// on top of whatever the device otherwise resolves to.
+describe('resolveEffectiveConfig — remote_access from a self-reported-field group restricts only', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockResolveExecutionSafeGroupIds.mockImplementation(async (groupIds: string[]) => ({
+      allowedGroupIds: [],
+      refusedGroups: groupIds.map((id) => ({ id, refusedFields: ['hostname'] })),
+    }));
+  });
+
+  it('returns the would-be winning remote_access row as a restriction when nothing else applies', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      [{ groupId: 'grp-1' }],
+      [assignmentRow({ featureType: 'remote_access', featureLinkId: 'link-ra', inlineSettings: { webrtcDesktop: false } })],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.remote_access).toBeUndefined();
+    expect(r!.restrictOnlyFeatures?.remote_access).toMatchObject({
+      sourcePolicyId: 'grp-policy',
+      sourcePolicyName: 'Group Policy',
+      sourceLevel: 'device_group',
+      sourceTargetId: 'grp-1',
+      inlineSettings: { webrtcDesktop: false },
+      // What a consumer needs to record an unreadable restriction.
+      featureLinkId: 'link-ra',
+      deviceOrgId: 'org-1',
+    });
+  });
+
+  it('keeps the next assignment as the winner and the self-reported-field row as a restriction beside it', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      [{ groupId: 'grp-1' }],
+      [
+        assignmentRow({
+          assignmentId: 'asg-org', assignmentLevel: 'organization', assignmentTargetId: 'org-1',
+          policyId: 'org-policy', policyName: 'Org Policy', linkSourcePolicyId: 'org-policy',
+          featureType: 'remote_access', featureLinkId: 'link-org-ra', inlineSettings: { vncRelay: false },
+        }),
+        assignmentRow({ featureType: 'remote_access', featureLinkId: 'link-ra', inlineSettings: { webrtcDesktop: false } }),
+      ],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.remote_access).toMatchObject({ sourcePolicyId: 'org-policy', sourceLevel: 'organization' });
+    expect(r!.restrictOnlyFeatures?.remote_access).toMatchObject({ sourcePolicyId: 'grp-policy' });
+  });
+
+  it('adds no restriction when the self-reported-field row would not have won anyway', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      [{ groupId: 'grp-1' }],
+      [
+        assignmentRow({
+          assignmentId: 'asg-dev', assignmentLevel: 'device', assignmentTargetId: 'dev-1',
+          policyId: 'dev-policy', policyName: 'Device Policy', linkSourcePolicyId: 'dev-policy',
+          featureType: 'remote_access', featureLinkId: 'link-dev-ra', inlineSettings: { webrtcDesktop: true },
+        }),
+        assignmentRow({ featureType: 'remote_access', featureLinkId: 'link-ra', inlineSettings: { webrtcDesktop: false } }),
+      ],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.remote_access).toMatchObject({ sourcePolicyId: 'dev-policy' });
+    expect(r!.restrictOnlyFeatures?.remote_access).toBeUndefined();
+  });
+
+  it('returns a would-be winning containment row as a restriction too', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      [{ groupId: 'grp-1' }],
+      [assignmentRow({ featureType: 'containment', featureLinkId: 'link-ct', inlineSettings: { version: 1, requireSignedReleaseToken: true } })],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.containment).toBeUndefined();
+    expect(r!.restrictOnlyFeatures?.containment).toMatchObject({ sourcePolicyId: 'grp-policy', sourceTargetId: 'grp-1' });
+  });
+
+  it('never turns other execution-gated features into restrictions', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      [{ groupId: 'grp-1' }],
+      [assignmentRow({ featureType: 'automation', featureLinkId: 'link-automation' })],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.automation).toBeUndefined();
+    expect(r!.restrictOnlyFeatures?.automation).toBeUndefined();
+  });
+
+  it('names the policy and feature in the audit event for the group', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      [{ groupId: 'grp-1' }],
+      [
+        assignmentRow({ featureType: 'remote_access', featureLinkId: 'link-ra' }),
+        assignmentRow({ featureType: 'automation', featureLinkId: 'link-automation' }),
+        assignmentRow({ featureType: 'security', featureLinkId: 'link-security' }),
+      ],
+    );
+
+    await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledTimes(1);
+    const [orgId, action, groups, detailsFor] = mockAuditRefusedExecutionGroups.mock.calls[0]!;
+    expect(orgId).toBe('org-1');
+    expect(action).toBe('config_policy.execution_target_refused_agent_reported_fields');
+    expect(groups).toEqual([{ id: 'grp-1', refusedFields: ['hostname'] }]);
+    expect(typeof detailsFor).toBe('function');
+    const details = (detailsFor as (g: { id: string }) => Record<string, unknown>)({ id: 'grp-1' });
+    expect(details.features).toEqual([
+      { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'remote_access', outcome: 'applied_as_restriction' },
+      { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'automation', outcome: 'not_applied' },
+    ]);
+  });
+});

@@ -23,7 +23,7 @@ const REFUSAL_STATUS: Record<IsolationRefusalCode, 400 | 403 | 404 | 409 | 503> 
   isolation_already_active: 409, isolation_unacknowledged: 409, incident_mismatch: 409,
   site_forbidden: 403, device_not_found: 404, isolation_not_found: 404, relay_unavailable: 400,
   invalid_allowlist: 400, isolation_conflict: 409, isolation_secret_unavailable: 503, approval_mismatch: 409,
-  device_offline: 409, device_decommissioned: 409, device_pending_assignment: 409, backup_helper_update_required: 409,
+  device_offline: 409, device_decommissioned: 409, device_pending_assignment: 409, backup_helper_update_required: 409, tenant_inactive: 409,
   release_token_unavailable: 409, break_glass_code_disabled: 409, bitlocker_suspend_not_allowed: 400,
 };
 function noteRefusal(c: Context, code: IsolationRefusalCode, orgId?: string) {
@@ -34,7 +34,9 @@ function noteRefusal(c: Context, code: IsolationRefusalCode, orgId?: string) {
 function response(c: Context, result: object, created = false) {
   if ('error' in result) {
     const code = result.error as IsolationRefusalCode;
-    return c.json({ error: code, code, ...('networkIsolationUnsupportedReason' in result ? { networkIsolationUnsupportedReason: result.networkIsolationUnsupportedReason } : {}), ...('allowlistReason' in result ? { allowlistReason: result.allowlistReason } : {}) }, REFUSAL_STATUS[code]);
+    // A tenant that is not active answers the one code every route uses for it.
+    const wireCode = code === 'tenant_inactive' ? 'TENANT_INACTIVE' : code;
+    return c.json({ error: code, code: wireCode, ...('networkIsolationUnsupportedReason' in result ? { networkIsolationUnsupportedReason: result.networkIsolationUnsupportedReason } : {}), ...('allowlistReason' in result ? { allowlistReason: result.allowlistReason } : {}) }, REFUSAL_STATUS[code]);
   }
   return c.json(result, created ? 201 : 200);
 }

@@ -70,6 +70,7 @@ import {
 import { __testOnly, collectDueConfigPolicyScheduleDispatches } from '../../jobs/automationWorker';
 import { scanScheduledAutomations } from '../../services/featureConfigResolver';
 import { createPartner, createOrganization, createSite } from './db-utils';
+import { processAtScanTime } from './scheduleClock';
 
 const { processTriggerConfigPolicySchedule, processExecuteConfigPolicyRun } = __testOnly;
 
@@ -168,7 +169,9 @@ async function schedule(automationId: string): Promise<RecordedJob[]> {
   );
   const before = recordedJobs.length;
   for (const dispatch of dispatches) {
-    await asSystem(() => processTriggerConfigPolicySchedule({
+    // The trigger accepts a scan time only near the current time; replay the
+    // fixed slot with the clock at its scan time, as the scanner would.
+    await asSystem(() => processAtScanTime(processTriggerConfigPolicySchedule, {
       type: 'trigger-config-policy-schedule',
       configPolicyAutomationId: dispatch.configPolicyAutomationId,
       configPolicyAutomationName: dispatch.configPolicyAutomationName,
@@ -186,7 +189,8 @@ async function schedule(automationId: string): Promise<RecordedJob[]> {
 /** The execute stage — run with NO ambient context, as the worker does. */
 async function execute(jobs: RecordedJob[]): Promise<void> {
   for (const job of jobs) {
-    await processExecuteConfigPolicyRun(job.data as never);
+    // The worker passes the queue job id; it claims the recorded run for that job.
+    await processExecuteConfigPolicyRun(job.data as never, job.opts.jobId ?? `cp-run-${String(job.data.runId)}`);
   }
 }
 
@@ -259,7 +263,11 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     // The schedule stage resolved exactly the assigned orgs' devices.
     expect(partnerJobs).toHaveLength(1);
     expect(partnerJobs[0]!.data.configPolicyId).toBe(partnerPolicy);
-    expect(partnerJobs[0]!.data.targetDeviceIds).toEqual([deviceA, deviceB, deviceMoved, deviceToQuickSupport].sort());
+    // The devices are recorded on the run row the schedule stage writes; the
+    // execute job names only that row.
+    expect(partnerJobs[0]!.data.runId).toEqual(expect.any(String));
+    const [recordedRun] = await runsFor(partnerPolicy);
+    expect([...(recordedRun!.targetDeviceIds ?? [])].sort()).toEqual([deviceA, deviceB, deviceMoved, deviceToQuickSupport].sort());
 
     // Between enqueue and execute, one target leaves the partner entirely and
     // one moves into the partner's quick-support org.
@@ -279,7 +287,9 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     const partnerRun = partnerRuns[0]!;
     expect(partnerRun.automationId).toBeNull();
     expect(partnerRun.occurrenceKey).toBe(`${partnerAutomation}:schedule:${SLOT_KEY}`);
-    expect(partnerRun.devicesTargeted).toBe(4);
+    // The execute stage runs only the recorded devices that still resolve to
+    // this policy's automation, so the two moved devices are not run.
+    expect(partnerRun.devicesTargeted).toBe(2);
 
     const partnerResults = await asSystem(() => db
       .select({
@@ -291,23 +301,15 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
       .from(automationRunDeviceResults)
       .where(eq(automationRunDeviceResults.runId, partnerRun.id)));
     const byDevice = new Map(partnerResults.map((row) => [row.deviceId, row]));
-    expect(partnerResults).toHaveLength(4);
+    expect(partnerResults).toHaveLength(2);
     expect(byDevice.get(deviceA)).toEqual(expect.objectContaining({ orgId: orgA.id }));
     expect(byDevice.get(deviceA)!.status).not.toBe('failed');
     expect(byDevice.get(deviceB)).toEqual(expect.objectContaining({ orgId: orgB.id }));
     expect(byDevice.get(deviceB)!.status).not.toBe('failed');
-    // The moved devices are recorded as refused under their NEW org, never acted on.
-    const partnerRefusal = 'device_org_changed: target device is no longer in an organization of the partner that owns this configuration policy';
-    expect(byDevice.get(deviceMoved)).toEqual(expect.objectContaining({
-      orgId: orgOther.id,
-      status: 'failed',
-      error: expect.stringContaining(partnerRefusal),
-    }));
-    expect(byDevice.get(deviceToQuickSupport)).toEqual(expect.objectContaining({
-      orgId: orgQuickSupport.id,
-      status: 'failed',
-      error: expect.stringContaining(partnerRefusal),
-    }));
+    // The moved devices no longer resolve to this policy, so the execute
+    // stage leaves them out before the run: no result row, never acted on.
+    expect(byDevice.has(deviceMoved)).toBe(false);
+    expect(byDevice.has(deviceToQuickSupport)).toBe(false);
     expect(byDevice.has(deviceUnassigned)).toBe(false);
     expect(byDevice.has(deviceOther)).toBe(false);
 

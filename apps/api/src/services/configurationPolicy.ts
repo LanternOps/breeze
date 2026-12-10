@@ -6,6 +6,7 @@ import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLi
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
 import { armsBeyond, hasArmedCategory } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
+import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import { syncManagedSoftwarePolicy } from './securityAgents/managedPolicyGenerator';
 import {
   configurationPolicies,
@@ -81,11 +82,13 @@ import {
   workloadInventoryInlineSettingsSchema,
   warrantyInlineSettingsSchema,
   warrantyHpCmslCollectionEffective,
+  securityAgentsEnabledVendorRequested,
   readRecordedWarrantyHpCmslConsent,
   HP_CMSL_EULA_ID,
   type WarrantyHpCmslConsent,
 } from '@breeze/shared/validators';
 import type { AuthContext } from '../middleware/auth';
+import { projectFeatureLinksForReader } from './configPolicyLinkProjection';
 import {
   normalizePatchInlineSettings,
   tryNormalizePatchInlineSettings,
@@ -97,6 +100,35 @@ import {
 } from '../routes/agents/policyProbeSafety';
 import { getPolicyBaselineDefaults } from './policyBaselineDefaults';
 import type { AutomationAction } from './automationRuntime';
+import { automationRowInEffect } from './configPolicyAutomationRows';
+import {
+  assertConfigPolicyCodeAuthoringAllowed,
+  assertCodeHandoffAllowed,
+  assertConfigPolicyCodeInEffectAllowed,
+  assertInheritedCodeAllowed,
+  type ConfigPolicyCodeAuthority,
+} from './configPolicyCodeAuthoring';
+import { assertPamInEffectChangeAuthorized, assertPamLinkWriteAuthorized } from './configPolicyPamLink';
+export {
+  PAM_LINK_MANAGE_POLICY_MESSAGE,
+  PamLinkWriteError,
+  parentPolicyCarriesPamLink,
+  policyEffectivelyCarriesPamLink,
+} from './configPolicyPamLink';
+
+/**
+ * The caller's authority for a write that can put a policy into effect where it
+ * did not apply before (`codeAuthorityFor` in configPolicyCodeAuthoring.ts). A
+ * policy that runs a script, a command or a software deployment needs it; one
+ * that runs no code ignores it, so a caller that passes none keeps working for
+ * those. Narrowing writes never read it for code. A policy that carries PAM
+ * settings (own or inherited) needs it for every write that changes where it
+ * is in force, narrowing ones included: the next policy's settings, or the
+ * organization's fallback, then decide (configPolicyPamLink.ts).
+ */
+export type PolicyInEffectOptions = {
+  codeAuthority?: ConfigPolicyCodeAuthority | null;
+};
 import { scheduleComplianceAlertReconcile } from './complianceAlertReconcileTrigger';
 import { scheduleOemPolicySideRefresh } from './oemUpdates/policySideRefreshTrigger';
 import {
@@ -130,7 +162,9 @@ const technicianIdentityLevelSchema = z.enum(['name_email', 'name', 'generic']);
 // pick must ignore rather than reject (#2320).
 export const remoteAccessConsentSettingsSchema = z.object({
   sessionPromptMode: sessionPromptModeSchema.default('notify'),
-  consentUnavailableBehavior: consentUnavailableBehaviorSchema.default('proceed'),
+  // A signed-in user who does not answer (or nobody signed in) blocks the
+  // session unless the policy explicitly chooses to proceed.
+  consentUnavailableBehavior: consentUnavailableBehaviorSchema.default('block'),
   notifyOnSessionEnd: z.boolean().default(true),
   showActiveIndicator: z.boolean().default(true),
   technicianIdentityLevel: technicianIdentityLevelSchema.default('name_email'),
@@ -191,7 +225,7 @@ export const vulnerabilityInlineSettingsSchema = z
 // configurationPolicy ⇄ policyBaselineDefaults import cycle (and to keep route/
 // helper test suites from transitively crash-loading this service). Re-exported
 // here so existing importers that read them from configurationPolicy still work.
-import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType } from './configFeatureTypes';
+import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup } from './configFeatureTypes';
 import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from './executionTargetGating';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 export { CONFIG_FEATURE_TYPES };
@@ -254,7 +288,23 @@ export interface EffectiveConfiguration {
     priority: number;
     featureTypes: ConfigFeatureType[];
   }>;
+  /**
+   * Rows that may only RESTRICT the device, keyed by feature type: the row that
+   * would have won for a restrict-only type (SELF_REPORTED_GROUP_RESTRICT_ONLY_
+   * FEATURE_TYPES) when it comes from a device group keyed on fields the device
+   * reports about itself. It is not the winner in `features`; the consumer of
+   * that feature applies it on top, taking the stricter value setting by
+   * setting. Present only when at least one such row exists.
+   */
+  restrictOnlyFeatures?: Partial<Record<ConfigFeatureType, RestrictOnlyFeature>>;
 }
+
+/**
+ * A restrict-only row, with what its consumer needs to record the row in the
+ * audit log when its stored settings cannot be read: the feature link and the
+ * device's organization.
+ */
+export type RestrictOnlyFeature = ResolvedFeature & { featureLinkId?: string; deviceOrgId?: string };
 
 // ============================================
 // CRUD
@@ -434,7 +484,9 @@ export async function getConfigPolicy(
 
   // The policy's OWN links. The editor must never render inherited rows as
   // authored, so this deliberately does not go through the effective-links view.
-  const featureLinks = await listFeatureLinks(id);
+  // The read predicate admits an org-scope caller to a partner-wide policy, so
+  // the links pass through the reader projection.
+  const featureLinks = projectFeatureLinksForReader(await listFeatureLinks(id), policy.orgId, auth);
 
   let parentPolicy:
     | {
@@ -469,7 +521,12 @@ export async function getConfigPolicy(
       .where(eq(configurationPolicies.id, policy.parentPolicyId))
       .limit(1);
     if (parent) {
-      parentPolicy = { ...parent, featureLinks: await listFeatureLinks(parent.id) };
+      // Read-only display of what the child inherits: a partner-wide parent is
+      // shown to organization scope through the display-safe projection.
+      parentPolicy = {
+        ...parent,
+        featureLinks: projectFeatureLinksForReader(await listFeatureLinks(parent.id), parent.orgId, auth),
+      };
     } else {
       // Not a legitimate state: the constraint trigger only ever accepted a
       // parent this policy's own tenant could see, so an unresolvable parent
@@ -616,6 +673,56 @@ export async function policyEffectivelyArmsOemUpdates(policyId: string): Promise
 }
 
 /**
+ * True when a parent's OWN `security_agents` link enables any vendor. A child
+ * inherits the link whole, so creating a child of such a parent brings the
+ * installs into force wherever the child is assigned.
+ */
+export async function parentPolicyArmsSecurityAgents(parentId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ inlineSettings: configPolicyFeatureLinks.inlineSettings })
+    .from(configPolicyFeatureLinks)
+    .where(
+      and(
+        eq(configPolicyFeatureLinks.configPolicyId, parentId),
+        eq(configPolicyFeatureLinks.featureType, 'security_agents')
+      )
+    )
+    .limit(1);
+  return securityAgentsEnabledVendorRequested(row?.inlineSettings);
+}
+
+/**
+ * True when the `security_agents` link in effect on a policy (its own, else its
+ * parent's, whole) enables any vendor. For callers without a loaded policy
+ * aggregate (the AI tools). FAILS CLOSED like policyEffectivelyArmsOemUpdates:
+ * a policy or parent that is set but not visible reads as armed.
+ */
+export async function policyEffectivelyArmsSecurityAgents(policyId: string): Promise<boolean> {
+  const [own] = await db
+    .select({ inlineSettings: configPolicyFeatureLinks.inlineSettings })
+    .from(configPolicyFeatureLinks)
+    .where(and(eq(configPolicyFeatureLinks.configPolicyId, policyId), eq(configPolicyFeatureLinks.featureType, 'security_agents')))
+    .limit(1);
+  if (own) return securityAgentsEnabledVendorRequested(own.inlineSettings);
+
+  const [policy] = await db
+    .select({ parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policyId))
+    .limit(1);
+  if (!policy) return true;
+  if (!policy.parentPolicyId) return false;
+
+  const [parent] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policy.parentPolicyId))
+    .limit(1);
+  if (!parent) return true;
+  return parentPolicyArmsSecurityAgents(parent.id);
+}
+
+/**
  * True when the named parent policy's automation link holds an enabled
  * automation that runs a script or command or deploys software (#13622, Strix
  * round 2): a child inherits that link whole, so creating one is the input to
@@ -655,6 +762,30 @@ export async function policyEffectivelyRunsDeviceActingAutomation(policyId: stri
     .limit(1);
   if (!parent) return true;
   return parentPolicyRunsDeviceActingAutomation(parent.id);
+}
+
+/**
+ * True when the named parent policy's own software_policy link names a software
+ * policy whose executable allow/deny rules are in force: a child inherits that
+ * link whole, so creating or copying one under the parent brings the rules into
+ * force wherever the child is assigned. One level, for the reason given on
+ * parentPolicyEnablesHpCmslCollection. A linked software policy this context
+ * cannot resolve reads as in force (softwarePolicyExecutableRulesInForce fails
+ * closed).
+ */
+export async function parentPolicyBringsExecutableRules(parentId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ featurePolicyId: configPolicyFeatureLinks.featurePolicyId })
+    .from(configPolicyFeatureLinks)
+    .where(
+      and(
+        eq(configPolicyFeatureLinks.configPolicyId, parentId),
+        eq(configPolicyFeatureLinks.featureType, 'software_policy')
+      )
+    )
+    .limit(1);
+  if (!row?.featurePolicyId) return false;
+  return softwarePolicyExecutableRulesInForce(row.featurePolicyId);
 }
 
 export async function listEligibleParentPolicies(
@@ -853,7 +984,8 @@ export async function updateConfigPolicy(
   id: string,
   data: { name?: string; description?: string; status?: 'active' | 'inactive' | 'archived' },
   auth: AuthContext,
-  executor: DbExecutor = db
+  executor: DbExecutor = db,
+  options: PolicyInEffectOptions = {},
 ) {
   const conditions: SQL[] = [eq(configurationPolicies.id, id)];
   const accessCond = policyAccessCondition(auth);
@@ -868,6 +1000,22 @@ export async function updateConfigPolicy(
   // including AI tool handlers, hits the same gate.
   if (existing.orgId === null && !canManagePartnerWidePolicies(auth)) {
     throw new PartnerWideWriteDeniedError();
+  }
+
+  // Activating starts everything the policy carries on the devices it applies
+  // to: code it runs needs the authority authoring that code needs.
+  if (data.status === 'active' && existing.status !== 'active') {
+    await assertConfigPolicyCodeInEffectAllowed(executor, id, options.codeAuthority);
+  }
+  // Moving a policy into or out of the active set changes which PAM settings
+  // its devices follow, in either direction (configPolicyPamLink.ts).
+  if (data.status !== undefined && (data.status === 'active') !== (existing.status === 'active')) {
+    await assertPamInEffectChangeAuthorized(executor, id, options.codeAuthority);
+  }
+  // Deactivating hands its devices to the next policy in line: code that
+  // policy runs starts running there (configPolicyCodeAuthoring.ts).
+  if (data.status !== undefined && data.status !== 'active' && existing.status === 'active') {
+    await assertCodeHandoffAllowed(executor, id, { scopes: 'all' }, options.codeAuthority);
   }
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -895,7 +1043,7 @@ export async function updateConfigPolicy(
   return updated;
 }
 
-export async function deleteConfigPolicy(id: string, auth: AuthContext) {
+export async function deleteConfigPolicy(id: string, auth: AuthContext, options: PolicyInEffectOptions = {}) {
   const conditions: SQL[] = [eq(configurationPolicies.id, id)];
   const accessCond = policyAccessCondition(auth);
   if (accessCond) conditions.push(accessCond);
@@ -920,6 +1068,12 @@ export async function deleteConfigPolicy(id: string, auth: AuthContext) {
     .from(configurationPolicies)
     .where(eq(configurationPolicies.parentPolicyId, id));
   if (children.length > 0) throw new PolicyHasChildrenError(children);
+
+  // Deleting a policy that carries PAM settings removes them from its devices
+  // (the next policy's, or the organization's fallback, then decide).
+  await assertPamInEffectChangeAuthorized(db, id, options.codeAuthority);
+  // So does code the next policy in line runs (configPolicyCodeAuthoring.ts).
+  await assertCodeHandoffAllowed(db, id, { scopes: 'all' }, options.codeAuthority);
 
   // The delete cascades the policy's links and assignments away, so the
   // devices its Peripheral Control link governed must be captured first (#9619).
@@ -2073,7 +2227,27 @@ export type FeatureLinkWriteOptions = {
    * reproduces its source (including a detach the MSP made there).
    */
   skipBuiltInBackupMonitors?: boolean;
+  /**
+   * `automation` and `compliance` links only: the writer's script authority
+   * (`codeAuthorityFor` in configPolicyCodeAuthoring.ts). Settings that run a
+   * script or a command are refused without it, so a caller that never
+   * checked cannot store them; settings that run no code ignore it.
+   */
+  codeAuthority?: ConfigPolicyCodeAuthority | null;
+  /**
+   * `updateFeatureLink` only: called with the link as read under the update's
+   * row lock, before the write. A caller that records the previous values (the
+   * route's audit) takes them from here, not from a read made before the lock,
+   * which another writer may have changed since.
+   */
+  onLockedPrevious?: (previous: typeof configPolicyFeatureLinks.$inferSelect) => void;
 };
+
+/**
+ * Options for removing a feature link: the caller's authority, read for the
+ * code a parent's link brings back and for a `pam` link (configPolicyPamLink.ts).
+ */
+export type FeatureLinkRemoveOptions = PolicyInEffectOptions;
 
 /**
  * The `oem_updates` settings in effect on a policy before a new link is added:
@@ -2174,6 +2348,9 @@ export async function addFeatureLink(
   if (featureType === 'pam' && inlineSettings !== undefined && inlineSettings !== null) {
     pamInlineSettingsSchema.parse(inlineSettings);
   }
+  // A pam link needs the caller's pam.manage_policy with MFA, judged here from
+  // its authority (the routes, copy and AI tools also check first).
+  assertPamLinkWriteAuthorized(featureType, options.codeAuthority);
 
   if (featureType === 'vulnerability' && inlineSettings !== undefined && inlineSettings !== null) {
     vulnerabilityInlineSettingsSchema.parse(inlineSettings);
@@ -2263,6 +2440,7 @@ export async function addFeatureLink(
     if (normalizedAutomation) {
       await authorizeConfigPolicyAutomationSettings(tx, configPolicyId, normalizedAutomation.actions);
     }
+    await assertConfigPolicyCodeAuthoringAllowed(tx, featureType, effectiveInlineSettings, options.codeAuthority);
 
     // ON CONFLICT DO NOTHING instead of catch-and-map: callers run inside the
     // withDbAccessContext transaction, and postgres.js re-throws a raised
@@ -2377,15 +2555,41 @@ export async function updateFeatureLink(
     if (configPolicyId) {
       conditions.push(eq(configPolicyFeatureLinks.configPolicyId, configPolicyId));
     }
+    // Under a row lock: a concurrent update of the same link waits, so the
+    // previous state handed to the caller is the one this write replaces.
     const [existing] = await tx
       .select()
       .from(configPolicyFeatureLinks)
       .where(and(...conditions))
-      .limit(1);
+      .limit(1)
+      .for('update');
     if (!existing) return null;
     if (isRetiredConfigFeatureType(existing.featureType)) {
       throw new Error(`Feature link ${linkId} is retired (${existing.featureType}); it cannot be edited`);
     }
+    if (options.onLockedPrevious) {
+      // The previous state is what the link applied, read like listFeatureLinks
+      // reads it: the normalized rows win over the JSON mirror, which can be
+      // stale (a monitor delete cascades only the normalized rows).
+      const assembled = await assembleInlineSettings(existing.featureType as ConfigFeatureType, existing.id, tx);
+      let previousInlineSettings: unknown = existing.inlineSettings;
+      if (assembled !== null) {
+        if (existing.featureType === 'patch') {
+          previousInlineSettings = normalizePatchInlineSettings(assembled);
+        } else if (existing.featureType === 'remote_access') {
+          // The normalized row holds only the consent fields; the rest lives in the mirror.
+          const mirror = existing.inlineSettings && typeof existing.inlineSettings === 'object' && !Array.isArray(existing.inlineSettings)
+            ? existing.inlineSettings as Record<string, unknown>
+            : {};
+          previousInlineSettings = { ...mirror, ...(assembled as Record<string, unknown>) };
+        } else {
+          previousInlineSettings = assembled;
+        }
+      }
+      options.onLockedPrevious({ ...existing, inlineSettings: previousInlineSettings });
+    }
+
+    assertPamLinkWriteAuthorized(existing.featureType, options.codeAuthority);
 
     if (existing.featureType === 'pam' && updates.inlineSettings !== undefined && updates.inlineSettings !== null) {
       pamInlineSettingsSchema.parse(updates.inlineSettings);
@@ -2463,18 +2667,102 @@ export async function updateFeatureLink(
     // re-enabling deliberately disabled capabilities via the permissive
     // baseline. Merging closes both holes; fields can only be changed, never
     // implicitly reset (every field has a spec default anyway).
+    // Set when the settings row must get a value the mirror leaves out (below).
+    let remoteAccessRowSettings: Record<string, unknown> | undefined;
     if (existing.featureType === 'remote_access' && updates.inlineSettings !== undefined && updates.inlineSettings !== null) {
       const incoming = remoteAccessInlineSettingsSchema.parse(updates.inlineSettings);
       // Tolerate malformed/legacy stored blobs on the read side: safeParse and
       // fall back to {} rather than making the whole update impossible.
       const stored = remoteAccessInlineSettingsSchema.safeParse(existing.inlineSettings ?? {});
-      updates.inlineSettings = { ...(stored.success ? stored.data : {}), ...incoming };
+      // The normalized settings row is authoritative for the consent fields
+      // (reads merge it over the mirror the same way). A link whose mirror
+      // lacks them (written through a path that sent no consent keys) must
+      // keep the row's stored values, not pick up today's schema defaults.
+      const [storedConsentRow] = await tx
+        .select({
+          sessionPromptMode: configPolicyRemoteAccessSettings.sessionPromptMode,
+          consentUnavailableBehavior: configPolicyRemoteAccessSettings.consentUnavailableBehavior,
+          notifyOnSessionEnd: configPolicyRemoteAccessSettings.notifyOnSessionEnd,
+          showActiveIndicator: configPolicyRemoteAccessSettings.showActiveIndicator,
+          technicianIdentityLevel: configPolicyRemoteAccessSettings.technicianIdentityLevel,
+          allowUserEndSession: configPolicyRemoteAccessSettings.allowUserEndSession,
+        })
+        .from(configPolicyRemoteAccessSettings)
+        .where(eq(configPolicyRemoteAccessSettings.featureLinkId, existing.id))
+        .limit(1);
+      const storedConsent = storedConsentRow
+        ? remoteAccessInlineSettingsSchema.pick({
+            sessionPromptMode: true,
+            consentUnavailableBehavior: true,
+            notifyOnSessionEnd: true,
+            showActiveIndicator: true,
+            technicianIdentityLevel: true,
+            allowUserEndSession: true,
+          }).safeParse(storedConsentRow)
+        : null;
+      const merged: Record<string, unknown> = {
+        ...(stored.success ? stored.data : {}),
+        ...(storedConsent?.success ? storedConsent.data : {}),
+        ...incoming,
+      };
+      // A no-answer behaviour that only the settings row holds (no request
+      // ever named it) and that this edit does not set stays out of the
+      // mirror, so the stored shape keeps telling it apart from a value an
+      // administrator chose. The row keeps its value (decomposed from `merged`).
+      const mirrorCarriedNoAnswer = existing.inlineSettings !== null
+        && typeof existing.inlineSettings === 'object'
+        && 'consentUnavailableBehavior' in (existing.inlineSettings as Record<string, unknown>);
+      if (!mirrorCarriedNoAnswer && !('consentUnavailableBehavior' in incoming) && 'consentUnavailableBehavior' in merged) {
+        const { consentUnavailableBehavior: _rowOnly, ...mirror } = merged;
+        remoteAccessRowSettings = merged;
+        updates.inlineSettings = mirror;
+      } else {
+        updates.inlineSettings = merged;
+      }
     }
 
     if (existing.featureType === 'automation' && updates.inlineSettings !== undefined) {
       const normalized = await normalizeConfigPolicyAutomationSettings(updates.inlineSettings);
       updates.inlineSettings = normalized.settings;
       await authorizeConfigPolicyAutomationSettings(tx, existing.configPolicyId, normalized.actions);
+      // The rewrite below deletes the live rows and keeps the retired ones. A
+      // link left with only retired rows that no longer run anywhere drops out
+      // of resolution (resolveAutomationAssignmentForDevice), so the next
+      // policy in line takes over its devices: judged like removing the link.
+      const items = (normalized.settings as { items?: unknown[] }).items;
+      if (!Array.isArray(items) || items.length === 0) {
+        const [retired] = await tx
+          .select({ id: configPolicyAutomations.id })
+          .from(configPolicyAutomations)
+          .where(and(eq(configPolicyAutomations.featureLinkId, linkId), isNotNull(configPolicyAutomations.retiredAt)))
+          .limit(1);
+        if (retired) {
+          const [retiredInEffect] = await tx
+            .select({ id: configPolicyAutomations.id })
+            .from(configPolicyAutomations)
+            .where(and(
+              eq(configPolicyAutomations.featureLinkId, linkId),
+              isNotNull(configPolicyAutomations.retiredAt),
+              automationRowInEffect(),
+            ))
+            .limit(1);
+          if (!retiredInEffect) {
+            await assertCodeHandoffAllowed(
+              tx,
+              existing.configPolicyId,
+              // The link stays, holding only rows no device runs.
+              { scopes: 'all', featureType: 'automation', ownLinkKept: true },
+              options.codeAuthority,
+            );
+          }
+        }
+      }
+    }
+
+    // Judged on the settings being saved: an edit that keeps a script or a
+    // command needs the writer's script authority; one that removes them does not.
+    if (updates.inlineSettings !== undefined) {
+      await assertConfigPolicyCodeAuthoringAllowed(tx, existing.featureType, updates.inlineSettings, options.codeAuthority);
     }
 
     const setValues: Record<string, unknown> = { updatedAt: new Date() };
@@ -2521,7 +2809,7 @@ export async function updateFeatureLink(
       const featureType = existing.featureType as ConfigFeatureType;
       const settingsToDecompose =
         updates.inlineSettings !== undefined
-          ? normalizedInlineSettings
+          ? remoteAccessRowSettings ?? normalizedInlineSettings
           : existing.inlineSettings;
       await deleteNormalizedRows(linkId, featureType, tx);
       if (
@@ -2601,8 +2889,8 @@ async function featureLinkHasRetiredHistory(linkId: string, executor: DbExecutor
   return !!watch;
 }
 
-export async function removeFeatureLink(linkId: string, configPolicyId: string) {
-  const removed = await removeFeatureLinkInTransaction(linkId, configPolicyId);
+export async function removeFeatureLink(linkId: string, configPolicyId: string, options: FeatureLinkRemoveOptions = {}) {
+  const removed = await removeFeatureLinkInTransaction(linkId, configPolicyId, options);
   // Emptied or deleted, a compliance link's rules stop applying; the alerts
   // they raised close through the reconcile.
   if (removed?.featureType === 'compliance') {
@@ -2624,11 +2912,12 @@ export async function removeFeatureLink(linkId: string, configPolicyId: string) 
   return removed;
 }
 
-async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: string) {
+async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: string, options: FeatureLinkRemoveOptions) {
   return db.transaction(async (tx) => {
     const predicate = and(eq(configPolicyFeatureLinks.id, linkId), eq(configPolicyFeatureLinks.configPolicyId, configPolicyId));
     const [existing] = await tx.select().from(configPolicyFeatureLinks).where(predicate).for('update');
     if (!existing) return null;
+    assertPamLinkWriteAuthorized(existing.featureType, options.codeAuthority);
 
     const [settings] = await tx.select().from(configPolicyMonitoringSettings)
       .where(eq(configPolicyMonitoringSettings.featureLinkId, linkId)).limit(1);
@@ -2648,9 +2937,23 @@ async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: st
       return updated ? { ...updated, kept: true as const, reason } : null;
     }
 
+    // Emptied or deleted, a policy's own automation or compliance link stops
+    // shadowing the next policy in line on its devices: code that policy runs
+    // starts running there. (A parent's link of the type takes over instead;
+    // that is judged below.)
+    // A link kept for its retired history (below) still hides a parent's link
+    // of the type, so the parent does not take it over.
+    const keptForRetiredHistory = await featureLinkHasRetiredHistory(linkId, tx);
+    await assertCodeHandoffAllowed(
+      tx,
+      configPolicyId,
+      { scopes: 'all', featureType: existing.featureType, ownLinkKept: keptForRetiredHistory },
+      options.codeAuthority,
+    );
+
     // D11/D29: deleting the owner would cascade away retired source rows and
     // leave conversion provenance dangling. Keep it as an empty live feature.
-    if (await featureLinkHasRetiredHistory(linkId, tx)) {
+    if (keptForRetiredHistory) {
       await deleteNormalizedRows(linkId, existing.featureType as ConfigFeatureType, tx);
       const inlineSettings = existing.featureType === 'monitoring'
         ? { ...(existing.inlineSettings as Record<string, unknown> ?? {}), watches: [] }
@@ -2658,6 +2961,9 @@ async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: st
       await tx.update(configPolicyFeatureLinks).set({ inlineSettings, updatedAt: new Date() }).where(predicate);
       return { ...existing, inlineSettings, kept: true as const, reason: 'retired_history' as const };
     }
+    // With the link gone, a child's devices follow its parent's link of the
+    // same type: code that link runs needs the authority authoring it needs.
+    await assertInheritedCodeAllowed(tx, configPolicyId, existing.featureType, options.codeAuthority);
     const [deleted] = await tx.delete(configPolicyFeatureLinks).where(predicate).returning();
     return deleted ? { ...deleted, kept: false as const } : null;
   });
@@ -2746,8 +3052,15 @@ export async function assignPolicy(
   userId: string | null,
   roleFilter?: string[],
   osFilter?: string[],
-  executor: DbExecutor = db
+  executor: DbExecutor = db,
+  options: PolicyInEffectOptions = {},
 ) {
+  // An added assignment is how a policy reaches devices: code it runs needs
+  // the authority authoring that code needs.
+  await assertConfigPolicyCodeInEffectAllowed(executor, configPolicyId, options.codeAuthority);
+  // So are PAM settings it carries (configPolicyPamLink.ts).
+  await assertPamInEffectChangeAuthorized(executor, configPolicyId, options.codeAuthority);
+
   // ON CONFLICT DO NOTHING instead of catch-and-map: callers run inside the
   // withDbAccessContext transaction, and postgres.js re-throws a raised unique
   // violation at commit time even after it's caught by the caller, turning a
@@ -2785,6 +3098,13 @@ function normalizeAssignmentFilter(filter: readonly string[] | null | undefined)
   return filter?.length ? [...filter] : null;
 }
 
+/** A filter widens when it is dropped, or gains a value it did not allow (null = every device). */
+function assignmentFilterWidens(before: readonly string[] | null, after: readonly string[] | null): boolean {
+  if (before === null) return false;
+  if (after === null) return true;
+  return after.some((value) => !before.includes(value));
+}
+
 function sameAssignmentFilter(a: readonly string[] | null, b: readonly string[] | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.length !== b.length) return false;
@@ -2812,12 +3132,16 @@ export async function updateAssignment(
   configPolicyId: string,
   patch: { priority?: number; roleFilter?: string[] | null; osFilter?: string[] | null },
   executor: DbExecutor = db,
+  options: PolicyInEffectOptions = {},
 ): Promise<{ assignment: typeof configPolicyAssignments.$inferSelect; changed: boolean } | null> {
   const match = and(
     eq(configPolicyAssignments.id, assignmentId),
     eq(configPolicyAssignments.configPolicyId, configPolicyId),
   );
-  const [existing] = await executor.select().from(configPolicyAssignments).where(match).limit(1);
+  // Under a row lock (the caller's transaction): the priority and filters
+  // compared below decide which check applies, so a concurrent edit of the
+  // same row waits until this write lands instead of changing them in between.
+  const [existing] = await executor.select().from(configPolicyAssignments).where(match).limit(1).for('update');
   if (!existing) return null;
 
   const changes: { priority?: number; roleFilter?: string[] | null; osFilter?: string[] | null } = {};
@@ -2831,6 +3155,37 @@ export async function updateAssignment(
     if (!sameAssignmentFilter(osFilter, existing.osFilter ?? null)) changes.osFilter = osFilter;
   }
   if (Object.keys(changes).length === 0) return { assignment: existing, changed: false };
+
+  // For a policy carrying PAM settings any change is gated, narrowing too:
+  // precedence decides which policy's settings a device follows.
+  await assertPamInEffectChangeAuthorized(executor, configPolicyId, options.codeAuthority);
+
+  // Raising precedence (a lower number wins) or widening a filter lets the
+  // policy win on devices it did not before. Lowering precedence or narrowing
+  // a filter takes it away, handing those devices to the next policy in line,
+  // whose code then starts running there (configPolicyCodeAuthoring.ts). A
+  // precedence change only reorders the assignments at the same rank: the same
+  // target, and for a device group the member devices' other groups.
+  const widens = (changes.priority !== undefined && changes.priority < existing.priority)
+    || (changes.roleFilter !== undefined && assignmentFilterWidens(existing.roleFilter ?? null, changes.roleFilter))
+    || (changes.osFilter !== undefined && assignmentFilterWidens(existing.osFilter ?? null, changes.osFilter));
+  if (widens) await assertConfigPolicyCodeInEffectAllowed(executor, configPolicyId, options.codeAuthority);
+  const narrowsFilter = (changes.roleFilter !== undefined && assignmentFilterWidens(changes.roleFilter, existing.roleFilter ?? null))
+    || (changes.osFilter !== undefined && assignmentFilterWidens(changes.osFilter, existing.osFilter ?? null));
+  const lowersPrecedence = changes.priority !== undefined && changes.priority > existing.priority;
+  if (narrowsFilter || lowersPrecedence) {
+    await assertCodeHandoffAllowed(executor, configPolicyId, {
+      scopes: [{
+        level: existing.level,
+        targetId: existing.targetId,
+        priority: existing.priority,
+        // The filters as stored: the devices a narrowing leaves are among them.
+        roleFilter: existing.roleFilter ?? null,
+        osFilter: existing.osFilter ?? null,
+      }],
+      sameTargetOnly: !narrowsFilter,
+    }, options.codeAuthority);
+  }
 
   const [updated] = await executor.update(configPolicyAssignments).set(changes).where(match).returning();
   if (!updated) return null;
@@ -3243,15 +3598,31 @@ export async function getAssignments(assignmentIds: readonly string[], configPol
     );
 }
 
-export async function unassignPolicy(assignmentId: string, configPolicyId: string) {
+export async function unassignPolicy(assignmentId: string, configPolicyId: string, options: PolicyInEffectOptions = {}) {
+  // Removing an assignment of a policy that carries PAM settings hands its
+  // devices to the next policy's settings or the organization's fallback.
+  await assertPamInEffectChangeAuthorized(db, configPolicyId, options.codeAuthority);
+  // It also hands them to the next policy in line, whose code then starts
+  // running there (configPolicyCodeAuthoring.ts).
+  const match = and(
+    eq(configPolicyAssignments.id, assignmentId),
+    eq(configPolicyAssignments.configPolicyId, configPolicyId),
+  );
+  const [existing] = await db
+    .select({
+      level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
+      priority: configPolicyAssignments.priority,
+      roleFilter: configPolicyAssignments.roleFilter,
+      osFilter: configPolicyAssignments.osFilter,
+    })
+    .from(configPolicyAssignments)
+    .where(match)
+    .limit(1);
+  if (existing) await assertCodeHandoffAllowed(db, configPolicyId, { scopes: [existing] }, options.codeAuthority);
   const [deleted] = await db
     .delete(configPolicyAssignments)
-    .where(
-      and(
-        eq(configPolicyAssignments.id, assignmentId),
-        eq(configPolicyAssignments.configPolicyId, configPolicyId)
-      )
-    )
+    .where(match)
     .returning();
   if (deleted) {
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-remove');
@@ -3349,11 +3720,10 @@ async function resolveEffectiveConfigWithExecutor(
   // only the execution-gated rows sourced from a refused group are dropped,
   // after the query, once each row's own featureType is known (see the
   // filter after `sorted` is computed).
+  // The audit event for these groups is written after the query (step 5b), so
+  // it can name each policy and feature the gating held back.
   const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
   const refusedGroupFieldsById = new Map(refusedGroups.map((g) => [g.id, g.refusedFields]));
-  if (refusedGroups.length > 0) {
-    auditRefusedExecutionGroups(device.orgId, 'config_policy.execution_target_refused_agent_reported_fields', refusedGroups);
-  }
 
   // 4. Build target match conditions. Every group the device is really a
   // member of is included here — see the field-provenance tiering note above for why the
@@ -3492,21 +3862,10 @@ async function resolveEffectiveConfigWithExecutor(
     },
   );
 
-  // 5b. Drop only the EXECUTION_GATED rows sourced from a refused device_group
-  // — see the field-provenance tiering note above the target-condition build. A row's own
-  // featureType is only known once the assignment/feature-link join has come
-  // back, which is why this happens here rather than by excluding the group
-  // from `targetConditions` entirely.
-  const gatedRows = refusedGroupFieldsById.size === 0
-    ? rows
-    : rows.filter((row) => {
-        if (row.assignmentLevel !== 'device_group') return true;
-        if (!refusedGroupFieldsById.has(row.assignmentTargetId)) return true;
-        return !isExecutionGatedFeatureType(row.featureType as ConfigFeatureType);
-      });
-
-  // 6. Sort by level priority (device=5 first), then priority ASC, then createdAt ASC
-  const sorted = gatedRows.sort((a, b) => {
+  // 5b. Sort by level priority (device=5 first), then priority ASC, then
+  // createdAt ASC. Sorted BEFORE the gating below so the gating can tell which
+  // row would have won.
+  rows.sort((a, b) => {
     const levelDiff = (LEVEL_PRIORITY[b.assignmentLevel as ConfigAssignmentLevel] ?? 0) -
                       (LEVEL_PRIORITY[a.assignmentLevel as ConfigAssignmentLevel] ?? 0);
     if (levelDiff !== 0) return levelDiff;
@@ -3514,6 +3873,78 @@ async function resolveEffectiveConfigWithExecutor(
     if (priDiff !== 0) return priDiff;
     return a.assignmentCreatedAt.getTime() - b.assignmentCreatedAt.getTime();
   });
+
+  const toResolvedFeature = (row: (typeof rows)[number]): ResolvedFeature => {
+    const ft = row.featureType as ConfigFeatureType;
+    return {
+      featureType: ft,
+      featurePolicyId: row.featurePolicyId,
+      inlineSettings: row.inlineSettings,
+      sourceLevel: row.assignmentLevel as ConfigAssignmentLevel,
+      sourceTargetId: row.assignmentTargetId,
+      sourcePolicyId: row.policyId,
+      sourcePolicyName: row.policyName,
+      sourcePriority: row.assignmentPriority,
+      inheritedFromPolicyId: row.inherited ? row.linkSourcePolicyId : null,
+      inheritedFromPolicyName: row.inherited
+        ? inheritedPolicyNames.get(row.linkSourcePolicyId) ?? null
+        : null,
+      ...(ft === 'security_agents' ? { featureLinkId: row.featureLinkId, managedSoftwarePolicyId: null } : {}),
+    };
+  };
+
+  // 6. Hold back the EXECUTION_GATED rows sourced from a refused device_group
+  // — see the field-provenance tiering note above the target-condition build. A row's own
+  // featureType is only known once the assignment/feature-link join has come
+  // back, which is why this happens here rather than by excluding the group
+  // from `targetConditions` entirely.
+  //
+  // For a restrict-only type (remote_access) the held-back row is not simply
+  // dropped: its absence would widen the device (the next assignment or the
+  // all-allowing baseline takes over). When it is the row that would have won,
+  // it is returned in `restrictOnlyFeatures` for the feature's consumer to
+  // apply as a restriction on top of the winner. A held-back row that would
+  // not have won anyway is outranked by a trusted assignment and changes
+  // nothing.
+  const restrictOnlyFeatures: Partial<Record<ConfigFeatureType, RestrictOnlyFeature>> = {};
+  const heldBackByGroup = new Map<string, Array<{
+    policyId: string;
+    policyName: string;
+    featureType: ConfigFeatureType;
+    outcome: 'applied_as_restriction' | 'not_applied';
+  }>>();
+  const seenFeatureTypes = new Set<string>();
+  const sorted = refusedGroupFieldsById.size === 0
+    ? rows
+    : rows.filter((row) => {
+        const ft = row.featureType as ConfigFeatureType;
+        const wouldWin = !seenFeatureTypes.has(ft);
+        seenFeatureTypes.add(ft);
+        if (row.assignmentLevel !== 'device_group') return true;
+        if (!refusedGroupFieldsById.has(row.assignmentTargetId)) return true;
+        if (!isExecutionGatedFeatureType(ft)) return true;
+        const restricts = wouldWin && isRestrictOnlyFromSelfReportedGroup(ft);
+        if (restricts) {
+          restrictOnlyFeatures[ft] = { ...toResolvedFeature(row), featureLinkId: row.featureLinkId, deviceOrgId: device.orgId };
+        }
+        const held = heldBackByGroup.get(row.assignmentTargetId) ?? [];
+        held.push({
+          policyId: row.policyId,
+          policyName: row.policyName,
+          featureType: ft,
+          outcome: restricts ? 'applied_as_restriction' : 'not_applied',
+        });
+        heldBackByGroup.set(row.assignmentTargetId, held);
+        return false;
+      });
+  if (refusedGroups.length > 0) {
+    auditRefusedExecutionGroups(
+      device.orgId,
+      'config_policy.execution_target_refused_agent_reported_fields',
+      refusedGroups,
+      (group) => ({ features: heldBackByGroup.get(group.id) ?? [] }),
+    );
+  }
 
   // 7. First match per feature type wins
   const features: Record<string, ResolvedFeature> = {};
@@ -3529,21 +3960,7 @@ async function resolveEffectiveConfigWithExecutor(
   for (const row of sorted) {
     const ft = row.featureType as ConfigFeatureType;
     if (!features[ft]) {
-      features[ft] = {
-        featureType: ft,
-        featurePolicyId: row.featurePolicyId,
-        inlineSettings: row.inlineSettings,
-        sourceLevel: row.assignmentLevel as ConfigAssignmentLevel,
-        sourceTargetId: row.assignmentTargetId,
-        sourcePolicyId: row.policyId,
-        sourcePolicyName: row.policyName,
-        sourcePriority: row.assignmentPriority,
-        inheritedFromPolicyId: row.inherited ? row.linkSourcePolicyId : null,
-        inheritedFromPolicyName: row.inherited
-          ? inheritedPolicyNames.get(row.linkSourcePolicyId) ?? null
-          : null,
-        ...(ft === 'security_agents' ? { featureLinkId: row.featureLinkId, managedSoftwarePolicyId: null } : {}),
-      };
+      features[ft] = toResolvedFeature(row);
     }
 
     const chainKey = `${row.assignmentLevel}:${row.assignmentTargetId}:${row.policyId}`;
@@ -3617,7 +4034,12 @@ async function resolveEffectiveConfigWithExecutor(
     }
   }
 
-  return { deviceId, features, inheritanceChain };
+  return {
+    deviceId,
+    features,
+    inheritanceChain,
+    ...(Object.keys(restrictOnlyFeatures).length > 0 ? { restrictOnlyFeatures } : {}),
+  };
 }
 
 export async function resolveEffectiveConfig(

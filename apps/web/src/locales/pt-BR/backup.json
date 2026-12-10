@@ -209,8 +209,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controles de proteção",
     "theseActionsApplyOnlyToTheSelectedRestore": "Estas ações se aplicam apenas ao ponto de restauração selecionado. A proteção da aplicação é aplicada pela limpeza de retenção do Breeze. Liberar a proteção pode tornar um snapshot expirado elegível para exclusão imediata.",
-    "retentionCleanupIsCurrentlyBlockedBy": "A limpeza de retenção está atualmente bloqueada por",
-    "forThisRestorePoint": "para este ponto de restauração.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo para aplicar ou liberar proteção",
     "immutableForDays": "Imutável por (dias)",
@@ -665,8 +663,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controles de proteção",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Estas ações se aplicam apenas ao snapshot selecionado. A proteção da aplicação é aplicada pela limpeza de retenção do Breeze. Liberar a proteção pode tornar um snapshot expirado elegível para exclusão imediata.",
-    "retentionCleanupIsCurrentlyBlockedBy": "A limpeza de retenção está atualmente bloqueada por",
-    "forThisSnapshot": "para este snapshot.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo para aplicar ou liberar proteção",
     "applicationImmutabilityDays": "Dias de imutabilidade da aplicação",
@@ -1367,5 +1363,12 @@
     "explainer": "Somente arquivos novos ou alterados são enviados. Arquivos sem alterações são reutilizados de backups anteriores feitos por este dispositivo para o mesmo destino.",
     "learnMore": "Como funcionam os backups incrementais",
     "resumedAt": "Esta execução retomou um backup interrompido em {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "A limpeza de retenção está bloqueada pela retenção legal deste snapshot.",
+    "policyLegalHold": "A limpeza de retenção está bloqueada por uma retenção legal definida em uma política que se aplica a este dispositivo. Liberar a retenção apenas neste snapshot não a remove.",
+    "immutable": "A limpeza de retenção está bloqueada pela janela de imutabilidade deste snapshot.",
+    "lastRestorePoint": "A retenção mantém este snapshot após o vencimento porque ele é o último ponto de restauração deste dispositivo e configuração.",
+    "unknown": "A limpeza de retenção está bloqueada no momento para este snapshot."
   }
 }

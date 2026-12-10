@@ -12,6 +12,12 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// This suite pins other checks; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -295,7 +301,9 @@ describe('deleteConfigPolicy with children', () => {
   it('deletes normally when there are no children', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(selectLimit([{ orgId: ORG }]) as never)
-      .mockReturnValueOnce(selectWhere([]) as never);
+      .mockReturnValueOnce(selectWhere([]) as never)
+      // The code handoff check: the policy reads as not active, so it hands nothing over.
+      .mockReturnValueOnce(selectLimit([]) as never);
     const del: Record<string, unknown> = {};
     del.where = vi.fn(() => del);
     del.returning = vi.fn(() => Promise.resolve([{ id: PARENT, orgId: ORG, name: 'Gone' }]));
@@ -307,7 +315,9 @@ describe('deleteConfigPolicy with children', () => {
   it('maps a self-FK 23503 raced in after the check to PolicyHasChildrenError', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(selectLimit([{ orgId: ORG }]) as never)
-      .mockReturnValueOnce(selectWhere([]) as never);
+      .mockReturnValueOnce(selectWhere([]) as never)
+      // The code handoff check: the policy reads as not active, so it hands nothing over.
+      .mockReturnValueOnce(selectLimit([]) as never);
     const del: Record<string, unknown> = {};
     del.where = vi.fn(() => del);
     del.returning = vi.fn(() =>
@@ -322,7 +332,9 @@ describe('deleteConfigPolicy with children', () => {
   it('does NOT map an unrelated 23503 to PolicyHasChildrenError', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(selectLimit([{ orgId: ORG }]) as never)
-      .mockReturnValueOnce(selectWhere([]) as never);
+      .mockReturnValueOnce(selectWhere([]) as never)
+      // The code handoff check: the policy reads as not active, so it hands nothing over.
+      .mockReturnValueOnce(selectLimit([]) as never);
     const del: Record<string, unknown> = {};
     del.where = vi.fn(() => del);
     del.returning = vi.fn(() => Promise.reject(pgError('23503', 'some_other_fkey')));

@@ -8,7 +8,9 @@
  * inline guard in software.ts (loadOwnedCatalogItem below). Every write also
  * applies the package routes' ownership check (`authorizeCatalogItemWrite`):
  * a partner-owned package's methods are changed only by a full-partner caller
- * of its own partner (canManagePartnerWidePolicies, #2135).
+ * of its own partner (canManagePartnerWidePolicies, #2135). Create, update
+ * and delete of a method also need devices.execute and are refused for a
+ * site-restricted caller, as a version change is (installerChangeSiteDenial).
  */
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -24,6 +26,7 @@ import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import {
   authorizeCatalogItemWrite,
   importCatalogPackage,
+  installerChangeSiteDenial,
   type CatalogPackageOwner,
 } from '../services/softwareCatalogOps';
 import {
@@ -47,6 +50,11 @@ softwareInstallMethodRoutes.use('*', authMiddleware);
 
 const requireInstallMethodRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
 const requireInstallMethodWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action);
+// The auto-install resolver takes an enabled install method before the latest
+// version (services/softwarePolicyInstallRemediation.ts), so adding, editing
+// or removing one changes what armed auto-install runs: devices.execute, as a
+// version change needs (services/softwareInstallerChange.ts).
+const requireInstallMethodExecute = requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action);
 
 export async function loadOwnedCatalogItem(catalogId: string, orgId: string) {
   const [item] = await db.select().from(softwareCatalog)
@@ -84,6 +92,7 @@ softwareInstallMethodRoutes.post(
   '/catalog/:id/install-methods',
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodWrite,
+  requireInstallMethodExecute,
   requireMfa(),
   zValidator('json', installMethodBodySchema),
   async (c) => {
@@ -95,6 +104,8 @@ softwareInstallMethodRoutes.post(
     // Same ownership check as PATCH/DELETE /catalog/:id.
     const denied = authorizeCatalogItemWrite(auth, item, c.req.query('orgId'));
     if (denied) return c.json({ error: denied.error }, denied.status);
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
     // Integration rows and Breeze built-in packages (#6958) alike: the package
     // definition is not the caller's to extend.
     if (item.integrationProvider !== null || item.builtinPackageKey != null) {
@@ -137,6 +148,7 @@ softwareInstallMethodRoutes.patch(
   '/catalog/:id/install-methods/:methodId',
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodWrite,
+  requireInstallMethodExecute,
   requireMfa(),
   zValidator('json', installMethodPatchSchema),
   async (c) => {
@@ -150,6 +162,8 @@ softwareInstallMethodRoutes.patch(
     // the update below is pinned to this catalog row.
     const denied = authorizeCatalogItemWrite(auth, item, c.req.query('orgId'));
     if (denied) return c.json({ error: denied.error }, denied.status);
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
     const existing = await loadInstallMethod(item.id, c.req.param('methodId'));
     if (!existing) return c.json({ error: 'Install method not found' }, 404);
 
@@ -238,6 +252,7 @@ softwareInstallMethodRoutes.delete(
   '/catalog/:id/install-methods/:methodId',
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodWrite,
+  requireInstallMethodExecute,
   requireMfa(),
   async (c) => {
     const auth = c.get('auth');
@@ -248,6 +263,8 @@ softwareInstallMethodRoutes.delete(
     // Same ownership check as PATCH/DELETE /catalog/:id.
     const denied = authorizeCatalogItemWrite(auth, item, c.req.query('orgId'));
     if (denied) return c.json({ error: denied.error }, denied.status);
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
     const existing = await loadInstallMethod(item.id, c.req.param('methodId')!);
     if (!existing) return c.json({ error: 'Install method not found' }, 404);
 

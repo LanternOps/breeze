@@ -816,10 +816,11 @@ var darwinHelperPlists = map[string]string{
 // Both must happen before any launchctl kickstart/bootstrap — a helper reads its
 // plist and inherits its group list at start — so every caller invokes this
 // first. The agent runs as root, so it can write to /Library/LaunchAgents/ and
-// edit the group.
-func ensureDarwinHelperPrereqs() {
+// edit the group. It returns the uids whose desktop helper it restarted
+// because their account was just added to the group.
+func ensureDarwinHelperPrereqs() map[string]bool {
 	if runtime.GOOS != "darwin" {
-		return
+		return nil
 	}
 	for path, content := range darwinHelperPlists {
 		if _, err := os.Stat(path); err == nil {
@@ -831,7 +832,7 @@ func ensureDarwinHelperPrereqs() {
 			log.Info("installed helper LaunchAgent plist", "path", path)
 		}
 	}
-	ensureDarwinHelperIPCGroupMembership()
+	return ensureDarwinHelperIPCGroupMembership()
 }
 
 // spawnHelperForDesktop spawns a user helper in the target session.
@@ -847,11 +848,17 @@ func (h *Heartbeat) spawnHelperForDesktop(targetSession string) error {
 	if runtime.GOOS == "darwin" {
 		// Ensure the LaunchAgent plists exist on disk and the console users are
 		// in the breeze group before any kickstart/bootstrap.
-		ensureDarwinHelperPrereqs()
+		restarted := ensureDarwinHelperPrereqs()
 
 		if uids := findGUIUserUIDs(); len(uids) > 0 {
 			bootstrapped := false
 			for _, uid := range uids {
+				if restarted[uid] {
+					// Its account was just added to the breeze group and its
+					// helper restarted with it; a second kickstart -k would
+					// only kill that helper again.
+					return nil // let the caller's poll loop wait for the connection
+				}
 				domain := "gui/" + uid
 				label := domain + "/com.breeze.desktop-helper-user"
 				// kickstart -k kills any existing instance and restarts it.
@@ -978,9 +985,9 @@ func kickstartDarwinDesktopHelpers() {
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	ensureDarwinHelperPrereqs()
+	restarted := ensureDarwinHelperPrereqs()
 
-	reviveDarwinUserHelpers(defaultLaunchAgentReviver, findGUIUserUIDs())
+	reviveDarwinUserHelpers(defaultLaunchAgentReviver, withoutUIDs(findGUIUserUIDs(), restarted))
 
 	// Also kickstart the login-window helper.
 	if code, out := runLaunchctl("kickstart", "-k",

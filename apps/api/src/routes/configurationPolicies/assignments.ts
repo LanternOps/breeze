@@ -18,6 +18,7 @@ import {
 } from '../../services/configurationPolicy';
 import type { ConfigAssignmentLevel } from '../../services/configurationPolicy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
+import { selfReportedGroupAssignmentWarnings } from '../../services/configPolicyGroupGating';
 import {
   assignPolicySchema,
   targetQuerySchema,
@@ -27,6 +28,9 @@ import {
 
 import type { UserPermissions } from '../../services/permissions';
 import { checkAddArming, checkAddLevel, checkPolicyAssignableBy } from './assignmentGates';
+import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
+import { PamLinkWriteError } from '../../services/configPolicyPamLink';
+import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
 import { assignmentApplyRoutes } from './assignmentsApply';
 import { resolveAssignmentTargetOwner } from './assignmentTargetOwner';
 import { filterLegibleAssignments } from '../../services/configPolicyLegibleAssignments';
@@ -125,22 +129,40 @@ assignmentRoutes.post(
     // updates #11070), in that order; see assignmentGates.ts.
     const levelGate = checkAddLevel(policy, data.level);
     if (!levelGate.ok) return c.json(levelGate.body, levelGate.status);
-    const armingGate = checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, policy);
+    const armingGate = await checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, policy);
     if (!armingGate.ok) return c.json(armingGate.body, armingGate.status);
+
+    // A device group keyed on fields the device reports about itself never
+    // grants an execution-gated feature; say so with the result rather than
+    // leave the operator to find out from the device. Worked out before the
+    // write, so a failure here can never undo a written assignment.
+    const warnings = await selfReportedGroupAssignmentWarnings(id, [{ level: data.level, targetId }]);
 
     // assignPolicy returns null (instead of throwing) on a duplicate — see the
     // comment on its onConflictDoNothing insert in configurationPolicy.ts for
     // why the raised-violation catch pattern doesn't work inside this route's
     // withDbAccessContext transaction.
-    const assignment = await assignPolicy(
-      id,
-      data.level,
-      targetId,
-      data.priority ?? 0,
-      auth.user.id,
-      data.roleFilter,
-      data.osFilter
-    );
+    // A policy that runs a script, a command or a software deployment needs
+    // the caller's authority to author that code (the shared check in
+    // assignPolicy; configPolicyCodeAuthoring.ts).
+    let assignment: Awaited<ReturnType<typeof assignPolicy>>;
+    try {
+      assignment = await assignPolicy(
+        id,
+        data.level,
+        targetId,
+        data.priority ?? 0,
+        auth.user.id,
+        data.roleFilter,
+        data.osFilter,
+        undefined,
+        { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) },
+      );
+    } catch (error) {
+      if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+      if (error instanceof PamLinkWriteError) return c.json(error.body, error.status);
+      throw error;
+    }
 
     if (!assignment) {
       return c.json({ error: 'This policy is already assigned to this target at this level' }, 409);
@@ -158,7 +180,12 @@ assignmentRoutes.post(
       details: { level: data.level, targetId, priority: data.priority },
     });
 
-    return c.json(assignment, 201);
+    return c.json(
+      warnings.length > 0
+        ? { ...assignment, warnings: warnings.map((w) => w.message), warningDetails: warnings }
+        : assignment,
+      201,
+    );
   }
 );
 
@@ -197,7 +224,25 @@ assignmentRoutes.delete(
       return c.json({ error: siteAuth.error }, 403);
     }
 
-    const deleted = await unassignPolicy(aid, id);
+    // PAM: the devices this assignment reaches follow the policy's pam link
+    // (own or inherited) while it wins; removing it hands them to the next
+    // policy's settings or the organization's fallback, which can switch
+    // elevation capture on or off. Needs pam.manage_policy + MFA, like writing
+    // the link; the service judges the same authority again.
+    if (policyCarriesPamLink(policy)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    let deleted: Awaited<ReturnType<typeof unassignPolicy>>;
+    try {
+      deleted = await unassignPolicy(aid, id, { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) });
+    } catch (error) {
+      if (error instanceof PamLinkWriteError) return c.json(error.body, error.status);
+      // The next policy in line runs code the caller may not author.
+      if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+      throw error;
+    }
     if (!deleted) return c.json({ error: 'Assignment not found' }, 404);
 
     // Invalidate remote access policy cache — unassignment may affect access decisions

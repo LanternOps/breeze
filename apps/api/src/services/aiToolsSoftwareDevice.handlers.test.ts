@@ -34,7 +34,7 @@ const h = vi.hoisted(() => ({
   listInventory: vi.fn(),
   listInventoryDevices: vi.fn(),
   searchNames: vi.fn(),
-  isHoldingOrg: vi.fn(),
+  managedOrgRefusal: vi.fn(),
   lifecycle: vi.fn(),
   getField: vi.fn(),
   ensureOrgAccess: vi.fn(),
@@ -63,7 +63,7 @@ vi.mock('./softwareInventoryPolicy', () => ({
   listInventoryDevices: h.listInventoryDevices,
   searchInventoryNames: h.searchNames,
 }));
-vi.mock('./unassignedPool/protectedOrg', () => ({ isHoldingOrg: h.isHoldingOrg }));
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: h.managedOrgRefusal }));
 vi.mock('./fleetFindings/query', () => ({ applyFleetFindingLifecycle: h.lifecycle }));
 vi.mock('./customFields/definitionAdmin', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -125,7 +125,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   h.queue.mockResolvedValue({ id: 'cmd-1' });
-  h.isHoldingOrg.mockResolvedValue(false);
+  h.managedOrgRefusal.mockResolvedValue(null);
 });
 
 describe('manage_device_software', () => {
@@ -267,10 +267,10 @@ describe('manage_software_inventory', () => {
     expect(out).toMatchObject({ error: 'would apply to no devices', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners });
   });
 
-  it('the holding org is refused', async () => {
-    h.isHoldingOrg.mockResolvedValue(true);
+  it('the holding org is refused, with the refusal that names it', async () => {
+    h.managedOrgRefusal.mockResolvedValue({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
     const out = await run('manage_software_inventory', { action: 'approve', softwareName: 'Firefox' });
-    expect(out.code).toBe('ACCESS_DENIED');
+    expect(out).toMatchObject({ code: 'ORG_PROTECTED', error: expect.stringContaining('holding area') });
     expect(h.approve).not.toHaveBeenCalled();
   });
 });

@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "A sessão de consentimento expirou. Inicie o consentimento novamente.",
-      "consent_state_mismatch": "Não foi possível verificar a sessão de consentimento. Inicie o consentimento novamente.",
+      "consent_state_mismatch": "Não foi possível verificar a sessão de consentimento. Se o login da Microsoft para esta conexão ainda estiver aberto em outra guia, conclua-o lá; caso contrário, inicie o consentimento novamente.",
       "consent_cancelled": "O consentimento da Microsoft foi cancelado.",
       "conditional_access_blocked": "A Microsoft bloqueou este login: a política de Acesso Condicional do locatário o interrompeu (por exemplo, uma verificação do dispositivo). Tente novamente em um navegador confiável para o locatário ou fale com o administrador do locatário.",
       "consent_provider_error": "A Microsoft retornou um erro durante o login. Tente novamente; se o erro se repetir, verifique os logs de entrada do locatário.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "A sessão de consentimento expirou. Inicie o consentimento novamente.",
-      "consent_state_mismatch": "Não foi possível verificar a sessão de consentimento. Inicie o consentimento novamente.",
+      "consent_state_mismatch": "Não foi possível verificar a sessão de consentimento. Se o login da Microsoft para esta conexão ainda estiver aberto em outra guia, conclua-o lá; caso contrário, inicie o consentimento novamente.",
       "consent_cancelled": "O consentimento da Microsoft foi cancelado.",
       "conditional_access_blocked": "A Microsoft bloqueou este login: a política de Acesso Condicional do locatário o interrompeu (por exemplo, uma verificação do dispositivo). Tente novamente em um navegador confiável para o locatário ou fale com o administrador do locatário.",
       "consent_provider_error": "A Microsoft retornou um erro durante o login. Tente novamente; se o erro se repetir, verifique os logs de entrada do locatário.",

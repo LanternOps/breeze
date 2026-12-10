@@ -324,12 +324,12 @@
         "yearly": "Yearly",
         "weeklyBackupDay": "Weekly backup day",
         "snapshotProtection": "Snapshot Protection",
-        "theseSettingsStampFutureSnapshotsAtCreation": "These settings stamp future snapshots at creation time. Legal hold merges conservatively across applicable backup policies, and the longest immutability window wins. Application protection is enforced by Breeze cleanup jobs unless provider-enforced WORM is explicitly verified.",
+        "legalHoldCoversExistingAndFutureSnapshots": "Legal hold covers every existing and future snapshot of the devices this policy applies to, and merges conservatively across applicable backup policies. Snapshots created while a hold was set keep it after the hold is removed. Each new snapshot gets its immutability window when it is created, and the longest window wins. Application protection is enforced by Breeze cleanup jobs unless provider-enforced WORM is explicitly verified.",
         "providerImmutabilityIsConfiguredButTheSelected": "Provider immutability is configured, but the selected storage config does not currently have verified object lock support.",
         "retestConfig": "Retest config",
         "saveWithApplicationProtection": "Save with application protection",
         "legalHoldReason": "Legal hold reason",
-        "reasonForPreservingFutureSnapshots": "Reason for preserving future snapshots",
+        "legalHoldReasonPlaceholder": "Why these snapshots are being preserved",
         "immutability": "Immutability",
         "applicationLevelProtection": "Application-level protection",
         "providerEnforcedWORM": "Provider-enforced WORM",
@@ -388,7 +388,7 @@
         "gfsYearlyRetention": "gfsYearlyRetention",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Legal Hold",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Prevent retention cleanup from deleting future snapshots until an operator explicitly releases the hold.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Prevent retention cleanup from deleting existing and future snapshots of these devices until an operator explicitly releases the hold.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "immutabilityMode",
@@ -803,7 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "The agent observes UAC consent prompts and records them as elevation requests for PAM review. Capture is off by default — enable it here to opt a device's scope into PAM.",
         "approvalRulesLiveInThePAMConsole": "Approval rules live in the PAM console",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "This policy only controls whether devices capture elevation prompts. Verdicts (auto-approve, deny, require approval), the request queue, and audit history are managed in the",
-        "privilegedAccessConsole": "Privileged Access console"
+        "privilegedAccessConsole": "Privileged Access console",
+        "requiresManagePolicy": "Only users with the pam.manage_policy permission can change these settings."
       },
       "patchTab": {
         "daily": "Daily",
@@ -986,7 +987,7 @@
         "promptNotify": "Notify — show a connection notice",
         "promptConsent": "Require consent — the user must approve",
         "consentUnavailable": "If no one can respond",
-        "consentUnavailableHelp": "Applies when no one is signed in, when the consent prompt can't be shown (for example, Breeze Assist isn't running or isn't responding), or when the signed-in user doesn't answer within 30 seconds.",
+        "consentUnavailableHelp": "Applies when no one is signed in, or when the signed-in user doesn't answer within 30 seconds. Block is the default; choose Proceed only where a session must start without an answer. If someone is signed in but the prompt can't be shown to them (for example, Breeze Assist isn't running), the session is refused whatever this is set to.",
         "consentVncNote": "VNC can't ask for consent, so VNC sessions are refused on devices that require consent. Use the remote desktop viewer instead.",
         "unavailableProceed": "Proceed with the session",
         "unavailableBlock": "Block the session",
@@ -1535,6 +1536,7 @@
       "precedenceLegend": "Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.",
       "reload": "Reload",
       "zeroMatching": "0 matching devices. After this change the policy reaches no device you can see.",
+      "selfReportedGroupWarningHeading": "Some of this policy's features apply differently through these device groups",
       "counting": "Counting devices…",
       "countUnavailable": "Could not count the devices this change affects.",
       "estimateNote": "Estimate: too many targets to count exactly.",
@@ -1547,7 +1549,14 @@
       "applyWithDelta_one": "Apply · adds {{added}} device, removes {{removed}}",
       "applyWithDelta_other": "Apply · adds {{added}} devices, removes {{removed}}",
       "applyWithEstimate_one": "Apply · adds about {{added}} device, removes about {{removed}}",
-      "applyWithEstimate_other": "Apply · adds about {{added}} devices, removes about {{removed}}"
+      "applyWithEstimate_other": "Apply · adds about {{added}} devices, removes about {{removed}}",
+      "selfReportedGroup": {
+        "intro": "The group \"{{group}}\" matches on details the device reports about itself ({{fields}}).",
+        "restrictOnly": "Through this group, {{features}} can only make a device stricter: each setting applies only where it is stricter than what the device otherwise gets.",
+        "helperCeiling": "Through this group, the Helper applies only its permission level, and only where it is lower than what the device otherwise gets.",
+        "notApplied": "{{features}} will not apply to devices through this group.",
+        "advice": "Match the group on details Breeze controls (site, organization, operating system) for these features to apply in full."
+      }
     },
     "targetPicker": {
       "levelGroupLabel": "Target level",
@@ -1713,6 +1722,11 @@
       "capped": "Too many devices to count where another policy wins this feature.",
       "openDevice": "Open a device's Configuration tab to see which policy applies to it."
     },
+    "restricting": {
+      "line_one": "Applies as a restriction on {{count}} device",
+      "line_other": "Applies as a restriction on {{count}} devices",
+      "detail": "It reaches them through {{groups}}, which matches on details the device reports about itself, so here it can only make settings stricter: each device gets the stricter value of this policy and the one that otherwise applies."
+    },
     "copyPolicy": {
       "action": "Copy",
       "title": "Copy policy",
@@ -1725,7 +1739,8 @@
       "reasons": {
         "org_only_feature": "only a policy managed by one organization can set this feature.",
         "linked_item_unavailable": "it uses an item the new owner cannot use.",
-        "settings_not_valid": "its saved settings no longer pass today's checks."
+        "settings_not_valid": "its saved settings no longer pass today's checks.",
+        "protected_values_withheld": "the MSP keeps its commands, script parameters and delivery settings private, so this feature is not copied."
       },
       "noticesHeading": "Copied with a change",
       "notices": {
@@ -2356,7 +2371,8 @@
       "policyWouldNotApply": "\"{{policy}}\" would apply to no devices in this organization, so nothing was changed. Each device follows one software policy, and {{winners}} wins on every device. Change or remove the assignment of {{configPolicy}} in Configuration Policies, then try again.",
       "policyWouldNotApplySameMode": "\"{{policy}}\" would apply to no devices in this organization, so nothing was changed. Each device follows one software policy, and {{winners}} wins on every device. Add the title to {{winner}} in Software Policies instead.",
       "theWinningConfigPolicy": "the winning configuration policy",
-      "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices."
+      "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
+      "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Failed to fetch software inventory",

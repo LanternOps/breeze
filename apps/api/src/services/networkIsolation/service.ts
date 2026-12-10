@@ -21,6 +21,7 @@ import { generateEpisodeSecret, currentBreakGlassCodes } from './breakGlass';
 import { mintReleaseToken, releaseTokenSigner, type ReleaseTokenSigner } from './releaseToken';
 import { createEpisode, findUnresolvedEpisode, findUnconfirmedTombstone, withEpisodeLock, writeEpisodeSnapshot, toEpisodeSnapshot, listEpisodes, type EpisodeTx } from './episodeStore';
 import { applyEpisodeEvent, type EpisodeEvent } from './stateMachine';
+import { actionPlacement } from '../incidentActionPlacement';
 import { ISOLATION_SECRET_COLUMN } from './reconcile';
 import { NO_ISOLATION_POLICY, auditRefusedPolicyGroups, isolationPolicyPending, readIsolationPolicy } from './policy';
 import { captureException } from '../sentry';
@@ -31,6 +32,8 @@ export type IsolationRefusalCode = IsolationStartRefusal
   | 'device_not_found' | 'isolation_not_found' | 'relay_unavailable' | 'invalid_allowlist'
   | 'isolation_conflict' | 'isolation_secret_unavailable' | 'approval_mismatch'
   | 'device_offline' | 'device_decommissioned' | 'device_pending_assignment' | 'backup_helper_update_required'
+  /** The device's organization or partner is not active (answered on the wire as TENANT_INACTIVE). */
+  | 'tenant_inactive'
   | 'release_token_unavailable' | 'break_glass_code_disabled'
   /** #12321: a containment payload never carries the BitLocker-suspend key; listed so the refusal maps. */
   | 'bitlocker_suspend_not_allowed';
@@ -180,7 +183,7 @@ export async function startNetworkIsolation(auth: AuthContext, deviceId: string,
     if (!sealedSecret) return secretUnavailable(new Error('Isolation secret encryption returned no value'), device.id, id);
     await tx.insert(incidentActions).values({ id: actionId, orgId: device.orgId, incidentId: incidentId!, actionType: 'network_isolation',
       description: 'Network isolation', executedBy: opts.requestedByKind, status: 'in_progress', reversible: true,
-      result: { commandId }, approvalRef: opts.approvalRef ?? null, executedAt: now });
+      result: { commandId, ...actionPlacement(device) }, approvalRef: opts.approvalRef ?? null, executedAt: now });
     const created = await createEpisode(tx, { id, orgId: device.orgId, deviceId: device.id, incidentId, incidentActionId: actionId, commandId,
       requestedByKind: opts.requestedByKind, requestedByUserId: opts.requestedByKind === 'system' ? null : auth.user.id,
       reason: input.reason, expiresAt, deadManSeconds, remoteRelay, allowSnapshot: allow, allowSnapshotRevision: policy.revision,

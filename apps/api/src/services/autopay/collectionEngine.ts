@@ -20,7 +20,7 @@ import { RESERVING_COLLECTION_ATTEMPT_STATES, type CollectionAttemptInitiator } 
 import { toMinorUnits, fromMinorUnits } from '../stripeMoney';
 import { assertNoHeldDbContextForStripe, settlePaymentIntent } from '../stripeSettle';
 import type Stripe from 'stripe';
-import { getPartnerStripeClient } from '../partnerStripe';
+import { getPartnerStripeChargeClient, getPartnerStripeClient } from '../partnerStripe';
 import { InvoiceServiceError } from '../invoiceTypes';
 import { enqueueAutopayStaffAttention, enqueueAutopayStaffNotifications } from './staffNotifications';
 import { isNotChargedReason, noticeChargeNotMade, type DeferralEndReason } from './notChargedNotice';
@@ -37,7 +37,9 @@ import { acceptedCollectionFee, clampNoticedFee, collectionFeePolicyChanged } fr
 import { acceptedAutopayCap, autopayCapReason } from './authorizedCap';
 import { noticeLeadDays, computeCollectOn, closeSettledAutopaySchedules } from './scheduler';
 import { enqueueAutopayNotice, type AutopayTerms } from './chargingNotice';
-export type CollectionInput = { invoiceId: string; initiatedBy: CollectionAttemptInitiator; scheduleId?: string };
+export type CollectionInput = { invoiceId: string; initiatedBy: CollectionAttemptInitiator; scheduleId?: string;
+  /** The staff user who started a charge-now, recorded on the attempt. */
+  initiatedByUserId?: string | null };
 import type { CollectionResult } from '@breeze/shared';
 export type { CollectionResult } from '@breeze/shared';
 export function collectionNoticeAllows(sentAt: Date | null, lead: number, now: Date): boolean {
@@ -313,7 +315,8 @@ export async function reserveCollection(input: CollectionInput)
       invoiceId: invoice.id, scheduleId: schedule?.id ?? null, attemptNo, paymentMethodId: method.id,
       idempotencyKey: clientSetup ? `autopay-bankpay:${clientSetup.id}` : schedule ? `autopay_${schedule.id}_${attemptNo}` : `autopay_client_${invoice.id}_${attemptNo}`,
       principalAmount: principal, feeAmount,
-      currency: invoice.currencyCode, state: 'reserved', initiatedBy: input.initiatedBy }).returning();
+      currency: invoice.currencyCode, state: 'reserved', initiatedBy: input.initiatedBy,
+      initiatedByUserId: input.initiatedByUserId ?? null }).returning();
     if (schedule) await db.update(invoiceAutopaySchedules).set({ state: 'collecting', attemptCount: attemptNo })
       .where(eq(invoiceAutopaySchedules.id, schedule.id));
     return { attempt: attempt! };
@@ -466,6 +469,70 @@ async function quarantineUnknownCreate(attemptId: string): Promise<void> {
     message: LOST_CREATE_MESSAGE });
 }
 
+/** The partner's live Stripe connection cannot take a payment on this account. */
+function isUnusableConnection(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+  return code === 'NO_STRIPE_KEY' || code === 'STRIPE_CONNECTION_CHANGED' || code === 'STRIPE_KEY_UNREADABLE';
+}
+
+/** Processor errors that reject the API key itself (401, 403), not the payment. A decline,
+ * a rate limit, a connection failure or a server error is not one of them. */
+const REJECTED_KEY_ERRORS: ReadonlySet<string> = new Set(['StripeAuthenticationError', 'StripePermissionError']);
+
+/** Kept on a reserving attempt whose confirm the processor refused for the partner's key and
+ * whose cancel has not gone through. Such an attempt is only ever cancelled, never confirmed:
+ * each pass tries the cancel again until a working key ends it as `authority_changed`. */
+const KEY_REJECTED = 'key_rejected';
+const KEY_REJECTED_MESSAGE = 'Stripe refused the API key for an automatic payment. Nothing was charged. '
+  + 'The payment is held and is canceled as soon as a working key is connected; the invoice can then be collected again.';
+
+/** Cancels an attempt whose key the processor refused. The attempt is marked cancel-only
+ * before the cancel is asked for, so a pass that stops in between resumes by cancelling, never
+ * by confirming. If the cancel does not go through, every pass enqueues the staff notice (one
+ * dedupe key per attempt, so staff get it once even if the pass that marked it stopped before
+ * its notice), and the refusal is reported on every pass. */
+async function cancelRejectedKeyAttempt(loaded: AttemptHistory, stripe: Stripe, pi: Stripe.PaymentIntent): Promise<void> {
+  // The marker write moves the attempt's updatedAt; the outcome below compares against the
+  // attempt as written here, not as loaded before it.
+  // `held`: the attempt is (now) marked cancel-only; `markedAttempt`: set when this pass marked it.
+  const { held, markedAttempt } = await withSystemDbAccessContext(async () => {
+    await lockInvoiceForCollection(db, loaded.invoice.id);
+    const { attempt } = await loadAttemptRecord(loaded.attempt.id);
+    if (!['created', 'confirming'].includes(attempt.state)) return { held: false, markedAttempt: null };
+    if (attempt.failureCode === KEY_REJECTED) return { held: true, markedAttempt: null };
+    await db.update(invoiceCollectionAttempts).set({ failureCode: KEY_REJECTED, updatedAt: new Date() })
+      .where(attemptStateGuard(attempt));
+    return { held: true, markedAttempt: (await loadAttemptRecord(loaded.attempt.id)).attempt };
+  }, 'autopay.keyRejected');
+  const marked = markedAttempt !== null;
+  const data: AttemptHistory = markedAttempt ? { ...loaded, attempt: markedAttempt } : loaded;
+  let observed: Stripe.PaymentIntent | null = null;
+  let refusal: unknown = null;
+  try {
+    observed = await runOutsideDbContext(() => stripe.paymentIntents.cancel(pi.id));
+  } catch (error) {
+    refusal = error;
+    try { observed = await runOutsideDbContext(() => stripe.paymentIntents.retrieve(pi.id)); } catch { observed = null; }
+  }
+  if (observed && observed.status !== 'requires_confirmation') {
+    await applyObservedOutcome(data, stripe, observed, 'authority_changed');
+    return;
+  }
+  // Enqueued on every pass whose cancel did not go through, not only the one that marked the
+  // attempt: a pass that stopped between the marker and this notice must not lose it. The
+  // notice dedupes on its key, so staff get it once.
+  if (held) await withSystemDbAccessContext(async () => {
+    const locked = await lockInvoiceForCollection(db, data.invoice.id);
+    await enqueueAutopayStaffNotifications(db, { partnerId: locked.invoice.partnerId, orgId: locked.invoice.orgId,
+      invoiceId: locked.invoice.id, event: 'autopay.needs_attention', dedupeKey: `autopay:${data.attempt.id}:${KEY_REJECTED}`,
+      message: KEY_REJECTED_MESSAGE });
+  }, 'autopay.keyRejectedNotice');
+  if (marked) console.warn('[autopay] Payment held: the cancel was refused for the partner key', {
+    attemptId: data.attempt.id, invoiceId: data.invoice.id });
+  reportCollectionError(refusal ?? new Error('The payment could not be canceled with the partner key'), {
+    org_id: data.invoice.orgId, invoice_id: data.invoice.id, attempt_id: data.attempt.id, autopay_phase: 'key_rejected_cancel' });
+}
+
 /** Cancellation errors never prove that money is safe to release. */
 async function cancelOrRetrieve(stripe: Stripe, pi: Stripe.PaymentIntent): Promise<Stripe.PaymentIntent> {
   try {
@@ -570,6 +637,8 @@ async function confirmationDecision(attemptId: string, pi: Stripe.PaymentIntent)
     const locked = await lockInvoiceForCollection(db, data.invoice.id);
     const { attempt } = await loadAttemptRecord(attemptId);
     if (!['created', 'confirming'].includes(attempt.state)) return { action: 'done' as const };
+    // Another pass found the key refused after this one loaded the attempt: cancel only.
+    if (attempt.failureCode === KEY_REJECTED) return { action: 'cancel' as const, reason: 'authority_changed', keyRejected: true };
     const [enrollment] = await db.select().from(orgAutopayEnrollments)
       .where(eq(orgAutopayEnrollments.orgId, locked.invoice.orgId)).limit(1).for('update');
     // Replacement holds this lock and can preserve generation; read its committed method afterward.
@@ -742,9 +811,19 @@ export async function resumeCollectionAttempt(attemptId: string, cancelOnly = fa
     const customerId = provenance.stripeCustomerId;
     const paymentMethodId = capture?.collection.stripePaymentMethodId ?? data.method.stripePaymentMethodId;
     const methodType = capture ? 'us_bank_account' as const : data.method.type;
-    const { stripe } = await withSystemDbAccessContext(() => getPartnerStripeClient(data.invoice.partnerId, {
-      reconciliationAccountId: accountId, reason: 'autopay_recovery',
-    }));
+    // A new PaymentIntent is created only with the partner's current key on the attempt's
+    // account. While that connection is unusable the reservation waits, as for a partner
+    // that is not active; a cancel-only caller releases it through the lost-create recovery.
+    let stripe: Stripe;
+    try {
+      ({ stripe } = await withSystemDbAccessContext(() => getPartnerStripeChargeClient(data.invoice.partnerId, accountId)));
+    } catch (error) {
+      if (!isUnusableConnection(error)) throw error;
+      if (cancelOnly) { await quarantineUnknownCreate(attemptId); return; }
+      console.warn('[autopay] Reservation held: the Stripe connection cannot take payments', {
+        attemptId, invoiceId: data.invoice.id, orgId: data.invoice.orgId, code: (error as { code: string }).code });
+      return;
+    }
     const { settings, partnerName } = await withSystemDbAccessContext(async () => ({
       settings: await resolveBillingPaymentSettings(db, { partnerId: data.invoice.partnerId, orgId: data.invoice.orgId }),
       partnerName: (await db.select({ name: partners.name }).from(partners).where(eq(partners.id, data.invoice.partnerId)).limit(1))[0]?.name ?? null,
@@ -799,27 +878,72 @@ export async function resumeCollectionAttempt(attemptId: string, cancelOnly = fa
   const { stripe } = await historicalClient(data);
   const pi = await runOutsideDbContext(() => stripe.paymentIntents.retrieve(data.attempt.stripePaymentIntentId!));
   await validateIntent(data, pi);
+  const keyRejected = data.attempt.failureCode === KEY_REJECTED;
+  if (keyRejected && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(pi.status)) {
+    await cancelRejectedKeyAttempt(data, stripe, pi);
+    return;
+  }
   if (cancelOnly && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(pi.status)) {
     const canceled = await cancelOrRetrieve(stripe, pi);
     await applyObservedOutcome(data, stripe, canceled);
     return;
   }
   if (pi.status !== 'requires_confirmation' || !['created', 'confirming'].includes(record.attempt.state)) {
-    await applyObservedOutcome(data, stripe, pi); return;
+    await applyObservedOutcome(data, stripe, pi, keyRejected ? 'authority_changed' : null); return;
   }
   const decision = await confirmationDecision(attemptId, pi);
   if (decision.action === 'done') return;
+  if (decision.action === 'cancel' && 'keyRejected' in decision) {
+    await cancelRejectedKeyAttempt(data, stripe, pi);
+    return;
+  }
   if (decision.action === 'cancel') {
     const canceled = await cancelOrRetrieve(stripe, pi);
     await applyObservedOutcome(data, stripe, canceled, decision.reason);
     return;
   }
+  // The decision committed `confirming`; a partner suspension cannot take the invoice lock,
+  // so read liveness again right before the provider call, and confirm only with the
+  // partner's current key on the intent's account. Another pass may have found the key
+  // refused and marked the attempt cancel-only since the decision: re-read it under the
+  // invoice lock and cancel instead of confirming.
+  const live = await withSystemDbAccessContext(async () => {
+    await lockInvoiceForCollection(db, data.invoice.id);
+    const { attempt } = await loadAttemptRecord(attemptId);
+    if (attempt.failureCode === KEY_REJECTED) return 'key_rejected' as const;
+    return await isAutopayEnabledForPartner(db, data.invoice.partnerId) ? 'enabled' as const : 'disabled' as const;
+  }, 'autopay.liveBeforeConfirm');
+  if (live === 'key_rejected') {
+    await cancelRejectedKeyAttempt(data, stripe, pi);
+    return;
+  }
+  let charge: Stripe | null = null;
+  if (live === 'enabled') {
+    try {
+      charge = (await withSystemDbAccessContext(() => getPartnerStripeChargeClient(data.invoice.partnerId,
+        data.mapping.stripeAccountId))).stripe;
+    } catch (error) { if (!isUnusableConnection(error)) throw error; }
+  }
+  if (!charge) {
+    await applyObservedOutcome(data, stripe, await cancelOrRetrieve(stripe, pi), 'authority_changed');
+    return;
+  }
+  const confirmer = charge;
   try {
-    await runOutsideDbContext(() => stripe.paymentIntents.confirm(pi.id,
+    await runOutsideDbContext(() => confirmer.paymentIntents.confirm(pi.id,
       { off_session: data.attempt.initiatedBy !== 'client_on_session' },
       { idempotencyKey: `${data.attempt.idempotencyKey}_confirm` }));
   } catch (error) {
     const provider = error as { payment_intent?: unknown; type?: string };
+    // The processor refused the partner's current key itself (revoked, rolled, or without
+    // a needed permission). Nothing was confirmed; retried on every pass, the confirm would
+    // go through whenever the key worked again. End the attempt as for an unusable connection,
+    // and if the cancel is refused too, keep it cancel-only until a working key ends it.
+    if (!provider.payment_intent && REJECTED_KEY_ERRORS.has(provider.type ?? '')) {
+      console.warn('[autopay] Confirmation refused for the partner key', { attemptId, invoiceId: data.invoice.id, type: provider.type });
+      await cancelRejectedKeyAttempt(data, stripe, pi);
+      return;
+    }
     if (!provider.payment_intent && !['StripeCardError', 'StripeInvalidRequestError'].includes(provider.type ?? '')) throw error;
     console.warn('[autopay] Confirmation rejected', { attemptId, invoiceId: data.invoice.id, error });
     const observed = await runOutsideDbContext(() => stripe.paymentIntents.retrieve(pi.id));
@@ -1003,7 +1127,7 @@ async function applyObservedOutcome(data: AttemptHistory, stripe: Stripe, observ
       || collectionFenced({ schedule: schedule, invoice: locked.invoice, enrollment }))) {
       // Keep why it was canceled on the attempt: Charge now reports it instead of a bare "canceled" (R3).
       await db.update(invoiceCollectionAttempts).set({ state: 'canceled', updatedAt: new Date(),
-        ...(cancellationReason && !attempt.failureCode ? { failureCode: cancellationReason } : {}) })
+        ...(cancellationReason && (!attempt.failureCode || attempt.failureCode === KEY_REJECTED) ? { failureCode: cancellationReason } : {}) })
         .where(attemptStateGuard(attempt));
       await finalizeCanceledSchedule(locked.invoice, schedule, enrollment, cancellationReason);
       // A pre-confirm cap or authorization check stopped a charge whose notice already went out.

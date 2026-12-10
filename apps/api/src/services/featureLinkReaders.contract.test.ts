@@ -180,6 +180,16 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'routes/backup/profiles.ts',
   // W12 (#6782): moved verbatim from routes/softwareInventory.ts (shared with the manage_software_inventory AI tool).
   'services/softwareInventoryPolicy.ts',
+  // Arming gate for executable rules: reads a policy's OWN software_policy link
+  // and, when it has none, its parent's OWN link, so an unreadable parent fails
+  // closed (the view would read it as "no link"). Same reading as the arming
+  // helpers in services/configurationPolicy.ts; it resolves nothing per device.
+  'services/configPolicyExecutableRules.ts',
+  // PAM link gate: the same reading as the file above, for the `pam` link (a
+  // policy's OWN link, else its parent's OWN link, so an unreadable parent
+  // fails closed). It decides who may write or assign; it resolves nothing per
+  // device.
+  'services/configPolicyPamLink.ts',
   // Partner API exports the AUTHORED form; consumers derive the effective set.
   'routes/partnerApi/configuration.ts',
 ]);

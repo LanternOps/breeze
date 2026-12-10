@@ -22,6 +22,11 @@ function getMfaEncryptionKey(): Buffer {
   return cachedMfaEncryptionKey;
 }
 
+/** Whether this process has an MFA key to seal and open with (no key is derived or read). */
+export function isMfaEncryptionKeyConfigured(): boolean {
+  return Boolean(process.env.MFA_ENCRYPTION_KEY) || process.env.NODE_ENV === 'test';
+}
+
 export function isMfaEncryptedSecret(value: string): boolean {
   return value.startsWith(MFA_ENCRYPTED_PREFIX);
 }

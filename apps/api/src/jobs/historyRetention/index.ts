@@ -39,6 +39,7 @@ import { Queue, Worker, type Job } from 'bullmq';
 
 import { getBullMQConnection } from '../../services/redis';
 import { captureException } from '../../services/sentry';
+import { jobBatchBound } from '../retentionBatch';
 import { runRetentionTargets, type RetentionTargetResult } from '../retentionTarget';
 import { jobSchedule } from '../scheduleRegistry';
 import { attachWorkerObservability } from '../workerObservability';
@@ -104,8 +105,8 @@ export function getHistoryRetentionQueue(): Queue {
 export async function runHistoryRetention(
   job: HistoryRetentionJobData = {},
 ): Promise<RetentionTargetResult[]> {
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
   const results = await runRetentionTargets(
     [
       ...HISTORY_RETENTION_TARGETS.map((e) => ({

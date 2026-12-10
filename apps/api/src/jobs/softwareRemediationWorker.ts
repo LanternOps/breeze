@@ -26,6 +26,7 @@ import {
   type PolicyInstallTarget,
 } from '../services/softwarePolicyInstallRemediation';
 import { captureException } from '../services/sentry';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 
@@ -601,6 +602,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const inFlightKeys = await readInFlightUninstallKeys(data.deviceId, policy.id);
     let skippedInFlight = 0;
     let commandsQueued = 0;
+    let tenantInactive = false;
 
     for (const violation of unauthorizedViolations) {
       const softwareName = violation.software?.name?.trim();
@@ -628,19 +630,54 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
             complianceStatusId: compliance.id,
             source: 'software_policy',
           },
-          undefined,
+          // A verified manual uninstall is the requester's action: the row
+          // carries them (from the consumed authorization record, never the
+          // job data) so the claim checks they are still active. An automatic
+          // uninstall has no requester.
+          trigger === 'manual' ? manualAuth.requestedByUserId ?? undefined : undefined,
           { submittedOrgId: deviceRow.orgId },
         );
         commandsQueued += 1;
         inFlightKeys.add(key);
         recordSoftwareRemediationDecision('command_queued');
       } catch (error) {
+        // The organization or partner is not active: every other uninstall for
+        // this device would be refused the same way. An expected skip on each
+        // evaluation, not a failed remediation to audit.
+        if (error instanceof TenantInactiveCommandRefusedError) {
+          tenantInactive = true;
+          break;
+        }
         remediationErrors.push({
           softwareName,
           message: error instanceof Error ? error.message : 'Failed to queue uninstall command',
         });
         recordSoftwareRemediationDecision('command_failed');
       }
+    }
+
+    if (tenantInactive) {
+      console.debug(`[SoftwareRemediationWorker] skipped device ${data.deviceId}: organization or partner not active`);
+      recordSoftwareRemediationDecision('tenant_inactive');
+    }
+    // An uninstall still in flight keeps the row pending (below), as without
+    // the refusal; the refusal itself is never recorded as an error.
+    if (tenantInactive && commandsQueued === 0 && skippedInFlight === 0 && remediationErrors.length === 0) {
+      // Not left at 'in_progress', and not 'completed': nothing ran.
+      await db
+        .update(softwareComplianceStatus)
+        .set({
+          remediationStatus: 'failed',
+          lastRemediationAttempt: now,
+          remediationErrors: [{ message: 'Remediation skipped: organization or partner is not active.' }],
+        })
+        .where(eq(softwareComplianceStatus.id, compliance.id));
+      return {
+        policyId: data.policyId,
+        deviceId: data.deviceId,
+        commandsQueued: 0,
+        errors: 0,
+      };
     }
 
     const remediationStatus = (() => {
@@ -806,7 +843,9 @@ async function admitRemediateDeviceInstall(
   // assigns to this wave: the policy was edited after this job was queued, so
   // its premise no longer holds. Refuse rather than enforce a shape the
   // operator has already replaced. Mirrors softwareComplianceWorker.ts:487.
-  if (data.generation !== undefined && policy.approvalGeneration !== data.generation) {
+  // Every producer stamps the generation, so a job without a numeric one cannot
+  // show its premise still holds and is refused the same way.
+  if (typeof data.generation !== 'number' || policy.approvalGeneration !== data.generation) {
     console.warn(
       `[SoftwareRemediationWorker] Policy ${data.policyId} generation mismatch (job=${data.generation}, current=${policy.approvalGeneration}) — skipping superseded install job`
     );

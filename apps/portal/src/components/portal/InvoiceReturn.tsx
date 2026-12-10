@@ -12,10 +12,12 @@ import { portalApi } from '@/lib/api';
  *     invoice view shows the right banner (replace: a back-press must not
  *     re-run the trampoline).
  * If the exchange fails (stale session, API hiccup) the customer is told to
- * use the link in their email — never a login wall.
+ * use the link in their email — never a login wall. A payment that settled
+ * without a link coming back is acknowledged as received.
  */
 export function InvoiceReturn() {
   const [failed, setFailed] = useState(false);
+  const [paidWithoutLink, setPaidWithoutLink] = useState(false);
   const [canceled, setCanceled] = useState(false);
 
   useEffect(() => {
@@ -30,7 +32,14 @@ export function InvoiceReturn() {
       .then((res) => {
         if (cancelled) return;
         const data = res.data?.data;
-        if (!data?.publicUrl) { setFailed(true); return; }
+        if (!data?.publicUrl) {
+          // Settled, but the return no longer exchanges for the invoice link
+          // (opened too long ago, or the link was reset): say the payment
+          // arrived rather than that it could not be confirmed.
+          if (data?.settled && !wasCanceled) setPaidWithoutLink(true);
+          else setFailed(true);
+          return;
+        }
         const url = new URL(data.publicUrl);
         if (!wasCanceled) url.searchParams.set(data.settled ? 'paid' : 'pending', '1');
         window.location.replace(url.toString());
@@ -39,6 +48,13 @@ export function InvoiceReturn() {
     return () => { cancelled = true; };
   }, []);
 
+  if (paidWithoutLink) {
+    return (
+      <div data-testid="invoice-return-paid" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">
+        Payment received — thank you. To view your invoice, use the link in your email.
+      </div>
+    );
+  }
   if (failed) {
     return (
       <div data-testid="invoice-return-failed" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">

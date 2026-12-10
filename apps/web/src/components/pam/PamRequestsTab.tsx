@@ -22,6 +22,7 @@ import {
   requestTarget,
   requestToRuleDraft,
 } from './types';
+import RemediationApprovalSummary from './RemediationApprovalSummary';
 import {
   EmptyState,
   ErrorAlert,
@@ -325,6 +326,13 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                         <div className="mt-0.5 truncate text-xs text-muted-foreground" title={r.reason}>
                           {r.reason}
                         </div>
+                      )}
+                      {r.remediationApproval && (
+                        <RemediationApprovalSummary
+                          record={r.remediationApproval}
+                          matchesCurrent={r.remediationApprovalMatchesCurrent ?? null}
+                          compact
+                        />
                       )}
                       {r.targetExecutableSigner && (
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">

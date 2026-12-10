@@ -45,6 +45,14 @@ import { handleAuthEmailJob } from './authEmailWorker';
 import { users } from '../db/schema';
 import { createPartner, createUser } from '../__tests__/integration/db-utils';
 import { getTestDb, getTestRedis } from '../__tests__/integration/setup';
+import { openServerSealedGrant } from '../services/serverSealedGrant';
+
+/** Open a stored reset grant the way the reset route does; fails the test if the API did not seal it. */
+function openResetGrant(key: string, raw: string | null): Record<string, unknown> {
+  const opened = openServerSealedGrant('password-reset', key, raw as string);
+  if (!opened.ok) throw new Error(`stored reset grant did not open: ${opened.reason}`);
+  return opened.claims;
+}
 
 async function readEpoch(userId: string): Promise<number> {
   const [row] = await getTestDb()
@@ -76,13 +84,14 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     const epochAfter = await readEpoch(user.id);
     expect(epochAfter).toBe(epochBefore + 1);
 
-    // 2. Exactly one reset:<hash> envelope was written, bound to the advanced
+    // 2. Exactly one reset:sealed:<hash> envelope was written, bound to the advanced
     //    generation + the exact normalized address (SR2-08 preserved).
     const redis = getTestRedis();
     const keys = await redis.keys('reset:*');
     expect(keys).toHaveLength(1);
     const raw = await redis.get(keys[0]!);
-    expect(JSON.parse(raw as string)).toEqual({
+    expect(raw).toMatch(/^sg1\./);
+    expect(openResetGrant(keys[0]!, raw)).toEqual({
       userId: user.id,
       passwordResetEpoch: epochAfter,
       email,
@@ -92,8 +101,10 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     expect(ttl).toBeLessThanOrEqual(3600);
 
     // 3. The key is keyed by the SHA-256 of a token the worker generated — not
-    //    derivable from the email (no Redis-key existence oracle).
-    expect(keys[0]).toMatch(/^reset:[0-9a-f]{64}$/);
+    //    derivable from the email (no Redis-key existence oracle). A sealed
+    //    envelope lives under `reset:sealed:`, a key the release before sealing
+    //    never reads.
+    expect(keys[0]).toMatch(/^reset:sealed:[0-9a-f]{64}$/);
     expect(keys[0]).not.toContain(createHash('sha256').update(email).digest('hex'));
 
     // 4. Mail was sent to the address on the account.
@@ -109,7 +120,7 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     await handleAuthEmailJob({ kind: 'password-reset', email });
     const redis = getTestRedis();
     const firstKeys = await redis.keys('reset:*');
-    const firstEnvelope = JSON.parse((await redis.get(firstKeys[0]!)) as string);
+    const firstEnvelope = openResetGrant(firstKeys[0]!, await redis.get(firstKeys[0]!));
 
     // A re-request inside the per-account cooldown is skipped outright; model
     // one that arrives after the window by clearing the cooldown claim.
@@ -120,7 +131,7 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     // The first envelope's generation is now stale — the live epoch has moved
     // past it, so /reset-password's generation check would reject the older
     // token even though it hasn't expired.
-    expect(firstEnvelope.passwordResetEpoch).toBeLessThan(liveEpoch);
+    expect(firstEnvelope.passwordResetEpoch as number).toBeLessThan(liveEpoch);
   });
 
   it('an UNKNOWN address: no generation advance for anyone, no envelope, no mail — and no throw', async () => {

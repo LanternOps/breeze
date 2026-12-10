@@ -554,6 +554,11 @@ describe('buildOidcProviderConfiguration (B-W03 #6157)', () => {
     expect(Object.keys(config)).not.toContain('responseTypes');
   });
 
+  it('gives an interaction a 15-minute lifetime', () => {
+    const config = buildOidcProviderConfiguration(jwks, { cimdEnabled: false }) as any;
+    expect(config.ttl.Interaction).toBe(15 * 60);
+  });
+
   it('keeps the existing posture (PKCE required, public DCR defaults, EdDSA only)', () => {
     const config = buildOidcProviderConfiguration(jwks, { cimdEnabled: true }) as any;
     expect(config.pkce.required()).toBe(true);

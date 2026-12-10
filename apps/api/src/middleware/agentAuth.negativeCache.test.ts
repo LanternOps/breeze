@@ -46,6 +46,14 @@ vi.mock('../db/schema', () => ({
 vi.mock('../services', () => ({
   getRedis: vi.fn(),
   rateLimiter: vi.fn(),
+  refundRateLimitEntries: vi.fn(async () => true),
+}));
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
 }));
 
 vi.mock('../services/agentStorageSessionRateLimit', () => ({

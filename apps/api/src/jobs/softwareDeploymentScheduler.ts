@@ -134,7 +134,15 @@ async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
       windowEndTime: maintenanceWindows.endTime,
     })
     .from(softwareDeployments)
-    .leftJoin(maintenanceWindows, eq(maintenanceWindows.id, softwareDeployments.maintenanceWindowId))
+    // Only a window of the deployment's own org counts; a window id that names
+    // another org's window joins nothing and the deployment never comes due.
+    .leftJoin(
+      maintenanceWindows,
+      and(
+        eq(maintenanceWindows.id, softwareDeployments.maintenanceWindowId),
+        eq(maintenanceWindows.orgId, softwareDeployments.orgId),
+      ),
+    )
     .where(
       and(
         // Undispatched only — a set dispatched_at (immediate path, or a prior

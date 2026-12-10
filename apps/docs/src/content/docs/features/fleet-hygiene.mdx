@@ -36,7 +36,7 @@ While a finding is open, each scan keeps it current: devices join and leave the 
 
 ## Remediating a Finding
 
-Remediation requires the device-execute permission and a fresh **MFA check** — it is the one action in this feature that re-prompts for MFA.
+Remediation requires the device-execute permission and a fresh **MFA check** — it is the one action in this feature that re-prompts for MFA. A fix that runs a saved script also requires the script-execute permission, the same permission running that script directly needs.
 
 <Steps>
 1. **Open the finding** from the Fleet Findings feed. The drawer shows the summary, evidence, the affected-devices table, and the finding's remediation history.
@@ -65,7 +65,7 @@ Every remediation run — and every acknowledge/dismiss/reopen — is recorded i
 
 - **Findings are per-organization.** Partner-scope users see findings across all their organizations in one feed (each row shows its organization); filtering by organization narrows the view. There is no cross-org merging — the "all orgs" view is a union.
 - **Site-restricted technicians** see only findings with at least one device in their sites, with device counts computed from their in-scope devices; findings entirely outside their scope are hidden.
-- Viewing findings requires device-read permission; acknowledging/dismissing requires device-write; remediation requires device-execute plus MFA.
+- Viewing findings requires device-read permission; acknowledging/dismissing requires device-write; remediation requires device-execute plus MFA, and script-execute as well when the fix runs a script.
 
 <Aside type="note">
 Fleet findings can be disabled per organization via the organization's fleet settings (they are enabled by default). The AI assistant can also read the findings feed through its `get_fleet_findings` tool.

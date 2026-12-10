@@ -43,6 +43,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync, existsSync } from 'fs';
 import { join, relative, resolve } from 'path';
 import { CommandTypes } from '../services/commandTypes';
+import { REMOVAL_AND_TEARDOWN_COMMAND_TYPES } from '../services/tenantWorkEligibility';
 
 const SRC = resolve(__dirname, '..');
 const EE = resolve(__dirname, '../../../../ee');
@@ -74,12 +75,57 @@ const SOURCE = [
   return { file, raw, code: stripComments(raw) };
 });
 
-const RAW_INSERT_PATTERNS = [
-  /\binsert\(\s*(?:schema\.)?deviceCommands\s*\)/,
-  /INSERT\s+INTO\s+(?:public\.)?"?device_commands"?/i,
-];
+/**
+ * The names the device_commands table goes by in one file: the schema export,
+ * and any local alias of it (`deviceCommands as x`, `const x = deviceCommands`).
+ */
+function commandTableNames(code: string): string[] {
+  const names = new Set(['deviceCommands', 'schema.deviceCommands']);
+  for (const m of code.matchAll(/\bdeviceCommands\s+as\s+([A-Za-z_$][\w$]*)/g)) names.add(m[1]!);
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:schema\.)?deviceCommands\b/g)) names.add(m[1]!);
+  return [...names];
+}
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** device_commands as raw SQL names it: bare, schema-qualified, quoted. */
+const SQL_COMMAND_TABLE = String.raw`(?:"?public"?\.)?"?device_commands"?`;
+
+/**
+ * Every direct insert into device_commands in `code`: the query builder
+ * (`insert(deviceCommands)`, an alias, a trailing comma) and raw SQL
+ * (`INSERT INTO device_commands`, `INSERT INTO ${deviceCommands}`).
+ */
+function rawInsertSites(code: string): number {
+  const table = commandTableNames(code).map(escapeRegExp).join('|');
+  const patterns = [
+    new RegExp(String.raw`\binsert\(\s*(?:${table})\s*,?\s*\)`, 'g'),
+    new RegExp(String.raw`INSERT\s+INTO\s+(?:${SQL_COMMAND_TABLE}|\$\{\s*(?:${table})\s*\})`, 'gi'),
+  ];
+  return patterns.reduce((count, pattern) => count + [...code.matchAll(pattern)].length, 0);
+}
+
+/**
+ * Every update that sets a device_commands row back to `pending`: the query
+ * builder (`update(deviceCommands)` with `status: 'pending'` before its
+ * `.where(`) and raw SQL (`UPDATE device_commands ... SET ... status = 'pending'`
+ * before its WHERE).
+ */
+function rependingSites(code: string): number {
+  const table = commandTableNames(code).map(escapeRegExp).join('|');
+  let count = 0;
+  for (const m of code.matchAll(new RegExp(String.raw`\bupdate\(\s*(?:${table})\s*,?\s*\)`, 'g'))) {
+    const rest = code.slice(m.index! + m[0].length);
+    const end = rest.search(/\.where\(|\.returning\(|;/);
+    if (/\bstatus\s*:\s*['"`]pending['"`]/.test(end < 0 ? rest : rest.slice(0, end))) count++;
+  }
+  const rawUpdate = new RegExp(
+    String.raw`UPDATE\s+(?:${SQL_COMMAND_TABLE}|\$\{\s*(?:${table})\s*\})(?:\s+(?:AS\s+)?\w+)?\s+SET\b(?:(?!\bWHERE\b)[\s\S])*?\bstatus\}?\s*=\s*'pending'`,
+    'gi',
+  );
+  count += [...code.matchAll(rawUpdate)].length;
+  return count;
+}
+
 const CALL_PATTERNS = [
-  ...RAW_INSERT_PATTERNS,
   /\binsertQueuedCommandInTransaction\(/,
   /\bsendCommandToAgent\(/,
   /\bsendCommandToAgentAwaitResult\(/,
@@ -197,6 +243,11 @@ const CLASSIFICATION: Record<string, Classification> = {
     reason: 'Remote-session teardown stops tunnels/terminals/desktops; carries no operator content',
     types: ['tunnel_close', 'terminal_stop'],
   },
+  'routes/tunnelRelayState.ts': {
+    kind: 'lifecycle',
+    reason: 'Ends a tunnel no viewer attached to; sends only tunnel_close',
+    types: ['tunnel_close'],
+  },
   'services/quickSupportEnd.ts': {
     kind: 'lifecycle',
     reason: 'Quick Support end tears down a support session; carries no operator content',
@@ -279,7 +330,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   },
 };
 
-const hits = SOURCE.filter((s) => CALL_PATTERNS.some((p) => p.test(s.code)));
+const hits = SOURCE.filter((s) => rawInsertSites(s.code) > 0 || CALL_PATTERNS.some((p) => p.test(s.code)));
 const byFile = new Map(SOURCE.map((s) => [s.file, s]));
 
 describe('command delivery call sites are classified for parked devices', () => {
@@ -298,7 +349,7 @@ describe('command delivery call sites are classified for parked devices', () => 
     const source = byFile.get(file);
     expect(source, `${file} no longer exists`).toBeDefined();
     const { code } = source!;
-    const hasRawInsert = RAW_INSERT_PATTERNS.some((p) => p.test(code));
+    const hasRawInsert = rawInsertSites(code) > 0;
     const hasSend = SEND_PATTERNS.some((p) => p.test(code));
     expect(entry.reason.length, `${file}: give a reason a reviewer can check`).toBeGreaterThan(20);
 
@@ -473,5 +524,115 @@ describe('parked-device delivery guards stay in place', () => {
     for (const marker of markers) {
       expect(body, `${file} ${anchor} lost ${marker}`).toContain(marker);
     }
+  });
+});
+
+/**
+ * New commands for a device whose organization or partner is not active are
+ * refused at every insert (services/tenantWorkEligibility.ts). Same scan as
+ * above, insert sites only: every file that writes device_commands directly
+ * either calls the tenant check or is a lifecycle file whose every command
+ * type is in the removal-and-teardown allowlist; files that write only through
+ * insertQueuedCommandInTransaction are covered by the chokepoint, which must
+ * itself call the check, as must the other enqueue seams.
+ */
+const TENANT_MARKERS = ['assertDeviceTenantAcceptsCommand(', 'deviceTenantAcceptsCommand('];
+const TENANT_GATED_SEAMS = [
+  'services/commandQueue.ts',
+  'services/commandQueueInsert.ts',
+  'services/dispatchDeviceCommand.ts',
+  'services/scriptDispatch.ts',
+];
+
+describe('device_commands insert sites refuse a tenant that is not active', () => {
+  it.each(TENANT_GATED_SEAMS)('%s calls the tenant check', (file) => {
+    const source = byFile.get(file);
+    expect(source, `${file} no longer exists`).toBeDefined();
+    expect(TENANT_MARKERS.some((m) => source!.code.includes(m)), `${file} lost the tenant check`).toBe(true);
+  });
+
+  it('every raw insert site calls the tenant check or inserts only removal and teardown types', () => {
+    const rawInsertFiles = [...new Set(
+      hits.filter((h) => rawInsertSites(byFile.get(h.file)!.code) > 0).map((h) => h.file),
+    )].sort();
+    expect(rawInsertFiles.length).toBeGreaterThan(5);
+    const ungated = rawInsertFiles.filter((file) => {
+      const { code } = byFile.get(file)!;
+      if (TENANT_MARKERS.some((m) => code.includes(m))) return false;
+      const entry = CLASSIFICATION[file];
+      return !(entry?.kind === 'lifecycle'
+        && entry.types.every((t) => REMOVAL_AND_TEARDOWN_COMMAND_TYPES.includes(t)));
+    });
+    expect(ungated).toEqual([]);
+  });
+});
+
+/**
+ * Direct inserts per file, pinned. The file-level check above passes a second
+ * insert added to a file that already calls the tenant check, so a new insert
+ * (in a listed file or a new one) must change this table: gate it with the
+ * tenant check, or insert only removal and teardown types, then raise the count.
+ */
+const RAW_INSERT_SITE_COUNTS: Record<string, number> = {
+  'jobs/pamActuationWorker.ts': 1,
+  'routes/admin/abuse.ts': 1,
+  'routes/agents/helpers.ts': 2,
+  'routes/devices/actuateElevation.ts': 1,
+  'routes/mobile.ts': 1,
+  'services/commandQueue.ts': 2,
+  'services/commandQueueInsert.ts': 1,
+  'services/desktopSessionStop.ts': 1,
+  'services/deviceUninstallDrain.ts': 1,
+  'services/tenantOffboarding.ts': 1,
+  'services/wakeOnLan.ts': 1,
+};
+
+/**
+ * Updates that set a command back to `pending`, pinned. Each re-pends a row
+ * that already passed the insert checks; a new one (a retry of a failed
+ * command, say) must be checked for a tenant that is not active first.
+ */
+const REPENDING_SITE_COUNTS: Record<string, number> = {
+  // Delivery release and refused-delivery expiry of a claimed row (fenced on status 'sent').
+  'services/commandDispatch.ts': 2,
+  // Re-arm of a desktop_stream_stop the claim refused, a teardown type.
+  'services/commandQueue.ts': 1,
+};
+
+function countsBy(count: (code: string) => number): Record<string, number> {
+  return Object.fromEntries(
+    SOURCE.map((s) => [s.file, count(s.code)] as const).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+
+describe('device_commands write sites are pinned', () => {
+  it('finds aliased, interpolated, trailing-comma and raw SQL inserts', () => {
+    expect(rawInsertSites('await db.insert(deviceCommands).values({});')).toBe(1);
+    expect(rawInsertSites('await tx.insert(schema.deviceCommands).values({});')).toBe(1);
+    expect(rawInsertSites('import { deviceCommands as commandRows } from "../db/schema";\nawait db.insert(commandRows).values({});')).toBe(1);
+    expect(rawInsertSites('const rows = deviceCommands;\nawait db.insert(rows).values({});')).toBe(1);
+    expect(rawInsertSites('await db.insert(\n  deviceCommands,\n).values({});')).toBe(1);
+    expect(rawInsertSites('await db.execute(sql`INSERT INTO ${deviceCommands} (id) VALUES (${id})`);')).toBe(1);
+    expect(rawInsertSites('await db.execute(sql`INSERT INTO device_commands (id) VALUES (${id})`);')).toBe(1);
+    expect(rawInsertSites('await db.execute(sql`insert into "public"."device_commands" (id) values (${id})`);')).toBe(1);
+    expect(rawInsertSites('await db.insert(deviceResults).values({});')).toBe(0);
+  });
+
+  it('finds updates that set a command back to pending, and only those', () => {
+    expect(rependingSites("await db.update(deviceCommands).set({ status: 'pending' }).where(eq(deviceCommands.id, id));")).toBe(1);
+    expect(rependingSites("await db.update(deviceCommands).set(flag ? { status: 'pending' } : { status: 'pending', result: null }).where(x);")).toBe(1);
+    expect(rependingSites('const rows = deviceCommands;\nawait db.update(rows).set({ status: "pending" }).where(x);')).toBe(1);
+    expect(rependingSites("await db.execute(sql`UPDATE device_commands c SET status = 'pending', executed_at = NULL WHERE c.id = ${id}`);")).toBe(1);
+    expect(rependingSites("await db.execute(sql`UPDATE ${deviceCommands} SET ${deviceCommands.status} = 'pending' WHERE id = ${id}`);")).toBe(1);
+    expect(rependingSites("await db.update(deviceCommands).set({ status: 'cancelled' }).where(eq(deviceCommands.status, 'pending'));")).toBe(0);
+    expect(rependingSites("await db.execute(sql`UPDATE device_commands SET status='cancelled' WHERE status='pending'`);")).toBe(0);
+  });
+
+  it('direct inserts per file match the pinned counts', () => {
+    expect(countsBy(rawInsertSites)).toEqual(RAW_INSERT_SITE_COUNTS);
+  });
+
+  it('updates that re-pend a command match the pinned counts', () => {
+    expect(countsBy(rependingSites)).toEqual(REPENDING_SITE_COUNTS);
   });
 });

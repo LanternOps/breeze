@@ -2451,6 +2451,14 @@
       "created": "Creata",
       "expires": "Scade",
       "actions": "Azioni"
+    },
+    "baselineState": {
+      "changed": "La baseline è cambiata da quando è stata fatta questa richiesta. Invia una nuova richiesta per applicare le impostazioni attuali.",
+      "notRecorded": "Questa richiesta non registra le impostazioni della baseline a cui si riferisce. Invia una nuova richiesta."
+    },
+    "recordedSettings": {
+      "summary": "Impostazioni registrate ({{count}})",
+      "target": "Sistema operativo: {{osType}} · Profilo: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2873,5 +2881,46 @@
       "deletePolicy": "Elimina criterio {{name}}",
       "togglePolicyActive": "Attivo: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Conferma il secondo fattore",
+    "introRecoveryKeyReveal": "Per mostrare questa chiave di ripristino è necessaria una nuova verifica del secondo fattore.",
+    "introRecoveryCredentialMint": "Per creare questa credenziale di ripristino è necessaria una nuova verifica del secondo fattore.",
+    "ssoNote": "Usa un fattore del tuo account Breeze. L’accesso tramite single sign-on non vale come questa verifica.",
+    "code": "Codice di autenticazione",
+    "smsCode": "Codice SMS",
+    "sendSms": "Invia codice",
+    "smsSent": "È stato inviato un codice al tuo telefono.",
+    "smsSendFailed": "Impossibile inviare il codice. Riprova tra qualche minuto.",
+    "passkey": "Ti verrà chiesto di usare la tua passkey.",
+    "enrollIntro": "Questa azione richiede un secondo fattore sul tuo account, che non ne ha ancora. Configura un’app di autenticazione o una passkey nel tuo profilo, quindi seleziona Riprova.",
+    "noUsableFactor": "Il tuo account non ha un secondo fattore utilizzabile qui. Configura un’app di autenticazione o una passkey nel tuo profilo, quindi seleziona Riprova.",
+    "enrollLink": "Configura l’autenticazione a due fattori",
+    "enrollStillRequired": "Il tuo account non ha ancora un secondo fattore. Configurane uno, quindi riprova.",
+    "failed": "La verifica non è stata accettata. Riprova.",
+    "unavailable": "Impossibile avviare la verifica. Riprova.",
+    "useAnotherMethod": "Usa un altro metodo",
+    "methodPasskey": "Usa la tua passkey",
+    "methodCode": "Usa un codice dell’app di autenticazione",
+    "methodSms": "Usa un codice SMS"
+  },
+  "pamRemediationApproval": {
+    "device": "Dispositivo",
+    "script": "Script da eseguire",
+    "action": "Azione",
+    "runAs": "Eseguito come",
+    "parameters": "Parametri",
+    "variables": "Variabili (versione)",
+    "variableNotSet": "non impostata",
+    "coverage": "L’approvazione copre esattamente questo. Qualsiasi modifica successiva richiede una nuova approvazione.",
+    "values": "Valori ricevuti dallo script",
+    "sourceRuntime": "suggerimento",
+    "sourceTenantVariable": "variabile del tenant",
+    "sourceDeviceCustomField": "campo personalizzato del dispositivo",
+    "sourceBuiltin": "dato del dispositivo",
+    "sourceTenantSecret": "segreto",
+    "secretHidden": "nascosto (segreto)",
+    "variableWithheld": "impostato dalla variabile del tenant",
+    "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
   }
 }

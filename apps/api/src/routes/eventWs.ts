@@ -61,6 +61,14 @@ export interface EventTicketV3 extends Omit<EventTicketV2, 'version'> {
   version: 3;
   mobileDeviceId: string | null;
   system?: true;
+  /**
+   * The user's auth and MFA epochs when the ticket was minted. A password
+   * change, session revocation or MFA factor change moves one of them and
+   * ends the stream. Absent only on tickets minted by an older build; those
+   * take the live values at their first check.
+   */
+  authEpoch?: number;
+  mfaEpoch?: number;
 }
 
 export type EventAuthorizationCheck =
@@ -70,6 +78,7 @@ export type EventAuthorizationCheck =
       reason:
         | 'user_inactive'
         | 'permission_epoch_mismatch'
+        | 'credentials_changed'
         | 'membership_removed'
         | 'mobile_device_blocked'
         | 'legacy_ticket_rejected'
@@ -109,6 +118,14 @@ export async function createEventWsTicket(
     orgId?: string | null;
     partnerId?: string | null;
     mobileDeviceId?: string | null;
+    /**
+     * The auth and MFA epochs carried by the presented access token. When
+     * given, the mint refuses unless they equal the live user's epochs, and
+     * the ticket carries these values, so a credential change that commits
+     * while the mint is in flight is never stamped onto the ticket.
+     */
+    authEpoch?: number;
+    mfaEpoch?: number;
   },
 ): Promise<{ ticket: string; expiresInSeconds: number }> {
   const orgIds = Array.isArray(orgIdOrIds) ? [...new Set(orgIdOrIds)] : [orgIdOrIds];
@@ -121,6 +138,8 @@ export async function createEventWsTicket(
       .select({
         status: users.status,
         permissionsEpoch: users.permissionsEpoch,
+        authEpoch: users.authEpoch,
+        mfaEpoch: users.mfaEpoch,
         partnerId: users.partnerId,
         orgId: users.orgId,
         isPlatformAdmin: users.isPlatformAdmin,
@@ -141,6 +160,12 @@ export async function createEventWsTicket(
     throw new Error('Event WS authorization is unavailable');
   }
   if (authority?.orgId && authority.orgId !== liveUser.orgId) {
+    throw new Error('Event WS authorization is unavailable');
+  }
+  if (authority?.authEpoch !== undefined && authority.authEpoch !== liveUser.authEpoch) {
+    throw new Error('Event WS authorization is unavailable');
+  }
+  if (authority?.mfaEpoch !== undefined && authority.mfaEpoch !== liveUser.mfaEpoch) {
     throw new Error('Event WS authorization is unavailable');
   }
 
@@ -166,6 +191,8 @@ export async function createEventWsTicket(
     allowedOrgIds: orgIds,
     allowedSiteIds: normalisedSiteIds,
     permissionsEpoch: liveUser.permissionsEpoch,
+    authEpoch: authority?.authEpoch ?? liveUser.authEpoch,
+    mfaEpoch: authority?.mfaEpoch ?? liveUser.mfaEpoch,
     mobileDeviceId: authority?.mobileDeviceId ?? null,
     expiresAt: Date.now() + TICKET_TTL_MS,
   };
@@ -569,6 +596,8 @@ export async function resolveLiveEventAuthorization(
         .select({
           status: users.status,
           permissionsEpoch: users.permissionsEpoch,
+          authEpoch: users.authEpoch,
+          mfaEpoch: users.mfaEpoch,
           partnerId: users.partnerId,
           orgId: users.orgId,
           isPlatformAdmin: users.isPlatformAdmin,
@@ -580,6 +609,21 @@ export async function resolveLiveEventAuthorization(
       if (!user || user.status !== 'active') {
         return { ok: false, reason: 'user_inactive' };
       }
+      // The same epochs the request path compares on every call: a password
+      // change, session revocation or MFA factor change ends the stream.
+      if (
+        (ticket.authEpoch !== undefined && ticket.authEpoch !== user.authEpoch) ||
+        (ticket.mfaEpoch !== undefined && ticket.mfaEpoch !== user.mfaEpoch)
+      ) {
+        return { ok: false, reason: 'credentials_changed' };
+      }
+      // Pins the epochs for the rest of the connection, including a ticket
+      // from an older build that carried none.
+      const identity: EventTicketV3 = {
+        ...ticket,
+        authEpoch: user.authEpoch,
+        mfaEpoch: user.mfaEpoch,
+      };
       if (
         user.permissionsEpoch !== ticket.permissionsEpoch ||
         (ticket.system !== true && user.partnerId !== ticket.partnerId)
@@ -608,7 +652,7 @@ export async function resolveLiveEventAuthorization(
         if (ticket.allowedOrgIds.some((orgId) => !currentOrgIds.has(orgId))) {
           return { ok: false, reason: 'membership_removed' };
         }
-        return { ok: true, identity: ticket };
+        return { ok: true, identity };
       }
 
       if (ticket.orgId) {
@@ -640,7 +684,7 @@ export async function resolveLiveEventAuthorization(
         if (!equalStringSets(ticket.allowedSiteIds, currentSiteIds)) {
           return { ok: false, reason: 'permission_epoch_mismatch' };
         }
-        return { ok: true, identity: ticket };
+        return { ok: true, identity };
       }
 
       if (user.orgId !== null || ticket.allowedSiteIds !== null) {
@@ -684,7 +728,7 @@ export async function resolveLiveEventAuthorization(
       if (ticket.allowedOrgIds.some((orgId) => !currentOrgIds.has(orgId))) {
         return { ok: false, reason: 'membership_removed' };
       }
-      return { ok: true, identity: ticket };
+      return { ok: true, identity };
     });
   } catch {
     return { ok: false, reason: 'live_state_unavailable' };
@@ -800,10 +844,14 @@ export function createEventWsTicketRoute(): Hono {
       partnerId: systemPartnerId,
       orgId: null,
       mobileDeviceId: auth.token?.mdid ?? null,
+      authEpoch: auth.token?.aep,
+      mfaEpoch: auth.token?.mep,
     } : {
       orgId: auth.orgId ?? null,
       partnerId: auth.partnerId ?? null,
       mobileDeviceId: auth.token?.mdid ?? null,
+      authEpoch: auth.token?.aep,
+      mfaEpoch: auth.token?.mep,
     });
     return c.json(result);
   });
@@ -815,15 +863,41 @@ export function createEventWsTicketRoute(): Hono {
 // GET /ws?ticket=<ticket>  — WebSocket upgrade (ticket-authed)
 // ---------------------------------------------------------------------------
 
-export function createEventWsRoutes(upgradeWebSocket: Function): Hono {
-  const app = new Hono();
+type EventWsEnv = { Variables: { eventWsIdentity: EventTicketV3 } };
+
+export function createEventWsRoutes(upgradeWebSocket: Function): Hono<EventWsEnv> {
+  const app = new Hono<EventWsEnv>();
 
   app.get(
     '/ws',
-    upgradeWebSocket((c: { req: { query: (key: string) => string | undefined } }) => {
+    // The ticket is checked and consumed BEFORE the upgrade, so a missing,
+    // unknown, used or no-longer-authorized ticket gets a plain refusal and
+    // never a completed WebSocket handshake.
+    async (c, next) => {
+      // Not an upgrade request: let the upgrade middleware decline it as
+      // before, without spending the ticket.
+      if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') {
+        return next();
+      }
       const ticket = c.req.query('ticket');
-      return createEventWsHandlers(ticket);
-    }),
+      if (!ticket) {
+        return c.json({ error: 'Missing ticket' }, 401);
+      }
+      let identity: EventTicketV3 | null;
+      try {
+        identity = await consumeTicket(ticket);
+      } catch (err) {
+        console.error('[EventWs] Ticket check failed before upgrade:', err instanceof Error ? err.message : err);
+        return c.json({ error: 'Event stream unavailable' }, 503);
+      }
+      if (!identity) {
+        return c.json({ error: 'Invalid or expired ticket' }, 401);
+      }
+      c.set('eventWsIdentity', identity);
+      await next();
+    },
+    upgradeWebSocket((c: { get: (key: 'eventWsIdentity') => EventTicketV3 | undefined }) =>
+      createEventWsHandlers(c.get('eventWsIdentity'))),
   );
 
   return app;
@@ -842,8 +916,13 @@ interface EventWsHandlerOptions {
   ) => Promise<EventAuthorizationCheck>;
 }
 
+/**
+ * `ticketOrIdentity` is either an already-consumed ticket identity (the
+ * route consumes the ticket before the upgrade) or a raw ticket string to
+ * consume on open.
+ */
 export function createEventWsHandlers(
-  ticket: string | undefined,
+  ticketOrIdentity: string | EventTicketV3 | undefined,
   options: EventWsHandlerOptions = {},
 ) {
   let client: ClientEntry | null = null;
@@ -933,13 +1012,15 @@ export function createEventWsHandlers(
   return {
     onOpen: async (_event: unknown, ws: WSContext) => {
       try {
-        if (!ticket) {
+        if (!ticketOrIdentity) {
           sendJson(ws, { type: 'error', message: 'Missing ticket' });
           ws.close(4001, 'Missing ticket');
           return;
         }
 
-        const identity = await consumeTicket(ticket);
+        const identity = typeof ticketOrIdentity === 'string'
+          ? await consumeTicket(ticketOrIdentity)
+          : ticketOrIdentity;
         if (!identity) {
           sendJson(ws, { type: 'error', message: 'Invalid or expired ticket' });
           ws.close(4001, 'Invalid or expired ticket');

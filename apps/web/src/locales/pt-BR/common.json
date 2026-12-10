@@ -2499,7 +2499,8 @@
         "errors": {
           "requestFailed": "Falha na solicitação ({{status}})",
           "submissionFailed": "Falha no envio ({{status}})",
-          "network": "Erro de rede"
+          "network": "Erro de rede",
+          "notThisBrowser": "Esta solicitação de autorização não pode ser concluída neste navegador. Ela foi iniciada em outro navegador, foi substituída por uma solicitação mais recente iniciada neste navegador, ou a sessão em que foi iniciada terminou ou mudou. Inicie a conexão novamente a partir deste navegador."
         },
         "loading": "Carregando solicitação de autorização…",
         "signInTitle": "Entre para continuar",
@@ -2523,6 +2524,8 @@
         "approving": "Aprovando…",
         "approve": "Aprovar",
         "deny": "Negar",
+        "mfaNextStep": "Para aprovar, entre novamente com seu segundo fator ou configure um primeiro:",
+        "mfaSetupAction": "Configurar um segundo fator",
         "revokeHint": "Você pode revogar este acesso a qualquer momento em Configurações → Aplicativos conectados.",
         "scopeIntro": "Isso permitirá que o aplicativo:",
         "scopes": {

@@ -126,6 +126,21 @@ describe('background integration delete (#10019)', () => {
     expect(result.status).toBe('skipped_active');
     expect(await counts(integrationId)).toEqual({ events: 5, aggregations: 5, policies: 1, integrations: 1 });
   });
+
+  it('touches nothing for a paused integration the delete route never marked', async () => {
+    const { integrationId } = await seedIntegration();
+    await asSystem(() => db.update(dnsFilterIntegrations)
+      .set({ isActive: false, lastSyncStatus: 'success' })
+      .where(eq(dnsFilterIntegrations.id, integrationId)));
+
+    const result = await runDnsIntegrationDelete({ integrationId, batchSize: 2, maxBatches: 10 });
+
+    expect(result.status).toBe('skipped_not_deleting');
+    expect(await counts(integrationId)).toEqual({ events: 5, aggregations: 5, policies: 1, integrations: 1 });
+    const [row] = await asSystem(() => db.select({ lastSyncStatus: dnsFilterIntegrations.lastSyncStatus })
+      .from(dnsFilterIntegrations).where(eq(dnsFilterIntegrations.id, integrationId)));
+    expect(row?.lastSyncStatus).toBe('success');
+  });
 });
 
 describe('dns security retention sweep (#10020)', () => {

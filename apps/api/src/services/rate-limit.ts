@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import * as dbModule from '../db';
 
@@ -107,6 +108,12 @@ export interface RateLimiterOptions {
    * Opt in for buckets that throttle an ALREADY-AUTHENTICATED holder and
    * advertise `Retry-After`, where honouring the wait must actually work. Raw
    * request volume there is still bounded by the global per-IP limiter.
+   *
+   * Also used by per-source budgets charged before a credential lookup
+   * (services/credentialLookupSourceLimit.ts, the recovery download budget):
+   * many legitimate clients share one source address there, so punitive
+   * counting would let their own retries lock the whole group out. A refused
+   * request still costs only this Redis round trip, never the lookup.
    */
   refundOnReject?: boolean;
   /** Select a caller-specific service-unavailable response when the shared counter cannot be read. */
@@ -224,6 +231,128 @@ export async function rateLimiter(
 }
 
 /**
+ * Whether one more charge would still fit in a sliding-window bucket, WITHOUT
+ * charging it. Pair with a later rateLimiter() call when only some requests
+ * may spend the bucket and that is known only after the request has run (the
+ * token endpoint charges a client's budget for issued tokens only).
+ *
+ * Expired members are trimmed as rateLimiter() does. Concurrent requests that
+ * all peek before any of them charges can overshoot the limit by the number in
+ * flight; callers that need an exact bound must charge up front instead.
+ * Fails closed (allowed: false) when Redis is unavailable or errors, like
+ * rateLimiter().
+ */
+export async function peekRateLimit(
+  redis: Redis | null,
+  key: string,
+  limit: number,
+  windowSeconds: number
+): Promise<RateLimitResult> {
+  assertOutsideHeldDbContextSafe(`peekRateLimit(${rateLimitBucketLabel(key)})`);
+
+  if (!redis) {
+    console.error('[rate-limit] Redis unavailable, failing closed for key:', key);
+    return failClosed(windowSeconds);
+  }
+
+  const now = Date.now();
+  try {
+    const results = await redis
+      .multi()
+      .zremrangebyscore(key, '-inf', now - windowSeconds * 1000)
+      .zcard(key)
+      .exec();
+    if (!results) {
+      console.error('[rate-limit] Redis multi returned null for key:', key);
+      return failClosed(windowSeconds);
+    }
+    const countResult = results[1]?.[1];
+    const count = typeof countResult === 'number' ? countResult : Number(countResult ?? 0);
+    return {
+      allowed: count < limit,
+      remaining: Math.max(0, limit - count),
+      resetAt: new Date(now + windowSeconds * 1000),
+    };
+  } catch (err) {
+    console.error('[rate-limit] Redis error for key:', key, err);
+    return failClosed(windowSeconds);
+  }
+}
+
+// Trim expired members, then add ARGV[4] only while the bucket holds fewer
+// than ARGV[3]. Returns {1, count} when reserved, {0, count} when full.
+const RESERVE_RATE_LIMIT_SLOT_SCRIPT = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[2])
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[3]) then
+  return {0, count}
+end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return {1, count + 1}
+`;
+
+export interface RateLimitReservation extends RateLimitResult {
+  /** The member holding the reserved slot; null when nothing was reserved. */
+  member: string | null;
+}
+
+/**
+ * Reserve one slot of a sliding-window bucket, in one atomic Redis step: the
+ * member is added only while the bucket is below `limit`, so requests that
+ * reserve at the same time cannot pass it together. Use where a request may
+ * spend the bucket only if it turns out to succeed: reserve before running
+ * it, and hand the member to refundRateLimitEntries when it did not.
+ *
+ * Shares the members of rateLimiter()/peekRateLimit() for the same key.
+ * Fails closed (allowed: false, nothing reserved) when Redis is unavailable,
+ * errors or answers in an unexpected shape, like rateLimiter().
+ */
+export async function reserveRateLimitSlot(
+  redis: Redis | null,
+  key: string,
+  limit: number,
+  windowSeconds: number
+): Promise<RateLimitReservation> {
+  assertOutsideHeldDbContextSafe(`reserveRateLimitSlot(${rateLimitBucketLabel(key)})`);
+
+  if (!redis) {
+    console.error('[rate-limit] Redis unavailable, failing closed for key:', key);
+    return { ...failClosed(windowSeconds), member: null };
+  }
+
+  const now = Date.now();
+  const member = `${now}-r-${randomBytes(8).toString('hex')}`;
+  try {
+    const reply = await redis.eval(
+      RESERVE_RATE_LIMIT_SLOT_SCRIPT,
+      1,
+      key,
+      String(now),
+      String(now - windowSeconds * 1000),
+      String(limit),
+      member,
+      String(windowSeconds)
+    );
+    if (!Array.isArray(reply) || reply.length < 2) {
+      console.error('[rate-limit] Unexpected reservation reply for key:', key);
+      return { ...failClosed(windowSeconds), member: null };
+    }
+    const reserved = Number(reply[0]) === 1;
+    const count = Number(reply[1]);
+    return {
+      allowed: reserved,
+      remaining: Number.isFinite(count) ? Math.max(0, limit - count) : 0,
+      resetAt: new Date(now + windowSeconds * 1000),
+      member: reserved ? member : null,
+    };
+  } catch (err) {
+    console.error('[rate-limit] Redis error for key:', key, err);
+    return { ...failClosed(windowSeconds), member: null };
+  }
+}
+
+/**
  * Give back the slots an earlier rateLimiter() call took, by the exact
  * members it returned in `entries`. Returns whether the removal landed.
  * Redis errors are caught (false); only the strict held-DB-context tripwire
@@ -241,6 +370,48 @@ export async function refundRateLimitEntries(
     return true;
   } catch (err) {
     console.error('[rate-limit] refund failed for key:', key, err);
+    return false;
+  }
+}
+
+// Move ARGV[2] to score ARGV[1] only if it is still in the bucket (ZADD XX
+// never adds), and keep the key alive for a window from that new score.
+const RESTAMP_RATE_LIMIT_SLOT_SCRIPT = `
+if redis.call('ZSCORE', KEYS[1], ARGV[2]) then
+  redis.call('ZADD', KEYS[1], 'XX', ARGV[1], ARGV[2])
+  redis.call('EXPIRE', KEYS[1], ARGV[3])
+  return 1
+end
+return 0
+`;
+
+/**
+ * Re-score a slot reserveRateLimitSlot() took to now, once the request it was
+ * reserved for has succeeded, so the window runs from the success rather than
+ * from admission. A member that is no longer in the bucket is left absent.
+ * Returns whether the slot was re-scored. Redis errors are caught (false); a
+ * failure leaves the slot scored at admission, so it ages out earlier.
+ */
+export async function restampRateLimitSlot(
+  redis: Redis | null,
+  key: string,
+  member: string,
+  windowSeconds: number
+): Promise<boolean> {
+  if (!redis) return false;
+  assertOutsideHeldDbContextSafe(`restampRateLimitSlot(${rateLimitBucketLabel(key)})`);
+  try {
+    const reply = await redis.eval(
+      RESTAMP_RATE_LIMIT_SLOT_SCRIPT,
+      1,
+      key,
+      String(Date.now()),
+      member,
+      String(windowSeconds)
+    );
+    return Number(reply) === 1;
+  } catch (err) {
+    console.error('[rate-limit] re-score failed for key:', key, err);
     return false;
   }
 }

@@ -10,7 +10,7 @@
  *  - *OrNullObject lookups expose isNullObject; null objects propagate
  *  - Excel.run() performs one trailing sync after the callback returns
  * Documented leniencies (do NOT rely on these in src/ production code):
- *  - Worksheet.name is always readable without load()
+ *  - Worksheet.name and Worksheet.id are always readable without load()
  *  - worksheets.getItem() throws immediately instead of at sync
  */
 import { vi } from 'vitest';
@@ -40,6 +40,8 @@ function rectOf(address: string): Rect {
   };
 }
 
+let sheetIdCounter = 0;
+
 export class MockSheetState {
   cells = new Map<string, CellValue>();
   formulas = new Map<string, string>();
@@ -48,8 +50,16 @@ export class MockSheetState {
   valueTypes = new Map<string, string>();
   /** Conditional-format rules applied to sub-rects of this sheet. */
   conditionalFormats: Array<{ rect: Rect; type: string; detail: Record<string, unknown> }> = [];
+  /** Stable worksheet id (Worksheet.id): survives a rename, unlike the name. */
+  readonly id: string;
 
-  constructor(public name: string) {}
+  /** `id` given: a new sheet that reuses a deleted sheet's id (Excel on Mac). */
+  constructor(
+    public name: string,
+    id?: string,
+  ) {
+    this.id = id ?? `{sheet-${(sheetIdCounter += 1)}}`;
+  }
 
   setValues(anchor: string, values: CellValue[][]): void {
     const { startRow, startCol } = parseAddress(stripSheet(anchor));
@@ -249,15 +259,35 @@ export class MockWorkbookState {
     return this.sheets.some((s) => s.name === name);
   }
 
-  addSheet(name: string): MockSheetState {
+  addSheet(name: string, opts: { id?: string } = {}): MockSheetState {
     if (this.hasSheet(name)) throw new Error(`InvalidArgument: sheet "${name}" already exists`);
-    const sheet = new MockSheetState(name);
+    const sheet = new MockSheetState(name, opts.id);
     this.sheets.push(sheet);
     return sheet;
   }
 
   setValues(sheetName: string, anchor: string, values: CellValue[][]): void {
     this.sheet(sheetName).setValues(anchor, values);
+  }
+
+  /** Seam helper: the user switches to another sheet. */
+  activate(name: string): void {
+    this.sheet(name);
+    this.activeSheetName = name;
+  }
+
+  /** Seam helper: the user renames a sheet (its id is unchanged). */
+  renameSheet(from: string, to: string): void {
+    if (this.hasSheet(to)) throw new Error(`InvalidArgument: sheet "${to}" already exists`);
+    this.sheet(from).name = to;
+    if (this.activeSheetName === from) this.activeSheetName = to;
+  }
+
+  /** Seam helper: the user deletes a sheet. */
+  deleteSheet(name: string): void {
+    const target = this.sheet(name);
+    this.sheets = this.sheets.filter((s) => s !== target);
+    if (this.activeSheetName === name) this.activeSheetName = this.sheets[0]?.name ?? '';
   }
 
   getValues(sheetName: string, address: string): CellValue[][] {
@@ -735,6 +765,16 @@ class MockWorksheet implements Syncable {
   /** Leniency: readable without load(). */
   get name(): string {
     return this.sheetState?.name ?? '';
+  }
+
+  /** Leniency: readable without load(). */
+  get id(): string {
+    return this.sheetState?.id ?? '';
+  }
+
+  /** Zero-based tab position. Leniency: readable without load(). */
+  get position(): number {
+    return this.sheetState ? this.ctx.state.sheets.indexOf(this.sheetState) : -1;
   }
 
   get charts(): MockChartCollection {

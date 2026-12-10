@@ -20,6 +20,7 @@ agent/recovery-media/
 # Go packages (module-internal transitive deps of the two commands):
 agent/cmd/breeze-backup/
 agent/cmd/breeze-recovery-fakeserver/
+agent/internal/agentfile/
 agent/internal/authstate/
 agent/internal/backup/
 agent/internal/backup/bmr/

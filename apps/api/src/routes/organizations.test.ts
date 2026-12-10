@@ -98,6 +98,9 @@ vi.mock('../db', () => {
     withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
     runOutsideDbContext: vi.fn((fn: any) => fn()),
+    // Status writes, the credential cut after them and the site contact
+    // mirror run in a savepoint of the request transaction.
+    withDbTransaction: vi.fn(async (fn: any) => fn()),
     runAfterDbContextExit: siteDelete.runAfterDbContextExit,
     // clearPartnerScopePolicyCache (cluster invalidator, #8636) announces after commit.
     runAfterDbContextCommit: (_label: string, work: () => unknown) => { work(); },

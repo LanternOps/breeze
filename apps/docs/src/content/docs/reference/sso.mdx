@@ -54,15 +54,17 @@ curl https://breeze.yourdomain.com/api/v1/sso/presets \
 ## Setting Up OIDC
 
 <Steps>
-1. **Register Breeze in your IdP.** Create an application/client in your identity provider. Set the redirect URI to `https://breeze.yourdomain.com/api/v1/sso/callback`. Note the Client ID and Client Secret.
+1. **Create an application in your IdP.** Create an application/client in your identity provider and note the Client ID and Client Secret. You add the redirect URI in step 3, once Breeze has assigned it.
 
-2. **Create the provider in Breeze.** Use the `POST /api/v1/sso/providers` endpoint. If you specify a `preset` and an `issuer`, Breeze will auto-discover the authorization, token, userinfo, and JWKS endpoints via the `.well-known/openid-configuration` document.
+2. **Create the provider in Breeze.** Use **Settings → Single Sign-On** or the `POST /api/v1/sso/providers` endpoint. If you specify a `preset` and an `issuer`, Breeze will auto-discover the authorization, token, userinfo, and JWKS endpoints via the `.well-known/openid-configuration` document.
 
-3. **Test the configuration.** Use the `POST /api/v1/sso/providers/:id/test` endpoint to verify that Breeze can reach the IdP's discovery document.
+3. **Register the provider's redirect URI in your IdP.** Each provider has its own redirect URI, `https://breeze.yourdomain.com/api/v1/sso/callback/<provider id>`. Copy it from the provider's edit dialog in **Settings → Single Sign-On** (the create response also returns it as `callback.providerCallbackUrl`) and add it to the application in your IdP. See [Redirect URIs](#redirect-uris).
 
-4. **Activate the provider.** Set the status to `active` via `POST /api/v1/sso/providers/:id/status`.
+4. **Test the configuration.** **Test** (or `POST /api/v1/sso/providers/:id/test`) verifies that Breeze can reach the IdP's discovery document. **Test sign-in** in the edit dialog runs a full round-trip through the IdP on the provider's redirect URI without signing anyone in.
 
-5. **Optionally enforce SSO.** Update the provider with `enforceSSO: true` to disable password login for the organization.
+5. **Activate the provider.** Set the status to `active` via `POST /api/v1/sso/providers/:id/status`.
+
+6. **Optionally enforce SSO.** Update the provider with `enforceSSO: true` to disable password login for the organization.
 </Steps>
 
 <Tabs>
@@ -139,6 +141,34 @@ curl https://breeze.yourdomain.com/api/v1/sso/presets \
   </TabItem>
 </Tabs>
 
+### Redirect URIs
+
+Every OIDC provider has its own redirect URI:
+
+```
+https://breeze.yourdomain.com/api/v1/sso/callback/<provider id>
+```
+
+A sign-in that returns to a provider's redirect URI is completed only if it was started with that provider. A response that arrives on another provider's redirect URI is refused before the authorization code is exchanged or any account is linked, and is written to the audit log as `sso.callback.rejected`. This applies to sign-in, to linking an SSO identity to an existing account, and to re-authentication, for organization and partner-wide providers alike.
+
+Breeze also has a shared redirect URI, `https://breeze.yourdomain.com/api/v1/sso/callback`, which every provider used before per-provider redirect URIs existed.
+
+- **Providers created now** use only their own redirect URI. The shared redirect URI never completes a sign-in for them.
+- **Providers that already existed** keep working on the shared redirect URI until an administrator switches them. Nothing changes for them until then.
+- **Changing a provider's issuer** moves it to its own redirect URI in the same save, because the provider now talks to a different identity provider. Register the provider's redirect URI at that identity provider before you save. The settings page asks you to confirm this first, and the update response returns the new `callback` details.
+
+To switch an existing provider:
+
+<Steps>
+1. Open **Settings → Single Sign-On** and edit the provider. Providers still on the shared redirect URI are marked **Shared redirect URI** in the list.
+2. Copy the provider's own redirect URI from the **Redirect URI** panel and add it to the application in your identity provider. Keep the shared redirect URI registered there until the switch is done.
+3. Click **Test sign-in**. Breeze sends you through the identity provider on the provider's own redirect URI, exchanges the code and verifies the ID token, then returns you to the settings page with the result. A test sign-in does not sign you in, link an identity or change any account.
+4. Click **Switch to this redirect URI** and confirm. From then on the shared redirect URI refuses this provider, and sign-ins already in progress must start again. A provider cannot be switched back.
+5. Remove the shared redirect URI from the application in your identity provider.
+</Steps>
+
+A deployment can set a date after which the shared redirect URI stops completing sign-ins for providers that have not switched (`SSO_SHARED_CALLBACK_CUTOFF`, see [Environment Variables](#environment-variables)). It is off unless configured. When a date is configured, the **Redirect URI** panel shows it for providers still on the shared redirect URI, and from that date new sign-ins for those providers use the provider's own redirect URI, which must then be registered at the identity provider.
+
 ### OIDC Discovery
 
 When you provide an `issuer` URL, Breeze automatically fetches the IdP's `.well-known/openid-configuration` document and populates:
@@ -160,12 +190,12 @@ The OIDC login flow follows the Authorization Code + PKCE pattern:
 1. **User types their email and tabs away.** The login page has no `orgId` to check yet, so it calls `POST /api/v1/auth/sso-discovery` with the address instead (see [Login Page Discovery](#login-page-discovery)). A positive answer replaces the password field with a **"Sign in with \{provider\}"** button.
 2. **User clicks "Sign in with \{provider\}".** The browser navigates to `GET /api/v1/sso/login/:orgId`.
 3. **Breeze generates PKCE challenge and state.** A cryptographic `state`, `nonce`, and PKCE `codeVerifier`/`codeChallenge` pair are generated. The PKCE verifier, nonce, and redirect path are stored server-side in the `sso_sessions` table (10-minute TTL); the `state` is additionally bound to the initiating browser via a signed, HttpOnly cookie (`breeze_sso_state`, `SameSite=Lax`, `Secure` in production, scoped to the callback path, 10-minute Max-Age). The cookie carries an HMAC-SHA256 signature of the state (keyed on `APP_ENCRYPTION_KEY`/`SECRET_ENCRYPTION_KEY`, distinct from the JWT secret).
-4. **Redirect to IdP.** Breeze redirects the user to the IdP's authorization endpoint with the PKCE challenge, state, nonce, and redirect URI.
+4. **Redirect to IdP.** Breeze redirects the user to the IdP's authorization endpoint with the PKCE challenge, state, nonce, and the provider's redirect URI (its own, or the shared one while the provider still uses it; see [Redirect URIs](#redirect-uris)).
 5. **User authenticates at IdP.** The user signs in at the identity provider.
-6. **IdP redirects back.** The IdP redirects to `GET /api/v1/sso/callback` with an authorization `code` and `state` parameter.
-7. **Breeze validates the browser binding, then claims the state.** The `state` returned by the IdP is verified against the `breeze_sso_state` cookie using a constant-time comparison (`crypto.timingSafeEqual`) before anything else runs — a callback that did not originate from the same browser that started the flow is rejected. Only after the binding check does Breeze atomically consume the session row (`DELETE ... RETURNING` on a matching, non-expired `state`), which makes each state strictly single-use and immune to replay.
+6. **IdP redirects back.** The IdP redirects to that redirect URI, `GET /api/v1/sso/callback/:providerId` (or `GET /api/v1/sso/callback` for a provider still on the shared one), with an authorization `code` and `state` parameter, and an `iss` parameter when the IdP supports RFC 9207.
+7. **Breeze validates the browser binding, then claims the state.** The `state` returned by the IdP is verified against the `breeze_sso_state` cookie using a constant-time comparison (`crypto.timingSafeEqual`) before anything else runs — a callback that did not originate from the same browser that started the flow is rejected. Only after the binding check does Breeze atomically consume the session row (`DELETE ... RETURNING` on a matching, non-expired `state`), which makes each state strictly single-use and immune to replay. On a provider's own redirect URI, the session must have been started with that provider; on the shared one, the session's provider must still be using it. When the IdP sent an `iss` parameter, it must equal the issuer of the session's provider exactly. Otherwise the callback is refused before the code is sent to any token endpoint.
 8. **Code exchange.** Breeze exchanges the authorization code for tokens at the IdP's token endpoint, including the PKCE `codeVerifier`.
-9. **ID token verification.** If an ID token is returned, Breeze verifies the issuer, audience, expiration, and nonce claims.
+9. **ID token verification.** An ID token is required. Breeze verifies its signature and its issuer, audience, expiration, and nonce claims against the provider the sign-in was started with.
 10. **User info retrieval.** Breeze calls the IdP's UserInfo endpoint to get the user's profile.
 11. **Attribute mapping.** The IdP's claims are mapped to Breeze user fields using the configured `attributeMapping`.
 12. **Domain check.** If `allowedDomains` is set, the user's email domain is validated.
@@ -186,7 +216,7 @@ Browser          Breeze API          Identity Provider
   │                  │                      │
   │◄──── Redirect with code ────────────────│
   │                  │                      │
-  │── GET /sso/callback?code=...&state=... ►│
+  │── GET /sso/callback/:providerId?code=…&state=… ►│
   │                  │── Exchange code ────►│
   │                  │◄── Tokens ──────────│
   │                  │── Get user info ───►│
@@ -221,6 +251,12 @@ When an IdP simply omits the verification claim (some enterprise providers do), 
 ### Tighter Session Binding
 
 Each login round-trip is bound to the browser that started it (see [SSO Login Flow](#sso-login-flow) for the signed state cookie) **and** to the exact configuration generation of the provider it began under. If a provider is disabled or reconfigured while a sign-in is still in flight -- even within the short session window -- that in-flight attempt is invalidated at the callback rather than completing against stale settings. Login sessions that predate this binding are treated as invalid, not trusted.
+
+### Issuer Check on the Callback
+
+When the IdP includes the RFC 9207 `iss` parameter in its authorization response, it must equal the configured issuer of the provider the sign-in was started with, exactly. A response whose `iss` names another issuer, or that repeats or empties the parameter, is refused before the authorization code is exchanged or any account is linked, and the refusal is written to the audit log as `sso.callback.rejected`. An IdP that sends no `iss` parameter is not checked at this step. In every case the ID token's issuer is checked against the provider after the code exchange. The same checks apply to linking a sign-in to an existing account and to re-authentication.
+
+Breeze compares the issuer as an exact string. A provider whose configured `issuer` differs from what the IdP reports (for example, by a trailing slash) already fails ID token verification, so correct the `issuer` on the provider if this happens.
 
 ### Gated Just-in-Time Provisioning
 
@@ -466,6 +502,7 @@ If linking fails, the profile page surfaces one of these errors:
 | `default_role_id` | `uuid` | Role for auto-provisioned users. |
 | `allowed_domains` | `varchar(1000)` | Comma-separated allowed email domains. |
 | `enforce_sso` | `boolean` | Disable password login. Default: `false`. |
+| `redirect_uri_mode` | `varchar(16)` | Which redirect URI the provider's sign-ins return to: `per_provider` (its own; the default for every new provider) or `shared` (providers that existed before per-provider redirect URIs, until switched). |
 | `created_by` | `uuid` | User who created the provider (foreign key). |
 | `created_at` | `timestamp` | Creation timestamp. |
 | `updated_at` | `timestamp` | Last update timestamp. |
@@ -497,6 +534,7 @@ If linking fails, the profile page surfaces one of these errors:
 | `nonce` | `varchar(64)` | ID token nonce. |
 | `code_verifier` | `varchar(128)` | PKCE code verifier. |
 | `redirect_url` | `varchar(500)` | Post-login redirect path. |
+| `test_user_id` | `uuid` | Set for a test sign-in started from the provider settings page: the administrator who started it. Such a session completes only on the provider's own redirect URI and never signs anyone in. |
 | `expires_at` | `timestamp` | Session expiration (10 minutes from creation). |
 | `created_at` | `timestamp` | Creation timestamp. |
 
@@ -527,12 +565,14 @@ All routes are prefixed with `/api/v1/sso`, except where a full path starting wi
 |--------|------|------------|-------------|
 | `GET` | `/sso/presets` | Authenticated | List available provider presets with their default configurations. |
 | `GET` | `/sso/providers` | Authenticated | List SSO providers for the organization. Accepts `orgId` query parameter. Pass `?scope=partner` (partner-scope session required) to list the partner's own providers instead. |
-| `GET` | `/sso/providers/:id` | Authenticated | Get provider details. The `clientSecret` is not returned; `hasClientSecret` indicates if one is set. |
+| `GET` | `/sso/providers/:id` | Authenticated | Get provider details. The `clientSecret` is not returned; `hasClientSecret` indicates if one is set. `callback` gives `redirectUriMode`, `providerCallbackUrl`, `sharedCallbackUrl`, and `sharedCallbackCutoff` (null unless the deployment configured one). |
 | `POST` | `/sso/providers` | `organizations:write` + MFA | Create a new SSO provider. Returns with `status: inactive`. |
-| `PATCH` | `/sso/providers/:id` | `organizations:write` + MFA | Update provider configuration. `type` cannot be changed: omit it, or send the provider's current type; any other value returns `400`. |
+| `PATCH` | `/sso/providers/:id` | `organizations:write` + MFA | Update provider configuration. `type` cannot be changed: omit it, or send the provider's current type; any other value returns `400`. Changing `issuer` moves a provider on the shared redirect URI to its own. |
 | `DELETE` | `/sso/providers/:id` | `organizations:write` + MFA | Delete a provider and all associated sessions and identity links. |
 | `POST` | `/sso/providers/:id/status` | `organizations:write` + MFA | Set provider status (`active`, `inactive`, `testing`). |
 | `POST` | `/sso/providers/:id/test` | `organizations:write` + MFA | Test OIDC provider configuration by running discovery. |
+| `POST` | `/sso/providers/:id/callback-test` | `sso:admin` + MFA | Start a test sign-in on the provider's own redirect URI. Returns `{ authUrl }`; the browser follows it and returns to **Settings → Single Sign-On** with `ssoCallbackTest=passed` or `failed`. Works in any provider status. |
+| `POST` | `/sso/providers/:id/redirect-uri-mode` | `sso:admin` + MFA | Switch the provider to its own redirect URI. Body: `{ "mode": "per_provider" }` (the only accepted value). One way; starts a new configuration generation. |
 | `GET` | `/api/v1/partners/me/login-branding` | Partner scope | Get the partner's login page branding. |
 | `PUT` | `/api/v1/partners/me/login-branding` | Partner scope + partner-wide policy rights | Replace the partner's login page branding. Omitted fields are cleared. |
 
@@ -546,7 +586,8 @@ All routes are prefixed with `/api/v1/sso`, except where a full path starting wi
 | `GET` | `/sso/login/partner/:partnerId` | None | Initiate partner-wide SSO login (technician sign-in). Uses the oldest active partner provider. |
 | `GET` | `/api/v1/auth/login-context` | None | Login-page context: partner login branding and the partner SSO button target. Returns empty values on hosted or multi-partner deployments. |
 | `GET` | `/api/v1/auth/login-context/partner/:slug` | None | Same response as `/auth/login-context`, resolved by partner slug on any deployment. Backs `/login/<partner-slug>`. Unknown, inactive, and unconfigured slugs all return empty values with status 200. |
-| `GET` | `/sso/callback` | None | IdP callback. Exchanges code for tokens, provisions user, creates session. Redirects to the app with a token exchange code. |
+| `GET` | `/sso/callback/:providerId` | None | A provider's own IdP callback. Completes only sign-ins started with that provider: exchanges code for tokens, provisions user, creates session, and redirects to the app with a token exchange code. |
+| `GET` | `/sso/callback` | None | Shared IdP callback, for providers that have not switched to their own redirect URI. Refuses every other provider, and every provider once `SSO_SHARED_CALLBACK_CUTOFF` has passed. |
 | `POST` | `/sso/exchange` | None | Exchange a one-time SSO code for JWT access and refresh tokens. |
 
 ---
@@ -558,10 +599,14 @@ SSO operations are recorded in the audit log:
 | Action | Trigger |
 |--------|---------|
 | `sso.provider.create` | Provider created. Includes type and status. |
-| `sso.provider.update` | Provider configuration changed. Includes list of changed fields. |
+| `sso.provider.update` | Provider configuration changed. Includes list of changed fields, and `movedToOwnRedirectUri: true` when the change moved the provider off the shared redirect URI. |
 | `sso.provider.delete` | Provider deleted. |
 | `sso.provider.status.update` | Provider status changed (active/inactive/testing). |
 | `sso.provider.test` | Provider configuration tested. |
+| `sso.provider.callback_test_started` | Test sign-in started on the provider's own redirect URI. |
+| `sso.provider.callback_test` | Test sign-in finished. `result` is `success` or `failure`; a failure carries a coarse `reason`. |
+| `sso.provider.redirect_uri_mode.update` | Provider switched to its own redirect URI. |
+| `sso.callback.rejected` | A callback was refused. `details.phase` is `callback_address` (wrong redirect URI for the session's provider, with `reason` `other_provider`, `provider_address_required` or `shared_address_retired`) or `response_issuer` (the `iss` parameter named another issuer), among others. |
 
 ---
 
@@ -569,7 +614,8 @@ SSO operations are recorded in the audit log:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `PUBLIC_URL` or `PUBLIC_APP_URL` or `DASHBOARD_URL` | Yes (one of) | Base URL of the Breeze dashboard. Used to construct the SSO callback URI (`{base}/api/v1/sso/callback`). Falls back to `http://localhost:3000`. |
+| `PUBLIC_URL` or `PUBLIC_APP_URL` or `DASHBOARD_URL` | Yes (one of) | Base URL of the Breeze dashboard. Used to construct the SSO redirect URIs (`{base}/api/v1/sso/callback/<provider id>`, and the shared `{base}/api/v1/sso/callback`). Falls back to `http://localhost:3000`. |
+| `SSO_SHARED_CALLBACK_CUTOFF` | No | Moment from which the shared redirect URI stops completing sign-ins for providers that have not switched. Unset (the default) means it keeps working. ISO 8601 date (`YYYY-MM-DD`, read as 00:00 UTC) or date-time with a time zone. See [Redirect URIs](#redirect-uris). |
 | `SECRET_ENCRYPTION_KEY` or `APP_ENCRYPTION_KEY` | Yes | Used to encrypt/decrypt the `clientSecret` at rest. |
 
 ---
@@ -596,6 +642,10 @@ Breeze could not fetch the `.well-known/openid-configuration` document from the 
 ### "session_expired" redirect
 
 The SSO session (state parameter) has expired, or the callback could not be matched to the browser that started the flow. SSO sessions are valid for 10 minutes, and the `breeze_sso_state` cookie that binds the flow to the originating browser shares that lifetime. The user should retry the login flow in the same browser. If this happens frequently, check for clock skew between the Breeze server and the IdP, and confirm the browser is not stripping the `SameSite=Lax` callback cookie (for example, when the IdP redirect crosses an unexpected origin).
+
+### "invalid_callback" redirect
+
+The callback could not be tied to a sign-in this browser started: the `breeze_sso_state` cookie is missing or does not match, the response arrived on a redirect URI that does not belong to the provider the sign-in was started with (including the shared redirect URI for a provider that uses its own), or the IdP's `iss` parameter names a different issuer than that provider. During account linking or re-authentication the same refusal returns to the profile page with `ssoLinkError=invalid_callback` or `ssoReauthError=invalid_callback`. The user should start the sign-in again in the same browser. If it keeps happening for one provider, check that the IdP sends users back to the provider's own redirect URI (see [Redirect URIs](#redirect-uris)), and that the provider's `issuer` matches the issuer the IdP reports in its discovery document.
 
 ### "domain_not_allowed" redirect
 

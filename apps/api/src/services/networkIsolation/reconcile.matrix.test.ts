@@ -49,7 +49,8 @@ const EXPECTED = {
     applied: { state: 'applied', confirmed: false, seq: 6, alerts: 0, journals: 0 },
     verified: { state: 'verified', confirmed: false, seq: 6, alerts: 0, journals: 0 },
     released: { state: 'released_locally', confirmed: true, seq: 6, alerts: 1, journals: 1 },
-    expired: { state: 'expired', confirmed: true, seq: 6, alerts: 0, journals: 0 },
+    // The row expires on 11-03 and the server clock reads 10-31: an early expiry is a self-release.
+    expired: { state: 'self_released', confirmed: true, seq: 6, alerts: 1, journals: 1 },
     released_locally: { state: 'released_locally', confirmed: true, seq: 6, alerts: 1, journals: 1 },
     self_released: { state: 'self_released', confirmed: true, seq: 6, alerts: 1, journals: 1 },
     failed: { state: 'failed', confirmed: true, seq: 6, alerts: 1, journals: 0 },
@@ -61,7 +62,7 @@ const EXPECTED = {
     applied: { state: 'release_requested', confirmed: false, seq: 5, alerts: 0, journals: 1 },
     verified: { state: 'release_requested', confirmed: false, seq: 5, alerts: 0, journals: 1 },
     released: { state: 'released', confirmed: true, seq: 6, alerts: 0, journals: 0 },
-    expired: { state: 'expired', confirmed: true, seq: 6, alerts: 0, journals: 0 },
+    expired: { state: 'released', confirmed: true, seq: 6, alerts: 0, journals: 0 },
     released_locally: { state: 'released', confirmed: true, seq: 6, alerts: 0, journals: 0 },
     self_released: { state: 'released', confirmed: true, seq: 6, alerts: 0, journals: 0 },
     failed: { state: 'release_requested', confirmed: false, seq: 5, alerts: 0, journals: 1 },
@@ -97,6 +98,24 @@ describe('heartbeat reconcile matrix', () => {
           expect.objectContaining({ isolationId: id, deviceId: device.id, generation: 2, state: expected.state }), 'network-isolation-result');
       });
     }
+  it('ends the episode as expired, with no alert, when the agent reports expiry after the server expiry', async () => {
+    store.row = { ...row('isolated'), expiresAt: new Date(now.getTime() - 1000) };
+    await reconcileContainmentReport(tx, device, { isolationId: id, generation: 2, journalSeq: 6, state: 'expired', phase: 'released' }, now);
+    expect(store.row).toMatchObject({ state: 'expired', releaseKind: 'expired', releaseConfirmedAt: now });
+    expect(store.writes.filter(v => 'title' in v)).toHaveLength(0);
+  });
+  it('records an expiry report before the server expiry as a self-release that needs acknowledgement', async () => {
+    await reconcileContainmentReport(tx, device, { isolationId: id, generation: 2, journalSeq: 6, state: 'expired', phase: 'released' }, now);
+    expect(store.row).toMatchObject({ state: 'self_released', releaseKind: 'expired', releaseConfirmedAt: now });
+    expect(store.writes.filter(v => 'title' in v)).toHaveLength(1);
+  });
+  it('decides an early expiry by the server receipt time, not a later time the agent stamped on its journal', async () => {
+    const stamped = new Date(store.row!.expiresAt.getTime() + 3_600_000).toISOString();
+    await reconcileContainmentReport(tx, device, { isolationId: id, generation: 2, journalSeq: 6, state: 'expired', phase: 'released',
+      events: [{ seq: 6, at: stamped, type: 'released_expired', isolationId: id, generation: 2 }] }, now);
+    expect(store.row).toMatchObject({ state: 'self_released', releaseKind: 'expired', releaseConfirmedAt: now });
+    expect(store.writes.filter(v => 'title' in v)).toHaveLength(1);
+  });
   it('classifies heartbeat failure from a typed journal event, never lastError prose', async () => {
     await reconcileContainmentReport(tx, device, { isolationId: id, generation: 2, journalSeq: 6, state: 'failed', phase: 'rolled_back', lastError: 'unsupported_platform', events: [{ seq: 6, at: now.toISOString(), type: 'failed_control_plane_unreachable', isolationId: id, generation: 2 }] }, now);
     expect(store.row!.failureCode).toBe('control_plane_unreachable');

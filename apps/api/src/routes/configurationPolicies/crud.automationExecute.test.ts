@@ -31,6 +31,11 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
     parentPolicyRunsDeviceActingAutomation: parentPolicyRunsDeviceActingAutomationMock,
+    // The security-agents and PAM doors run on the same create (crud.securityAgents.test.ts covers them).
+    parentPolicyArmsSecurityAgents: vi.fn(async () => false),
+    parentPolicyCarriesPamLink: vi.fn(async () => false),
+    // The executable-rules door runs on the same create (crud.securityAgents.test.ts covers it).
+    parentPolicyBringsExecutableRules: vi.fn(async () => false),
     // The parent is readable (W03a's parent read check is covered in crud.test.ts).
     readablePolicyIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => [...ids]),
     getConfigPolicy: getConfigPolicyMock,
@@ -193,7 +198,8 @@ describe('PATCH /:id — device-acting automation activation gate (#13622)', () 
     permState.permissions = EXECUTE;
     getConfigPolicyMock.mockResolvedValue(stored({ featureLinks: [RUNS] }));
     expect((await patchPolicy({ status: 'active' })).status).toBe(200);
-    expect(updateConfigPolicyMock).toHaveBeenCalledWith(POLICY_ID, { status: 'active' }, expect.anything());
+    // The last two arguments carry the caller's code authority for the shared write path's own check.
+    expect(updateConfigPolicyMock).toHaveBeenCalledWith(POLICY_ID, { status: 'active' }, expect.anything(), undefined, expect.anything());
   });
 
   it('a disabled, notify-only or absent automation, re-saving an active policy, deactivating or renaming is not gated', async () => {

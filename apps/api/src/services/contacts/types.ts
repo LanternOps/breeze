@@ -38,6 +38,7 @@
 // TYPE-ONLY, so it is erased at compile time and this module keeps its
 // dependency-free runtime shape (route suites mock ./crud wholesale).
 import type { ContactValidationCode } from './crud';
+import type { ReportRecipientAuthority } from './reportRecipientAddress';
 
 /** Same cap as the org importer, applied by the routes to the rows array. */
 export const MAX_IMPORT_ROWS = 1000;
@@ -50,6 +51,17 @@ export const MAX_IMPORT_ROWS = 1000;
  * past it. There is no second copy.
  */
 export const DEFAULT_CONTACT_IMPORT_SYSTEM = 'csv';
+
+/**
+ * Marks a contact write made while a person signs in, for an address that
+ * sign-in itself proved (their own mailbox or identity-provider email), not
+ * one an org editor chose. For such a write the series report recipient-growth
+ * check in `reportRecipientAddress.ts` exempts only the `portal` role the
+ * sign-in adds; a primary-contact change or any other role is still checked,
+ * and every other check still runs. Set only by the sign-in provisioning call
+ * sites.
+ */
+export const LOGIN_SELF_PROVISIONED_ADDRESS = 'login_self_provisioned_address' as const;
 
 /**
  * App-validated role vocabulary for `contacts.roles` (a `text[]`, so there is
@@ -177,6 +189,12 @@ export interface CommitContactRowInput extends ContactImportRow {
 
 export interface ContactImportActor {
   userId: string | null;
+  /**
+   * The importing user, for the scheduled-report recipient rule
+   * (`reportRecipientAddress.ts`): without it, a row that moves the address of
+   * a contact who receives a scheduled report is refused.
+   */
+  reportRecipientAuthority?: ReportRecipientAuthority;
 }
 
 export interface ContactImportContext {
@@ -223,6 +241,16 @@ export type ContactImportErrorCode =
   | 'match-unconfirmed'
   /** A database write failed. `cause` carries the original error. */
   | 'write-failed'
+  /**
+   * The row would change the address of a contact who receives a scheduled
+   * report; an import carries no caller for that rule (reportRecipientAddress.ts).
+   */
+  | 'contact-receives-scheduled-reports'
+  /**
+   * The contact started receiving another scheduled report while the row was
+   * being saved; the row is left as it was and can be imported again.
+   */
+  | 'contact-report-recipients-changed'
   /**
    * The CRUD service refused the row on a rule only it can see — the merged row
    * lost its last identifier, an unknown role, a site that is not the

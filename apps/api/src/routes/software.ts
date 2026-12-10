@@ -82,6 +82,7 @@ import {
   duplicateVersionRefusal,
   prepareSoftwareVersionCreate,
   prepareSoftwareVersionUpdate,
+  installerChangeSiteDenial,
   resolveCatalogListScope,
   updateCatalogSchema,
   updateVersionSchema,
@@ -131,6 +132,17 @@ async function denyUnlessDevicesExecute(c: Context): Promise<Response | null> {
   const res = await requireSoftwareExecute(c, async () => { allowed = true; });
   if (allowed) return null;
   return res ?? c.json({ error: 'Install scripts require the devices.execute permission' }, 403);
+}
+
+/**
+ * A write that changes what runs on devices (an uploaded installer, a promote;
+ * services/softwareInstallerChange.ts): the site ceiling, then devices.execute.
+ * Returns the denial response, or null.
+ */
+async function denyInstallerChange(c: Context, auth: AuthContext): Promise<Response | null> {
+  const siteDenied = installerChangeSiteDenial(auth);
+  if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
+  return denyUnlessDevicesExecute(c);
 }
 
 /**
@@ -815,12 +827,12 @@ softwareRoutes.post(
       if (placeholderError) return c.json(placeholderError, 400);
 
       // #6958: a script runs as SYSTEM/root (devices.execute), and the install
-      // spec is checked before any bytes reach object storage.
+      // spec is checked before any bytes reach object storage. An uploaded
+      // installer becomes the latest version, which armed auto-install picks
+      // up, so the upload itself needs devices.execute too.
+      const installerDenied = await denyInstallerChange(c, auth);
+      if (installerDenied) return installerDenied;
       const scriptsEnabled = hasInstallScript({ preInstallScript, postInstallScript });
-      if (scriptsEnabled) {
-        const executeDenied = await denyUnlessDevicesExecute(c);
-        if (executeDenied) return executeDenied;
-      }
       const specError = installSpecError({
         fileType,
         supportedOs,
@@ -952,6 +964,8 @@ softwareRoutes.patch(
       return c.json(prepared.body, prepared.status);
     }
     const { updates } = prepared;
+    // Every field sent already held its value: nothing written, no audit.
+    if (Object.keys(updates).length === 0) return c.json({ data: prepared.existingVersion });
 
     const [updated] = await db.update(softwareVersions)
       .set(updates)
@@ -994,6 +1008,10 @@ softwareRoutes.post(
     if (isImmutableBuiltin(catalogItem, auth)) {
       return c.json({ error: BUILTIN_PACKAGE_IMMUTABLE }, 403);
     }
+    // Promoting changes which version armed auto-install and `latest`
+    // deployments run.
+    const installerDenied = await denyInstallerChange(c, auth);
+    if (installerDenied) return installerDenied;
 
     const [existingVersion] = await db.select().from(softwareVersions)
       .where(and(

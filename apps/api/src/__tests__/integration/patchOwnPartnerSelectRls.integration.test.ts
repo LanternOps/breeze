@@ -74,7 +74,8 @@ async function seed() {
 
   await getTestDb()
     .insert(devicePatches)
-    .values({ deviceId: device.id, orgId: orgA.id, patchId: patch.id, status: 'pending' });
+    // The device reported the update's title, as every current agent does.
+    .values({ deviceId: device.id, orgId: orgA.id, patchId: patch.id, status: 'pending', reportedTitle: '7647 own-partner patch' });
 
   const { ringA, ringB } = await withSystemDbAccessContext(async () => {
     const [ringA] = await db

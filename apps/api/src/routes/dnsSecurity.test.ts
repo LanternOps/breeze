@@ -8,6 +8,7 @@ const { permissionGate, mfaGate, permsState } = vi.hoisted(() => ({
   permsState: { permissions: undefined as { allowedSiteIds?: string[] } | undefined }
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => ({
   runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   runOutsideDbContext: vi.fn((fn) => fn()),
@@ -120,7 +121,15 @@ vi.mock('../services/dnsSecurityEventsPage', async (importOriginal) => ({
   listDnsSecurityEventsPage: vi.fn()
 }));
 
+// The removal record's SQL is evaluated against real Postgres in
+// dnsPolicyPendingRemovals.integration.test.ts; here only that the edit writes
+// it, in the same UPDATE as the domains, is under test.
+vi.mock('../services/dnsPolicyPendingRemovals', () => ({
+  pendingRemovalsAfterEdit: vi.fn((input: unknown) => ({ pendingRemovalsAfterEdit: input }))
+}));
+
 import { db, runAfterDbContextCommit } from '../db';
+import { pendingRemovalsAfterEdit } from '../services/dnsPolicyPendingRemovals';
 import { authMiddleware } from '../middleware/auth';
 import { enqueueDnsIntegrationDelete } from '../jobs/dnsSecurityRetention';
 import { scheduleDnsEventSync } from '../jobs/dnsSyncJob';
@@ -888,6 +897,42 @@ describe('dns security routes', () => {
 
       expect(body.allowedTraffic).toBe('all');
       expect(body.summary.allowedQueries).toBe(1000);
+    });
+  });
+
+  // ──────────────── A domain edit records the dropped domains ────────────────
+  describe('PATCH /policies/:id/domains — the removal record', () => {
+    const POLICY_ID = '44444444-4444-4444-4444-444444444444';
+
+    it('writes the dropped domains into the removal record in the same update as the domains', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: POLICY_ID,
+              orgId: '11111111-1111-1111-1111-111111111111',
+              name: 'Block list',
+              domains: [{ domain: 'a.example' }, { domain: 'b.example' }]
+            }])
+          })
+        })
+      } as any);
+      const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+
+      const res = await app.request(`/dns-security/policies/${POLICY_ID}/domains`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ remove: ['A.example'], add: [{ domain: 'c.example' }] })
+      });
+
+      expect(res.status).toBe(200);
+      expect(pendingRemovalsAfterEdit).toHaveBeenCalledWith({ removed: ['a.example'], added: ['c.example'] });
+      expect(db.update).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledTimes(1);
+      const written = set.mock.calls[0]![0];
+      expect(written.domains.map((d: { domain: string }) => d.domain)).toEqual(['b.example', 'c.example']);
+      expect(written.pendingRemovals).toBe(vi.mocked(pendingRemovalsAfterEdit).mock.results[0]!.value);
     });
   });
 

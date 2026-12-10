@@ -47,6 +47,11 @@ function ineligibleState(entry: PatchIneligibleEntry): DevicePatchApprovalState 
       return 'deferred';
     case 'awaiting_manual_approval':
     case 'no_ring_resolved':
+    // An update with no known category waits for its device's next
+    // scan; a manual approval still admits it (Install on the device needs
+    // only that; scheduled installs stay subject to the ring's category
+    // lists and feature-update policy).
+    case 'awaiting_device_report':
       return 'needs_approval';
     case 'blocked_by_source':
     case 'blocked_by_category':

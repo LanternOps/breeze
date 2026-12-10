@@ -123,6 +123,7 @@ import {
 } from './metrics';
 import {
   recordAgentEnrollment,
+  recordAuthRateLimited,
   recordCommandDispatch,
   recordFailedLogin,
 } from '../services/anomalyMetrics';
@@ -1586,6 +1587,31 @@ describe('metrics routes', () => {
     expect(
       getMetricLine(body, 'breeze_commands_dispatched_total', { type: 'script', actor: 'system', tenant: 'unknown' })?.endsWith(' 1')
     ).toBe(true);
+  });
+
+  it('counts limited sign-up and verify-email requests apart from failed logins', async () => {
+    recordAuthRateLimited('signup');
+    recordAuthRateLimited('verify_email');
+    recordAuthRateLimited('verify_email');
+
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 1')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 2')).toBe(true);
+    expect(body).not.toMatch(/breeze_failed_logins_total\{[^}]*reason="rate_limited_(signup|verify_email)"/);
+  });
+
+  it('the limited-request counter starts at zero for each route', async () => {
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 0')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 0')).toBe(true);
   });
 
   it('redacts the tenant label on anomaly counters in production', async () => {

@@ -8,6 +8,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// These tests run a result for the poll the device is waiting on; the
+// pending-poll rule itself is covered by snmpWorker.pendingPoll.test.ts.
+vi.mock('../services/snmpPendingPoll', () => ({
+  newSnmpPollId: (deviceId: string) => `snmp-${deviceId}-test`,
+  consumePendingSnmpPoll: vi.fn(async () => true),
+  countRefusedSnmpPollResult: vi.fn(),
+}));
+
 const { recordPrinterPollMock, workerProcessors, order } = vi.hoisted(() => ({
   recordPrinterPollMock: vi.fn(),
   workerProcessors: [] as Array<(job: unknown) => Promise<unknown>>,
@@ -83,7 +91,7 @@ const DEVICE = 'dev-1';
 const AGENT_TS = '2027-12-03T12:00:00.000Z'; // a year ahead: must never be the reading time
 
 function resultJob(timestamp: number, metrics: unknown[]) {
-  return { timestamp, data: { type: 'process-poll-results', deviceId: DEVICE, protocol: 2, metrics } };
+  return { timestamp, data: { type: 'process-poll-results', pollId: 'poll-1', deviceId: DEVICE, protocol: 2, metrics } };
 }
 
 const LEVEL_METRIC = {

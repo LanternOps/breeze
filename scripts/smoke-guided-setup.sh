@@ -408,6 +408,8 @@ echo "  OK  ${placeholder} exists and is empty"
 
 step "Assert the generated .env"
 grep -q "^BREEZE_VERSION=${VERSION}\$" "${WORK_DIR}/.env" || fail "BREEZE_VERSION was not pinned to ${VERSION}"
+grep -Eq '^REDIS_METRICS_PASSWORD=[0-9a-f]{64}$' "${WORK_DIR}/.env" \
+  || fail "the installer did not generate REDIS_METRICS_PASSWORD (read-only Redis metrics user)"
 # api/web/portal resolve against the smoke's throwaway local registry (they
 # were only ever built here, never published to GHCR); binaries is real and
 # stays on ghcr.io. Either way the digest itself must still be a real

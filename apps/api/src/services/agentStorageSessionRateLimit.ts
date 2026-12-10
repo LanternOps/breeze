@@ -94,7 +94,12 @@ export function agentStorageSessionRateKeys(
 }
 
 export type AgentStorageRateDecision =
-  | { allowed: true }
+  /**
+   * `charged`: the window members this call added, per bucket, so a caller
+   * that refuses the request on a later gate can give them back
+   * (refundRateLimitEntries).
+   */
+  | { allowed: true; charged?: ReadonlyArray<{ key: string; entries: readonly string[] }> }
   | { allowed: false; retryAfterSeconds: number };
 
 const failClosed = (): AgentStorageRateDecision => ({
@@ -163,7 +168,7 @@ export async function checkAgentStorageSessionRateLimit(
 
     const counts = buckets.map((_, i) => numberAt(results, 2 * buckets.length + i));
     const over = buckets.map((b, i) => counts[i]! > b.limit);
-    if (!over.some(Boolean)) return { allowed: true };
+    if (!over.some(Boolean)) return { allowed: true, charged: buckets.map((b) => ({ key: b.key, entries: [member] })) };
 
     // Refused: take this call back out of every window. If that fails the call
     // stays counted (the older, stricter behaviour) — never wrongly admitted.

@@ -735,6 +735,33 @@ export async function recordAutomationActionDispatch(input: {
   return result.changed;
 }
 
+/**
+ * Close every action of a run that no attempt has claimed (still `pending`)
+ * as failed with `message`, in one statement under the run lock (run before
+ * action rows, like every ledger writer). The same row change
+ * `recordAutomationActionDispatch` makes for a `failed` dispatch with
+ * `onlyFromPending`, without reconciling: the caller reconciles the run once
+ * (`reconcileAutomationRun`), which publishes the run's outcome if this
+ * finished it. Returns how many actions were closed.
+ */
+export async function failPendingAutomationActions(input: { runId: string; message: string }): Promise<number> {
+  return inDeliberateSystemContext(async () => {
+    await lockRunForLedgerWrite(input.runId);
+    const now = new Date();
+    const closed = await db.update(automationActionResults).set({
+      status: 'failed',
+      terminalSource: 'dispatch',
+      message: input.message,
+      completedAt: now,
+      updatedAt: now,
+    }).where(and(
+      eq(automationActionResults.runId, input.runId),
+      eq(automationActionResults.status, 'pending'),
+    )).returning({ id: automationActionResults.id });
+    return closed.length;
+  });
+}
+
 /** #3189 — what a replaying attempt needs to reuse an already-claimed action. */
 export type AutomationActionLedgerState = {
   status: AutomationActionResultStatus;

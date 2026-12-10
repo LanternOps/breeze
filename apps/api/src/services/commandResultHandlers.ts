@@ -503,17 +503,30 @@ async function handleVaultSyncResult({ command, result, resolvedDeviceId, stdout
 /** Called only after the transport has bound the result to its dispatched target.
  * The update stays in the agent's org-scoped DB context; RETURNING supplies the
  * authoritative org for the log, never an agent-supplied organization id.
+ *
+ * Only the poll still pending for the device (`pollId`, the poll's command id)
+ * writes status, and the failure consumes it: a late failure of an earlier
+ * poll does not overwrite the outcome of a newer one.
  */
-export async function recordSnmpPollFailure(snmpDeviceId: string, deviceId: string, error: string): Promise<void> {
+export async function recordSnmpPollFailure(snmpDeviceId: string, deviceId: string, error: string, pollId: string): Promise<void> {
   const { snmpDevices } = await import('../db/schema');
   const lastError = redactSecretsFromOutput(error).slice(0, 500);
   const [updated] = await db.update(snmpDevices)
-    .set({ lastError, lastErrorAt: new Date(), lastStatus: 'warning' })
-    .where(eq(snmpDevices.id, snmpDeviceId))
+    .set({ lastError, lastErrorAt: new Date(), lastStatus: 'warning', pendingPollId: null })
+    .where(snmpPendingPollCondition(snmpDevices, snmpDeviceId, pollId))
     .returning({ orgId: snmpDevices.orgId });
   if (updated) {
     console.warn('[AgentWs] SNMP poll failed', { deviceId, orgId: updated.orgId, snmpDeviceId, error: lastError });
   }
+}
+
+/** The device row, while `pollId` is the poll pending for it. */
+function snmpPendingPollCondition(
+  snmpDevices: typeof import('../db/schema').snmpDevices,
+  snmpDeviceId: string,
+  pollId: string,
+) {
+  return and(eq(snmpDevices.id, snmpDeviceId), eq(snmpDevices.pendingPollId, pollId));
 }
 
 async function handleSnmpPollResult({ agentId, command, result, commandId, resolvedDeviceId }: Parameters<CommandResultHandler>[0]): Promise<void> {
@@ -534,7 +547,7 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
     return;
   }
   if (result.status !== 'completed' || snmpData?.success === false) {
-    await recordSnmpPollFailure(expectedDeviceId, resolvedDeviceId, result.error || 'SNMP poll failed');
+    await recordSnmpPollFailure(expectedDeviceId, resolvedDeviceId, result.error || 'SNMP poll failed', commandId);
     return;
   }
   if (snmpData?.deviceId && Array.isArray(snmpData.metrics)) {
@@ -542,12 +555,14 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
       const { snmpDevices } = await import('../db/schema');
       await db.update(snmpDevices)
         .set({ lastError: null, lastErrorAt: null })
-        .where(eq(snmpDevices.id, expectedDeviceId));
+        .where(snmpPendingPollCondition(snmpDevices, expectedDeviceId, commandId));
       if (snmpData.metrics.length === 0) return;
       const metrics = snmpData.metrics;
       // Exit the held org-scoped transaction context for the Redis
       // round-trips (#1105) — see the note on the monitor-result branch.
-      await runOutsideDbContext(() => enqueueSnmpPollResults(expectedDeviceId, metrics, undefined, snmpData.protocol));
+      // The command id is matched against the device's pending poll by the
+      // result worker; a result for a poll the server did not send is refused.
+      await runOutsideDbContext(() => enqueueSnmpPollResults(expectedDeviceId, metrics, commandId, snmpData.protocol));
     } else {
       // Redis not available — log warning about dropped metrics and mark status
       console.warn(`[AgentWs] Redis unavailable, dropping ${snmpData.metrics.length} SNMP metrics for device ${expectedDeviceId}`);
@@ -565,7 +580,7 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
           lastError: null,
           lastErrorAt: null
         })
-        .where(eq(snmpDevices.id, expectedDeviceId));
+        .where(snmpPendingPollCondition(snmpDevices, expectedDeviceId, commandId));
     }
   }
 }

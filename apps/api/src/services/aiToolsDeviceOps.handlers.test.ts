@@ -348,7 +348,7 @@ describe('review fixes (#10343)', () => {
   it('get_device_events never lets search match the hidden details JSON (no oracle over email / IP / details)', async () => {
     h.feed.mockResolvedValue({ data: [], pagination: { page: 1, limit: 25, total: null } });
     await run('get_device_events', { deviceId: DEV, search: '@example.test' });
-    expect(h.feed).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ search: '@example.test', searchDetails: false }));
+    expect(h.feed).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ search: '@example.test' }));
   });
 
   it('an unparseable time is refused, never silently dropped', async () => {

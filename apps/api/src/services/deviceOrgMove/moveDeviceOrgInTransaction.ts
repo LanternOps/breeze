@@ -9,7 +9,8 @@
  *
  *   SET CONSTRAINTS (by name) → users(actor, when a step-up grant is passed)
  *   → organizations(source, target ascending, FOR SHARE) → device FOR UPDATE
- *   → org flip → children.
+ *   → org flip → children (the discovered assets linking the device are locked
+ *   at their link clear, after the device: services/deviceAssetLockOrder.ts).
  *
  * The statement order below is load-bearing and pinned by
  * routes/devices/moveOrg.test.ts and moveOrg.coverage.test.ts; read the
@@ -31,6 +32,7 @@ import { propagateCancelledDeviceCommands } from '../commandCancelPropagation';
 import { consumeStepUpGrant, type StepUpGrantBinding } from '../mfaStepUpGrant';
 import { lockActorAssurance } from '../stepUpActorAssurance';
 import { dissolveLinkGroupIfBelowMinimum } from '../deviceLinkGroups';
+import { detachLinkedDiscoveredAssetsOutsideOrg } from '../deviceAssetLockOrder';
 import { readOrgStampingDefaultsMany } from '../orgCurrencyCore';
 import {
   assertTicketMoveCurrencyCompatible,
@@ -134,8 +136,16 @@ export interface MoveDeviceOrgInput {
   /**
    * A step-up grant to consume as the FIRST row lock of the transaction, or
    * null when the caller has already consumed one itself (or 2FA is off).
+   * `consumption` is shared across a caller's attempts at one move: the grant
+   * is spent in the shared store, outside the transaction, so a retry after a
+   * rolled-back attempt re-checks the actor but does not spend it again.
    */
-  stepUp: { grantId: string; binding: StepUpGrantBinding; auth: AuthContext } | null;
+  stepUp: {
+    grantId: string;
+    binding: StepUpGrantBinding;
+    auth: AuthContext;
+    consumption?: { consumed: boolean };
+  } | null;
   via: PoolMembershipVia;
 }
 
@@ -244,9 +254,16 @@ export async function moveDeviceOrgInTransaction(
   // move rolled back. Accepted: the currency retry needs a NEW grant
   // anyway (acceptCurrencyMismatch is part of the digest), the PAM and
   // pin blocks do not clear on retry, and a vanished org is a race.
-  if (input.stepUp && (!(await lockActorAssurance(tx, input.stepUp.auth, input.stepUp.binding))
-    || !(await consumeStepUpGrant(input.stepUp.grantId, input.stepUp.binding)))) {
-    throw new MoveOrgStepUpConsumedError();
+  if (input.stepUp) {
+    if (!(await lockActorAssurance(tx, input.stepUp.auth, input.stepUp.binding))) {
+      throw new MoveOrgStepUpConsumedError();
+    }
+    if (!input.stepUp.consumption?.consumed) {
+      if (!(await consumeStepUpGrant(input.stepUp.grantId, input.stepUp.binding))) {
+        throw new MoveOrgStepUpConsumedError();
+      }
+      if (input.stepUp.consumption) input.stepUp.consumption.consumed = true;
+    }
   }
   // Creation barrier / cross-org move lock order (#3778): BOTH organizations
   // FOR SHARE, ascending UUID, as the first statement after the step-up
@@ -609,6 +626,22 @@ export async function moveDeviceOrgInTransaction(
     .where(eq(devices.id, deviceId))
     .returning();
   updated = row;
+
+  // A discovered asset is the scanned org's network inventory; its
+  // linked_device_id says "this host is that managed device". The FK is
+  // single-column (devices.id), so the move does not fail on it, but once
+  // the device leaves the org the link names a device of another org: the
+  // network-check and baseline alert resolvers would anchor the source org's
+  // network alerts on the moved device, and those alerts would then travel
+  // with it. Clear the link; the ROW and its manual-unlink suppression stay
+  // with the source org. The auto-linker in the target org re-links the
+  // device to that org's own asset on its next scan.
+  //
+  // Placed after the flip: nothing checks this single-column link at
+  // statement end, so it has no ordering constraint against the flip. The
+  // device row is held FOR UPDATE above, so the asset rows are locked after
+  // it, in ascending id, in this one statement (services/deviceAssetLockOrder.ts).
+  await detachLinkedDiscoveredAssetsOutsideOrg(tx, deviceId, targetOrgId);
 
   // #5128 — cancel this device's queued work in the SAME transaction as
   // the org flip. Claim-time eligibility already refuses to deliver a row

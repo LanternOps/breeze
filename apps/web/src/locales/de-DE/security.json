@@ -2451,6 +2451,14 @@
       "created": "Erstellt",
       "expires": "Läuft ab",
       "actions": "Aktionen"
+    },
+    "baselineState": {
+      "changed": "Die Baseline wurde seit dieser Anfrage geändert. Stellen Sie eine neue Anfrage, um die aktuellen Einstellungen anzuwenden.",
+      "notRecorded": "Diese Anfrage enthält nicht die Baseline-Einstellungen, für die sie gilt. Stellen Sie eine neue Anfrage."
+    },
+    "recordedSettings": {
+      "summary": "Erfasste Einstellungen ({{count}})",
+      "target": "Betriebssystem: {{osType}} · Profil: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2873,5 +2881,46 @@
       "deletePolicy": "Richtlinie {{name}} löschen",
       "togglePolicyActive": "Aktiv: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Zweiten Faktor bestätigen",
+    "introRecoveryKeyReveal": "Zum Anzeigen dieses Wiederherstellungsschlüssels ist eine erneute Prüfung des zweiten Faktors erforderlich.",
+    "introRecoveryCredentialMint": "Zum Erstellen dieser Wiederherstellungsberechtigung ist eine erneute Prüfung des zweiten Faktors erforderlich.",
+    "ssoNote": "Verwenden Sie einen Faktor Ihres Breeze-Kontos. Eine Anmeldung über Single Sign-On zählt nicht als diese Prüfung.",
+    "code": "Authentifizierungscode",
+    "smsCode": "SMS-Code",
+    "sendSms": "Code senden",
+    "smsSent": "Ein Code wurde an Ihr Telefon gesendet.",
+    "smsSendFailed": "Der Code konnte nicht gesendet werden. Versuchen Sie es in einigen Minuten erneut.",
+    "passkey": "Sie werden aufgefordert, Ihren Passkey zu verwenden.",
+    "enrollIntro": "Dafür ist ein zweiter Faktor in Ihrem Konto erforderlich, und es ist noch keiner eingerichtet. Richten Sie in Ihrem Profil eine Authentifizierungs-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
+    "noUsableFactor": "Ihr Konto hat keinen zweiten Faktor, den diese Abfrage verwenden kann. Richten Sie in Ihrem Profil eine Authentifizierungs-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
+    "enrollLink": "Zwei-Faktor-Authentifizierung einrichten",
+    "enrollStillRequired": "Ihr Konto hat noch keinen zweiten Faktor. Richten Sie einen ein und versuchen Sie es dann erneut.",
+    "failed": "Die Überprüfung wurde nicht akzeptiert. Versuchen Sie es erneut.",
+    "unavailable": "Die Überprüfung konnte nicht gestartet werden. Versuchen Sie es erneut.",
+    "useAnotherMethod": "Andere Methode verwenden",
+    "methodPasskey": "Ihren Passkey verwenden",
+    "methodCode": "Code aus der Authentifizierungs-App verwenden",
+    "methodSms": "SMS-Code verwenden"
+  },
+  "pamRemediationApproval": {
+    "device": "Gerät",
+    "script": "Skript",
+    "action": "Aktion",
+    "runAs": "Ausgeführt als",
+    "parameters": "Parameter",
+    "variables": "Variablen (Version)",
+    "variableNotSet": "nicht gesetzt",
+    "coverage": "Die Genehmigung gilt genau hierfür. Jede spätere Änderung erfordert eine neue Genehmigung.",
+    "values": "Werte, die das Skript erhält",
+    "sourceRuntime": "Vorschlag",
+    "sourceTenantVariable": "Mandantenvariable",
+    "sourceDeviceCustomField": "benutzerdefiniertes Gerätefeld",
+    "sourceBuiltin": "Geräteangabe",
+    "sourceTenantSecret": "Geheimnis",
+    "secretHidden": "verborgen (Geheimnis)",
+    "variableWithheld": "durch die Mandantenvariable gesetzt",
+    "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
   }
 }

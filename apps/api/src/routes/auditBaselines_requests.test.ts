@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 
 vi.mock('drizzle-orm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('drizzle-orm')>();
-  return { ...actual, eq: vi.fn(actual.eq), ne: vi.fn(actual.ne) };
+  return { ...actual, eq: vi.fn(actual.eq), ne: vi.fn(actual.ne), inArray: vi.fn(actual.inArray) };
 });
 
 vi.mock('../db', () => ({
@@ -97,13 +97,14 @@ vi.mock('./networkShared', () => ({
   resolveOrgId: vi.fn(),
 }));
 
-import { eq, ne } from 'drizzle-orm';
+import { eq, inArray, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { authMiddleware, hasSatisfiedMfa } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { auditBaselineRoutes } from './auditBaselines';
 import { resolveOrgId } from './networkShared';
 import { queueCommandForExecution } from '../services/commandQueue';
+import { baselineApplyRecord } from '../services/auditBaselineApplyBinding';
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -114,6 +115,31 @@ const DEVICE_ID = '44444444-4444-4444-4444-444444444444';
 const APPROVAL_ID = '55555555-5555-5555-5555-555555555555';
 
 const NOW = new Date('2026-03-13T12:00:00Z');
+
+// The baseline as it is when requests in this file are decided, and what a
+// request made against it records.
+const BASELINE_ROW = {
+  id: BASELINE_ID,
+  orgId: ORG_ID,
+  name: 'CIS L1',
+  osType: 'windows',
+  profile: 'cis_l1',
+  settings: { 'auditpol:AccountLogon': 'Success and Failure' },
+  isActive: true,
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+const BASELINE_RECORD = baselineApplyRecord(BASELINE_ROW);
+
+function mockBaselineLookup(row: Record<string, unknown> = BASELINE_ROW) {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([row]),
+      }),
+    }),
+  } as any);
+}
 
 function setAuth(overrides: Record<string, unknown> = {}) {
   vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
@@ -145,6 +171,10 @@ describe('auditBaselines routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Drop queued one-off chains a previous test left unconsumed.
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.insert).mockReset();
+    vi.mocked(db.update).mockReset();
     vi.mocked(hasSatisfiedMfa).mockReturnValue(true);
     setAuth();
     app = makeApp();
@@ -316,7 +346,7 @@ describe('auditBaselines routes', () => {
               baselineId: BASELINE_ID,
               requestedBy: 'user-2',
               status: 'pending',
-              requestPayload: { baselineId: BASELINE_ID, deviceIds: [DEVICE_ID], eligibleDeviceIds: [DEVICE_ID] },
+              requestPayload: { baselineId: BASELINE_ID, deviceIds: [DEVICE_ID], eligibleDeviceIds: [DEVICE_ID], ...BASELINE_RECORD },
               expiresAt: futureDate,
               approvedAt: null,
               consumedAt: null,
@@ -331,6 +361,7 @@ describe('auditBaselines routes', () => {
           where: vi.fn().mockResolvedValue([{ id: DEVICE_ID, siteId: null }]),
         }),
       } as any);
+      mockBaselineLookup();
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -439,10 +470,11 @@ describe('auditBaselines routes', () => {
     const SITE_S1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
     const SITE_S2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
-    /** Mock: load pending approval, then (optionally) load its target devices. */
+    /** Mock: load pending approval, then (optionally) its target devices and its baseline. */
     function mockApprovalThenDevices(
       approval: Record<string, unknown>,
       targetDevices: Array<Record<string, unknown>> | null,
+      baseline: Record<string, unknown> | null = null,
     ) {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
@@ -458,6 +490,7 @@ describe('auditBaselines routes', () => {
           }),
         } as any);
       }
+      if (baseline !== null) mockBaselineLookup(baseline);
     }
 
     function mockDecisionUpdate(returnRow: Record<string, unknown>) {
@@ -477,7 +510,7 @@ describe('auditBaselines routes', () => {
       baselineId: BASELINE_ID,
       requestedBy: 'user-2',
       status: 'pending',
-      requestPayload: { baselineId: BASELINE_ID, deviceIds: [DEVICE_ID], eligibleDeviceIds: [DEVICE_ID] },
+      requestPayload: { baselineId: BASELINE_ID, deviceIds: [DEVICE_ID], eligibleDeviceIds: [DEVICE_ID], ...BASELINE_RECORD },
       expiresAt: futureDate,
       approvedAt: null,
       consumedAt: null,
@@ -514,9 +547,10 @@ describe('auditBaselines routes', () => {
         body: JSON.stringify({ decision: 'approved' }),
       });
 
-      expect(res.status).toBe(403);
+      // Not listed to this approver, so not found to it either (as a reject).
+      expect(res.status).toBe(404);
       const body = await res.json();
-      expect(body.error).toContain('site');
+      expect(body.error).toBe('Apply approval request not found');
       // No status flip.
       expect(db.update).not.toHaveBeenCalled();
     });
@@ -537,9 +571,16 @@ describe('auditBaselines routes', () => {
         return next();
       });
 
+      // The site read (shared with the list and reject), then the target load.
       mockApprovalThenDevices(pendingApproval, [
-        { id: DEVICE_ID, osType: 'windows', hostname: 'PC-01', siteId: SITE_S1 },
+        { id: DEVICE_ID, siteId: SITE_S1 },
       ]);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID, osType: 'windows', hostname: 'PC-01', siteId: SITE_S1 }]),
+        }),
+      } as any);
+      mockBaselineLookup(BASELINE_ROW);
       mockDecisionUpdate({
         ...pendingApproval,
         status: 'approved',
@@ -577,7 +618,7 @@ describe('auditBaselines routes', () => {
 
       mockApprovalThenDevices(pendingApproval, [
         { id: DEVICE_ID, osType: 'windows', hostname: 'PC-01', siteId: SITE_S1 },
-      ]);
+      ], BASELINE_ROW);
       mockDecisionUpdate({
         ...pendingApproval,
         status: 'approved',
@@ -596,7 +637,7 @@ describe('auditBaselines routes', () => {
       expect(body.approval.status).toBe('approved');
     });
 
-    it('allows a deny decision regardless of approver site scope (no device load)', async () => {
+    function restrictTo(siteIds: string[]) {
       vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
       vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
         c.set('auth', {
@@ -608,28 +649,78 @@ describe('auditBaselines routes', () => {
           canAccessOrg: (id: string) => id === ORG_ID,
           orgCondition: () => undefined,
         });
-        c.set('permissions', { allowedSiteIds: [SITE_S2] });
+        c.set('permissions', { allowedSiteIds: siteIds });
         return next();
       });
+    }
+    const reject = () => app.request(`/baselines/apply-requests/${APPROVAL_ID}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'rejected' }),
+    });
 
-      // No device load expected on the deny path.
-      mockApprovalThenDevices(pendingApproval, null);
-      mockDecisionUpdate({
-        ...pendingApproval,
-        status: 'rejected',
-        approvedBy: null,
-        approvedAt: null,
-      });
+    it('a site-restricted reader cannot reject a request naming a device outside its sites (not listed to it either)', async () => {
+      restrictTo([SITE_S2]);
+      mockApprovalThenDevices(pendingApproval, [
+        { id: DEVICE_ID, siteId: SITE_S1 },
+      ]);
+
+      const res = await reject();
+
+      expect(res.status).toBe(404);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('a reject outside the reader\'s sites is not found before the expiry check, and marks nothing expired', async () => {
+      restrictTo([SITE_S2]);
+      mockApprovalThenDevices({ ...pendingApproval, expiresAt: new Date(Date.now() - 60_000) }, [
+        { id: DEVICE_ID, siteId: SITE_S1 },
+      ]);
+
+      const res = await reject();
+
+      expect(res.status).toBe(404);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('an approve outside the reader\'s sites answers as a reject does: not found, before the status and expiry checks', async () => {
+      restrictTo([SITE_S2]);
+      mockApprovalThenDevices({ ...pendingApproval, expiresAt: new Date(Date.now() - 60_000) }, [
+        { id: DEVICE_ID, siteId: SITE_S1 },
+      ]);
 
       const res = await app.request(`/baselines/apply-requests/${APPROVAL_ID}/decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: 'rejected' }),
+        body: JSON.stringify({ decision: 'approved' }),
       });
 
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Apply approval request not found' });
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('a site-restricted reader rejects a request whose devices are all in its sites', async () => {
+      restrictTo([SITE_S1]);
+      mockApprovalThenDevices(pendingApproval, [
+        { id: DEVICE_ID, siteId: SITE_S1 },
+      ]);
+      mockDecisionUpdate({ ...pendingApproval, status: 'rejected', approvedBy: null, approvedAt: null });
+
+      const res = await reject();
+
       expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.approval.status).toBe('rejected');
+      expect((await res.json()).approval.status).toBe('rejected');
+    });
+
+    it('an unrestricted reader rejects with no device load', async () => {
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      mockApprovalThenDevices(pendingApproval, null);
+      mockDecisionUpdate({ ...pendingApproval, status: 'rejected', approvedBy: null, approvedAt: null });
+
+      const res = await reject();
+
+      expect(res.status).toBe(200);
     });
 
     // ── MFA and target-resolution guards on the APPROVE path ───────
@@ -729,12 +820,14 @@ describe('auditBaselines routes', () => {
             baselineId: BASELINE_ID,
             deviceIds: [DEVICE_ID, DEVICE_ID_2, DEVICE_ID],
             eligibleDeviceIds: [DEVICE_ID, DEVICE_ID_2],
+            ...BASELINE_RECORD,
           },
         },
         [
           { id: DEVICE_ID, siteId: null },
           { id: DEVICE_ID_2, siteId: null },
         ],
+        BASELINE_ROW,
       );
       mockDecisionUpdate({
         ...pendingApproval,
@@ -856,6 +949,109 @@ describe('auditBaselines routes', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(1);
       expect(body.data[0].baselineName).toBe('CIS L1');
+    });
+
+    describe('a site-restricted reader', () => {
+      const SITE_IN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+      const SITE_OUT = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+      const DEVICE_OUT = '66666666-6666-6666-6666-666666666666';
+      const DEVICE_GONE = '77777777-7777-7777-7777-777777777777';
+      const request = (id: string, deviceIds: string[]) => ({
+        approval: {
+          id, orgId: ORG_ID, baselineId: BASELINE_ID, requestedBy: 'user-2', approvedBy: 'user-3', status: 'pending',
+          requestPayload: { deviceIds }, expiresAt: new Date(NOW.getTime() + 3600000), approvedAt: null,
+          consumedAt: null, createdAt: NOW, updatedAt: NOW,
+        },
+        baselineName: 'CIS L1',
+      });
+
+      function mockListThenDevices(rows: unknown[], deviceRows: unknown[]) {
+        vi.mocked(db.select)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              innerJoin: vi.fn().mockReturnValue({
+                where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(rows) }),
+              }),
+            }),
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(deviceRows) }),
+          } as any);
+      }
+
+      function restrictTo(siteIds: string[]) {
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: 'user-1', email: 'x', name: 'X' }, scope: 'organization', orgId: ORG_ID, partnerId: null,
+            accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID, orgCondition: () => undefined,
+            allowedSiteIds: siteIds,
+          });
+          c.set('permissions', { allowedSiteIds: siteIds });
+          return next();
+        });
+      }
+
+      it('sees only requests whose every device is inside its sites', async () => {
+        vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+        restrictTo([SITE_IN]);
+        mockListThenDevices(
+          [
+            request('req-inside', [DEVICE_ID]),
+            request('req-outside', [DEVICE_OUT]),
+            request('req-mixed', [DEVICE_ID, DEVICE_OUT]),
+            request('req-gone', [DEVICE_GONE]),
+          ],
+          [
+            { id: DEVICE_ID, siteId: SITE_IN },
+            { id: DEVICE_OUT, siteId: SITE_OUT },
+          ],
+        );
+
+        const res = await makeApp().request('/baselines/apply-requests');
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.data.map((r: { id: string }) => r.id)).toEqual(['req-inside']);
+        expect(JSON.stringify(body)).not.toContain(DEVICE_OUT);
+      });
+
+      it('looks devices up in bounded batches when the requests name more ids than one query can bind', async () => {
+        vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+        restrictTo([SITE_IN]);
+        const idsA = Array.from({ length: 6000 }, (_, i) => `a-${String(i).padStart(5, '0')}`);
+        const idsB = Array.from({ length: 6000 }, (_, i) => `b-${String(i).padStart(5, '0')}`);
+        const outsideId = idsB[4321];
+        vi.mocked(inArray).mockClear();
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockResolvedValue([request('req-a', idsA), request('req-b', idsB)]),
+              }),
+            }),
+          }),
+        } as any);
+        // Each device lookup answers for exactly the ids bound to it.
+        vi.mocked(db.select).mockImplementation((() => ({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockImplementation(async () => {
+              const ids = vi.mocked(inArray).mock.lastCall?.[1] as string[];
+              return ids.map((id) => ({ id, siteId: id === outsideId ? SITE_OUT : SITE_IN }));
+            }),
+          }),
+        })) as any);
+
+        const res = await makeApp().request('/baselines/apply-requests');
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.data.map((r: { id: string }) => r.id)).toEqual(['req-a']);
+
+        const deviceLookups = vi.mocked(inArray).mock.calls.filter(([column]) => (column as unknown) === 'devices.id');
+        expect(deviceLookups.length).toBeGreaterThan(1);
+        for (const [, ids] of deviceLookups) {
+          expect((ids as string[]).length).toBeLessThanOrEqual(5000);
+        }
+        expect(new Set(deviceLookups.flatMap(([, ids]) => ids as string[])).size).toBe(12000);
+      });
     });
   });
 

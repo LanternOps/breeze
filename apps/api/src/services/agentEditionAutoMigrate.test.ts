@@ -501,6 +501,41 @@ describe('maybeDispatchEditionMigration', () => {
     );
   });
 
+  it('a tenant that is not active defers like a maintenance window: no error, no Sentry, migrates on the next beat once active', async () => {
+    const claim = primeHappyPath();
+    vi.mocked(dispatchScriptToDevice).mockResolvedValue({
+      ok: false,
+      code: 'tenant_inactive',
+      error: 'Organization or partner is not active',
+    } as never);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      await maybeDispatchEditionMigration(baseArgs());
+
+      expect(captureException).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(claim.set).toHaveBeenCalledWith({ editionMigrationDispatchedAt: null });
+
+      // Not vetoed in-process: the tenant is active again on the next heartbeat.
+      vi.mocked(dispatchScriptToDevice).mockClear();
+      const claim2 = primeHappyPath();
+      vi.mocked(dispatchScriptToDevice).mockResolvedValue({
+        ok: true, commandId: 'cmd-2', executionId: 'exec-2', delivered: true,
+      } as never);
+
+      await maybeDispatchEditionMigration(baseArgs());
+
+      expect(dispatchScriptToDevice).toHaveBeenCalledTimes(1);
+      expect(claim2.set).toHaveBeenCalledWith(
+        expect.objectContaining({ editionMigrationDispatchedAt: expect.any(Date) }),
+      );
+    } finally {
+      error.mockRestore();
+      debug.mockRestore();
+    }
+  });
+
   it('treats an UNEVALUATABLE maintenance check as a fault: Sentry, and vetoed in-process', async () => {
     // Distinct from the deferral above. A maintenance config we cannot read is
     // a broken safety dependency; retrying it every 60s forever while staying

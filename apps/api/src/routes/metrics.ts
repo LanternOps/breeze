@@ -48,6 +48,7 @@ import {
 import {
   setAnomalyMetricsRecorder,
   type AuthenticatorL4Outcome,
+  AUTH_RATE_LIMITED_ROUTES,
 } from '../services/anomalyMetrics';
 import { authenticatorPlatformBoundBasisEnum } from '../db/schema/authenticatorDevices';
 import { setAuthTransitionMetricsRecorder } from '../services/authTransitionMetrics';
@@ -519,6 +520,16 @@ const failedLoginsTotal = new Counter({
   registers: [register]
 });
 
+// Sign-up and verify-email requests refused by their per-client limiter.
+// Kept apart from breeze_failed_logins_total: they are not login attempts and
+// must not page the failed-login alert.
+const authRateLimitedTotal = new Counter({
+  name: 'breeze_auth_rate_limited_total',
+  help: 'Sign-up and verify-email requests refused by the per-client limiter, by route',
+  labelNames: ['route'] as const,
+  registers: [register]
+});
+
 // #1374: the label sets are derived from the Drizzle enum (single source of
 // truth) rather than re-listed, so a new basis can never ship without its
 // zero-init series.
@@ -627,6 +638,15 @@ const supportCodeMissBudgetTripsTotal = new Counter({
   help: 'Times the deployment-wide Quick Support miss backstop was exhausted in a rolling window (broadly distributed attack; 429s all callers)',
   registers: [register]
 });
+// Refused lookups on the public caller-verification link card, by cause: the
+// source's request limit, the source's miss budget or the per-link limit. A
+// closed three-value label.
+const callerVerificationLinkRefusalsTotal = new Counter({
+  name: 'breeze_caller_verification_link_refusals_total',
+  help: 'Caller-verification link lookups answered 429, by reason (source_limit, source_budget, link_limit)',
+  labelNames: ['reason'] as const,
+  registers: [register]
+});
 
 // ── Runtime-extension request + job signals ──────────────────────────────────
 // Labels are restricted to the manifest-bounded closed sets `extension`,
@@ -713,6 +733,9 @@ function initializeMetricDefaults(): void {
   s1ActionDispatchTotal.labels('isolate', 'accepted').inc(0);
   s1ActionPollTransitionsTotal.labels('queued').inc(0);
   failedLoginsTotal.labels('invalid_password', 'redacted').inc(0);
+  for (const route of AUTH_RATE_LIMITED_ROUTES) {
+    authRateLimitedTotal.labels(route).inc(0);
+  }
   // #1374: zero-init EVERY basis x outcome series. An absent series is
   // indistinguishable from a scrape gap in Prometheus, and "no denials since
   // the flag flipped" is exactly the assertion this metric exists to support —
@@ -731,6 +754,9 @@ function initializeMetricDefaults(): void {
   supportCodeLookupMissesTotal.inc(0);
   supportCodeSourceBudgetTripsTotal.inc(0);
   supportCodeMissBudgetTripsTotal.inc(0);
+  callerVerificationLinkRefusalsTotal.labels('source_limit').inc(0);
+  callerVerificationLinkRefusalsTotal.labels('source_budget').inc(0);
+  callerVerificationLinkRefusalsTotal.labels('link_limit').inc(0);
   extensionRequestsTotal.labels('unknown', 'unknown').inc(0);
   extensionRequestErrorsTotal.labels('unknown', 'unknown').inc(0);
   extensionJobsTotal.labels('unknown', 'unknown').inc(0);
@@ -1323,6 +1349,7 @@ function bindMetricsRecorders(): void {
     onAgentEnrollment: recordAgentEnrollmentMetric,
     onCommandDispatch: recordCommandDispatchMetric,
     onAuthenticatorL4Basis: recordAuthenticatorL4BasisMetric,
+    onAuthRateLimited: (route) => authRateLimitedTotal.labels(route).inc(),
   });
 
   setAuthTransitionMetricsRecorder({
@@ -1345,6 +1372,7 @@ function bindMetricsRecorders(): void {
     onMiss: () => supportCodeLookupMissesTotal.inc(),
     onSourceBudgetTrip: () => supportCodeSourceBudgetTripsTotal.inc(),
     onGlobalBudgetTrip: () => supportCodeMissBudgetTripsTotal.inc(),
+    onCallerVerificationRefusal: (reason) => callerVerificationLinkRefusalsTotal.labels(reason).inc(),
   });
 
   setExtensionMetricsRecorder({

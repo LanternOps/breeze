@@ -215,6 +215,8 @@ vi.mock('./featureConfigResolver', () => ({
 
 vi.mock('./eventBus', () => ({ publishEvent: vi.fn(async () => 'evt') }));
 vi.mock('./sentry', () => ({ captureException: h.captureExceptionMock }));
+// The sweep eligibility re-check has its own suite (alertService.sweepEligibility.test.ts).
+vi.mock('./alertSweepEligibility', () => ({ isDeviceEligibleForAlertEvaluation: vi.fn(async () => true) }));
 vi.mock('./deviceSiteResolver', () => ({ resolveDeviceSiteId: vi.fn(async () => 'site-1') }));
 vi.mock('../jobs/alertCorrelation', () => ({ enqueueAlertCorrelation: vi.fn(async () => 'job-1') }));
 

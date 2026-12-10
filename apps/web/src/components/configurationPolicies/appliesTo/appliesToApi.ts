@@ -2,7 +2,10 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
 import { i18n } from '@/lib/i18n';
 import { runAction } from '@/lib/runAction';
+import { showToast } from '../../shared/Toast';
 import { TARGET_LEVEL_ORDER, type ConfigPolicyTargetLevel } from '../appliesToSummary';
+import { configFeatureLabel } from '../configPolicyLabels';
+import type { ConfigFeatureType } from '@breeze/shared';
 import type { ApplyPayload, StoredAssignment } from './appliesToDraft';
 
 // Client and wire parsers for the applies-to panel (#12467, plan W02c P1).
@@ -46,7 +49,12 @@ export interface ApplyFailure {
 }
 
 export type DryRunOutcome =
-  | { ok: true; delta: AssignmentDelta }
+  /**
+   * `warnings`: present when an added device group matches on fields the
+   * device reports about itself, so some of the policy's features apply only
+   * as a restriction or not at all through it. Not a refusal.
+   */
+  | { ok: true; delta: AssignmentDelta; warnings?: string[] }
   | { ok: false; status: number; failure: ApplyFailure };
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
@@ -84,6 +92,43 @@ export function parseDelta(body: unknown): AssignmentDelta | null {
   const { added, removed, partial } = body.delta;
   if (!isCount(added) || !isCount(removed)) return null;
   return { added, removed, ...(partial === true ? { partial: true as const } : {}) };
+}
+
+const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** One assignment notice worded in the user's language from the parts the API sends. */
+function wordGroupWarning(detail: Record<string, unknown>): string | null {
+  const { groupId, groupName, refusedFields, restrictOnly, helperCeiling, notApplied } = detail;
+  if (typeof groupId !== 'string' || !isStringList(refusedFields) || !isStringList(restrictOnly) || !isStringList(notApplied)) {
+    return null;
+  }
+  const labels = (types: string[]) => types.map((ft) => configFeatureLabel(ft as ConfigFeatureType)).join(', ');
+  const parts = [
+    i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.intro', { group: typeof groupName === 'string' && groupName !== '' ? groupName : groupId, fields: refusedFields.join(', ') }),
+  ];
+  if (restrictOnly.length > 0) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.restrictOnly', { features: labels(restrictOnly) }));
+  if (helperCeiling === true) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.helperCeiling'));
+  if (notApplied.length > 0) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.notApplied', { features: labels(notApplied) }));
+  parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.advice'));
+  return parts.join(' ');
+}
+
+/**
+ * The notices of a dry-run or Apply answer, in the user's language: worded
+ * from `warningDetails` when the server sends them, else the English
+ * `warnings` text. Anything malformed is dropped.
+ */
+export function parseWarnings(body: unknown): string[] {
+  if (!isRecord(body)) return [];
+  if (Array.isArray(body.warningDetails)) {
+    const worded = body.warningDetails.flatMap((d) => {
+      const text = isRecord(d) && d.code === 'self_reported_group' ? wordGroupWarning(d) : null;
+      return text ? [text] : [];
+    });
+    if (worded.length > 0) return worded;
+  }
+  if (!Array.isArray(body.warnings)) return [];
+  return body.warnings.filter((w): w is string => typeof w === 'string' && w.trim() !== '');
 }
 
 /** Apply's 201 carries the written rows; the panel only needs how many. */
@@ -145,7 +190,8 @@ export async function applyAssignments(
   options: ApplyOptions = {},
 ): Promise<{ added: number; updated: number; removed: number }> {
   const errorFallback = i18n.t('policies:configurationPolicies.appliesToPanel.applyFailed');
-  return runAction({
+  let warnings: string[] = [];
+  const result = await runAction({
     request: () =>
       fetchWithAuth(`/configuration-policies/${policyId}/assignments/apply`, {
         method: 'POST',
@@ -153,11 +199,24 @@ export async function applyAssignments(
       }),
     errorFallback,
     ...(options.silentSuccess ? {} : { successMessage: i18n.t('policies:configurationPolicies.appliesToPanel.applied') }),
-    parseSuccess: (data) => parseApplyResult(data) ?? { added: 0, updated: 0, removed: 0 },
+    parseSuccess: (data) => {
+      warnings = parseWarnings(data);
+      return parseApplyResult(data) ?? { added: 0, updated: 0, removed: 0 };
+    },
     ...(options.friendly ? { friendly: options.friendly } : {}),
     suppressErrorToast: (status, _code, body) =>
       !options.toastConflict && status === 409 && isRecord(body) && body.error === 'assignment_conflict',
   });
+  // Shown for every caller (this panel, Activate, the Device Groups page): an
+  // added device group that matches on fields the device reports about itself
+  // applies some features only as a restriction, or not at all.
+  if (warnings.length > 0) {
+    showToast({
+      type: 'warning',
+      message: `${i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroupWarningHeading')}: ${warnings.join(' ')}`,
+    });
+  }
+  return result;
 }
 
 /**
@@ -180,7 +239,8 @@ export async function dryRunAssignments(policyId: string, payload: ApplyPayload)
   if (!response.ok) return { ok: false, status: response.status, failure: parseApplyFailure(body) };
   const delta = parseDelta(body);
   if (!delta) return { ok: false, status: response.status, failure: { conflict: false } };
-  return { ok: true, delta };
+  const warnings = parseWarnings(body);
+  return { ok: true, delta, ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 /** The batch reach route takes at most this many ids. */

@@ -191,6 +191,7 @@ export * from './vulnerabilityManagement';
 export * from './partnerLoginBranding';
 export * from './recoveryKeys';
 export * from './abuseSignals';
+export * from './systemOneTimeTasks';
 export * from './servicePrincipals';
 export * from './partnerServicePrincipals';
 export * from './partnerApiIdempotencyKeys';
@@ -267,3 +268,5 @@ export * from './wispOperationPromotions';
 export * from './aiMemoryBlocks';
 
 export * from './deviceWake';
+
+export * from './orgJobRequests';

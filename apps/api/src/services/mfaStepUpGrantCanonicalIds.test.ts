@@ -125,6 +125,14 @@ const FIXTURES = {
     { sourceDeviceId: LOWER.device, targetDeviceId: LOWER.device2, targetVersion: 'Version-AbC_0123456789012345678901234567890', evidenceLevel: 'hint', restoreDecommissioned: false },
     { sourceDeviceId: up(LOWER.device), targetDeviceId: up(LOWER.device2), targetVersion: 'Version-AbC_0123456789012345678901234567890', evidenceLevel: 'hint', restoreDecommissioned: false },
   ],
+  recoveryKeyRevealResourceDigest: [
+    { deviceId: LOWER.device, keyId: LOWER.device2 },
+    { deviceId: up(LOWER.device), keyId: up(LOWER.device2) },
+  ],
+  recoveryCredentialMintResourceDigest: [
+    { kind: 'bmr_token', snapshotId: LOWER.snapshot },
+    { kind: 'bmr_token', snapshotId: up(LOWER.snapshot) },
+  ],
   deviceTpmBaselineAcceptResourceDigest: [
     { deviceId: LOWER.device, baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
     { deviceId: up(LOWER.device), baselineVersion: 'Version-AbC_0123456789012345678901234567890' },

@@ -170,6 +170,28 @@ describe('validateConfig', () => {
     });
   });
 
+  describe('SSO_SHARED_CALLBACK_CUTOFF', () => {
+    it('accepts an unset value, an ISO date, and an ISO date-time with a time zone', () => {
+      withEnv(validEnv, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+      withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: '2030-02-01' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+      withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: '2030-02-01T00:00:00Z' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('refuses to start with a value that is not an unambiguous date', () => {
+      for (const value of ['soon', '2030-02-01T00:00:00', '02/01/2030']) {
+        withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: value }, () => {
+          expect(() => validateConfig()).toThrow(/SSO_SHARED_CALLBACK_CUTOFF/);
+        });
+      }
+    });
+  });
+
   describe('BACKUP_LOCAL_ROOT', () => {
     it('refuses to start a hosted deployment with API-side local backup storage configured', () => {
       withEnv({ ...validEnv, IS_HOSTED: 'true', BACKUP_LOCAL_ROOT: '/srv/breeze-local' }, () => {
@@ -1635,6 +1657,43 @@ describe('validateConfig', () => {
       expect(warnSpy.mock.calls.some((args) => String(args[0]).includes('TICKET_IMPORT_MAX_BYTES_PER_HOUR'))).toBe(false);
     });
     warnSpy.mockRestore();
+  });
+
+  // Network Proxy rewrite size bound (routes/tunnelHttpRewriteBody.ts).
+  it.each([
+    ['TUNNEL_REWRITE_MAX_BYTES', '2MiB', /not a plain positive integer/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '0', /not a plain positive integer/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '1024', /below the minimum of 65536/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '67108864', /above the maximum of 33554432/],
+    ['TUNNEL_REWRITE_OVERSIZE', 'block', /not passthrough or refuse/],
+  ])('warns at boot when %s=%j', (key, value, message) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, [key]: value }, () => {
+      validateConfig();
+      const lines = warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes(key));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(message);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it.each([
+    ['TUNNEL_REWRITE_MAX_BYTES', '2097152'],
+    ['TUNNEL_REWRITE_MAX_BYTES', ''],
+    ['TUNNEL_REWRITE_OVERSIZE', 'passthrough'],
+    ['TUNNEL_REWRITE_OVERSIZE', 'Refuse'],
+    ['TUNNEL_REWRITE_OVERSIZE', ''],
+  ])('does not warn about %s=%j', (key, value) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, [key]: value }, () => {
+      validateConfig();
+      expect(warnSpy.mock.calls.some((args) => String(args[0]).includes(key))).toBe(false);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('declares the rewrite size bound settings in the schema', () => {
+    expect(ENV_SCHEMA_KEYS).toEqual(expect.arrayContaining(['TUNNEL_REWRITE_MAX_BYTES', 'TUNNEL_REWRITE_OVERSIZE']));
   });
 
   // #8313 W4: the ticket import worker's knobs.
@@ -3937,6 +3996,20 @@ describe('BREEZE_ROLE ↔ APP_ENCRYPTION_KEY_ID pairing (wave 3.5b, #4084)', () 
       withoutEnv(['APP_ENCRYPTION_KEY_ID'], () => {
         expect(() => validateConfig()).not.toThrow();
       });
+    });
+  });
+});
+
+describe('BREEZE_ROLE must be a known role', () => {
+  it.each(['foo', 'workers', 'api,worker', 'both'])('refuses boot with BREEZE_ROLE=%j', (role) => {
+    withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_ROLE must be one of all, api or worker/);
+    });
+  });
+
+  it.each(['', 'all', 'api', 'worker', 'API', ' Worker '])('accepts BREEZE_ROLE=%j', (role) => {
+    withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {
+      expect(() => validateConfig()).not.toThrow();
     });
   });
 });

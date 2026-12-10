@@ -42,6 +42,7 @@ vi.mock('./sensitiveDataKeys', () => ({ resolveSensitiveDataKeySelection: vi.fn(
 vi.mock('./securityScanStart', () => ({ startDeviceScan: vi.fn() }));
 
 import { aiExecuteCommand } from './aiDispatch';
+import { db } from '../db';
 import { startDeviceScan } from './securityScanStart';
 import { registerSecurityTools } from './aiToolsSecurity';
 import type { AiTool } from './aiTools';
@@ -97,5 +98,46 @@ describe('security_scan scan → startDeviceScan (#6268)', () => {
     await tool().handler({ action: 'status', deviceId: DEVICE }, auth);
     expect(aiExecuteCommand).toHaveBeenCalledWith(auth, 'security_scan', DEVICE, 'security_collect_status', { threatId: undefined }, expect.anything());
     expect(startDeviceScan).not.toHaveBeenCalled();
+  });
+});
+
+describe('security_scan threat actions name a threat on the same device', () => {
+  const THREAT = '55555555-5555-4555-8555-555555555555';
+
+  function queueThreatLookup(rows: Array<{ id: string }>) {
+    let inPhase: boolean | undefined;
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({
+        where: () => ({
+          limit: async () => {
+            inPhase = phase.open;
+            return rows;
+          },
+        }),
+      }),
+    } as never);
+    return () => inPhase;
+  }
+
+  it.each(['quarantine', 'remove', 'restore'])('%s of a threat that is not on the device queues nothing', async (action) => {
+    queueThreatLookup([]);
+    const out = JSON.parse(await tool().handler({ action, deviceId: DEVICE, threatId: THREAT }, auth));
+    expect(out).toEqual({ error: 'Threat not found on this device' });
+    expect(aiExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('a threat id that is not a UUID queues nothing and reads nothing', async () => {
+    const out = JSON.parse(await tool().handler({ action: 'remove', deviceId: DEVICE, threatId: 'not-a-uuid' }, auth));
+    expect(out).toEqual({ error: 'Threat not found on this device' });
+    expect(db.select).not.toHaveBeenCalled();
+    expect(aiExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('a threat on the device is queued, after a lookup inside the tool phase', async () => {
+    const lookedUpInPhase = queueThreatLookup([{ id: THREAT }]);
+    vi.mocked(aiExecuteCommand).mockResolvedValue({ status: 'completed' } as never);
+    await tool().handler({ action: 'quarantine', deviceId: DEVICE, threatId: THREAT }, auth);
+    expect(lookedUpInPhase()).toBe(true);
+    expect(aiExecuteCommand).toHaveBeenCalledWith(auth, 'security_scan', DEVICE, 'security_threat_quarantine', { threatId: THREAT }, expect.anything());
   });
 });

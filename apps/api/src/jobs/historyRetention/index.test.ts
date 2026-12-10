@@ -128,6 +128,17 @@ describe('history retention worker (#4342 W5)', () => {
     });
   });
 
+  it('a payload cannot raise the batch shape above the server bounds', async () => {
+    const { runHistoryRetention } = await load();
+    const { BATCH_SIZE, MAX_BATCHES } = await import('./shared');
+    await runHistoryRetention({ batchSize: 1_000_000, maxBatches: 1_000_000 });
+    const [entries] = runTargetsMock.mock.calls[0]!;
+    for (const e of entries as Array<{ knobs: { batchSize: number; maxBatches: number } }>) {
+      expect(e.knobs.batchSize).toBe(BATCH_SIZE);
+      expect(e.knobs.maxBatches).toBe(MAX_BATCHES);
+    }
+  });
+
   it('enforces only the read-notification target by default, an explicit true adds one, and forceReport turns every one off', async () => {
     const names = (call: number) => runTargetsMock.mock.calls[call]![0]
       .filter((e: { knobs: { enforce: boolean } }) => e.knobs.enforce)

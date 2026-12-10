@@ -86,6 +86,8 @@ vi.mock('../services/rate-limit', () => ({
 vi.mock('../middleware/bearerTokenAuth', () => ({
   bearerTokenAuthMiddleware: async () => { throw new Error('no bearer in this suite'); },
   resolvePartnerAccessibleOrgIds: async () => [],
+  // No organization blocks the client in these suites.
+  filterBlockedOAuthClientOrgIds: async (orgIds: string[]) => orgIds,
 }));
 vi.mock('../services/tenantStatus', () => ({
   getActiveOrgTenant: vi.fn(async () => null),

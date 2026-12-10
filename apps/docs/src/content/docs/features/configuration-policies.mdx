@@ -68,7 +68,7 @@ Only **one level** of inheritance is supported — a baseline policy cannot itse
 Open any feature on a child policy. If the feature comes from the parent, the feature list shows **From parent**, the feature says **From &lt;parent&gt;** with a link to it, and the settings are locked, showing the parent's configuration:
 
 - Click **Change for this policy** to unlock the form. Nothing is written until you click **Save**, which saves the policy's own settings for that feature; future parent changes then no longer affect this policy for that feature.
-- Click **Reset to parent** on a feature the policy changed to delete its own settings and fall back to the parent's again.
+- Click **Reset to parent** on a feature the policy changed to delete its own settings and fall back to the parent's again. When the parent's **Automation** or **Compliance Rules** run a script, a command or a software deployment, this needs the permissions saving them needs (see [Automation](#security-monitoring-automation)).
 - Click **Remove from this policy** on a feature set only here (the parent does not have it) to return it to **Not set**.
 
 Remove and Reset to parent ask first, and say how many devices the change reaches.
@@ -98,7 +98,7 @@ A policy can bundle multiple feature types:
 | **Security** | Security policy settings |
 | **Monitors** | Attaches [monitors](/features/monitors/) -- objects that bundle a condition, severity, delivery, and response actions -- to this policy's scope |
 | **Automation** | Event triggers, cron schedules, bulk actions |
-| **Privileged Access** | Windows UAC elevation prompt capture for [privileged access management](/features/pam/) |
+| **Privileged Access** | Windows UAC elevation prompt capture for [privileged access management](/features/pam/). Adding, changing or removing it, and assigning, unassigning, activating, deactivating, archiving, deleting or copying a policy that carries it (its own or its parent's), needs `pam:manage_policy` with MFA |
 | **Vulnerability Scanning** | Turns on daily CVE correlation for the scope (off by default) -- see [vulnerability management](/features/vulnerability-management/) |
 | **Event Log Forwarding** | Destination and filters for shipping device event logs to an external store -- see [Event Log Forwarding](/features/event-log-forwarding/) |
 | **Software Policy** | Allowlist/blocklist/audit enforcement evaluated during software inventory scans -- see [Software Policies](/features/software-policies/) |
@@ -189,7 +189,8 @@ What a copy carries:
   - **Only a policy managed by one organization can set this feature**: OneDrive Helper, when copying to your MSP.
   - **It uses an item the new owner cannot use**: for example one organization's own software policy, monitor, script or backup destination, or the Microsoft 365 tenant and libraries OneDrive Helper names, when copying to another organization or to your MSP.
   - **Its saved settings no longer pass today's checks.**
-- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. The auto-quarantine approval is recorded for you, not carried from the original.
+- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
+- A copy that carries **Privileged Access** settings, or chooses a parent that carries them, needs the `pam:manage_policy` permission and MFA, as setting them directly does (see [Privileged access management](/features/pam/#who-can-approve-and-manage-pam)).
 
 ## Activating a policy
 
@@ -199,6 +200,8 @@ A policy is **Active** or **Inactive**. Only an active policy's settings reach t
 - **Activate** on a new policy, or on one that applies nowhere yet, asks where it applies first. The **Applies to** editor opens with nothing pre-selected; the organization selected in the switcher is offered first. Add at least one target and click **Activate · reaches N devices**: the targets are saved, then the policy is activated. If the targets cannot be saved, nothing is activated and the policy stays inactive. Or click **Don't apply yet**: the policy is saved inactive and applies nowhere.
 - **Deactivate** asks first and says how many devices stop receiving the policy's settings. Policies based on it keep its settings either way.
 - An inactive policy can be **Archived**; **Restore** brings it back as Inactive.
+- Activating a policy whose automation or compliance rules run a script, a command or a software deployment needs the permissions saving those settings needs (see [Automation](#security-monitoring-automation)).
+- Activating, deactivating, archiving or deleting a policy that carries **Privileged Access** settings, its own or its parent's, needs the `pam:manage_policy` permission and MFA. So do removing one of its assignments and changing an assignment's priority or filters: a device follows the Privileged Access settings of its winning policy, so taking that policy away hands the device to the next policy's settings or the organization's own setting, which can switch capture on or off.
 
 ## Adding features to a policy
 
@@ -244,7 +247,7 @@ blocked or unconvertible row deliberately.
 | **Rule definition** | The desired-state condition to evaluate |
 | **Enforcement level** | `monitor`, `warn`, or `enforce` |
 | **Check interval** | How often to re-evaluate (minutes) |
-| **Remediation script** | Script to run when `enforce` mode detects non-compliance |
+| **Remediation script** | Script to run when `enforce` mode detects non-compliance. Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
 
 ### Backup
 
@@ -284,6 +287,10 @@ When a backup feature is linked to a configuration policy, the schedule, retenti
 
 Configure security policy settings for **Security**; check intervals and targets for **Monitoring**; and event triggers, cron schedules, and action chains for **Automation**.
 
+Saving **Automation** settings that run a script or a command (a **Run script** or **Execute command** action), or **Compliance Rules** that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Deploy software** action needs the `devices:execute` permission and MFA, as starting a software deployment directly does. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
+
+The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automation** or **Compliance Rules** so the parent's apply (**Reset to parent**). Removing a target, deactivating, lowering a priority, narrowing a filter, and anything on a policy that runs no script, command or deployment need nothing extra.
+
 Saving **Security** settings with IOC auto-quarantine turned on needs `devices:execute` and MFA, and scheduled scans quarantine only under a user who still holds that permission; otherwise they run detect-only. See [Auto-quarantine runs under an approving user](/features/security/#auto-quarantine-runs-under-an-approving-user).
 
 ### Vulnerability Scanning
@@ -304,7 +311,7 @@ What happens after you save:
 - A device that moves from covered to **Gap** raises a medium alert ("*Vendor* coverage gap on *device*"); a device the vendor reports under a different organization raises one too. Nothing is reinstalled automatically in the mismatched case — reassign the agent in the vendor console. Both alerts resolve on their own when coverage is restored.
 - macOS devices show **Not applicable** for Huntress (it needs MDM approval, so Breeze does not install it automatically) and are not supported for SentinelOne. Linux is not supported for either.
 
-Saving the tab with a vendor turned on needs permission to run commands on devices, with MFA. The save is refused with a link to **Connect the integration** when that vendor's integration is not set up for your partner. **SentinelOne** also needs the built-in SentinelOne package to have a Windows MSI as its **latest** version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the save is refused with a link to the package's **Versions** tab (**Software → Deployment → SentinelOne**). Breeze does not provide the installer. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**.
+Saving the tab with a vendor turned on needs permission to run commands on devices, with MFA. The same applies to every other change that starts installs from a policy whose Security Agents settings (its own, or the ones it inherits) turn a vendor on: assigning the policy, setting it **Active**, creating or copying a policy under it, and removing a child policy's own Security Agents settings so that the parent's apply again. Setting a policy that collects HP warranty data **Active** needs the same permission. The save is refused with a link to **Connect the integration** when that vendor's integration is not set up for your partner. **SentinelOne** also needs the built-in SentinelOne package to have a Windows MSI as its **latest** version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the save is refused with a link to the package's **Versions** tab (**Software → Deployment → SentinelOne**). Breeze does not provide the installer. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**.
 
 Turning a vendor off stops enforcement but never uninstalls the agent. With no vendor enabled, devices reached by the policy are opted out of every security agent. A policy assigned closer to a device (site, group or device, or an inheriting child policy) that has its own Security Agents settings replaces these settings entirely for those devices; a vendor left out there is not enforced. The tab can be set on a **partner-wide (all orgs)** policy.
 
@@ -547,7 +554,7 @@ All paths are relative to `/api/v1`.
 | GET | `/configuration-policies/eligible-parents` | List baseline policies eligible as a parent for a given ownership scope (`?ownerScope=organization&orgId=…` or `?ownerScope=partner`) |
 | GET | `/configuration-policies/:id` | Get policy — includes `parentPolicyId`, an embedded `parentPolicy` (read-only, with its own feature links), `childPolicies`, and `access: { canEdit, reason }`, which says why the caller can only read it |
 | PATCH | `/configuration-policies/:id` | Update metadata |
-| POST | `/configuration-policies/:id/copy` | Copy a policy: `{ name, ownerScope: "organization" \| "partner", orgId?, parentPolicyId?, dryRun? }`. The copy is always inactive with no assignments. Omitting `parentPolicyId` keeps the source's parent; `null` copies with none. Answers `201 { dryRun: false, policyId, orgId, dropped, notices }`, or with `dryRun: true` `200 { dryRun: true, carried, dropped, notices }` and nothing written. Each `dropped` entry is `{ featureType, reason }`, where `reason` is `org_only_feature`, `linked_item_unavailable` or `settings_not_valid`. Each `notices` entry is `{ featureType, code }` for a feature copied in a different state; `consent_required` means HP warranty collection was copied switched off and HP's licence must be accepted again. A source the caller cannot read is `404`; an owner the caller cannot write to, or a feature or parent the copy would arm without `devices:execute`, is `403`. |
+| POST | `/configuration-policies/:id/copy` | Copy a policy: `{ name, ownerScope: "organization" \| "partner", orgId?, parentPolicyId?, dryRun? }`. The copy is always inactive with no assignments. Omitting `parentPolicyId` keeps the source's parent; `null` copies with none. Answers `201 { dryRun: false, policyId, orgId, dropped, notices }`, or with `dryRun: true` `200 { dryRun: true, carried, dropped, notices }` and nothing written. Each `dropped` entry is `{ featureType, reason }`, where `reason` is `org_only_feature`, `linked_item_unavailable`, `settings_not_valid` or `protected_values_withheld` (an organization copying an MSP-managed policy does not see the MSP's command text, script parameters, request details or delivery ids, so a feature holding any of them is not copied). Each `notices` entry is `{ featureType, code }` for a feature copied in a different state; `consent_required` means HP warranty collection was copied switched off and HP's licence must be accepted again. A source the caller cannot read is `404`; an owner the caller cannot write to, or a feature or parent the copy would arm without `devices:execute`, is `403`. |
 | DELETE | `/configuration-policies/:id` | Delete (cascades to features and assignments). Returns `409` with the list of dependent policies if any policy still inherits from this one. |
 | GET | `/configuration-policies/:id/features` | List feature links |
 | POST | `/configuration-policies/:id/features` | Add feature |

@@ -409,6 +409,12 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
+### Unreleased — commands, agent connections and automations of organizations and partners that are not active
+
+| Change | Required action |
+|---|---|
+| Commands for devices of an organization or partner that is not active are refused when requested, and no command is created. A device counts as active when its organization is `active` or `trial` and its partner is `active`; `offboarding` is not active. Removal of the agent and requests that stop or cancel something already running are still accepted, so sessions and tasks can be closed on the server; an agent does not receive the stop or cancel while it cannot check in or while it is offboarding. An action on one device answers `409` with code `TENANT_INACTIVE`, except a manual file backup run, which is accepted and whose job then fails because the agent cannot be reached. An action on several devices answers with its usual status; where it lists each failed device with a code, the refused device's code is `TENANT_INACTIVE` (vulnerability remediation: skip reason `tenant_inactive`). Script runs list the device as not run with the reason code `tenant_inactive`; the mobile run-script action answers `422` with that reason code. Automation runs record the refusal as that device's failure, and scheduled jobs either skip the device or record its run as failed. Commands created earlier stay recorded: until the organization and partner are active again, an agent that cannot check in receives none of them and an offboarding agent receives only the agent removal; after that, a command that has not expired can be delivered. An agent keeps its live connection only while its organization is `active` or `trial` and its partner is `active`: when either stops being active, the open connection is closed and a new one is refused, and an offboarding agent can still check in to receive the agent removal. Setting a partner to `pending` closes its agents' connections and keeps their credentials and enrollment keys. Automations run only for an organization that is `active` or `trial` under an `active` partner. Scheduled and event-triggered automations of an organization or partner that is not active do not run, and the missed occurrences are not run later. A partner-wide automation acts only on devices of active organizations. **Run now** answers `409` with code `TENANT_INACTIVE`, and a webhook trigger is refused with `403`. A run already in progress stops acting on the devices of an organization or partner that is not active and records them as failed, without a failure notification. No migration, setting or new environment variable. | Nothing. API clients and scripts that act on devices of suspended or offboarding organizations should expect the refusal and run the command again after reactivation. Webhook senders for automations of those organizations should expect the `403`. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active), [Agent connections of organisations that are not active](/reference/organizations-and-sites/#agent-connections-of-organisations-that-are-not-active) and [Automations of organisations that are not active](/reference/organizations-and-sites/#automations-of-organisations-that-are-not-active). |
+
 ### Unreleased — device groups as execution targets judged on referenced groups
 
 | Change | Required action |
@@ -751,6 +757,18 @@ After the server is on this release, roll out per partner, starting with your ow
 - **Report a problem** on the remote-session indicator opens the request form where requests are available.
 
 See [Environment Variables](/deploy/environment/#breeze-assist-rollout) for the switches.
+
+### Unreleased — Microsoft 365 backup sign-in confirms an administrator
+
+| Change | Required action |
+|---|---|
+| Connecting a tenant for Cloud-to-Cloud backup (platform app) now links the tenant only when the person who completes the sign-in step is a Global Administrator or Privileged Role Administrator of that tenant. The sign-in requests `openid profile Directory.Read.All`; Breeze reads the role from the ID token's `wids` claim, or from Microsoft Graph when the token carries none. Otherwise nothing is linked and `c2c.connection.tenant_verification_failed` is recorded. Existing connections are not affected. No migration, no new environment variable. | Self-hosters using `C2C_M365_CLIENT_ID`: add the **delegated** Microsoft Graph permission `Directory.Read.All` to the app registration (do not grant tenant-wide admin consent for it). See [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365). |
+
+### Unreleased — staff invites and password-reset links across versions
+
+- **Upgrade every API instance in the same deploy.** If you run more than one API instance, an instance still on the previous release cannot open staff invites or password-reset links that this release issued.
+- **Password-reset links issued before the upgrade stop working** once the new API starts. The person requests a new link.
+- **Rolling back past this release** makes every outstanding staff invite unusable: opening or accepting one fails until you upgrade again, and the same invite then works. Outstanding password-reset links stop working after a rollback; the person requests a new one.
 
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 

@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { canAccessOrg, getUserPermissions, type UserPermissions } from './permissions';
 import { validateApiKeyScopeDelegation } from './apiKeyScopes';
-import { db, withSystemDbAccessContext } from '../db';
-import { servicePrincipals } from '../db/schema';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { organizations, servicePrincipals, users } from '../db/schema';
 
 /**
  * SR2-15 live authorization for HUMAN-delegated API keys.
@@ -178,4 +178,74 @@ export async function authorizeServicePrincipalKey(input: {
     allowedSiteIds: undefined,
     clampedScopes: input.scopes,
   };
+}
+
+/**
+ * Whether an API key's creator still belongs to the key's organization: an
+ * active user row and a live role that reaches the org, on the org axis or
+ * through the org's partner (the same membership test key authentication
+ * applies above, without the scope re-clamp). Reads the live state, never the
+ * permission cache. Used to decide when an administrator may take over a key
+ * whose creator has left; a failed read answers `true`, so an error never
+ * makes a creator look gone.
+ */
+export async function isApiKeyCreatorActiveMember(input: {
+  createdBy: string;
+  orgId: string;
+}): Promise<boolean> {
+  try {
+    return await readApiKeyCreatorActiveMember(input);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The same membership test in its own system transaction, with a failed read
+ * thrown rather than answered. The per-tool check of a service-principal key
+ * acts on it (services/aiGuardrails.ts), so "may be adopted by an
+ * administrator" and "its tools are refused" are one condition, and a caller
+ * that cannot read the answer refuses.
+ */
+export async function readApiKeyCreatorActiveMember(input: {
+  createdBy: string;
+  orgId: string;
+}): Promise<boolean> {
+  // An identity question, not tenant data: read outside the caller's
+  // request scope, which may not see a user who has already left the org.
+  return runOutsideDbContext(() =>
+    withSystemDbAccessContext(() => apiKeyCreatorBelongsToOrg(input)),
+  );
+}
+
+/**
+ * The same membership test, read in the transaction it is called from, which
+ * must be a system-scope one (a narrower scope may not see a user who has
+ * left). Lets a caller hold a row lock while it asks, so the answer cannot
+ * change between the read and its own write. A failed read throws.
+ */
+export async function apiKeyCreatorBelongsToOrg(input: {
+  createdBy: string;
+  orgId: string;
+}): Promise<boolean> {
+  const [user] = await db
+    .select({ status: users.status })
+    .from(users)
+    .where(eq(users.id, input.createdBy))
+    .limit(1);
+  const [org] = await db
+    .select({ partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(eq(organizations.id, input.orgId))
+    .limit(1);
+  if (user?.status !== 'active') return false;
+
+  const permissions = await getUserPermissions(
+    input.createdBy,
+    { orgId: input.orgId, partnerId: org?.partnerId ?? undefined },
+    { bypassCache: true },
+  );
+  if (!permissions) return false;
+  if (permissions.scope === 'partner' && !canAccessOrg(permissions, input.orgId)) return false;
+  return true;
 }
