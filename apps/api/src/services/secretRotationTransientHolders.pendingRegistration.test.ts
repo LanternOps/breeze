@@ -6,20 +6,22 @@ vi.mock('../db', () => ({
   withSystemDbAccessContextIsolated: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
-// In-memory Redis stand-in: the writes pending sign-ups make (one Lua script),
+// In-memory Redis stand-in: the index read and the one Lua script pending sign-ups write with,
 // and the cursor scan the completion check reads with. SCAN hands back one key
 // per page whatever COUNT asks for, so the cursor loop is exercised. There is
 // no KEYS command: a holder that tried a blocking KEYS would throw here.
 const store = new Map<string, string>();
 const fakeRedis = {
+  get: vi.fn(async (key: string) => store.get(key) ?? null),
+  // Compare-and-set, as SUPERSEDE_AND_STORE_SCRIPT: KEYS[3] is the old token's key.
   eval: vi.fn(async (_script: string, numKeys: number, ...rest: string[]) => {
-    const [emailIndexKey, newPendingKey] = rest.slice(0, numKeys) as [string, string];
-    const [prefix, , sealed, tokenHash] = rest.slice(numKeys) as [string, string, string, string];
-    const prevHash = store.get(emailIndexKey);
-    if (prevHash) store.delete(`${prefix}${prevHash}`);
+    const [emailIndexKey, newPendingKey, prevPendingKey] = rest.slice(0, numKeys) as [string, string, string?];
+    const [, sealed, tokenHash, expectedPrev] = rest.slice(numKeys) as [string, string, string, string];
+    if ((store.get(emailIndexKey) ?? '') !== expectedPrev) return 0;
+    if (prevPendingKey) store.delete(prevPendingKey);
     store.set(newPendingKey, sealed);
     store.set(emailIndexKey, tokenHash);
-    return prevHash ?? null;
+    return 1;
   }),
   scan: vi.fn(async (cursor: string, _match: 'MATCH', pattern: string, _count: 'COUNT', _n: number) => {
     const prefix = pattern.endsWith('*') ? pattern.slice(0, -1) : pattern;
