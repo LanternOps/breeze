@@ -92,6 +92,7 @@ export function ValueInput({
         value={arrayValue}
         onChange={onChange}
         enumValues={field?.enumValues}
+        enumLabels={field?.enumLabels}
         className={className}
       />
     );
@@ -108,7 +109,7 @@ export function ValueInput({
       >
         {field.enumValues.map((enumValue) => (
           <option key={enumValue} value={enumValue}>
-            {formatEnumValue(enumValue, t)}
+            {field.enumLabels?.[enumValue] ?? formatEnumValue(enumValue, t)}
           </option>
         ))}
       </select>
@@ -273,15 +274,18 @@ function MultiValueInput({
   value,
   onChange,
   enumValues,
+  enumLabels,
   className
 }: {
   value: string[];
   onChange: (value: FilterValue) => void;
   enumValues?: string[];
+  enumLabels?: Record<string, string>;
   className?: string;
 }) {
   const { t } = useTranslation('common');
   const [inputValue, setInputValue] = useState('');
+  const label = (v: string) => enumLabels?.[v] ?? (enumValues ? formatEnumValue(v, t) : v);
 
   const addValue = (newValue: string) => {
     const trimmed = newValue.trim();
@@ -329,7 +333,7 @@ function MultiValueInput({
                 }}
                 className="sr-only"
               />
-              {formatEnumValue(enumValue, t)}
+              {label(enumValue)}
             </label>
           );
         })}
@@ -345,7 +349,7 @@ function MultiValueInput({
             key={v}
             className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-xs"
           >
-            {v}
+            {label(v)}
             <button
               type="button"
               onClick={() => removeValue(v)}
@@ -355,6 +359,19 @@ function MultiValueInput({
             </button>
           </span>
         ))}
+        {enumValues ? (
+          <select
+            data-testid="value-multi-add"
+            value=""
+            onChange={(e) => onChange([...value, e.target.value])}
+            className="flex-1 min-w-[100px] h-7 bg-transparent px-2 text-sm outline-hidden"
+          >
+            <option value="" disabled>{t('actions.add')}</option>
+            {enumValues.filter((v) => !value.includes(v)).map((v) => (
+              <option key={v} value={v}>{label(v)}</option>
+            ))}
+          </select>
+        ) : (
         <input
           type="text"
           value={inputValue}
@@ -364,6 +381,7 @@ function MultiValueInput({
           placeholder={value.length === 0 ? t('filters.value.typeAndEnter') : ''}
           className="flex-1 min-w-[100px] h-7 bg-transparent px-2 text-sm outline-hidden"
         />
+        )}
       </div>
     </div>
   );

@@ -212,6 +212,38 @@ describe('DeviceGroupFormDialog', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('picks a Device Group condition from the org groups by name and saves its id (#13448)', async () => {
+    mockFetch.mockImplementation(async (url, options) => {
+      if (options?.method === 'PATCH') return response({ data: { id: 'group-1', name: 'Web' } });
+      if (url === '/device-groups') return response({ data: [
+        { id: 'group-1', orgId: 'org-1', ownerScope: 'organization', name: 'Web' },
+        { id: 'group-a', orgId: 'org-1', ownerScope: 'organization', name: 'Servers' },
+        { id: 'group-b', orgId: 'org-2', ownerScope: 'organization', name: 'Other org' },
+        { id: 'group-p', orgId: null, ownerScope: 'partner', name: 'Partner wide' },
+      ], total: 4 });
+      return response({ data: [], total: 0 });
+    });
+    const onSaved = vi.fn();
+    render(<DeviceGroupFormDialog open mode="edit" devices={[]}
+      group={{ id: 'group-1', orgId: 'org-1', ownerScope: 'organization', name: 'Web', type: 'dynamic',
+        filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: '' }] } }}
+      onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Servers' })).toBeInTheDocument());
+    expect(screen.queryByTestId('value-text-input')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Web' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other org' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Partner wide' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByTestId('value-enum-select'), 'Servers');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(JSON.parse(String(savedCall('PATCH')![1]?.body)).filterConditions).toEqual(
+      { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'group-a' }] },
+    );
+  });
+
   it('shows the lag hint for a window shorter than 15 minutes only', () => {
     serve();
     const rule = (amount: number) => ({ operator: 'AND' as const, conditions: [{ field: 'lastSeenAt', operator: 'withinLast' as const, value: { amount, unit: 'minutes' as const } }] });
