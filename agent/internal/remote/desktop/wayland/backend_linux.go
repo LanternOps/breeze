@@ -3,13 +3,11 @@
 package wayland
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"image"
 	"image/draw"
 	"io"
-	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -55,6 +53,7 @@ type linuxShare struct {
 	pump   *framePump
 	cmd    interface{ Wait() error }
 	cancel context.CancelFunc
+	logs   io.Closer
 	once   sync.Once
 }
 
@@ -73,6 +72,10 @@ func startShare(portal *portalSession, geom streamGeom) (*linuxShare, error) {
 		_ = stdoutW.Close()
 		return nil, err
 	}
+	// Close is safe from the drain goroutine and from Close. The read end
+	// has to be closed when the pipeline ends; dropping the last reference
+	// leaves the fd open until a finalizer runs.
+	logs := &onceReadCloser{r: stderrR, c: stderrR}
 	// The Open context ends when Open returns. The pipeline has to outlive
 	// that, until the share itself is closed.
 	runCtx, cancel := context.WithCancel(context.Background())
@@ -84,24 +87,24 @@ func startShare(portal *portalSession, geom streamGeom) (*linuxShare, error) {
 		cancel()
 		_ = stdoutR.Close()
 		_ = stdoutW.Close()
-		_ = stderrR.Close()
+		_ = logs.Close()
 		_ = stderrW.Close()
 		return nil, fmt.Errorf("gst-launch: %w", err)
 	}
 	_ = stdoutW.Close()
 	_ = stderrW.Close()
 	portal.releasePipeWire()
-	go drainPipelineLog(stderrR)
+	go drainPipelineLog(logs)
 
 	pump, err := startFramePump(runCtx, stdoutR, geom.w, geom.h, defaultFrameWait)
 	if err != nil {
 		cancel()
 		_ = stdoutR.Close()
-		_ = stderrR.Close()
+		_ = logs.Close()
 		_ = cmd.Wait()
 		return nil, err
 	}
-	return &linuxShare{portal: portal, pump: pump, cmd: cmd, cancel: cancel}, nil
+	return &linuxShare{portal: portal, pump: pump, cmd: cmd, cancel: cancel, logs: logs}, nil
 }
 
 func (s *linuxShare) Capturer() desktop.ScreenCapturer { return &wlCapturer{share: s} }
@@ -118,6 +121,9 @@ func (s *linuxShare) Close() error {
 	s.once.Do(func() {
 		s.pump.stop()
 		s.cancel()
+		if s.logs != nil {
+			_ = s.logs.Close()
+		}
 		s.portal.Close()
 		done := make(chan struct{})
 		go func() {
@@ -157,41 +163,3 @@ func (c *wlCapturer) GetScreenBounds() (int, int, error) { return c.share.pump.b
 func (c *wlCapturer) Close() error { return c.share.Close() }
 
 func (c *wlCapturer) IsBGRA() bool { return true }
-
-// drainPipelineLog reads the pipeline's stderr to completion so a chatty
-// gstreamer cannot block on a full pipe. Lines are truncated and limited.
-func drainPipelineLog(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 1024), 16<<10)
-	var gate logGate
-	for sc.Scan() {
-		if emit, skipped := gate.allow(); emit {
-			line := sc.Text()
-			if len(line) > 300 {
-				line = line[:300] + "..."
-			}
-			slog.Warn("wayland capture pipeline", "line", line, "suppressed", skipped)
-		}
-	}
-	_, _ = io.Copy(io.Discard, r)
-}
-
-type logGate struct {
-	mu         sync.Mutex
-	next       time.Time
-	suppressed int
-}
-
-func (g *logGate) allow() (emit bool, skipped int) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	now := time.Now()
-	if now.Before(g.next) {
-		g.suppressed++
-		return false, 0
-	}
-	skipped = g.suppressed
-	g.suppressed = 0
-	g.next = now.Add(2 * time.Second)
-	return true, skipped
-}

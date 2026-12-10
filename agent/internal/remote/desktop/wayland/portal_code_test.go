@@ -2,6 +2,7 @@ package wayland
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
@@ -39,5 +40,13 @@ func TestSizeFromValue(t *testing.T) {
 	}
 	if _, _, ok := sizeFromValue([]any{"wide", "tall"}); ok {
 		t.Fatal("non-numeric size was accepted")
+	}
+	typ := reflect.StructOf([]reflect.StructField{
+		{Name: "w", Type: reflect.TypeFor[int32](), PkgPath: "foreign"},
+		{Name: "h", Type: reflect.TypeFor[int32](), PkgPath: "foreign"},
+	})
+	hidden := reflect.New(typ).Elem().Interface()
+	if _, _, ok := sizeFromValue(hidden); ok {
+		t.Fatal("unexported struct was accepted")
 	}
 }

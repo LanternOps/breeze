@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"math/bits"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +22,12 @@ func TestHostileFrameSizeIsRejectedBeforeAllocation(t *testing.T) {
 	}
 	if _, err := frameByteSize(-1, 10); err == nil {
 		t.Fatal("a negative dimension must be rejected")
+	}
+	if bits.UintSize >= 64 {
+		w := int(uint64(1) << 32)
+		if _, err := frameByteSize(w, w); err == nil {
+			t.Fatal("dimensions whose product overflows int64 must be rejected")
+		}
 	}
 	n, err := frameByteSize(7680, 4320)
 	if err != nil || n != 7680*4320*4 {

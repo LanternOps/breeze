@@ -36,8 +36,8 @@ func sizeFromValue(v any) (int, int, bool) {
 		if rv.Len() < 2 {
 			return 0, 0, false
 		}
-		w, ok1 := asInt(rv.Index(0).Interface())
-		h, ok2 := asInt(rv.Index(1).Interface())
+		w, ok1 := valueInt(rv.Index(0))
+		h, ok2 := valueInt(rv.Index(1))
 		if !ok1 || !ok2 {
 			return 0, 0, false
 		}
@@ -46,8 +46,8 @@ func sizeFromValue(v any) (int, int, bool) {
 		if rv.NumField() < 2 {
 			return 0, 0, false
 		}
-		w, ok1 := asInt(rv.Field(0).Interface())
-		h, ok2 := asInt(rv.Field(1).Interface())
+		w, ok1 := valueInt(rv.Field(0))
+		h, ok2 := valueInt(rv.Field(1))
 		if !ok1 || !ok2 {
 			return 0, 0, false
 		}
@@ -55,6 +55,16 @@ func sizeFromValue(v any) (int, int, bool) {
 	default:
 		return 0, 0, false
 	}
+}
+
+// valueInt reads an integer out of a reflected portal value. Unexported
+// struct fields cannot be interfaced from this package and must fail the
+// decode instead of panicking.
+func valueInt(rv reflect.Value) (int, bool) {
+	if !rv.IsValid() || !rv.CanInterface() {
+		return 0, false
+	}
+	return asInt(rv.Interface())
 }
 
 func pairInts(items []any) (int, int, bool) {

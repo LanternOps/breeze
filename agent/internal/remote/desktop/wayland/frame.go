@@ -35,14 +35,16 @@ var (
 // frameByteSize is the BGRx byte length of a w×h frame, or an error when
 // the dimensions are unusable. It does not allocate.
 func frameByteSize(w, h int) (int, error) {
-	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxFramePixels {
+	if w <= 0 || h <= 0 {
 		return 0, fmt.Errorf("frame dimensions %dx%d", w, h)
 	}
-	n := int64(w) * int64(h) * 4
-	if n > int64(^uint(0)>>1) {
+	// Multiply in int64 and reject a wrapped product. A wrapped area can
+	// look smaller than the cap and then allocate the wrong buffer.
+	area := int64(w) * int64(h)
+	if area/int64(h) != int64(w) || area > maxFramePixels {
 		return 0, fmt.Errorf("frame dimensions %dx%d", w, h)
 	}
-	return int(n), nil
+	return int(area * 4), nil
 }
 
 // framePump reads fixed-size BGRx frames from r. A peer that declares a
@@ -144,6 +146,8 @@ func (p *framePump) readFrame(buf []byte) error {
 	case <-timer.C:
 	case <-p.ctx.Done():
 		p.closeReader()
+		// The in-flight read is unblocked by closing the reader. Its error
+		// is the close, and the caller already has the context error.
 		<-done
 		return p.ctx.Err()
 	}

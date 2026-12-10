@@ -313,8 +313,8 @@ func portalCall(ctx context.Context, conn *dbus.Conn, disp *dispatcher, bus dbus
 func requestPath(conn *dbus.Conn, token string) dbus.ObjectPath {
 	name := ""
 	for _, n := range conn.Names() {
-		if strings.HasPrefix(n, ":") {
-			name = strings.TrimPrefix(n, ":")
+		if after, ok := strings.CutPrefix(n, ":"); ok {
+			name = after
 			break
 		}
 	}
