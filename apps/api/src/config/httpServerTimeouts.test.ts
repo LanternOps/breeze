@@ -45,7 +45,7 @@ function proxyUpstreamIdleMs(config: string): number[] {
 const servers: Array<{ close(done: () => void): unknown }> = [];
 afterEach(async () => {
   vi.restoreAllMocks();
-  await Promise.all(servers.splice(0).map((s) => new Promise((done) => s.close(done))));
+  await Promise.all(servers.splice(0).map((s) => new Promise<void>((done) => s.close(() => done()))));
 });
 
 describe('API HTTP keep-alive vs the proxy upstream idle timeout (#13765)', () => {
@@ -102,7 +102,7 @@ describe('API HTTP keep-alive vs the proxy upstream idle timeout (#13765)', () =
     });
 
     const agent = new http.Agent({ keepAlive: true });
-    const header = await new Promise<string | undefined>((resolve, reject) => {
+    const header = await new Promise<string | string[] | undefined>((resolve, reject) => {
       http
         .get({ host: '127.0.0.1', port, agent }, (res) => {
           res.resume();
