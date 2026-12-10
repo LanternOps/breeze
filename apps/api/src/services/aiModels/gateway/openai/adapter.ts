@@ -151,6 +151,33 @@ function observeServedPrompt(grant: GatewayGrantRecord, model: string, windowKey
   }
 }
 
+/** The Chat Completions output-limit field: newer OpenAI models reject `max_tokens` (#13774). */
+type LimitField = 'max_tokens' | 'max_completion_tokens';
+
+/** True when the endpoint refused `max_tokens` itself, as newer OpenAI models do. */
+function rejectsMaxTokens(status: number, text: string): boolean {
+  if (status !== 400) return false;
+  try {
+    const error = (JSON.parse(text) as { error?: { code?: unknown; param?: unknown } } | null)?.error;
+    return error?.code === 'unsupported_parameter' && error.param === 'max_tokens';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends with `max_tokens`; on that specific rejection, sends once more with
+ * `max_completion_tokens`. Endpoints that accept `max_tokens` never see the
+ * second request, so their behaviour is unchanged.
+ */
+async function sendWithLimitField(maxTokens: number, sendWith: (maxTokens: number, field: LimitField) => Promise<Response>): Promise<Response> {
+  const first = await sendWith(maxTokens, 'max_tokens');
+  if (first.ok) return first;
+  const text = await first.clone().text().catch(() => '');
+  if (!rejectsMaxTokens(first.status, text)) return first;
+  return sendWith(maxTokens, 'max_completion_tokens');
+}
+
 async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSignal): Promise<GatewayResponse> {
   const parsed = parseJson(body) as { model?: unknown };
   const model = assertBoundModel(grant, parsed.model);
@@ -170,13 +197,17 @@ async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSi
     observeContextWindow(grant, model, reported.contextWindow);
   };
   if (plan.kind === 'too_large') return contextWindowRefusal(grant, call, plan.contextWindow, plan.promptTokens);
-  const send = (maxTokens: number): Promise<Response> => forwardUpstream(grant, {
-    url: joinByoUrl(grant.config.baseUrl, 'chat/completions'),
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: translated.stream ? 'text/event-stream' : 'application/json' },
-    body: JSON.stringify({ ...translated.body, max_tokens: maxTokens }),
-    stream: translated.stream,
-  }, signal);
+  const sendWith = (maxTokens: number, field: LimitField): Promise<Response> => {
+    const { max_tokens: _legacy, ...rest } = translated.body;
+    return forwardUpstream(grant, {
+      url: joinByoUrl(grant.config.baseUrl, 'chat/completions'),
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: translated.stream ? 'text/event-stream' : 'application/json' },
+      body: JSON.stringify({ ...rest, [field]: maxTokens }),
+      stream: translated.stream,
+    }, signal);
+  };
+  const send = (maxTokens: number): Promise<Response> => sendWithLimitField(maxTokens, sendWith);
   let res = await send(plan.maxTokens);
   if (!res.ok) {
     const detail = await readUpstreamErrorText(res, grant, GATEWAY_ERROR_TEXT_MAX);

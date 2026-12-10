@@ -695,3 +695,25 @@ describe('a stale observed window is a floor until the endpoint serves more (#11
     expect(msg.content[0]).toMatchObject({ type: 'text', text: 'OK' });
   });
 });
+
+describe('max_tokens rejected as unsupported by a newer model (#13774)', () => {
+  it('retries once with max_completion_tokens when the endpoint rejects max_tokens as an unsupported parameter', async () => {
+    const sent: string[] = [];
+    reply = (body) => {
+      if (body.max_completion_tokens === undefined) {
+        sent.push('max_tokens');
+        return new Response(JSON.stringify({ error: {
+          message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+          type: 'invalid_request_error', param: 'max_tokens', code: 'unsupported_parameter',
+        } }), { status: 400 });
+      }
+      sent.push('max_completion_tokens');
+      expect(body.max_tokens).toBeUndefined();
+      return Response.json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }],
+        usage: { prompt_tokens: 5, completion_tokens: 1 } });
+    };
+    const msg = await clientFor().messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] });
+    expect(sent).toEqual(['max_tokens', 'max_completion_tokens']);
+    expect(msg.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+});
