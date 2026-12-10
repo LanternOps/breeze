@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -261,6 +262,57 @@ func TestConfigWriteOwnerAsRoot(t *testing.T) {
 	}
 	if uid := fi.Sys().(*syscall.Stat_t).Uid; uid != sessionUID || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("config uid=%d mode=%o, want uid=%d mode=600", uid, fi.Mode().Perm(), sessionUID)
+	}
+}
+
+// A failed chown leaves the file as before #13233 (the Agent's, mode 0600) and
+// still writes it, for both writers: it must not stop the config write, which
+// would also stop Assist from starting in that session.
+func TestConfigWriteChownFailureStillWrites(t *testing.T) {
+	for _, w := range configWriters() {
+		t.Run(w.name, func(t *testing.T) {
+			buf := captureLogs(t)
+			orig := chownConfigFile
+			chownConfigFile = func(*os.File, int) error { return syscall.EPERM }
+			t.Cleanup(func() { chownConfigFile = orig })
+
+			dir := w.run(t, func(string) {})
+			assertRegularConfig(t, dir, w.want)
+			if !strings.Contains(buf.String(), "could not give the Assist config to its session user") {
+				t.Fatalf("no warning logged for the failed chown; logs:\n%s", buf.String())
+			}
+		})
+	}
+}
+
+// Re-enrollment's branding clear rewrites each session config. It goes
+// through the same writer, so the file stays with the session user.
+func TestClearBrandingGivesFileToSessionDirOwner(t *testing.T) {
+	dir := t.TempDir()
+	p := sessionPath(dir, "1")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("show_open_portal: true\nbranding:\n  scope_id: s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := -1
+	orig := chownConfigFile
+	chownConfigFile = func(f *os.File, uid int) error { got = uid; return orig(f, uid) }
+	t.Cleanup(func() { chownConfigFile = orig })
+
+	if err := ClearBranding(dir); err != nil {
+		t.Fatal(err)
+	}
+	if want := dirOwnerUID(filepath.Dir(p)); got != want {
+		t.Fatalf("cleared config chowned to uid %d, want session dir owner %d", got, want)
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("cleared config mode = %o, want 600", fi.Mode().Perm())
 	}
 }
 

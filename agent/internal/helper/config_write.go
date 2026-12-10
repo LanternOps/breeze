@@ -16,7 +16,9 @@ var chownConfigFile = func(f *os.File, uid int) error { return f.Chown(uid, -1) 
 // pre-existing path is never opened for writing, and mode is set on the open
 // descriptor. The rename swaps the directory entry at path itself, never what
 // that entry points to. The file goes to the directory's owner, the session user,
-// because Assist runs as that user and must read it (#13233).
+// because Assist runs as that user and must read it (#13233). If that chown
+// fails, the file stays the Agent's and is still written: Assist then starts
+// with its defaults rather than not at all.
 func writeHelperConfigFile(path string, data []byte, mode os.FileMode) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), helperConfigTempPattern)
 	if err != nil {
@@ -34,8 +36,8 @@ func writeHelperConfigFile(path string, data []byte, mode os.FileMode) (err erro
 		return fmt.Errorf("set temp config mode: %w", err)
 	}
 	if uid := dirOwnerUID(filepath.Dir(path)); uid >= 0 {
-		if err = chownConfigFile(f, uid); err != nil {
-			return fmt.Errorf("set temp config owner: %w", err)
+		if cerr := chownConfigFile(f, uid); cerr != nil {
+			log.Warn("could not give the Assist config to its session user", "path", path, "uid", uid, "error", cerr.Error())
 		}
 	}
 	if _, err = f.Write(data); err != nil {
