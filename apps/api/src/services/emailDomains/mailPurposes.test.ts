@@ -56,6 +56,7 @@ describe('MAIL_PURPOSES registry (spec §8.1, §8.2)', () => {
       'staff.trust_declaration_reminder': { lane: 'platform' },
       'staff.quote_outcome': { lane: 'platform' },
       'staff.agreement_outcome': { lane: 'platform' },
+      'staff.audit_retention_reduction': { lane: 'platform' },
       'staff.sending_domain_status': { lane: 'platform' },
       'staff.alert_notification': { lane: 'platform' },
       'staff.workspace_drift_report': { lane: 'platform' },

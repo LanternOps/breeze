@@ -1,10 +1,10 @@
 package sessionbroker
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -168,12 +168,17 @@ type groupMemberOutcome struct {
 	// Added is true when this call appended the membership, false when the user
 	// was already a member.
 	Added bool
-	// ReadErr is the non-fatal error from the membership read that precedes the
-	// append, if any. A freshly created group with no members makes dscl exit
-	// non-zero for the missing GroupMembership key, which is benign — but this
-	// layer cannot tell that apart from a real read failure, so it hands the
-	// error up to be logged rather than discarding it.
+	// ReadErr is the error from the membership read that precedes the append,
+	// if any. A group with no members has no GroupMembership key; dscl says
+	// "No such key" for it, with exit status 0 or, in some versions,
+	// non-zero. That answer is a read (the account was not a member) and the
+	// append goes ahead; any other failure stops the call with an error.
 	ReadErr error
+	// PriorUnknown is true when the read before the append failed for any
+	// reason other than the missing key, so it is not known whether the
+	// account was already a member (one an administrator added). Nothing is
+	// appended then, and the call returns an error.
+	PriorUnknown bool
 }
 
 // ensureGroupMemberViaDscl adds username to group if it is not already a member.
@@ -190,6 +195,13 @@ func ensureGroupMemberViaDscl(run dsclRunner, group, username string) (groupMemb
 		return groupMemberOutcome{Added: false}, nil
 	}
 	outcome := groupMemberOutcome{ReadErr: readErr}
+	if readErr != nil && !dsclNoGroupMembershipKey(out) {
+		// Not known whether the account was already a member. An append now
+		// could be neither recorded as the agent's own nor ever removed, so
+		// it waits for a pass whose read succeeds.
+		outcome.PriorUnknown = true
+		return outcome, fmt.Errorf("read %q group membership before adding %q: %w", group, username, readErr)
+	}
 
 	if _, err := run(dsclGroupAppendMemberArgs(group, username)); err != nil {
 		return outcome, err
@@ -205,22 +217,70 @@ func ensureGroupMemberViaDscl(run dsclRunner, group, username string) (groupMemb
 	return outcome, nil
 }
 
-// validIPCGroupMember rejects usernames that must never reach a privileged
-// dscl argv. In practice the name comes from user.LookupId on a live console
-// UID and is always well-formed, but a name carrying whitespace — or one that
-// dscl would parse as a flag because it starts with '-' — would turn a
-// membership append into a different command, so it is rejected here rather
-// than trusted.
+// validIPCGroupMember accepts the account names that are safe to store one
+// per line in the added-member record and to match in dscl's space-separated
+// GroupMembership list, and refuses the rest: empty, longer than 255 bytes,
+// starting with '-' (which dscl would read as a flag), or holding an ASCII
+// control byte (line breaks and tabs among them), a space, ':' or '/'. Any
+// other byte is accepted, so directory account names with an apostrophe,
+// punctuation or letters outside ASCII join like any other. The name only
+// ever reaches a tool as a single argument, never through a shell.
+//
+// An account with a refused name is never added, and a session owned by one
+// makes the session answer incomplete (ResolveGraphicalSessionUsers).
 func validIPCGroupMember(username string) error {
-	switch {
-	case username == "":
-		return errors.New("empty username")
-	case strings.HasPrefix(username, "-"):
-		return fmt.Errorf("username %q starts with '-'", username)
-	case strings.ContainsAny(username, " \t\r\n"):
-		return fmt.Errorf("username %q contains whitespace", username)
+	if problem := accountNameProblem(username); problem != "" {
+		return fmt.Errorf("username %q %s", username, problem)
 	}
 	return nil
+}
+
+// accountNameProblem describes why validIPCGroupMember refuses username, or
+// returns "" when it accepts it. The description never contains the name, so
+// it can be logged. The shell copy is breeze_valid_account_name in
+// ensure_ipc_group.sh.
+func accountNameProblem(username string) string {
+	switch {
+	case username == "":
+		return "is empty"
+	case len(username) > maxIPCGroupMemberLen:
+		return fmt.Sprintf("is longer than %d bytes", maxIPCGroupMemberLen)
+	case strings.HasPrefix(username, "-"):
+		return "starts with '-'"
+	}
+	for i := 0; i < len(username); i++ {
+		switch c := username[i]; {
+		case c < 0x20 || c == 0x7f:
+			return "contains a control character"
+		case c == ' ':
+			return "contains a space"
+		case c == ':':
+			return "contains ':'"
+		case c == '/':
+			return "contains '/'"
+		}
+	}
+	return ""
+}
+
+// maxIPCGroupMemberLen is the longest account name accepted, in bytes (macOS
+// MAXLOGNAME).
+const maxIPCGroupMemberLen = 255
+
+// isASCIISpace reports whether r separates names in dscl output or the
+// added-member record. Only ASCII white space does, as in the shell copy;
+// every other byte belongs to a name.
+func isASCIISpace(r rune) bool {
+	switch r {
+	case ' ', '\t', '\n', '\r', '\v', '\f':
+		return true
+	}
+	return false
+}
+
+// trimASCIISpace removes leading and trailing ASCII white space only.
+func trimASCIISpace(s string) string {
+	return strings.TrimFunc(s, isASCIISpace)
 }
 
 // dsclGroupReadArgs builds the argv that reads a group's PrimaryGroupID from
@@ -258,18 +318,20 @@ func parseDsclPrimaryGroupID(out string) (int, error) {
 	return gid, nil
 }
 
+// dsclNoGroupMembershipKey reports whether dscl output is its answer for a
+// group record without a GroupMembership key (a group with no members).
+func dsclNoGroupMembershipKey(out string) bool {
+	return strings.Contains(out, "No such key: GroupMembership")
+}
+
 // userInDsclGroupMembership reports whether username appears in `dscl . -read
-// /Groups/<g> GroupMembership` output. Matching is on whole space-separated
-// tokens so "jing" does not match a membership list containing "jingxie".
+// /Groups/<g> GroupMembership` output. Matching is on whole tokens separated
+// by ASCII white space, so "jing" does not match a membership list containing
+// "jingxie".
 // An empty username never matches.
 func userInDsclGroupMembership(out, username string) bool {
 	if username == "" {
 		return false
 	}
-	for _, field := range strings.Fields(strings.TrimPrefix(strings.TrimSpace(out), "GroupMembership:")) {
-		if field == username {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.FieldsFunc(strings.TrimPrefix(trimASCIISpace(out), "GroupMembership:"), isASCIISpace), username)
 }

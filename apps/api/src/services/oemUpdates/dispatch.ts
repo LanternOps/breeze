@@ -104,6 +104,8 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
       return 'decommissioned';
     case 'device_pending_assignment':
       return 'parked';
+    case 'tenant_inactive':
+      return 'tenant_inactive';
     case 'trust_denied':
       return 'trust_denied';
     case 'backup_helper_update_required':
@@ -335,7 +337,38 @@ export type OemReleaseRefusal = Extract<
   | 'decommissioned'
   | 'trust_denied'
   | 'cancelled_at_claim'
+  | 'tenant_inactive'
 > | 'release_in_flight';
+
+/**
+ * The release path's own mapping of an enqueue refusal. Exhaustive on purpose:
+ * a new enqueue refusal does not compile until the release path names it.
+ */
+function releaseRefusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: false }>['code']): OemReleaseRefusal {
+  switch (code) {
+    case 'device_not_found':
+      return 'device_not_found';
+    case 'device_offline':
+      return 'offline';
+    case 'device_decommissioned':
+      return 'decommissioned';
+    case 'device_pending_assignment':
+      return 'parked';
+    case 'tenant_inactive':
+      return 'tenant_inactive';
+    case 'trust_denied':
+      return 'trust_denied';
+    case 'backup_helper_update_required':
+    case 'bitlocker_suspend_not_allowed':
+    // Only a `script` command is refused for its requester's authority.
+    case 'requester_no_authority':
+      return 'not_applicable';
+    default: {
+      const unhandled: never = code;
+      return unhandled;
+    }
+  }
+}
 
 export type OemReleaseResult =
   | { ok: true; commandId: string }
@@ -396,7 +429,7 @@ async function prepareRelease(input: {
     expectedOrgId: input.expectedOrgId,
     deferDelivery: true,
   });
-  if (!dispatched.ok) return { ok: false, refusal: refusalForEnqueueCode(dispatched.code) as OemReleaseRefusal };
+  if (!dispatched.ok) return { ok: false, refusal: releaseRefusalForEnqueueCode(dispatched.code) };
 
   return { ok: true, commandId: dispatched.command.id, dispatched };
 }

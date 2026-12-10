@@ -72,6 +72,7 @@ const { authState, mocks, AccountingConnectionErrorClass } = vi.hoisted(() => {
       captureException: vi.fn(),
       captureMessage: vi.fn(),
       writeRouteAudit: vi.fn(),
+      writeAuditEvent: vi.fn(),
       buildAuthUrl: vi.fn((state: string) => `https://qbo.example.test/connect?scope=com.intuit.quickbooks.accounting&state=${encodeURIComponent(state)}`),
       // Task 5 review fix: POST /:provider/settings/refresh is self-managed
       // (no ambient request tx), so it now wraps refreshRealmSettings in
@@ -207,6 +208,7 @@ vi.mock('../../services/sentry', () => ({
 
 vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: mocks.writeRouteAudit,
+  writeAuditEvent: mocks.writeAuditEvent,
 }));
 
 vi.mock('../../services/accounting/providerRegistry', () => {
@@ -250,7 +252,7 @@ vi.mock('../../services/accounting/providerRegistry', () => {
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { accountingRoutes } from './index';
-import { AccountingProviderError } from '../../services/accounting/accountingProviderError';
+import { AccountingProviderError, AccountingCompanyNotConfirmedError } from '../../services/accounting/accountingProviderError';
 import { AccountingProviderConflictError, AccountingTenantHeldError } from '../../services/accounting/accountingConnectionService';
 
 const CONNECTION_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -263,7 +265,7 @@ const PERSISTED_AT = new Date('2026-09-04T00:00:00Z');
  */
 const HOME_CURRENCY_WRITTEN_AT = new Date('2026-09-04T00:05:00Z');
 
-function exchangedTokens(realmId = 'realm-A') {
+function exchangedTokens(realmId = '9130000000000001') {
   return {
     realmId,
     accessToken: 'at',
@@ -278,7 +280,7 @@ const QBO_CAPABILITIES: Record<string, boolean> = {
 };
 const defaultProviderSupports = (id: string, cap: string) => id === 'quickbooks' && QBO_CAPABILITIES[cap] === true;
 
-async function runCallback(app: Hono, realmId = 'realm-A') {
+async function runCallback(app: Hono, realmId = '9130000000000001') {
   const { state, cookie } = mintState(authState.partnerId!, '33333333-3333-3333-3333-333333333333');
   return app.request(
     `/accounting/quickbooks/callback?code=abc&realmId=${realmId}&state=${encodeURIComponent(state)}`,
@@ -306,7 +308,7 @@ describe('accounting routes', () => {
       id: CONNECTION_ID,
       partnerId: authState.partnerId,
       provider: 'quickbooks',
-      realmId: 'realm-A',
+      realmId: '9130000000000001',
       updatedAt: PERSISTED_AT,
       homeCurrency: null,
     });
@@ -333,7 +335,7 @@ describe('accounting routes', () => {
       id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       partnerId: authState.partnerId,
       provider: 'quickbooks',
-      realmId: 'realm-1',
+      realmId: '9130000000000011',
       accessToken: 'secret-access-token',
       refreshToken: 'secret-refresh-token',
       accessTokenExpiresAt: new Date(),
@@ -364,7 +366,7 @@ describe('accounting routes', () => {
   });
 
   it('callback with a bad state returns 400', async () => {
-    const res = await app.request('/accounting/quickbooks/callback?code=abc&realmId=realm-1&state=bad-state');
+    const res = await app.request('/accounting/quickbooks/callback?code=abc&realmId=9130000000000011&state=bad-state');
 
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringContaining('OAuth state') });
@@ -374,7 +376,7 @@ describe('accounting routes', () => {
 
   it('callback is NOT behind authMiddleware (signed state + cookie authenticate it)', async () => {
     mocks.exchangeCode.mockResolvedValueOnce({
-      realmId: 'realm-1',
+      realmId: '9130000000000011',
       accessToken: 'at',
       refreshToken: 'rt',
       accessTokenExpiresAt: new Date(Date.now() + 3_600_000),
@@ -383,13 +385,13 @@ describe('accounting routes', () => {
     const { state, cookie } = mintState(authState.partnerId!, '33333333-3333-3333-3333-333333333333');
 
     const res = await app.request(
-      `/accounting/quickbooks/callback?code=abc&realmId=realm-1&state=${encodeURIComponent(state)}`,
+      `/accounting/quickbooks/callback?code=abc&realmId=9130000000000011&state=${encodeURIComponent(state)}`,
       { headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` } },
     );
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('connected=1');
-    expect(mocks.exchangeCode).toHaveBeenCalledWith('abc', 'realm-1');
+    expect(mocks.exchangeCode).toHaveBeenCalledWith('abc', '9130000000000011');
     expect(mocks.upsertConnection).toHaveBeenCalledWith(
       expect.anything(),
       authState.partnerId,
@@ -410,7 +412,7 @@ describe('accounting routes', () => {
     const { state } = mintState(authState.partnerId!, null);
 
     const res = await app.request(
-      `/accounting/quickbooks/callback?code=abc&realmId=realm-1&state=${encodeURIComponent(state)}`,
+      `/accounting/quickbooks/callback?code=abc&realmId=9130000000000011&state=${encodeURIComponent(state)}`,
     );
 
     expect(res.status).toBe(400);
@@ -424,7 +426,7 @@ describe('accounting routes', () => {
     const other = mintState(authState.partnerId!, null, Date.now() + 120_000); // a DIFFERENT state's cookie
 
     const res = await app.request(
-      `/accounting/quickbooks/callback?code=abc&realmId=realm-1&state=${encodeURIComponent(state)}`,
+      `/accounting/quickbooks/callback?code=abc&realmId=9130000000000011&state=${encodeURIComponent(state)}`,
       { headers: { Cookie: `breeze_accounting_oauth_state=${other.cookie}` } },
     );
 
@@ -437,7 +439,7 @@ describe('accounting routes', () => {
     const { state, cookie } = mintState(authState.partnerId!, null, Date.now() - 1000);
 
     const res = await app.request(
-      `/accounting/quickbooks/callback?code=abc&realmId=realm-1&state=${encodeURIComponent(state)}`,
+      `/accounting/quickbooks/callback?code=abc&realmId=9130000000000011&state=${encodeURIComponent(state)}`,
       { headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` } },
     );
 
@@ -451,7 +453,7 @@ describe('accounting routes', () => {
     const { state, cookie } = mintState(authState.partnerId!, '33333333-3333-3333-3333-333333333333');
 
     const res = await app.request(
-      `/accounting/quickbooks/callback?code=bad&realmId=realm-1&state=${encodeURIComponent(state)}`,
+      `/accounting/quickbooks/callback?code=bad&realmId=9130000000000011&state=${encodeURIComponent(state)}`,
       { headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` } },
     );
 
@@ -461,6 +463,56 @@ describe('accounting routes', () => {
     expect(mocks.captureException).toHaveBeenCalledTimes(1);
   });
 
+  it('callback stores nothing and audits the refusal when the provider does not confirm the company', async () => {
+    mocks.exchangeCode.mockRejectedValueOnce(new AccountingCompanyNotConfirmedError({
+      provider: 'quickbooks', reason: 'refused', httpStatus: 403,
+    }));
+    const { state, cookie } = mintState(authState.partnerId!, '33333333-3333-3333-3333-333333333333');
+
+    const res = await app.request(
+      `/accounting/quickbooks/callback?code=abc&realmId=9130000000000099&state=${encodeURIComponent(state)}`,
+      { headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` } },
+    );
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toContain('error=company_not_confirmed');
+    expect(mocks.upsertConnection).not.toHaveBeenCalled();
+    expect(mocks.captureException).not.toHaveBeenCalled();
+    expect(mocks.writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: null,
+      partnerId: authState.partnerId,
+      actorId: '33333333-3333-3333-3333-333333333333',
+      action: 'accounting.connection.company_verification_failed',
+      resourceType: 'accounting_connection',
+      result: 'failure',
+      details: expect.objectContaining({ provider: 'quickbooks', reason: 'refused', httpStatus: 403 }),
+    }));
+    // The unconfirmed company id is never written to the audit row either.
+    expect(JSON.stringify(mocks.writeAuditEvent.mock.calls[0]?.[1])).not.toContain('9130000000000099');
+  });
+
+  it.each([
+    ['dot segments', '..'],
+    ['a single dot', '.'],
+    ['a slash', '123%2F456'],
+    ['a question mark', '123%3Fx%3D1'],
+    ['a percent sign', '123%2525'],
+    ['letters', '9130abc'],
+    ['more than 32 digits', '1'.repeat(33)],
+  ])('callback refuses a company id with %s before any provider request and stores nothing', async (_label, realmId) => {
+    const { state, cookie } = mintState(authState.partnerId!, '33333333-3333-3333-3333-333333333333');
+
+    const res = await app.request(
+      `/accounting/quickbooks/callback?code=abc&realmId=${realmId}&state=${encodeURIComponent(state)}`,
+      { headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` } },
+    );
+
+    expect(res.status).toBe(400);
+    expect(mocks.exchangeCode).not.toHaveBeenCalled();
+    expect(mocks.upsertConnection).not.toHaveBeenCalled();
+  });
+
   it('callback redirects to error=exchange_failed WITHOUT a Sentry capture when the code exchange is throttled', async () => {
     mocks.exchangeCode.mockRejectedValueOnce(new AccountingProviderError({
       kind: 'rate_limited', provider: 'quickbooks', operation: 'exchangeCode', retryAfterMs: 5_000,
@@ -468,7 +520,7 @@ describe('accounting routes', () => {
     const { state, cookie } = mintState(authState.partnerId!, '33333333-3333-3333-3333-333333333333');
 
     const res = await app.request(
-      `/accounting/quickbooks/callback?code=bad&realmId=realm-1&state=${encodeURIComponent(state)}`,
+      `/accounting/quickbooks/callback?code=bad&realmId=9130000000000011&state=${encodeURIComponent(state)}`,
       { headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` } },
     );
 
@@ -479,29 +531,29 @@ describe('accounting routes', () => {
   });
 
   it('callback captures the realm home currency and persists it against the row it just wrote', async () => {
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
 
-    const res = await runCallback(app, 'realm-A');
+    const res = await runCallback(app, '9130000000000001');
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('connected=1');
-    expect(mocks.fetchRealmSettings).toHaveBeenCalledWith(expect.objectContaining({ id: CONNECTION_ID, realmId: 'realm-A' }));
+    expect(mocks.fetchRealmSettings).toHaveBeenCalledWith(expect.objectContaining({ id: CONNECTION_ID, realmId: '9130000000000001' }));
     expect(mocks.updateHomeCurrency).toHaveBeenCalledWith(
       expect.anything(),
       CONNECTION_ID,
       authState.partnerId,
       // The generation this capture belongs to: the row as we just wrote it AND
       // the realm we just exchanged for.
-      { updatedAt: PERSISTED_AT, realmId: 'realm-A' },
+      { updatedAt: PERSISTED_AT, realmId: '9130000000000001' },
       'CAD',
     );
   });
 
   it('callback persists the realm multi-currency flag alongside the home currency', async () => {
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
     mocks.fetchRealmSettings.mockResolvedValueOnce({ homeCurrency: 'CAD', multiCurrencyEnabled: true });
 
-    const res = await runCallback(app, 'realm-A');
+    const res = await runCallback(app, '9130000000000001');
 
     expect(res.status).toBe(302);
     // Same realm+generation compare-and-set as the home currency, chained onto
@@ -511,16 +563,16 @@ describe('accounting routes', () => {
       expect.anything(),
       CONNECTION_ID,
       authState.partnerId,
-      { updatedAt: HOME_CURRENCY_WRITTEN_AT, realmId: 'realm-A' },
+      { updatedAt: HOME_CURRENCY_WRITTEN_AT, realmId: '9130000000000001' },
       true,
     );
   });
 
   it('callback never blanks a previously-captured multi-currency flag when the realm reports null', async () => {
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
     mocks.fetchRealmSettings.mockResolvedValueOnce({ homeCurrency: 'CAD', multiCurrencyEnabled: null });
 
-    const res = await runCallback(app, 'realm-A');
+    const res = await runCallback(app, '9130000000000001');
 
     expect(res.status).toBe(302);
     expect(mocks.updateMultiCurrencyEnabled).not.toHaveBeenCalled();
@@ -530,11 +582,11 @@ describe('accounting routes', () => {
     // Reconnecting to the SAME realm must not blank a currency that was already
     // captured: there is no retry, no refresh route and no job, so a transient
     // Intuit failure would strand the connection at NULL forever.
-    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: 'realm-A', homeCurrency: 'CAD' });
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: '9130000000000001', homeCurrency: 'CAD' });
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
     mocks.fetchRealmSettings.mockRejectedValueOnce(new Error('qbo 503'));
 
-    const res = await runCallback(app, 'realm-A');
+    const res = await runCallback(app, '9130000000000001');
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('connected=1');
@@ -545,10 +597,10 @@ describe('accounting routes', () => {
   });
 
   it('different-realm reconnect NULLS the prior captured currency', async () => {
-    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: 'realm-A', homeCurrency: 'CAD' });
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-B'));
+    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: '9130000000000001', homeCurrency: 'CAD' });
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000002'));
 
-    const res = await runCallback(app, 'realm-B');
+    const res = await runCallback(app, '9130000000000002');
 
     expect(res.status).toBe(302);
     const fields = mocks.upsertConnection.mock.calls[0]![3] as Record<string, unknown>;
@@ -560,14 +612,14 @@ describe('accounting routes', () => {
     // QuickBooks company REUSES this row — every mapping under it still points
     // at the OLD realm's entity ids and the stored cursor is a watermark in the
     // old realm's change stream.
-    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: 'realm-A', homeCurrency: 'CAD' });
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-B'));
+    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: '9130000000000001', homeCurrency: 'CAD' });
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000002'));
     mocks.resetConnectionForRealmChange.mockResolvedValueOnce({
       mappingsDeleted: 7,
       owedPaymentDeletes: { count: 0, remoteEntityIds: [] },
     });
 
-    const res = await runCallback(app, 'realm-B');
+    const res = await runCallback(app, '9130000000000002');
 
     expect(res.status).toBe(302);
     expect(mocks.resetConnectionForRealmChange).toHaveBeenCalledWith(
@@ -580,37 +632,37 @@ describe('accounting routes', () => {
   });
 
   it('same-realm reconnect keeps the mappings and the CDC watermark', async () => {
-    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: 'realm-A', homeCurrency: 'CAD' });
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.getConnection.mockResolvedValueOnce({ id: CONNECTION_ID, realmId: '9130000000000001', homeCurrency: 'CAD' });
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
 
-    await runCallback(app, 'realm-A');
+    await runCallback(app, '9130000000000001');
 
     expect(mocks.resetConnectionForRealmChange).not.toHaveBeenCalled();
   });
 
   it('a FIRST connect (no prior realm) wipes nothing', async () => {
     mocks.getConnection.mockResolvedValueOnce(null);
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
 
-    await runCallback(app, 'realm-A');
+    await runCallback(app, '9130000000000001');
 
     expect(mocks.resetConnectionForRealmChange).not.toHaveBeenCalled();
   });
 
   it('an unreadable prior realm wipes nothing (never destroy a healthy mapping set on a guess)', async () => {
     mocks.getConnection.mockRejectedValueOnce(new Error('db down'));
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-B'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000002'));
 
-    await runCallback(app, 'realm-B');
+    await runCallback(app, '9130000000000002');
 
     expect(mocks.resetConnectionForRealmChange).not.toHaveBeenCalled();
   });
 
   it('nulls the currency when the pre-upsert realm read fails (fail closed, still connects)', async () => {
     mocks.getConnection.mockRejectedValueOnce(new Error('db down'));
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
 
-    const res = await runCallback(app, 'realm-A');
+    const res = await runCallback(app, '9130000000000001');
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('connected=1');
@@ -713,7 +765,7 @@ describe('accounting routes', () => {
       id: CONNECTION_ID,
       partnerId: authState.partnerId,
       provider: 'quickbooks',
-      realmId: 'realm-A',
+      realmId: '9130000000000001',
       updatedAt: null,
       homeCurrency: null,
     });
@@ -780,13 +832,13 @@ describe('accounting routes', () => {
   });
 
   it('captured home-currency telemetry carries no QBO body, realm id, token or auth code', async () => {
-    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+    mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
     mocks.fetchRealmSettings.mockRejectedValueOnce(Object.assign(
       new Error('QuickBooks preferences request failed with 403'),
       { status: 403, operation: 'fetchRealmSettings' },
     ));
 
-    const res = await runCallback(app, 'realm-A');
+    const res = await runCallback(app, '9130000000000001');
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('connected=1');
@@ -794,7 +846,7 @@ describe('accounting routes', () => {
     const captured = mocks.captureException.mock.calls[0]![0] as Error & Record<string, unknown>;
     expect(Object.keys(captured)).not.toContain('body');
     const serialized = JSON.stringify({ ...captured, message: captured.message });
-    for (const secret of ['realm-A', 'at', 'rt', 'abc']) {
+    for (const secret of ['9130000000000001', 'at', 'rt', 'abc']) {
       // Whole-token match: 'at'/'rt'/'abc' as substrings would false-positive on
       // ordinary prose, so look for them as delimited words.
       expect(serialized).not.toMatch(new RegExp(`(^|[^A-Za-z0-9-])${secret}([^A-Za-z0-9-]|$)`));
@@ -807,7 +859,7 @@ describe('accounting routes', () => {
       id: CONNECTION_ID,
       partnerId: authState.partnerId,
       provider: 'quickbooks',
-      realmId: 'realm-1',
+      realmId: '9130000000000011',
       accessToken: 'secret-access-token',
       refreshToken: 'secret-refresh-token',
       accessTokenExpiresAt: new Date(),
@@ -843,7 +895,7 @@ describe('accounting routes', () => {
       id: CONNECTION_ID,
       partnerId: authState.partnerId,
       provider: 'quickbooks',
-      realmId: 'realm-1',
+      realmId: '9130000000000011',
       accessToken: 'secret-access-token',
       refreshToken: 'secret-refresh-token',
       accessTokenExpiresAt: new Date(),
@@ -886,7 +938,7 @@ describe('accounting routes', () => {
       id: CONNECTION_ID,
       partnerId: authState.partnerId,
       provider: 'quickbooks',
-      realmId: 'realm-1',
+      realmId: '9130000000000011',
       accessToken: 'secret-access-token',
       refreshToken: 'secret-refresh-token',
       accessTokenExpiresAt: new Date(),
@@ -1292,7 +1344,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     it.each([
       ['GET /:provider (status)', 'connect', '/accounting/quickbooks', undefined],
       ['GET /:provider/connect', 'connect', '/accounting/quickbooks/connect', undefined],
-      ['GET /:provider/callback', 'connect', '/accounting/quickbooks/callback?code=abc&realmId=realm-A&state=s', undefined],
+      ['GET /:provider/callback', 'connect', '/accounting/quickbooks/callback?code=abc&realmId=9130000000000001&state=s', undefined],
       ['POST /:provider/disconnect', 'connect', '/accounting/quickbooks/disconnect', { method: 'POST' }],
       ['PATCH /:provider/settings', 'connect', '/accounting/quickbooks/settings', jsonInit('PATCH', { pushMode: 'manual' })],
       ['POST /:provider/settings/refresh', 'connect', '/accounting/quickbooks/settings/refresh', { method: 'POST' }],
@@ -1360,7 +1412,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
       const { state, cookie } = await startConnect('quickbooks');
       const payload = JSON.parse(Buffer.from(state.split('.')[0]!, 'base64url').toString('utf8'));
       expect(payload.provider).toBe('quickbooks');
-      const res = await app.request(`/accounting/xero/callback?code=c&realmId=r&state=${encodeURIComponent(state)}`, {
+      const res = await app.request(`/accounting/xero/callback?code=c&realmId=9130000000000005&state=${encodeURIComponent(state)}`, {
         headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` },
       });
       expect(res.status).toBe(409); // xero is refused by the registry gate before state checks run
@@ -1369,7 +1421,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
 
     it('a state minted for a different provider never reaches the code exchange', async () => {
       const { state, cookie } = mintState(authState.partnerId!, null, Date.now() + 60_000, 'xero');
-      const res = await app.request(`/accounting/quickbooks/callback?code=c&realmId=r&state=${encodeURIComponent(state)}`, {
+      const res = await app.request(`/accounting/quickbooks/callback?code=c&realmId=9130000000000005&state=${encodeURIComponent(state)}`, {
         headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` },
       });
       expect(res.status).toBe(400);
@@ -1378,15 +1430,15 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     });
 
     it('a pre-W01 state (no provider) is honoured as a QuickBooks flow', async () => {
-      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
-      const res = await runCallback(app, 'realm-A'); // mintState without provider
+      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
+      const res = await runCallback(app, '9130000000000001'); // mintState without provider
       expect(res.headers.get('location')).toBe('/integrations?accounting=quickbooks&connected=1#accounting');
     });
 
     it('a state round-tripped through /connect completes the QuickBooks callback', async () => {
       const { state, cookie } = await startConnect('quickbooks');
-      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
-      const res = await app.request(`/accounting/quickbooks/callback?code=c&realmId=realm-A&state=${encodeURIComponent(state)}`, {
+      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
+      const res = await app.request(`/accounting/quickbooks/callback?code=c&realmId=9130000000000001&state=${encodeURIComponent(state)}`, {
         headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` },
       });
       expect(res.headers.get('location')).toBe('/integrations?accounting=quickbooks&connected=1#accounting');
@@ -1396,9 +1448,9 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     });
 
     it('a callback that hits a provider conflict redirects with error=provider_conflict', async () => {
-      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
       mocks.upsertConnection.mockRejectedValueOnce(new AccountingProviderConflictError('xero', 'quickbooks'));
-      const res = await runCallback(app, 'realm-A');
+      const res = await runCallback(app, '9130000000000001');
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('/integrations?accounting=quickbooks&error=provider_conflict#accounting');
       expect(res.headers.get('set-cookie')).toContain('breeze_accounting_oauth_state=;');
@@ -1511,7 +1563,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
 
     it('a callback with neither code nor error is still a 400', async () => {
       const { state, cookie } = mintState(authState.partnerId!, USER_ID);
-      const res = await app.request(`/accounting/quickbooks/callback?realmId=realm-A&state=${encodeURIComponent(state)}`, {
+      const res = await app.request(`/accounting/quickbooks/callback?realmId=9130000000000001&state=${encodeURIComponent(state)}`, {
         headers: { Cookie: `breeze_accounting_oauth_state=${cookie}` },
       });
       expect(res.status).toBe(400);
@@ -1530,9 +1582,9 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     });
 
     it('a QuickBooks realm held by another partner now redirects with error=tenant_held', async () => {
-      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('realm-A'));
+      mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000001'));
       mocks.upsertConnection.mockRejectedValueOnce(new AccountingTenantHeldError('quickbooks'));
-      const res = await runCallback(app, 'realm-A');
+      const res = await runCallback(app, '9130000000000001');
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('/integrations?accounting=quickbooks&error=tenant_held#accounting');
       expect(res.headers.get('set-cookie')).toContain('breeze_accounting_oauth_state=;');

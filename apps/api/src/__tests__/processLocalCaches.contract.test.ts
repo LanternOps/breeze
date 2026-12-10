@@ -123,6 +123,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/ticketMailbox/microsoftIdentity.ts#cachedMicrosoftJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/sso.ts#idTokenJwksCache': { kind: 'process-local', reason: JWKS },
   'apps/api/src/config/tunnelOrigin.ts#cached': { kind: 'process-local', reason: ENV },
+  'apps/api/src/services/requestTransport.ts#cachedPortalRelaySources': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/corsPolicy.ts#cachedResolver': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/promptHostConfig.ts#cache': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/oemUpdates/policySideStore.ts#fingerprintMemo': { kind: 'process-local', reason: 'hash of env + in-code manifest, recomputed when its input changes' },

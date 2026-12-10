@@ -85,6 +85,9 @@ export type TicketServiceErrorCode =
   | 'TICKET_PARTNER_UNRESOLVABLE'
   | 'INVALID_TRANSITION'
   | 'CONCURRENT_MODIFICATION'
+  // A portal customer's edit or delete of their own reply after support (or
+  // anyone other than the customer) has answered it.
+  | 'STAFF_REPLIED'
   | 'STATUS_NOT_FOUND'
   | 'STATUS_INACTIVE'
   | 'INVALID_INPUT'
@@ -4090,6 +4093,16 @@ async function lockCommentForWrite(
     .for('update');
   if (!locked || locked.ticketId !== ticketId) throw new TicketServiceError('Comment not found', 404);
   assertCommentEditable(locked, actor, canManageAny, mode);
+  if (actor.kind === 'portal_user') {
+    // The portal customer's own-reply window, checked again on the locked
+    // rows. Every comment insert takes this ticket row (its feed trigger
+    // updates it), so a reply either committed before this point and is seen
+    // here, or waits until this write commits.
+    if (locked.portalUserId !== actor.portalUserId) throw new TicketServiceError('Comment not found', 404);
+    if (await hasLaterNonCustomerComment(tx, ticketId, locked.createdAt)) {
+      throw new TicketServiceError('Support has already responded to this reply', 409, 'STAFF_REPLIED');
+    }
+  }
   return locked;
 }
 
@@ -4838,17 +4851,32 @@ export async function portalCommentMutable(
   if (!comment || comment.deletedAt) return { ok: false, reason: 'not_found' };
   if (comment.portalUserId !== portalUserId) return { ok: false, reason: 'not_author' };
 
-  // Deleted later comments still close the window — staff acted, then withdrew.
-  const laterRows = await db
-    .select({ authorType: ticketComments.authorType })
-    .from(ticketComments)
-    .where(and(
-      eq(ticketComments.ticketId, comment.ticketId),
-      gt(ticketComments.createdAt, comment.createdAt)
-    ))
-    .limit(50);
-  if (laterRows.some((r) => r.authorType !== 'portal' && r.authorType !== 'assist')) {
+  if (await hasLaterNonCustomerComment(db, comment.ticketId, comment.createdAt)) {
     return { ok: false, reason: 'staff_replied' };
   }
   return { ok: true };
+}
+
+/**
+ * Whether any comment written after `after` on the ticket came from someone
+ * other than the customer (a portal or Assist reply). One existence query, so
+ * the answer does not depend on how many customer replies came in between.
+ * Deleted later comments still count: staff acted, then withdrew. A comment
+ * with no author type counts as not the customer's.
+ */
+async function hasLaterNonCustomerComment(
+  executor: Pick<typeof db, 'select'>,
+  ticketId: string,
+  after: Date,
+): Promise<boolean> {
+  const [row] = await executor
+    .select({ id: ticketComments.id })
+    .from(ticketComments)
+    .where(and(
+      eq(ticketComments.ticketId, ticketId),
+      gt(ticketComments.createdAt, after),
+      or(isNull(ticketComments.authorType), notInArray(ticketComments.authorType, ['portal', 'assist'])),
+    ))
+    .limit(1);
+  return row !== undefined;
 }

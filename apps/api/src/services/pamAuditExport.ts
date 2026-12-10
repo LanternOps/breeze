@@ -91,6 +91,9 @@ export const PAM_AUDIT_WRITER_DETAIL_KEYS = {
   // agent_declined_at the agent's ISO timestamp (or null); renderer (#10190
   // W07) is assist | native | headless or null. All scalar.
   'services/pamWithdraw.ts': ['cause', 'agent_declined_at', 'renderer'],
+  // A remediation elevation cancelled because its suggestion changed or was
+  // superseded: reason is a code, remediationSuggestionId an id. Both scalar.
+  'services/remediationApprovalBinding.ts': ['reason', 'remediationSuggestionId'],
 } as const satisfies Record<string, readonly string[]>;
 
 /**

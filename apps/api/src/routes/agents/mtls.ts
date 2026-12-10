@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
 import { lookup as dnsLookup } from 'dns/promises';
 import { db, withSystemDbAccessContext } from '../../db';
@@ -16,6 +16,7 @@ import { PARKED_DEVICE_REFUSAL } from '../../middleware/agentAuthParked';
 import { isUnassignedPoolOrgType } from '../../services/unassignedPool/orgType';
 import { isCertRenewalRequested } from './heartbeatCredentialMaintenance';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import {
   CloudflareMtlsError,
   CloudflareMtlsService,
@@ -25,10 +26,15 @@ import {
   type ParsedIssuedCertificate,
 } from '../../services/cloudflareMtls';
 import { orgMtlsSettingsSchema, orgHelperSettingsSchema, orgLogForwardingSettingsSchema } from '@breeze/shared';
-import { getOrgHelperSettings, issueMtlsCertForDevice, isObject } from './helpers';
+import { getOrgHelperSettings, isObject } from './helpers';
 import { disconnectAgent } from '../agentWs';
 import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
+import { agentBearerDeviceLookup } from '../../services/deviceCredentialLookup';
+import {
+  AGENT_RENEW_CERT_SOURCE_LIMIT,
+  enforceCredentialLookupSourceLimit,
+} from '../../services/credentialLookupSourceLimit';
 import { encryptSecret, isEncryptedSecret } from '../../services/secretCrypto';
 import { isMaskedIntegrationSecret } from '../../services/notificationChannelSecrets';
 import {
@@ -306,30 +312,15 @@ async function authenticateAgentBearer(
     return { response: c.json({ error: 'Invalid agent token format' }, 401) };
   }
 
+  // `/api/v1/agents/` is outside the global per-IP limiter, so meter the
+  // source before the system-context lookup a presented token triggers.
+  const sourceRefusal = await enforceCredentialLookupSourceLimit(c, 'agent-renew-cert', AGENT_RENEW_CERT_SOURCE_LIMIT);
+  if (sourceRefusal) return { response: sourceRefusal };
+
   const tokenHash = createHash('sha256').update(token).digest('hex');
 
   const device = await withSystemDbAccessContext(async () => {
-    const [row] = await db
-      .select({
-        id: devices.id,
-        orgId: devices.orgId,
-        agentId: devices.agentId,
-        hostname: devices.hostname,
-        status: devices.status,
-        agentTokenHash: devices.agentTokenHash,
-        previousTokenHash: devices.previousTokenHash,
-        previousTokenExpiresAt: devices.previousTokenExpiresAt,
-        agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
-        mtlsCertExpiresAt: devices.mtlsCertExpiresAt,
-        mtlsCertCfId: devices.mtlsCertCfId,
-        mtlsCertSerialNumber: devices.mtlsCertSerialNumber,
-        mtlsRenewalRequestedSerial: devices.mtlsRenewalRequestedSerial,
-        organizationType: organizations.type,
-      })
-      .from(devices)
-      .leftJoin(organizations, eq(organizations.id, devices.orgId))
-      .where(or(eq(devices.agentTokenHash, tokenHash), eq(devices.previousTokenHash, tokenHash)))
-      .limit(1);
+    const [row] = await agentBearerDeviceLookup(tokenHash);
     return row ?? null;
   });
 
@@ -362,16 +353,7 @@ async function authenticateAgentBearer(
   // keeps accepting the previous token for grace). The message tells a
   // legitimate agent to finish rotating before renewing.
   if (match.tokenRotationRequired) {
-    writeAuditEvent(c, {
-      orgId: device.orgId,
-      actorType: 'agent',
-      actorId: device.agentId,
-      action: 'agent.mtls.renew.denied',
-      resourceType: 'device',
-      resourceId: device.id,
-      result: 'denied',
-      details: { reason: 'previous_token_rejected' },
-    });
+    recordRenewalRefusal(c, device, 'previous_token_rejected', 'Previous agent token presented for renewal');
     return {
       response: c.json(
         { error: 'Rotate to the current agent token before renewing the certificate' },
@@ -405,6 +387,27 @@ async function authenticateAgentBearer(
   }
 
   return { device };
+}
+
+/**
+ * Count a renewal refusal the same device can repeat on every request (its
+ * cooldown, or a superseded token inside its grace window). One `denied` row
+ * per device, reason and interval carries the count, instead of one row per
+ * request (services/refusalAuditAggregator.ts).
+ */
+function recordRenewalRefusal(
+  c: Context,
+  device: { id: string; orgId: string; agentId: string },
+  reason: string,
+  errorMessage: string,
+): void {
+  recordAggregatedRefusal(c, {
+    action: 'agent.mtls.renew.denied',
+    reason,
+    resourceType: 'device',
+    errorMessage,
+    subject: { orgId: device.orgId, actorType: 'agent', actorId: device.agentId, resourceId: device.id },
+  });
 }
 
 /** Hono middleware wrapper around {@link authenticateAgentBearer}. */
@@ -756,16 +759,7 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
   );
   if (!attemptResult.allowed) {
     const retryAfter = Math.max(1, Math.ceil((attemptResult.resetAt.getTime() - Date.now()) / 1000));
-    writeAuditEvent(c, {
-      orgId: device.orgId,
-      actorType: 'agent',
-      actorId: device.agentId,
-      action: 'agent.mtls.renew.denied',
-      resourceType: 'device',
-      resourceId: device.id,
-      result: 'denied',
-      details: { reason: 'attempt_rate_limited', retryAfter },
-    });
+    recordRenewalRefusal(c, device, 'attempt_rate_limited', 'Renewal attempt rate limited');
     c.header('Retry-After', String(retryAfter));
     return c.json({ error: 'Renewal attempt rate limited; retry later' }, 429);
   }
@@ -785,16 +779,7 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
           1,
           Math.ceil((oldestScore + MTLS_RENEW_SUCCESS_WINDOW_SECONDS * 1000 - Date.now()) / 1000)
         );
-        writeAuditEvent(c, {
-          orgId: device.orgId,
-          actorType: 'agent',
-          actorId: device.agentId,
-          action: 'agent.mtls.renew.denied',
-          resourceType: 'device',
-          resourceId: device.id,
-          result: 'denied',
-          details: { reason: 'success_rate_limited', retryAfter },
-        });
+        recordRenewalRefusal(c, device, 'success_rate_limited', 'Renewal success rate limited');
         c.header('Retry-After', String(retryAfter));
         return c.json({ error: 'Renewal success rate limited; retry later' }, 429);
       }
@@ -861,12 +846,14 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
   // a lapse to contain. Parked-device assignment records the serial of the
   // certificate bounded to the parking window (requestCertificateRenewalAfterAssignment);
   // that certificate can end before the window does, or while the agent is
-  // offline, so the device may reach here with it expired. It recovers on its
-  // own: the quarantine policy is skipped for exactly that serial, and the
-  // request ends once the renewal changes the current serial. The binding
-  // gate below still runs.
-  const replacingParkedCertificate = Boolean(certExpired) && isCertRenewalRequested(device);
-  if (certExpired && mtlsSettings.expiredCertPolicy === 'quarantine' && !replacingParkedCertificate) {
+  // offline, so the device may reach here with it expired. Approving a
+  // quarantined device records its expired serial the same way, so the
+  // device's own renewal is not quarantined again. It recovers on its own: the
+  // quarantine policy is skipped for exactly that serial, and the request ends
+  // once the renewal changes the current serial. The binding gate below still
+  // runs.
+  const replacingRequestedCertificate = Boolean(certExpired) && isCertRenewalRequested(device);
+  if (certExpired && mtlsSettings.expiredCertPolicy === 'quarantine' && !replacingRequestedCertificate) {
     // FINDING #1: the quarantine write must run in a system DB context and
     // actually affect a row. A contextless / 0-row write under FORCE RLS would
     // "succeed" while leaving the device un-quarantined. Require exactly 1 row;
@@ -1141,7 +1128,7 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
       details: {
         protocolVersion: 2,
         supersededPendingCount: supersededPendingIds.length,
-        ...(replacingParkedCertificate ? { replacedExpiredRequestedCertificate: true } : {}),
+        ...(replacingRequestedCertificate ? { replacedExpiredRequestedCertificate: true } : {}),
       },
     });
 
@@ -1223,7 +1210,7 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
     resourceId: device.id,
     details: {
       serialNumber: cert.serialNumber,
-      ...(replacingParkedCertificate ? { replacedExpiredRequestedCertificate: true } : {}),
+      ...(replacingRequestedCertificate ? { replacedExpiredRequestedCertificate: true } : {}),
     },
   });
 
@@ -1598,6 +1585,12 @@ mtlsRoutes.post('/:id/approve', authMiddleware, requirePermission('devices', 'wr
       status: 'online',
       quarantinedAt: null,
       quarantinedReason: null,
+      // The device obtains its next certificate through its own renewal, which
+      // proves possession of the current key. Recording the current serial as
+      // the one to replace lets that renewal through an org whose expired-
+      // certificate policy is `quarantine`, and makes the next heartbeat ask
+      // for it. No certificate or key is minted for the approving user.
+      mtlsRenewalRequestedSerial: sql`${devices.mtlsCertSerialNumber}`,
       updatedAt: new Date(),
     })
     .where(and(
@@ -1627,8 +1620,6 @@ mtlsRoutes.post('/:id/approve', authMiddleware, requirePermission('devices', 'wr
     to: 'online',
   });
 
-  const mtlsCert = await issueMtlsCertForDevice(device.id, device.orgId);
-
   writeAuditEvent(c, {
     orgId: device.orgId,
     actorType: 'user',
@@ -1637,12 +1628,12 @@ mtlsRoutes.post('/:id/approve', authMiddleware, requirePermission('devices', 'wr
     resourceType: 'device',
     resourceId: device.id,
     resourceName: device.hostname,
-    details: { mtlsCertIssued: mtlsCert !== null },
+    details: { certificateRenewalRequested: true },
   });
 
   return c.json({
     success: true,
-    mtls: mtlsCert,
+    certificateRenewalRequested: true,
   });
 });
 
@@ -1743,6 +1734,7 @@ mtlsRoutes.patch(
   '/org/:orgId/settings/mtls',
   authMiddleware,
   requirePermission('orgs', 'write'),
+  requireMfa(),
   zValidator('param', orgIdParamSchema),
   zValidator('json', orgMtlsSettingsSchema),
   async (c) => {
@@ -1822,6 +1814,7 @@ mtlsRoutes.patch(
   '/org/:orgId/settings/helper',
   authMiddleware,
   requirePermission('orgs', 'write'),
+  requireMfa(),
   zValidator('param', orgIdParamSchema),
   zValidator('json', orgHelperSettingsSchema),
   async (c) => {

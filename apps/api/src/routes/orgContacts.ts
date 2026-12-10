@@ -3,9 +3,10 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { organizations } from '../db/schema';
 import { requireInteractiveSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { resolveImportPartnerId } from './importScope';
 import {
@@ -29,6 +30,10 @@ import {
   updateContactSchema,
 } from '../services/contacts/schemas';
 import { MAX_IMPORT_ROWS, type ContactImportContext } from '../services/contacts/types';
+import {
+  ContactReceivesScheduledReportsError,
+  ContactRecipientsChangedError,
+} from '../services/contacts/reportRecipientAddress';
 
 /**
  * First-class organization contacts (#3258, epic #3249 Phase 3): CRUD plus the
@@ -114,6 +119,19 @@ export async function resolveAccessibleOrg(c: any): Promise<{ id: string } | Res
 }
 
 /**
+ * resolveAccessibleOrg for a write that adds or changes the org's contacts:
+ * also refuses a Breeze-managed org (409). The list and DELETE keep
+ * resolveAccessibleOrg.
+ */
+async function resolveWritableOrg(c: any): Promise<{ id: string } | Response> {
+  const org = await resolveAccessibleOrg(c);
+  if (org instanceof Response) return org;
+  const refusal = await managedOrgRefusal(org.id);
+  if (refusal) return c.json(refusal, 409);
+  return org;
+}
+
+/**
  * Site-axis reach for ONE contact scope.
  *
  * `AuthContext.allowedSiteIds` / `canAccessSite` (middleware/auth.ts:136-201,
@@ -157,6 +175,15 @@ async function resolveContactOrg(c: any): Promise<{ contactId: string; orgId: st
   return { contactId, ...scope };
 }
 
+/** resolveContactOrg for a write that changes the contact (not DELETE). */
+async function resolveWritableContactOrg(c: any): Promise<{ contactId: string; orgId: string; siteId: string | null } | Response> {
+  const resolved = await resolveContactOrg(c);
+  if (resolved instanceof Response) return resolved;
+  const refusal = await managedOrgRefusal(resolved.orgId);
+  if (refusal) return c.json(refusal, 409);
+  return resolved;
+}
+
 /**
  * The importer resolves organization names within ONE partner, so a partner is
  * required. An organization-scoped token carries one, and its single-org
@@ -191,8 +218,13 @@ function actorFrom(c: any): ContactActor {
   return { userId: (c.get('auth') as AuthContext).user?.id ?? null, destinationSource: 'technician' };
 }
 
-/** A service refusal is the caller's fault, so it is a 400 rather than a 500. */
+/** A service refusal is the caller's fault, so it is a 4xx rather than a 500. */
 function validationResponse(c: any, err: unknown): Response | null {
+  // An address change on a contact who receives a scheduled report, by a
+  // caller without the report recipient rule (or a race with a new recipient).
+  if (err instanceof ContactReceivesScheduledReportsError || err instanceof ContactRecipientsChangedError) {
+    return c.json({ error: err.message, code: err.code }, err.status);
+  }
   if (!(err instanceof ContactValidationError)) return null;
   return c.json({ error: err.message, code: err.code }, 400);
 }
@@ -255,7 +287,12 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
       const ctx = resolveImportContext(auth, bodyPartnerId);
       if ('error' in ctx) return c.json({ error: ctx.error }, ctx.status);
 
-      const summary = await commitContactImport(rows, ctx, actorFrom(c), { mode });
+      const summary = await commitContactImport(rows, ctx, {
+        ...actorFrom(c),
+        // The importing user: a row that moves the address of a contact who
+        // receives a scheduled report needs the report recipient rule.
+        reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+      }, { mode });
 
       // commitContactImport writes no audit events of its own — it has no Hono
       // context — so every route that commits an import must write them here.
@@ -308,7 +345,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
     zValidator('json', createContactSchema),
     async (c) => {
       const auth = c.get('auth') as AuthContext;
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
       const body = c.req.valid('json');
 
@@ -321,7 +358,12 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
       let contact;
       try {
         // orgId last: the PATH names the organization, never the body.
-        contact = await createContact(db, { ...body, orgId: org.id, createdVia: 'staff' }, actorFrom(c));
+        contact = await createContact(db, { ...body, orgId: org.id, createdVia: 'staff' }, {
+          ...actorFrom(c),
+          // The creator's own authority: a new contact a report series rule
+          // names (org primary, org-level role) needs the report recipient rule.
+          reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+        });
       } catch (err) {
         const refusal = validationResponse(c, err);
         if (refusal) return refusal;
@@ -350,7 +392,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
     zValidator('json', updateContactSchema),
     async (c) => {
       const auth = c.get('auth') as AuthContext;
-      const resolved = await resolveContactOrg(c);
+      const resolved = await resolveWritableContactOrg(c);
       if (resolved instanceof Response) return resolved;
       const body = c.req.valid('json');
 
@@ -363,7 +405,12 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
 
       let contact;
       try {
-        contact = await updateContact(db, resolved.contactId, resolved.orgId, body, actorFrom(c));
+        contact = await updateContact(db, resolved.contactId, resolved.orgId, body, {
+          ...actorFrom(c),
+          // The editor's own authority: an address change on a contact who
+          // receives a scheduled report needs the report recipient rule.
+          reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+        });
       } catch (err) {
         const refusal = validationResponse(c, err);
         if (refusal) return refusal;
@@ -395,7 +442,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
     requireMfa(),
     requireInteractiveSession(),
     async (c) => {
-      const resolved = await resolveContactOrg(c);
+      const resolved = await resolveWritableContactOrg(c);
       if (resolved instanceof Response) return resolved;
       const result = await confirmContactsAsRequester(
         db, { orgId: resolved.orgId, contactIds: [resolved.contactId] }, { userId: (c.get('auth') as AuthContext).user.id },
@@ -418,7 +465,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
     zValidator('json', confirmRequesterBulkSchema),
     async (c) => {
       const auth = c.get('auth') as AuthContext;
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
       const { contactIds } = c.req.valid('json');
       const ids = [...new Set(contactIds)];

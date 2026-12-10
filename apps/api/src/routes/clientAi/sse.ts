@@ -5,7 +5,7 @@
  * client-facing event names the add-in consumes (Plan 5 mirrors this table):
  *
  *   message_delta   ← content_delta          { text }
- *   tool_request    ← tool_request (bridge)  { toolUseId, toolName, input, mutating }
+ *   tool_request    ← tool_request (bridge)  { toolUseId, toolName, input, mutating, writeApproval? }
  *   tool_completed  ← tool_completed         { toolUseId, toolName, status, redactions, blockReason }
  *   turn_complete   ← done                   { usage: { inputTokens, outputTokens, costCents } | null }
  *   session_error   ← error                  { message }
@@ -45,6 +45,7 @@ export function toClientSseEvent(
           toolName: event.toolName,
           input: event.input,
           mutating: event.mutating,
+          ...(event.writeApproval ? { writeApproval: event.writeApproval } : {}),
         }),
       };
     case 'tool_completed':

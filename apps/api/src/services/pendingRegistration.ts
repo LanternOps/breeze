@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'crypto';
 import { getRedis } from './redis';
 import { normalizeSignupIntent, type LaunchPurchaseSelection, type SignupIntent } from '@breeze/shared';
+import { openServerSealedGrant, sealServerSealedGrant } from './serverSealedGrant';
+import { decryptSecret, encryptSecret, isEncryptedSecret } from './secretCrypto';
 
 /**
  * SR2-21 — email-first partner registration.
@@ -14,10 +16,19 @@ import { normalizeSignupIntent, type LaunchPurchaseSelection, type SignupIntent 
  * token) is clicked, in `routes/auth/verifyEmail.ts`.
  *
  * The plaintext password is NEVER parked — the route hashes it (argon2) before
- * calling here. The key is the token HASH; the value holds the record plus the
- * raw token so the worker can rebuild the verification URL after a peek without
- * the raw token ever touching the queue payload (BullMQ retains completed/failed
- * job data — see authEmailQueue.ts).
+ * calling here. The key is the token HASH, which is all verification needs; the
+ * worker also needs the token itself to write the verification link, so the
+ * record carries it, and never the queue payload (BullMQ retains
+ * completed/failed job data — see authEmailQueue.ts).
+ *
+ * The whole record (address, name, company, password hash, sign-up IP and user
+ * agent, and the token) is encrypted with the app key (`encryptSecret`), so a
+ * reader of the store learns nothing from it. The encrypted record names the
+ * purpose and storage key it was written for, and is refused when opened under
+ * any other, whatever ciphertext format the key configuration gives. The
+ * ciphertext is then sealed by the API (`serverSealedGrant`, bound to the
+ * token's own key and lifetime), so verification only ever acts on a record the
+ * API wrote for that token. Anything else reads as no record at all.
  */
 
 const PENDING_REG_PREFIX = 'pending-reg:';
@@ -62,6 +73,94 @@ function pendingEmailIndexKey(normalizedEmail: string): string {
   return `${PENDING_REG_EMAIL_INDEX_PREFIX}${sha256Hex(normalizedEmail)}`;
 }
 
+const PENDING_REG_PURPOSE = 'pending-registration' as const;
+
+/**
+ * Associated data for the encrypted record. The helper binds it only when a key
+ * identifier is configured; without one it writes a format that ignores it. The
+ * purpose and storage key are therefore also inside what is encrypted and
+ * compared after opening (`openRecordBody`), which holds in every configuration.
+ */
+function recordEncryptionContext(purpose: string, storageKey: string): string {
+  return `server-sealed-grant:${purpose}\0${storageKey}`;
+}
+
+/** Encrypt a record together with the purpose and storage key it is written for. */
+function encryptRecordBody(purpose: string, storageKey: string, record: Record<string, unknown>): string {
+  const plaintext = JSON.stringify({ p: purpose, k: storageKey, r: record });
+  const ciphertext = encryptSecret(plaintext, { aad: recordEncryptionContext(purpose, storageKey) });
+  if (!ciphertext || !isEncryptedSecret(ciphertext)) {
+    throw new Error('[pending-registration] could not encrypt the pending record');
+  }
+  return ciphertext;
+}
+
+/** The record, or null unless it decrypts and names exactly this purpose and storage key. */
+function openRecordBody(purpose: string, storageKey: string, ciphertext: string): Record<string, unknown> | null {
+  let plaintext: string | null;
+  try {
+    plaintext = decryptSecret(ciphertext, { aad: recordEncryptionContext(purpose, storageKey), strict: true });
+  } catch {
+    return null;
+  }
+  if (!plaintext) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(plaintext);
+  } catch {
+    return null;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const { p, k, r } = body as { p?: unknown; k?: unknown; r?: unknown };
+  if (p !== purpose || k !== storageKey) return null;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  return r as Record<string, unknown>;
+}
+
+function sealPendingRecord(tokenHash: string, record: StoredPendingRegistration, ttlSeconds: number): string {
+  const storageKey = pendingKey(tokenHash);
+  const body = encryptRecordBody(PENDING_REG_PURPOSE, storageKey, record as unknown as Record<string, unknown>);
+  return sealServerSealedGrant(PENDING_REG_PURPOSE, storageKey, { body }, { ttlSeconds });
+}
+
+function isStoredRecord(record: Record<string, unknown>): boolean {
+  return typeof record.email === 'string'
+    && record.email.length > 0
+    && typeof record.passwordHash === 'string'
+    && record.passwordHash.length > 0
+    && typeof record.rawToken === 'string'
+    && record.rawToken.length > 0
+    && typeof record.createdAt === 'number';
+}
+
+/**
+ * Open a stored value; null for anything the API did not seal and encrypt for
+ * this token, including a record in an earlier stored format.
+ */
+function openPendingRecord(tokenHash: string, raw: string): StoredPendingRegistration | null {
+  const storageKey = pendingKey(tokenHash);
+  const opened = openServerSealedGrant(PENDING_REG_PURPOSE, storageKey, raw);
+  if (!opened.ok) {
+    console.warn(`[pending-registration] ignoring a stored record that did not open (${opened.reason})`);
+    return null;
+  }
+  const { body } = opened.claims;
+  if (Object.keys(opened.claims).length !== 1 || typeof body !== 'string' || !isEncryptedSecret(body)) {
+    console.warn('[pending-registration] ignoring a stored record with an unexpected shape');
+    return null;
+  }
+  const record = openRecordBody(PENDING_REG_PURPOSE, storageKey, body);
+  if (!record) {
+    console.warn('[pending-registration] ignoring a stored record that did not decrypt for this key');
+    return null;
+  }
+  if (!isStoredRecord(record) || sha256Hex(record.rawToken as string) !== tokenHash) {
+    console.warn('[pending-registration] ignoring a stored record with an unexpected shape');
+    return null;
+  }
+  return record as unknown as StoredPendingRegistration;
+}
+
 type RedisWithGetDel = NonNullable<ReturnType<typeof getRedis>> & {
   getdel?: (key: string) => Promise<string | null>;
   eval?: (script: string, keyCount: number, ...keys: string[]) => Promise<unknown>;
@@ -81,7 +180,7 @@ type RedisWithGetDel = NonNullable<ReturnType<typeof getRedis>> & {
  *
  * KEYS[1] = email index key, KEYS[2] = new token's pending key,
  * KEYS[3] = the old token's pending key (absent when the index was empty).
- * ARGV[1] = TTL seconds, ARGV[2] = new record JSON, ARGV[3] = new token hash,
+ * ARGV[1] = TTL seconds, ARGV[2] = new sealed record, ARGV[3] = new token hash,
  * ARGV[4] = the index value the caller read ('' when absent).
  * Returns 1 when stored, 0 when the index moved and the caller must retry.
  */
@@ -170,6 +269,7 @@ export async function createPendingRegistration(
       '[pending-registration] Redis client does not support atomic pending-registration supersession',
     );
   }
+  const sealed = sealPendingRecord(tokenHash, stored, PENDING_REG_TTL_SECONDS);
   for (let attempt = 0; attempt < SUPERSEDE_MAX_ATTEMPTS; attempt++) {
     const prevHash = (await redis.get(emailIndexKey)) ?? '';
     const keys = prevHash
@@ -180,7 +280,7 @@ export async function createPendingRegistration(
       keys.length,
       ...keys,
       String(PENDING_REG_TTL_SECONDS),
-      JSON.stringify(stored),
+      sealed,
       tokenHash,
       prevHash,
     );
@@ -202,16 +302,13 @@ export async function consumePendingRegistration(
 
   const raw = await getDelAtomic(redis as RedisWithGetDel, pendingKey(tokenHash));
   if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as PendingRegistration;
-    // Hygiene only — the token record is already gone (GET+DEL above), so a
-    // stale email-index entry can only ever point at a dead key. Best-effort;
-    // never fails the confirmation.
-    await redis.del(pendingEmailIndexKey(parsed.email.toLowerCase().trim())).catch(() => undefined);
-    return parsed;
-  } catch {
-    return null;
-  }
+  const parsed = openPendingRecord(tokenHash, raw);
+  if (!parsed) return null;
+  // Hygiene only — the token record is already gone (GET+DEL above), so a
+  // stale email-index entry can only ever point at a dead key. Best-effort;
+  // never fails the confirmation.
+  await redis.del(pendingEmailIndexKey(parsed.email.toLowerCase().trim())).catch(() => undefined);
+  return parsed;
 }
 
 /**
@@ -227,26 +324,7 @@ export async function peekPendingRegistration(
 
   const raw = await redis.get(pendingKey(tokenHash));
   if (!raw) return null;
-  try {
-    return JSON.parse(raw) as StoredPendingRegistration;
-  } catch {
-    return null;
-  }
+  return openPendingRecord(tokenHash, raw);
 }
 
-/**
- * Re-park a record under its original key with a remaining TTL. Used only by the
- * step-2 verification handler when `createPartner` throws AFTER the single-winner
- * consume already removed the record, so the user can click the same link again.
- * Best-effort; the caller does not depend on it succeeding.
- */
-export async function rewritePendingRegistration(
-  tokenHash: string,
-  record: StoredPendingRegistration,
-  ttlSeconds: number,
-): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-  const ttl = Math.max(1, Math.floor(ttlSeconds));
-  await redis.setex(pendingKey(tokenHash), ttl, JSON.stringify(record));
-}
+export const __testOnly = { encryptRecordBody };

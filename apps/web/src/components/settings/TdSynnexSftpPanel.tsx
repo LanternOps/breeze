@@ -40,6 +40,10 @@ interface SftpStatus {
   lastSyncError?: string | null;
   lastFileName?: string | null;
   lastRowCount?: number | null;
+  // The server's pinned SSH host key, and a differing key it presented that was
+  // refused (waiting for an administrator to review).
+  hostKey?: { fingerprint: string; pinnedAt: string; acceptedBy?: string | null } | null;
+  hostKeyPresented?: { fingerprint: string; seenAt: string } | null;
 }
 
 interface SftpTestResult {
@@ -109,6 +113,7 @@ function TdSynnexSftpPanel() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [acceptingHostKey, setAcceptingHostKey] = useState(false);
   const [testResult, setTestResult] = useState<SftpTestResult | null>(null);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -250,6 +255,26 @@ function TdSynnexSftpPanel() {
     }
   }, [loadStatus]);
 
+  const acceptHostKey = useCallback(async (fingerprint: string) => {
+    setAcceptingHostKey(true);
+    try {
+      const result = await runAction<{ data: SftpStatus }>({
+        request: () => fetchWithAuth('/catalog/distributors/td-synnex-sftp/host-key/accept', {
+          method: 'POST',
+          body: JSON.stringify({ fingerprint }),
+        }),
+        errorFallback: t('tdSynnexSftpPanel.serverKeyCouldNotBeAccepted'),
+        successMessage: t('tdSynnexSftpPanel.serverKeyAccepted'),
+        onUnauthorized: UNAUTHORIZED,
+      });
+      setStatus(result.data);
+    } catch (err) {
+      handleActionError(err, 'TD SYNNEX server key could not be accepted.');
+    } finally {
+      setAcceptingHostKey(false);
+    }
+  }, [t]);
+
   const syncNow = useCallback(async () => {
     setSyncing(true);
     try {
@@ -355,7 +380,47 @@ function TdSynnexSftpPanel() {
           <dt className="text-xs text-muted-foreground">{t('tdSynnexSftpPanel.remoteFile')}</dt>
           <dd data-testid="td-synnex-sftp-remote-file">{status?.remoteFileName ?? '-'}</dd>
         </div>
+        <div className="sm:col-span-3">
+          <dt className="text-xs text-muted-foreground">{t('tdSynnexSftpPanel.serverKey')}</dt>
+          <dd className="break-all font-mono text-xs" data-testid="td-synnex-sftp-host-key">
+            {status?.hostKey
+              ? status.hostKey.fingerprint
+              : t('tdSynnexSftpPanel.serverKeyPinnedOnFirstConnection')}
+          </dd>
+        </div>
       </dl>
+
+      {status?.hostKeyPresented && (
+        <div
+          className="space-y-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-400"
+          data-testid="td-synnex-sftp-host-key-changed"
+        >
+          <p className="flex items-start gap-2 font-medium">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            {t('tdSynnexSftpPanel.serverKeyChanged')}
+          </p>
+          <dl className="grid gap-1 font-mono text-xs">
+            <div>
+              <dt className="inline font-sans text-muted-foreground">{t('tdSynnexSftpPanel.serverKeyPinned')} </dt>
+              <dd className="inline break-all">{status.hostKey?.fingerprint ?? '-'}</dd>
+            </div>
+            <div>
+              <dt className="inline font-sans text-muted-foreground">{t('tdSynnexSftpPanel.serverKeyPresented')} </dt>
+              <dd className="inline break-all">{status.hostKeyPresented.fingerprint}</dd>
+            </div>
+          </dl>
+          <p className="text-xs">{t('tdSynnexSftpPanel.serverKeyAcceptOnlyIfConfirmed')}</p>
+          <button
+            type="button"
+            onClick={() => void acceptHostKey(status.hostKeyPresented!.fingerprint)}
+            disabled={acceptingHostKey}
+            className="rounded-md border border-red-500/60 px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+            data-testid="td-synnex-sftp-host-key-accept"
+          >
+            {acceptingHostKey ? t('tdSynnexSftpPanel.serverKeyAccepting') : t('tdSynnexSftpPanel.serverKeyAccept')}
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-sm">

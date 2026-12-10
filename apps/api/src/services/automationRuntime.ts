@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
 import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
@@ -59,6 +60,7 @@ import {
   claimAutomationActionDispatches,
   readAutomationActionState,
   claimAutomationFailureNotification,
+  failPendingAutomationActions,
   recordAutomationActionDispatch,
   reconcileAutomationRun,
   seedAutomationActionResults,
@@ -71,7 +73,16 @@ import {
   RunCancelledError,
 } from './automationRunCancellation';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
+import { targetDeviceIncarnationsSql } from './automationRunTargetIncarnations';
+import { chunkRows } from '../utils/chunkRows';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import {
+  AutomationTenantInactiveError,
+  assertAutomationOwnerAcceptsWork,
+  automationDevicesOfInactiveTenants,
+  automationTargetsOfActiveTenants,
+  TenantInactiveCommandRefusedError,
+} from './tenantWorkEligibility';
 // scriptCancellation is imported LAZILY (see cancelDispatchIfRunCancelled) for
 // the same reason softwareDeployment is below: it pulls the command-queue /
 // relay-facade import graph in at module load.
@@ -1906,6 +1917,19 @@ export async function executeRunScriptAction(
   return settle(dispatch);
 }
 
+/**
+ * A device command refused because the device's organization or partner is
+ * not active is not an ordinary action failure: it is thrown, so the claim
+ * transaction rolls back and the device loop records the device as "tenant
+ * not active" (remaining actions skipped, no on-failure notification). The
+ * command queue throws the same error when it refuses on its own.
+ */
+function throwIfTenantRefusedDispatch(dispatch: DispatchScriptResult, deviceId: string): void {
+  if (!dispatch.ok && dispatch.code === 'tenant_inactive') {
+    throw new TenantInactiveCommandRefusedError(deviceId, 'script');
+  }
+}
+
 async function settleRunScriptDispatch(
   dispatch: DispatchScriptResult,
   scriptId: string,
@@ -1915,6 +1939,7 @@ async function settleRunScriptDispatch(
 ): Promise<ActionExecutionResult> {
   const script = { id: scriptId };
   if (!dispatch.ok) {
+    throwIfTenantRefusedDispatch(dispatch, context.device.id);
     if (dispatch.code === 'maintenance_suppressed') {
       return {
         outcome: { status: 'skipped', message: dispatch.error },
@@ -2054,6 +2079,7 @@ function settleExecuteCommandDispatch(
   context: ActionExecutionContext,
 ): ActionExecutionResult {
   if (!dispatch.ok) {
+    throwIfTenantRefusedDispatch(dispatch, context.device.id);
     if (dispatch.code === 'maintenance_suppressed') {
       // #4919 — `execute_command` reaches the device through the same script
       // dispatch seam (a `raw` source), so the same window suppresses it. It
@@ -2382,9 +2408,8 @@ async function executeAiTriageAction(
   const trigger = context.trigger;
   // Typed off the frozen 3c input rather than restated structurally, so a
   // change to the gate's alertContext shape surfaces here as a compile error.
-  // Built ONLY when the trigger carries a severity: `alertContext.severity` is
-  // required by the gate, and the device-tag lookup it needs is not worth a
-  // query on a trigger that cannot populate it.
+  // Built for every triggering event (see below); omitted only for a run
+  // with no trigger.
   let alertContext: CreateAgentRunInput['alertContext'];
 
   // AI patch agent W04 (#5750) — classify BEFORE building the admission so the
@@ -2394,7 +2419,13 @@ async function executeAiTriageAction(
     ? await resolveAlertCategory(trigger.alertId, context.device.orgId)
     : null;
 
-  if (trigger?.severity) {
+  // A triggering event always carries an admission context. A trigger with no
+  // severity (an event type with no alert row behind it) is admitted at the
+  // lowest severity with no rule and no category: leaving the context out
+  // would skip the agent's trigger filters entirely, so a missing value would
+  // admit more than any real alert does. A run with no triggering event at all
+  // (a person ran it) carries none, as before.
+  if (trigger) {
     const [deviceRow] = await db
       .select({ tags: devices.tags })
       .from(devices)
@@ -2402,7 +2433,7 @@ async function executeAiTriageAction(
       .limit(1);
 
     alertContext = {
-      severity: trigger.severity,
+      severity: trigger.severity ?? 'info',
       ruleId: trigger.ruleId,
       siteId: context.device.siteId,
       deviceTags: deviceRow?.tags ?? [],
@@ -2964,6 +2995,12 @@ export async function executeDeploySoftwareActions(args: {
   deployedDeviceIds: Set<string>;
   failedDeviceIds: Set<string>;
   /**
+   * Devices whose install the deployment refused because their organization or
+   * partner is not active. Recorded failed with that reason; never in
+   * `failedDeviceIds`, so the caller stops them without the failure policy.
+   */
+  tenantRefusedDeviceIds: Set<string>;
+  /**
    * #3189 — devices whose action another attempt of this run already claimed.
    * Nothing was dispatched for them here; the caller continues from `state`.
    */
@@ -2981,9 +3018,12 @@ export async function executeDeploySoftwareActions(args: {
   // result rows so a deploy-only run doesn't report those devices as `success`
   // (#2023). deployedDeviceIds and failedDeviceIds are disjoint.
   const failedDeviceIds = new Set<string>();
+  const tenantRefusedDeviceIds = new Set<string>();
   const replayed: Array<{ deviceId: string; actionIndex: number; state: AutomationActionLedgerState }> = [];
   let failed = false;
-  if (deployActions.length === 0) return { logs, deployedDeviceIds, failedDeviceIds, replayed, failed };
+  if (deployActions.length === 0) {
+    return { logs, deployedDeviceIds, failedDeviceIds, tenantRefusedDeviceIds, replayed, failed };
+  }
 
   // Lazy imports — avoid pulling the command-queue / relay-facade import graph
   // into partial-mock test suites at module-load time.
@@ -3125,12 +3165,16 @@ export async function executeDeploySoftwareActions(args: {
         // committed claim with no outcome could never be closed or redone.
         for (const deviceId of claims.claimed) {
           const deviceResult = byDevice.get(deviceId);
+          // An install refused for the tenant is recorded with that reason.
+          const message = deviceResult && isTenantRefusedInstall(deviceResult)
+            ? AUTOMATION_TENANT_NOT_ACTIVE
+            : deviceResult?.message;
           const stampInput = deviceResult
             ? {
               status: deviceResult.status,
               deploymentResultId: deviceResult.deploymentResultId,
               ...(deviceResult.deviceCommandId ? { commandId: deviceResult.deviceCommandId } : {}),
-              ...(deviceResult.message ? { message: deviceResult.message } : {}),
+              ...(message ? { message } : {}),
             }
             : result.status === 'failed' || !dispatched.has(deviceId)
               ? { status: 'failed' as const, message: result.message ?? 'Software deployment dispatch failed' }
@@ -3170,6 +3214,10 @@ export async function executeDeploySoftwareActions(args: {
       const dispatched = new Set(result.dispatchedDeviceIds);
       for (const deviceId of claimed) {
         const deviceResult = exactDeviceResults.find((candidate) => candidate.deviceId === deviceId);
+        if (deviceResult && isTenantRefusedInstall(deviceResult)) {
+          tenantRefusedDeviceIds.add(deviceId);
+          continue;
+        }
         const deviceFailed = deviceResult
           ? deviceResult.status === 'failed'
           : result.status === 'failed' || !dispatched.has(deviceId);
@@ -3199,13 +3247,93 @@ export async function executeDeploySoftwareActions(args: {
       ));
     }
   }
-  return { logs, deployedDeviceIds, failedDeviceIds, replayed, failed };
+  return { logs, deployedDeviceIds, failedDeviceIds, tenantRefusedDeviceIds, replayed, failed };
+}
+
+/** A failed install the deployment refused because the device's tenant is not active. */
+function isTenantRefusedInstall(deviceResult: { status: string; refusalCode?: string }): boolean {
+  return deviceResult.status === 'failed' && deviceResult.refusalCode === 'tenant_inactive';
 }
 
 type OrderedAutomationDevice = ActionExecutionContext['device'];
 
 const AUTOMATION_TARGET_AUTHORITY_LOST =
   'Target device no longer belongs to an organization owned by this automation';
+
+/*
+ * A run that already exists is not cancelled when its tenant stops being
+ * active, but it acts on no device whose organization or partner is not
+ * active. Such a device is recorded as failed with one of these reasons, its
+ * remaining actions are skipped, and nothing is done for it: no action effect
+ * and no on-failure notification.
+ */
+const AUTOMATION_TENANT_NOT_ACTIVE =
+  "The device's organization or partner is not active, so the automation did not act on it";
+const AUTOMATION_TENANT_STATUS_UNREAD =
+  "The status of the device's organization could not be read, so the automation did not act on it";
+const AUTOMATION_RUN_TENANT_NOT_ACTIVE =
+  'The organization or partner of this run is not active, so nothing was run';
+
+/**
+ * Devices per tenant check while one action is dispatched. The action's own
+ * read covers the first chunk; each further chunk is read again immediately
+ * before its effects. A tenant that stops being active while an action is
+ * dispatched can therefore still get at most one chunk (25 devices) of that
+ * action's effects other than device commands; device commands are refused
+ * per device by the command path. Reads per action for m devices:
+ * 1 + (ceil(m / 25) - 1).
+ */
+const AUTOMATION_TENANT_RECHECK_CHUNK_SIZE = 25;
+/** Devices dispatched at once inside a chunk, as a rolling pool. */
+const AUTOMATION_DISPATCH_CONCURRENCY = 5;
+
+/** Failure reasons recorded before an action was attempted; none of them notifies. */
+const NOT_ATTEMPTED_FAILURE_MESSAGES: ReadonlySet<string> = new Set([
+  AUTOMATION_TARGET_AUTHORITY_LOST,
+  AUTOMATION_TENANT_NOT_ACTIVE,
+  AUTOMATION_TENANT_STATUS_UNREAD,
+]);
+
+/**
+ * The devices a run must not act on because their organization or partner is
+ * not active, each with the reason to record. One read for the whole set, in
+ * its own system transaction; the catch is outside that transaction. A failed
+ * read refuses every device (fail closed) and is reported, never thrown, so a
+ * worker neither crashes nor retries on it.
+ */
+async function automationDevicesRefusedForTenant(
+  deviceIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (deviceIds.length === 0) return new Map();
+  let inactive: Set<string>;
+  try {
+    inactive = await withAutomationRuntimeDb(() => automationDevicesOfInactiveTenants(deviceIds));
+  } catch (err) {
+    captureException(err);
+    console.error('[automationRuntime] tenant status read failed; the devices were not acted on', {
+      deviceCount: deviceIds.length,
+      error: err,
+    });
+    return new Map(deviceIds.map((id) => [id, AUTOMATION_TENANT_STATUS_UNREAD]));
+  }
+  return new Map([...inactive].map((id) => [id, AUTOMATION_TENANT_NOT_ACTIVE]));
+}
+
+/** Splits loaded target rows into those a run may act on and those refused for their tenant. */
+async function splitTenantRefusedDevices<T extends { id: string }>(
+  rows: T[],
+): Promise<{ admitted: T[]; refused: Array<{ device: T; reason: string }> }> {
+  const refusedById = await automationDevicesRefusedForTenant(rows.map((row) => row.id));
+  if (refusedById.size === 0) return { admitted: rows, refused: [] };
+  const admitted: T[] = [];
+  const refused: Array<{ device: T; reason: string }> = [];
+  for (const row of rows) {
+    const reason = refusedById.get(row.id);
+    if (reason) refused.push({ device: row, reason });
+    else admitted.push(row);
+  }
+  return { admitted, refused };
+}
 
 /**
  * Config-policy sibling of `AUTOMATION_TARGET_AUTHORITY_LOST`. Deliberately a
@@ -3229,16 +3357,53 @@ const AUTOMATION_TARGET_DELETED =
   'Target device no longer exists and was dropped from the run';
 
 /**
- * Resolve the current device rows through the automation's CURRENT owner
- * boundary. A queued device id is only a locator: it is never authority to
- * cross an organization move. Re-reading the full row also prevents later
- * actions in a long run from reusing stale org/site/agent metadata.
+ * A recorded run was created for the installs its devices had at the time. A
+ * device whose install incarnation began after the run was created has been
+ * reinstalled since (services/deviceInstallBoundary): the new install is not
+ * what the run was created for, so the run sends it nothing. The automation
+ * reaches the new install as fresh work on its next firing, the same way a
+ * reinstall cancels the old install's open commands.
  */
-async function loadCurrentAutomationTargetDevices(
-  automation: AutomationRow,
-  targetDeviceIds: readonly string[],
-): Promise<OrderedAutomationDevice[]> {
-  return (await loadAutomationTargetAdmission(automation, targetDeviceIds)).admitted;
+const AUTOMATION_TARGET_REINSTALLED =
+  'device_reinstalled: target device was reinstalled after this run was created; the run sends the new install nothing';
+
+/**
+ * True for a device reinstalled after the run was created.
+ *
+ * The run records each target's install incarnation when it is created
+ * (`target_device_incarnations`, parallel to `target_device_ids`); a device
+ * whose current incarnation differs is a different install. Integers, so no
+ * clock is involved.
+ *
+ * A run with no recorded incarnation for the device (created before the
+ * column existed, or with no stored target list) falls back to comparing
+ * `devices.incarnation_started_at` with `automation_runs.created_at`. Those
+ * come from two clocks: the install start is written from the application
+ * process clock (deviceInstallBoundary's `ctx.at`), the run's creation time
+ * by the database (`DEFAULT now()`, a timestamp without time zone read in the
+ * session time zone). If the application clock lags the database clock by Δ,
+ * a reinstall within Δ after the run was created reads as earlier and the
+ * device is served (fails open); if it runs ahead, a run created within Δ
+ * after a reinstall refuses the device (fails closed). A device still on its
+ * first install (NULL start) never matches the fallback.
+ */
+function reinstalledSinceRunSql(runId: string | undefined) {
+  if (!runId) return sql<boolean>`false`;
+  // Each devices column is nested in its own sql`` so it keeps its table
+  // qualifier inside the subquery: a single-table select otherwise renders it
+  // bare, and "id" would bind to automation_runs.id (#9692).
+  const deviceId = sql`${devices.id}`;
+  const currentIncarnation = sql`${devices.installIncarnation}`;
+  const installStartedAt = sql`${devices.incarnationStartedAt}`;
+  return sql<boolean>`COALESCE((
+    SELECT CASE
+      WHEN ar.target_device_incarnations[array_position(ar.target_device_ids, ${deviceId})] IS NOT NULL
+        THEN ${currentIncarnation} <> ar.target_device_incarnations[array_position(ar.target_device_ids, ${deviceId})]
+      ELSE ${installStartedAt} > ar.created_at
+    END
+    FROM automation_runs ar
+   WHERE ar.id = ${runId}::uuid
+  ), false)`;
 }
 
 type AutomationTargetAdmission = {
@@ -3254,18 +3419,28 @@ type AutomationTargetAdmission = {
    * there is nowhere to record them. They remain a log line only.
    */
   movedOut: OrderedAutomationDevice[];
+  /**
+   * Targets that still exist in the owner boundary but were reinstalled after
+   * the run (`runId`) was created. Never admitted; recorded as failed with
+   * `AUTOMATION_TARGET_REINSTALLED`. Empty when no run id is given.
+   */
+  reinstalled: OrderedAutomationDevice[];
 };
 
 /**
- * The partitioning form of `loadCurrentAutomationTargetDevices`: same owner
- * boundary, but it also returns the targets the boundary REJECTED so a caller
- * can make that rejection visible.
+ * Resolve the current device rows through the automation's CURRENT owner
+ * boundary. A queued device id is only a locator: it is never authority to
+ * cross an organization move. Re-reading the full row also prevents later
+ * actions in a long run from reusing stale org/site/agent metadata. Also
+ * returns the targets the boundary REJECTED so a caller can make that
+ * rejection visible.
  */
 async function loadAutomationTargetAdmission(
   automation: AutomationRow,
   targetDeviceIds: readonly string[],
+  runId?: string,
 ): Promise<AutomationTargetAdmission> {
-  if (targetDeviceIds.length === 0) return { admitted: [], movedOut: [] };
+  if (targetDeviceIds.length === 0) return { admitted: [], movedOut: [], reinstalled: [] };
   const requested = new Set(targetDeviceIds);
 
   const rows = await db
@@ -3279,6 +3454,7 @@ async function loadAutomationTargetAdmission(
       agentId: devices.agentId,
       siteId: devices.siteId,
       customFields: devices.customFields,
+      reinstalledSinceRun: reinstalledSinceRunSql(runId),
     })
     .from(devices)
     .where(inArray(devices.id, [...targetDeviceIds]));
@@ -3292,11 +3468,14 @@ async function loadAutomationTargetAdmission(
   const allowedOrgs = new Set(ownerOrgIds);
   const admitted: OrderedAutomationDevice[] = [];
   const movedOut: OrderedAutomationDevice[] = [];
-  for (const row of rows) {
+  const reinstalled: OrderedAutomationDevice[] = [];
+  for (const { reinstalledSinceRun, ...row } of rows) {
     if (!requested.has(row.id)) continue;
-    (allowedOrgs.has(row.orgId) ? admitted : movedOut).push(row);
+    if (!allowedOrgs.has(row.orgId)) movedOut.push(row);
+    else if (reinstalledSinceRun) reinstalled.push(row);
+    else admitted.push(row);
   }
-  return { admitted, movedOut };
+  return { admitted, movedOut, reinstalled };
 }
 
 /**
@@ -3371,8 +3550,24 @@ async function lockOrganizationsForAuthority(
 async function lockCurrentAutomationTargetDevices(
   automation: AutomationRow,
   targetDeviceIds: readonly string[],
+  runId?: string,
 ): Promise<OrderedAutomationDevice[]> {
-  if (targetDeviceIds.length === 0) return [];
+  return (await lockAutomationTargetPartition(automation, targetDeviceIds, runId)).admitted;
+}
+
+/**
+ * The partitioning form of `lockCurrentAutomationTargetDevices`: the same
+ * locks and owner re-check, with the devices refused only because they were
+ * reinstalled after the run was created kept apart, so the caller can record
+ * that reason.
+ */
+async function lockAutomationTargetPartition(
+  automation: AutomationRow,
+  targetDeviceIds: readonly string[],
+  runId?: string,
+): Promise<LockedAutomationTargets> {
+  const none: LockedAutomationTargets = { admitted: [], reinstalledIds: new Set() };
+  if (targetDeviceIds.length === 0) return none;
   const requested = new Set(targetDeviceIds);
 
   // 1. Unlocked locator read. Discovers the org set only — never authority.
@@ -3384,7 +3579,7 @@ async function lockCurrentAutomationTargetDevices(
   // An org-owned automation can only ever admit its OWN org, so lock that one
   // too even when no candidate currently sits in it: the device may move back.
   if (automation.orgId) orgIdsToLock.add(automation.orgId);
-  if (orgIdsToLock.size === 0) return [];
+  if (orgIdsToLock.size === 0) return none;
 
   // 2. organizations FOR SHARE, ascending — the first lock this tx takes.
   const lockedOrgs = await lockOrganizationsForAuthority(orgIdsToLock);
@@ -3401,24 +3596,41 @@ async function lockCurrentAutomationTargetDevices(
       agentId: devices.agentId,
       siteId: devices.siteId,
       customFields: devices.customFields,
+      reinstalledSinceRun: reinstalledSinceRunSql(runId),
     })
     .from(devices)
     .where(inArray(devices.id, [...targetDeviceIds]))
     .orderBy(devices.id)
     .for('no key update');
 
-  // 4. Membership re-check against the rows locked in step 2.
-  return rows.filter((row) => {
-    if (!requested.has(row.id)) return false;
+  // 4. Membership re-check against the rows locked in step 2, and the install
+  // the run was created for (the device lock serializes against a reinstall).
+  // A device outside the owner boundary is reported as moved, not reinstalled.
+  const admitted: OrderedAutomationDevice[] = [];
+  const reinstalledIds = new Set<string>();
+  for (const { reinstalledSinceRun, ...row } of rows) {
+    if (!requested.has(row.id)) continue;
     const org = lockedOrgs.get(row.orgId);
-    if (!org) return false;
-    if (automation.orgId) return row.orgId === automation.orgId;
-    if (!automation.partnerId) return false;
-    return org.partnerId === automation.partnerId
-      && org.type !== 'quick_support'
-      && !isUnassignedPoolOrgType(org.type);
-  });
+    if (!org) continue;
+    const inOwnerBoundary = automation.orgId
+      ? row.orgId === automation.orgId
+      : !!automation.partnerId
+        && org.partnerId === automation.partnerId
+        && org.type !== 'quick_support'
+        && !isUnassignedPoolOrgType(org.type);
+    if (!inOwnerBoundary) continue;
+    if (reinstalledSinceRun) reinstalledIds.add(row.id);
+    else admitted.push(row);
+  }
+  return { admitted, reinstalledIds };
 }
+
+type LockedAutomationTargets = {
+  /** Locked rows still inside the owner boundary and on the run's install. */
+  admitted: OrderedAutomationDevice[];
+  /** Inside the owner boundary but reinstalled after the run was created. */
+  reinstalledIds: Set<string>;
+};
 
 async function executeAutomationActionsInOrder(args: {
   actions: AutomationAction[];
@@ -3519,9 +3731,12 @@ async function executeAutomationActionsInOrder(args: {
     }
   };
 
+  // Also used for a device whose tenant is not active: the same stop, with
+  // that reason, and likewise no on-failure notification.
   const handleAuthorityLost = async (
     device: OrderedAutomationDevice,
     actionIndex: number,
+    reason: string = AUTOMATION_TARGET_AUTHORITY_LOST,
   ): Promise<void> => {
     failedDeviceIds.add(device.id);
     activeDeviceIds.delete(device.id);
@@ -3530,17 +3745,19 @@ async function executeAutomationActionsInOrder(args: {
       deviceId: device.id,
       actionIndex,
       status: 'failed',
-      message: AUTOMATION_TARGET_AUTHORITY_LOST,
+      message: reason,
       // #3189 — an action another attempt already dispatched keeps its own
       // outcome; authority loss stops only what has not been dispatched yet.
       onlyFromPending: true,
     });
     await skipTrailingAutomationActions(args.runId, device.id, args.actions, actionIndex);
-    logs.push(logEntry(AUTOMATION_TARGET_AUTHORITY_LOST, 'error', {
+    logs.push(logEntry(reason, 'error', {
       actionIndex,
       deviceId: device.id,
     }));
   };
+  const authorityLostReason = (deviceId: string, reinstalledIds: ReadonlySet<string>) =>
+    (reinstalledIds.has(deviceId) ? AUTOMATION_TARGET_REINSTALLED : AUTOMATION_TARGET_AUTHORITY_LOST);
 
   /**
    * #3189 — continue past an action another attempt of this run already
@@ -3569,7 +3786,7 @@ async function executeAutomationActionsInOrder(args: {
       await handleFailure(device, actionIndex, replayed.message, {
         notify: state.status === 'failed'
           && state.terminalSource === 'dispatch'
-          && state.message !== AUTOMATION_TARGET_AUTHORITY_LOST,
+          && !NOT_ATTEMPTED_FAILURE_MESSAGES.has(state.message ?? ''),
       });
       return;
     }
@@ -3648,26 +3865,38 @@ async function executeAutomationActionsInOrder(args: {
     // immediately before EVERY action, not merely when the run starts. Missing
     // rows include deletion and moves outside an org/partner automation's
     // current owner set; both fail closed before an action-specific sink.
-    const activeDevices = args.reauthorizeStandaloneTargets
+    const refreshed = args.reauthorizeStandaloneTargets
       ? await withAutomationRuntimeDb(() =>
-        loadCurrentAutomationTargetDevices(args.automation, candidateDevices.map((device) => device.id)))
-      : candidateDevices;
-    const currentIds = new Set(activeDevices.map((device) => device.id));
+        loadAutomationTargetAdmission(args.automation, candidateDevices.map((device) => device.id), args.runId))
+      : null;
+    const ownedDevices = refreshed ? refreshed.admitted : candidateDevices;
+    const refreshedReinstalledIds = new Set(refreshed?.reinstalled.map((device) => device.id) ?? []);
+    const currentIds = new Set(ownedDevices.map((device) => device.id));
     for (const stale of candidateDevices) {
       if (currentIds.has(stale.id)) continue;
-      await handleAuthorityLost(stale, actionIndex);
+      await handleAuthorityLost(stale, actionIndex, authorityLostReason(stale.id, refreshedReinstalledIds));
     }
+    // The tenant check, once per action for both runners: one read for the
+    // whole device set. A device whose organization or partner is not active
+    // is stopped here, before any effect of this action.
+    const tenantSplit = await splitTenantRefusedDevices(ownedDevices);
+    for (const { device, reason } of tenantSplit.refused) {
+      await handleAuthorityLost(device, actionIndex, reason);
+    }
+    const activeDevices = tenantSplit.admitted;
     if (activeDevices.length === 0) continue;
 
     if (action.type === 'deploy_software') {
       try {
-        const { deployOutcome, lockedDevices } = await withAutomationRuntimeDb(async () => {
-          const lockedDevices = args.reauthorizeStandaloneTargets
-            ? await lockCurrentAutomationTargetDevices(
+        const { deployOutcome, lockedDevices, reinstalledIds } = await withAutomationRuntimeDb(async () => {
+          const locked = args.reauthorizeStandaloneTargets
+            ? await lockAutomationTargetPartition(
               args.automation,
               activeDevices.map((device) => device.id),
+              args.runId,
             )
-            : activeDevices;
+            : { admitted: activeDevices, reinstalledIds: new Set<string>() };
+          const lockedDevices = locked.admitted;
           const deployOutcome = lockedDevices.length > 0
             ? await executeDeploySoftwareActions({
               actions: args.actions,
@@ -3685,14 +3914,17 @@ async function executeAutomationActionsInOrder(args: {
               logs: [],
               deployedDeviceIds: new Set<string>(),
               failedDeviceIds: new Set<string>(),
+              tenantRefusedDeviceIds: new Set<string>(),
               replayed: [],
               failed: false,
             };
-          return { deployOutcome, lockedDevices };
+          return { deployOutcome, lockedDevices, reinstalledIds: locked.reinstalledIds };
         });
         const lockedIds = new Set(lockedDevices.map((device) => device.id));
         for (const stale of activeDevices) {
-          if (!lockedIds.has(stale.id)) await handleAuthorityLost(stale, actionIndex);
+          if (!lockedIds.has(stale.id)) {
+            await handleAuthorityLost(stale, actionIndex, authorityLostReason(stale.id, reinstalledIds));
+          }
         }
         logs.push(...deployOutcome.logs);
         if (deployOutcome.deployedDeviceIds.size > 0) hasNonterminalActions = true;
@@ -3701,6 +3933,10 @@ async function executeAutomationActionsInOrder(args: {
           const replayedState = replayedByDevice.get(device.id);
           if (replayedState) {
             await applyReplayedAction(device, actionIndex, replayedState);
+          } else if (deployOutcome.tenantRefusedDeviceIds.has(device.id)) {
+            // Refused for its tenant: stopped like any device of a tenant that
+            // is not active, never through the failure policy.
+            await handleAuthorityLost(device, actionIndex, AUTOMATION_TENANT_NOT_ACTIVE);
           } else if (deployOutcome.failedDeviceIds.has(device.id)) {
             await handleFailure(device, actionIndex, 'Software deployment dispatch failed');
           }
@@ -3727,125 +3963,147 @@ async function executeAutomationActionsInOrder(args: {
       continue;
     }
 
-    await runWithConcurrency(activeDevices, 5, async (device) => {
-      try {
-        // Fence, per device: a run cancelled while the previous device was
-        // being dispatched must not reach this one.
-        await assertRunNotCancelledInRuntime(args.runId);
-        const admitted = await withAutomationRuntimeDb(async () => {
-          const [currentDevice] = args.reauthorizeStandaloneTargets
-            ? await lockCurrentAutomationTargetDevices(args.automation, [device.id])
-            : [device];
-          if (!currentDevice) return null;
-          // #3189 — claim the action in THIS transaction, before its effect.
-          // The claim, the rows executeAction creates, and the outcome stamped
-          // below commit or roll back together, so a stalled-job replay of this
-          // run finds the action claimed and reuses it instead of sending again.
-          const claim = await claimAutomationActionDispatch({
-            runId: args.runId,
-            deviceId: currentDevice.id,
-            actionIndex,
-          });
-          if (claim.kind === 'run_cancelled') throw new RunCancelledError(args.runId);
-          if (claim.kind === 'already_claimed') {
-            return { currentDevice, replayed: claim.state } as const;
-          }
-          const result = await executeAction(action, actionIndex, {
-            ...buildActionExecutionContext({
-              automation: args.automation,
+    for (let start = 0; start < activeDevices.length; start += AUTOMATION_TENANT_RECHECK_CHUNK_SIZE) {
+      const chunk = activeDevices.slice(start, start + AUTOMATION_TENANT_RECHECK_CHUNK_SIZE);
+      // The action's read above covers the first chunk. Every further chunk
+      // gets the tenant check again, immediately before its effects: one read
+      // for the chunk.
+      const chunkSplit = start === 0
+        ? { admitted: chunk, refused: [] as Array<{ device: OrderedAutomationDevice; reason: string }> }
+        : await splitTenantRefusedDevices(chunk);
+      for (const { device, reason } of chunkSplit.refused) {
+        await handleAuthorityLost(device, actionIndex, reason);
+      }
+      await runWithConcurrency(chunkSplit.admitted, AUTOMATION_DISPATCH_CONCURRENCY, async (device) => {
+        try {
+          // Fence, per device: a run cancelled while the previous device was
+          // being dispatched must not reach this one.
+          await assertRunNotCancelledInRuntime(args.runId);
+          const admitted = await withAutomationRuntimeDb(async () => {
+            const locked = args.reauthorizeStandaloneTargets
+              ? await lockAutomationTargetPartition(args.automation, [device.id], args.runId)
+              : { admitted: [device], reinstalledIds: new Set<string>() };
+            const [currentDevice] = locked.admitted;
+            if (!currentDevice) {
+              return { refused: authorityLostReason(device.id, locked.reinstalledIds) } as const;
+            }
+            // #3189 — claim the action in THIS transaction, before its effect.
+            // The claim, the rows executeAction creates, and the outcome stamped
+            // below commit or roll back together, so a stalled-job replay of this
+            // run finds the action claimed and reuses it instead of sending again.
+            const claim = await claimAutomationActionDispatch({
               runId: args.runId,
-              scriptsById: args.scriptsById,
-              channelsById: args.channelsById,
-              variableScope: args.variableScope,
-              trigger: args.trigger,
-              remediationTrigger: args.remediationTrigger,
-            }, currentDevice),
-            // #3445: this transaction holds the device lock and stays open
-            // until executeAction returns. The script rows are written in it,
-            // so the agent send must wait until it commits (afterCommit below)
-            // or a fast agent answers against rows the result path cannot see.
-            deferDelivery: true,
-          });
-          const stamped = await stampClaimedAutomationActionOutcome(
-            actionDispatchInput(args.runId, currentDevice.id, actionIndex, result),
-          );
-          if (!stamped) {
-            // A committed claim with no stamped outcome could never be closed
-            // or safely redone. Roll the whole dispatch back instead.
-            throw new Error(
-              `Automation action claim was not stamped (run=${args.runId} device=${currentDevice.id} action=${actionIndex})`,
+              deviceId: currentDevice.id,
+              actionIndex,
+            });
+            if (claim.kind === 'run_cancelled') throw new RunCancelledError(args.runId);
+            if (claim.kind === 'already_claimed') {
+              return { currentDevice, replayed: claim.state } as const;
+            }
+            const result = await executeAction(action, actionIndex, {
+              ...buildActionExecutionContext({
+                automation: args.automation,
+                runId: args.runId,
+                scriptsById: args.scriptsById,
+                channelsById: args.channelsById,
+                variableScope: args.variableScope,
+                trigger: args.trigger,
+                remediationTrigger: args.remediationTrigger,
+              }, currentDevice),
+              // #3445: this transaction holds the device lock and stays open
+              // until executeAction returns. The script rows are written in it,
+              // so the agent send must wait until it commits (afterCommit below)
+              // or a fast agent answers against rows the result path cannot see.
+              deferDelivery: true,
+            });
+            const stamped = await stampClaimedAutomationActionOutcome(
+              actionDispatchInput(args.runId, currentDevice.id, actionIndex, result),
             );
+            if (!stamped) {
+              // A committed claim with no stamped outcome could never be closed
+              // or safely redone. Roll the whole dispatch back instead.
+              throw new Error(
+                `Automation action claim was not stamped (run=${args.runId} device=${currentDevice.id} action=${actionIndex})`,
+              );
+            }
+            return { currentDevice, result } as const;
+          });
+          if ('refused' in admitted) {
+            await handleAuthorityLost(device, actionIndex, admitted.refused);
+            return;
           }
-          return { currentDevice, result } as const;
-        });
-        if (!admitted) {
-          await handleAuthorityLost(device, actionIndex);
-          return;
-        }
-        const { currentDevice } = admitted;
-        if (admitted.replayed) {
-          await applyReplayedAction(currentDevice, actionIndex, admitted.replayed);
-          return;
-        }
-        // Committed: the rows are visible to the agent result path now.
-        const result = admitted.result.afterCommit
-          ? await admitted.result.afterCommit()
-          : admitted.result;
-        logs.push(result.log);
-        // The stamp inside the claim transaction did not reconcile (it must
-        // never publish uncommitted state), so reconcile now if this upgrade
-        // did not already.
-        const upgraded = await persistActionExecutionOutcome(args.runId, currentDevice.id, actionIndex, result);
-        if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId));
-        const compensation = await cancelDispatchIfRunCancelled(args.runId, currentDevice.id, result);
-        if (compensation !== 'not_needed') {
-          cancelled = true;
-          const line = DISPATCH_COMPENSATION_LOG[compensation];
-          logs.push(logEntry(line.message, line.level, {
+          const { currentDevice } = admitted;
+          if (admitted.replayed) {
+            await applyReplayedAction(currentDevice, actionIndex, admitted.replayed);
+            return;
+          }
+          // Committed: the rows are visible to the agent result path now.
+          const result = admitted.result.afterCommit
+            ? await admitted.result.afterCommit()
+            : admitted.result;
+          logs.push(result.log);
+          // The stamp inside the claim transaction did not reconcile (it must
+          // never publish uncommitted state), so reconcile now if this upgrade
+          // did not already.
+          const upgraded = await persistActionExecutionOutcome(args.runId, currentDevice.id, actionIndex, result);
+          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId));
+          const compensation = await cancelDispatchIfRunCancelled(args.runId, currentDevice.id, result);
+          if (compensation !== 'not_needed') {
+            cancelled = true;
+            const line = DISPATCH_COMPENSATION_LOG[compensation];
+            logs.push(logEntry(line.message, line.level, {
+              actionIndex,
+              deviceId: currentDevice.id,
+            }));
+            return;
+          }
+          if (
+            result.outcome.status === 'queued'
+            || result.outcome.status === 'delivered'
+            || result.outcome.status === 'running'
+          ) {
+            hasNonterminalActions = true;
+          }
+          if (result.outcome.status === 'failed') {
+            await handleFailure(currentDevice, actionIndex, result.log.message);
+          }
+        } catch (err) {
+          if (isRunCancelledError(err)) {
+            // Nothing failed — an operator stopped the run. Recording a failure
+            // here would report a stop as an automation defect.
+            cancelled = true;
+            logs.push(logEntry('Automation run cancelled before this device was dispatched', 'warning', {
+              actionIndex,
+              deviceId: device.id,
+            }));
+            return;
+          }
+          if (err instanceof TenantInactiveCommandRefusedError) {
+            // The command was refused because the device's tenant is not
+            // active: the claim rolled back, nothing was sent. Not an ordinary
+            // failure, so no on-failure notification.
+            await handleAuthorityLost(device, actionIndex, AUTOMATION_TENANT_NOT_ACTIVE);
+            return;
+          }
+          const message = err instanceof Error ? err.message : String(err);
+          console.error('[automationRuntime] action threw during device dispatch', {
+            deviceId: device.id,
             actionIndex,
-            deviceId: currentDevice.id,
-          }));
-          return;
-        }
-        if (
-          result.outcome.status === 'queued'
-          || result.outcome.status === 'delivered'
-          || result.outcome.status === 'running'
-        ) {
-          hasNonterminalActions = true;
-        }
-        if (result.outcome.status === 'failed') {
-          await handleFailure(currentDevice, actionIndex, result.log.message);
-        }
-      } catch (err) {
-        if (isRunCancelledError(err)) {
-          // Nothing failed — an operator stopped the run. Recording a failure
-          // here would report a stop as an automation defect.
-          cancelled = true;
-          logs.push(logEntry('Automation run cancelled before this device was dispatched', 'warning', {
+            error: err,
+          });
+          captureException(err);
+          logs.push(logEntry(`Automation action threw: ${message}`, 'error', {
             actionIndex,
             deviceId: device.id,
           }));
-          return;
+          // A throw inside the claim transaction rolled the claim back to
+          // `pending`, so this records the failure. A throw after it committed
+          // (delivery, persist) leaves the stamped row alone: its command or
+          // outcome is real and closes on its own evidence.
+          await recordFailureOrReplay(device, actionIndex, message);
         }
-        const message = err instanceof Error ? err.message : String(err);
-        console.error('[automationRuntime] action threw during device dispatch', {
-          deviceId: device.id,
-          actionIndex,
-          error: err,
-        });
-        captureException(err);
-        logs.push(logEntry(`Automation action threw: ${message}`, 'error', {
-          actionIndex,
-          deviceId: device.id,
-        }));
-        // A throw inside the claim transaction rolled the claim back to
-        // `pending`, so this records the failure. A throw after it committed
-        // (delivery, persist) leaves the stamped row alone: its command or
-        // outcome is real and closes on its own evidence.
-        await recordFailureOrReplay(device, actionIndex, message);
-      }
-    });
+      });
+    }
   }
 
   return {
@@ -3881,6 +4139,12 @@ export async function createAutomationRunRecord(options: {
    */
   occurrenceKey?: string;
   /**
+   * What the triggering event bound this run to (alert, event, severity,
+   * rule). Recorded on the run row; the executor reads it from there, never
+   * from the execute job.
+   */
+  triggerContext?: AutomationTriggerContext;
+  /**
    * #8598 — diagnostics from the resolution that produced `boundDeviceIds`
    * (the site-scope check's `targetDiagnostics`). Ignored without
    * `boundDeviceIds`, where this function resolves — and diagnoses — itself.
@@ -3896,7 +4160,11 @@ export async function createAutomationRunRecord(options: {
    * caller whose automation has no conversion, so their path is unchanged.
    */
   onCreated?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], run: AutomationRunRow) => Promise<void>;
-}): Promise<{ run: AutomationRunRow; targetDeviceIds: string[]; reused: boolean }> {
+}): Promise<{
+  run: AutomationRunRow;
+  targetDeviceIds: string[];
+  reused: boolean;
+}> {
   const normalized = normalizeAutomationInput({
     trigger: options.automation.trigger,
     actions: options.automation.actions,
@@ -3904,6 +4172,16 @@ export async function createAutomationRunRecord(options: {
     onFailure: options.automation.onFailure,
     notificationTargets: options.automation.notificationTargets,
   });
+  const owner = { orgId: options.automation.orgId, partnerId: options.automation.partnerId };
+  // An automation runs only for a tenant that is active: no run record, no
+  // action and no event otherwise. Checked before the targets are resolved.
+  try {
+    await assertAutomationOwnerAcceptsWork(owner);
+  } catch (err) {
+    const refusedReplay = await refusedOccurrenceReplay(err, options);
+    if (refusedReplay) return refusedReplay;
+    throw err;
+  }
   let targetDeviceIds: string[];
   let diagnostics: AutomationTargetDiagnostics;
   if (options.boundDeviceIds) {
@@ -3919,7 +4197,19 @@ export async function createAutomationRunRecord(options: {
   // nothing, and the executor's terminal-run short-circuit makes any enqueue a
   // no-op. Never a quiet zero-device "completed".
   const failedAtCreation = diagnostics.problems.length > 0;
-  if (failedAtCreation) targetDeviceIds = [];
+  if (failedAtCreation) {
+    targetDeviceIds = [];
+  } else {
+    // A partner-wide automation runs only for the devices of active
+    // organizations; when none is left there is no run.
+    try {
+      targetDeviceIds = await automationTargetsOfActiveTenants(owner, targetDeviceIds);
+    } catch (err) {
+      const refusedReplay = await refusedOccurrenceReplay(err, options);
+      if (refusedReplay) return refusedReplay;
+      throw err;
+    }
+  }
 
   const { run, reused } = await db.transaction(async (tx) => {
     await resolveStandaloneAutomationReferencesForAdmission(tx, options.automation, normalized);
@@ -3935,6 +4225,9 @@ export async function createAutomationRunRecord(options: {
         devicesSucceeded: 0,
         devicesFailed: 0,
         occurrenceKey: options.occurrenceKey ?? null,
+        targetDeviceIds,
+        targetDeviceIncarnations: targetDeviceIncarnationsSql(targetDeviceIds),
+        triggerContext: options.triggerContext ?? null,
         logs: [
           logEntry('Automation run created', 'info', {
             details: {
@@ -4031,6 +4324,123 @@ export async function createAutomationRunRecord(options: {
   }
 
   return { run, targetDeviceIds, reused };
+}
+
+/**
+ * For a partner-wide automation: refuses (`AutomationTenantInactiveError`,
+ * `no_active_target_organization`) when its targets are all devices of
+ * organizations that are not active. Run in system scope, so the targets of
+ * organizations a tenant context hides (those not active) are seen. An empty
+ * target set, or one with a target problem, is left to run creation, which
+ * makes a zero-device or a failed run of it. An organization-owned
+ * automation's owner check already covers its only organization.
+ */
+export async function assertAutomationHasActiveTargetOrganization(
+  automation: Pick<AutomationRow, 'orgId' | 'partnerId' | 'conditions' | 'trigger'>,
+): Promise<void> {
+  if (automation.orgId) return;
+  const resolution = await resolveAutomationTargetsDetailed(automation);
+  if (resolution.problems.length > 0) return;
+  await automationTargetsOfActiveTenants(
+    { orgId: automation.orgId, partnerId: automation.partnerId },
+    resolution.deviceIds,
+  );
+}
+
+/**
+ * The owner check of the scheduled and event admissions, made right after the
+ * automation is loaded and before anything else is read or written. Null when
+ * the owner accepts work. When it does not: the occurrence's existing run as
+ * a refused replay (see `refusedOccurrenceReplay`), or the refusal is thrown.
+ * `createAutomationRunRecord` keeps its own check for every other caller.
+ */
+export async function automationOwnerRefusalForOccurrence(options: {
+  automation: AutomationRow;
+  occurrenceKey?: string;
+}): Promise<{ run: AutomationRunRow; targetDeviceIds: string[]; reused: true } | null> {
+  try {
+    await assertAutomationOwnerAcceptsWork({
+      orgId: options.automation.orgId,
+      partnerId: options.automation.partnerId,
+    });
+    return null;
+  } catch (err) {
+    const refusedReplay = await refusedOccurrenceReplay(err, options);
+    if (refusedReplay) return refusedReplay;
+    throw err;
+  }
+}
+
+/**
+ * A refusal for a tenant that is not active, for an occurrence that already
+ * has a run (a replayed trigger job). A run admitted while the tenant was
+ * active is not cancelled here, and it never gets the trigger's targets again:
+ *  - with recorded devices, those and only those are handed back. A non-empty
+ *    list is used as is by the executor, never worked out again, and its
+ *    tenant check then refuses each device;
+ *  - with none, the run is closed `failed` with the reason here, in the
+ *    caller's transaction, and handed back with no device; the executor's
+ *    terminal-run short-circuit makes any enqueue of it a no-op.
+ * Null for any other error or when the occurrence has no run; the caller
+ * rethrows.
+ */
+async function refusedOccurrenceReplay(
+  err: unknown,
+  options: { automation: AutomationRow; occurrenceKey?: string },
+): Promise<{ run: AutomationRunRow; targetDeviceIds: string[]; reused: true } | null> {
+  if (!(err instanceof AutomationTenantInactiveError) || !options.occurrenceKey) return null;
+  const [existing] = await db
+    .select()
+    .from(automationRuns)
+    .where(and(
+      eq(automationRuns.automationId, options.automation.id),
+      eq(automationRuns.occurrenceKey, options.occurrenceKey),
+    ))
+    .limit(1);
+  if (!existing) return null;
+  const recorded = await recordedDeviceIdsForRun(existing.id);
+  if (recorded.length > 0 || existing.status !== 'running') {
+    return { run: existing, targetDeviceIds: recorded, reused: true };
+  }
+  const closed = await closeRunRefusedForTenant(existing);
+  return { run: { ...existing, ...closed }, targetDeviceIds: [], reused: true };
+}
+
+/**
+ * The devices a run recorded: a row in either of its result tables. The
+ * executor seeds every device row first, then the action rows one device at a
+ * time, so an attempt can stop with device rows and few or no action rows.
+ */
+async function recordedDeviceIdsForRun(runId: string): Promise<string[]> {
+  const deviceRows = await db
+    .selectDistinct({ deviceId: automationRunDeviceResults.deviceId })
+    .from(automationRunDeviceResults)
+    .where(eq(automationRunDeviceResults.runId, runId));
+  return [...new Set([...await ledgerDeviceIdsForRun(runId), ...deviceRows.map((row) => row.deviceId)])];
+}
+
+/**
+ * Closes a still-running run refused at a replay because its tenant is not
+ * active, and in the same transaction (the caller's) every device row of it
+ * that is not finished, with the reason.
+ */
+async function closeRunRefusedForTenant(
+  run: Pick<AutomationRunRow, 'id' | 'logs'>,
+): Promise<{ status: 'failed'; completedAt: Date; logs: AutomationLogEntry[] }> {
+  const completedAt = new Date();
+  const logs = [...getExistingLogs(run.logs), logEntry(AUTOMATION_RUN_TENANT_NOT_ACTIVE, 'error')];
+  await db
+    .update(automationRuns)
+    .set({ status: 'failed', completedAt, logs })
+    .where(and(eq(automationRuns.id, run.id), eq(automationRuns.status, 'running')));
+  await db
+    .update(automationRunDeviceResults)
+    .set({ status: 'failed', completedAt, error: AUTOMATION_RUN_TENANT_NOT_ACTIVE, updatedAt: completedAt })
+    .where(and(
+      eq(automationRunDeviceResults.runId, run.id),
+      inArray(automationRunDeviceResults.status, ['pending', 'running']),
+    ));
+  return { status: 'failed', completedAt, logs };
 }
 
 /**
@@ -4148,6 +4558,76 @@ async function markAutomationRunFailedAfterError(runId: string, err: unknown): P
     );
 }
 
+/**
+ * A run stopped at execution (its automation is disabled or retired) before
+ * this attempt dispatched anything. A run no action reached is closed failed.
+ * On a resume, work an earlier attempt already dispatched keeps its own
+ * outcome: only actions no attempt claimed are closed failed with the reason
+ * (pending-only, like `settleDeniedResumedDevices`), only device rows no
+ * action reached are failed, and the reconciler finishes the run from those
+ * rows (it stays `running` while a dispatched action is still in flight).
+ */
+async function settleRunStoppedBeforeDispatch(runId: string, reason: string): Promise<{
+  status: AutomationRunOutcomeStatus;
+  devicesSucceeded: number;
+  devicesFailed: number;
+}> {
+  const actionRows = await withAutomationRuntimeDb(() => db
+    .select({
+      deviceId: automationActionResults.deviceId,
+      actionIndex: automationActionResults.actionIndex,
+      status: automationActionResults.status,
+    })
+    .from(automationActionResults)
+    .where(eq(automationActionResults.runId, runId)));
+  if (actionRows.length === 0) {
+    await withAutomationRuntimeDb(() => markAutomationRunFailedAfterError(runId, new Error(reason)));
+    return { status: 'failed', devicesSucceeded: 0, devicesFailed: 0 };
+  }
+
+  // Every action still `pending` is closed in one write; the run is
+  // reconciled once below, after the unreached devices are failed.
+  if (actionRows.some((row) => row.status === 'pending')) {
+    await withAutomationRuntimeDb(() => failPendingAutomationActions({ runId, message: reason }));
+  }
+
+  const devicesWithActions = new Set(actionRows.map((row) => row.deviceId));
+  const openDeviceRows = await withAutomationRuntimeDb(() => db
+    .select({ deviceId: automationRunDeviceResults.deviceId, status: automationRunDeviceResults.status })
+    .from(automationRunDeviceResults)
+    .where(and(
+      eq(automationRunDeviceResults.runId, runId),
+      inArray(automationRunDeviceResults.status, ['pending', 'running']),
+    )));
+  const unreachedDeviceIds = openDeviceRows
+    .filter((row) => !devicesWithActions.has(row.deviceId))
+    .map((row) => row.deviceId);
+  if (unreachedDeviceIds.length > 0) {
+    const now = new Date();
+    await withAutomationRuntimeDb(() => db
+      .update(automationRunDeviceResults)
+      .set({ status: 'failed', completedAt: now, error: reason, updatedAt: now })
+      .where(and(
+        eq(automationRunDeviceResults.runId, runId),
+        inArray(automationRunDeviceResults.deviceId, unreachedDeviceIds),
+        inArray(automationRunDeviceResults.status, ['pending', 'running']),
+        sql`NOT EXISTS (
+          SELECT 1 FROM automation_action_results aar
+          WHERE aar.run_id = ${automationRunDeviceResults.runId}
+            AND aar.device_id = ${automationRunDeviceResults.deviceId}
+        )`,
+      )));
+  }
+  await withAutomationRuntimeDb(() => reconcileAutomationRun(runId));
+
+  const [settled] = await withAutomationRuntimeDb(() => db
+    .select()
+    .from(automationRuns)
+    .where(eq(automationRuns.id, runId))
+    .limit(1));
+  return (settled && terminalRunOutcome(settled)) ?? { status: 'running', devicesSucceeded: 0, devicesFailed: 0 };
+}
+
 export async function executeAutomationRun(
   runId: string,
   targetDeviceIdsFromQueue?: string[],
@@ -4255,10 +4735,89 @@ async function settleDeniedResumedDevices(
   }
 }
 
+/**
+ * Records the devices refused before the first action because their tenant is
+ * not active: a failed device result with the reason, and for a device an
+ * earlier attempt already seeded, its unclaimed actions closed the same way.
+ * Grouped by reason (not active, or status unread).
+ */
+async function recordTenantRefusedDevices(
+  runId: string,
+  refused: ReadonlyArray<{ device: DeviceExecutionRow; reason: string }>,
+  resumedDeviceIds: ReadonlySet<string>,
+  actionCount: number,
+): Promise<void> {
+  const byReason = new Map<string, DeviceExecutionRow[]>();
+  for (const { device, reason } of refused) {
+    const group = byReason.get(reason);
+    if (group) group.push(device);
+    else byReason.set(reason, [device]);
+  }
+  for (const [reason, deviceRows] of byReason) {
+    await withAutomationRuntimeDb(() => recordTenantRefusedDeviceResults(runId, deviceRows, reason));
+    await settleDeniedResumedDevices(runId, deviceRows.map((device) => device.id), resumedDeviceIds, actionCount, reason);
+  }
+}
+
+/**
+ * A failed device row with the reason for each device refused for its tenant
+ * before the first action. A row an earlier attempt already seeded that no
+ * action has reached (still `pending`, no action row) is closed the same way;
+ * nothing else would close it, since device rows follow their action rows.
+ */
+async function recordTenantRefusedDeviceResults(
+  runId: string,
+  refusedDevices: DeviceExecutionRow[],
+  reason: string,
+): Promise<void> {
+  if (refusedDevices.length === 0) return;
+  const now = new Date();
+  // Bounded statements: a refused set can be a whole partner's devices, and
+  // one multi-row insert past the bind-parameter limit would fail the run.
+  // Each statement is idempotent per (run, device), so a retry re-applies.
+  for (const batch of chunkRows(refusedDevices)) {
+    await db
+      .insert(automationRunDeviceResults)
+      .values(batch.map((device) => ({
+        runId,
+        deviceId: device.id,
+        orgId: device.orgId,
+        status: 'failed' as const,
+        error: reason,
+        completedAt: now,
+      })))
+      .onConflictDoUpdate({
+        target: [automationRunDeviceResults.runId, automationRunDeviceResults.deviceId],
+        set: { status: 'failed', error: reason, completedAt: now, updatedAt: now },
+        setWhere: sql`${automationRunDeviceResults.status} = 'pending' AND NOT EXISTS (
+          SELECT 1 FROM automation_action_results aar
+          WHERE aar.run_id = ${automationRunDeviceResults.runId}
+            AND aar.device_id = ${automationRunDeviceResults.deviceId}
+        )`,
+      });
+  }
+}
+
+function tenantRefusalLogs(
+  refused: ReadonlyArray<{ device: { id: string }; reason: string }>,
+): AutomationLogEntry[] {
+  const byReason = new Map<string, string[]>();
+  for (const { device, reason } of refused) {
+    const group = byReason.get(reason);
+    if (group) group.push(device.id);
+    else byReason.set(reason, [device.id]);
+  }
+  return [...byReason].map(([reason, deviceIds]) => logEntry(reason, 'error', {
+    details: { deviceIds, phase: 'pre_run' },
+  }));
+}
+
 async function executeAutomationRunInner(
   runId: string,
   targetDeviceIdsFromQueue?: string[],
-  triggerContext?: AutomationTriggerContext,
+  // Read only for a run row the previous version created (see below); the
+  // trigger context is otherwise the one the trigger path recorded on the row.
+  triggerContextFromQueue?: AutomationTriggerContext,
 ): Promise<{
   status: AutomationRunOutcomeStatus;
   devicesSucceeded: number;
@@ -4285,6 +4844,15 @@ async function executeAutomationRunInner(
   if (!run.automationId) {
     throw new Error('Automation run is not linked to a standalone automation (may be a config policy run)');
   }
+  // What the triggering event bound this run to comes from the run row the
+  // trigger path wrote. A row without one runs with no trigger context, as a
+  // manual run. One release only (remove with the next): a row the previous
+  // version created records neither its devices nor its trigger context
+  // (both columns NULL; every row this version writes for an execute job
+  // records its devices), and the context its queued job carries is used,
+  // as that version did.
+  const triggerContext: AutomationTriggerContext | undefined = run.triggerContext
+    ?? (run.targetDeviceIds === null ? triggerContextFromQueue : undefined);
   const automationId = run.automationId;
 
   const [automation] = await withAutomationRuntimeDb(() => db
@@ -4295,6 +4863,36 @@ async function executeAutomationRunInner(
 
   if (!automation) {
     throw new Error('Automation definition not found');
+  }
+
+  // A queued job is not authorization. The automation must still be live at
+  // execution: enabled and not retired, or a converted row whose legacy
+  // occurrences are still owed (the same predicate the trigger paths admit).
+  // A run created before the automation was disabled or retired is not
+  // dispatched: the reason goes in its log and nothing is sent. Work an
+  // earlier attempt of the same run already dispatched keeps its own outcome
+  // (the reconciler still records results); only actions and devices not yet
+  // dispatched are stopped (see settleRunStoppedBeforeDispatch).
+  let live = automation.enabled === true && !automation.retiredAt;
+  if (!live && automation.convertedToFlowId && automation.retiredReason === 'converted_to_flow') {
+    const [switched] = await withAutomationRuntimeDb(() => db
+      .select({ id: automations.id })
+      .from(automations)
+      .where(and(eq(automations.id, automationId), switchedConvertedAutomationCondition()))
+      .limit(1));
+    live = Boolean(switched);
+  }
+  if (!live) {
+    const reason = 'Automation is disabled or retired; the run was not dispatched';
+    await withAutomationRuntimeDb(async () => {
+      const logs = [
+        ...getExistingLogs(run.logs),
+        logEntry(reason, 'error', { details: { phase: 'execution_admission' } }),
+      ];
+      await db.update(automationRuns).set({ logs })
+        .where(and(eq(automationRuns.id, run.id), eq(automationRuns.status, 'running')));
+    });
+    return settleRunStoppedBeforeDispatch(run.id, reason);
   }
 
   const normalized = normalizeAutomationInput({
@@ -4310,11 +4908,27 @@ async function executeAutomationRunInner(
   const resolvedReferences = await withAutomationRuntimeDb(() => db.transaction((tx) =>
     resolveStandaloneAutomationReferencesForAdmission(tx, automation, normalized)));
 
+  // The device list comes from the run row, not the queue job. A run records
+  // the devices it was created for (createAutomationRunRecord and the
+  // compliance remediation path). A row from before that column existed
+  // (NULL) is bounded by the automation's currently configured targets: the
+  // job's list can narrow it, never widen it. A recorded list is the run's
+  // whole target set, including an empty one: a run whose targets resolved to
+  // no device at creation dispatches to none. Only a NULL row re-resolves.
+  const recordedTargetIds = run.targetDeviceIds;
+  let boundedQueueTargetIds: string[] | null = null;
+  if (recordedTargetIds) {
+    boundedQueueTargetIds = [...recordedTargetIds];
+  } else if (!recordedTargetIds && targetDeviceIdsFromQueue && targetDeviceIdsFromQueue.length > 0) {
+    const configured = new Set((await withAutomationRuntimeDb(() => resolveAutomationTargetsDetailed(automation))).deviceIds);
+    boundedQueueTargetIds = targetDeviceIdsFromQueue.filter((id) => configured.has(id));
+  }
+
   let resolvedTargetIds: string[];
-  if (targetDeviceIdsFromQueue && targetDeviceIdsFromQueue.length > 0) {
-    resolvedTargetIds = targetDeviceIdsFromQueue;
+  if (boundedQueueTargetIds) {
+    resolvedTargetIds = boundedQueueTargetIds;
   } else {
-    // #8598 — re-resolving here (an empty frozen set, or a resume) must not
+    // #8598 — re-resolving here (a row with no recorded list) must not
     // turn a target that broke since run creation into a quiet zero-device
     // completion: fail the run with the reasons instead.
     const resolution = await withAutomationRuntimeDb(() => resolveAutomationTargetsDetailed(automation));
@@ -4352,12 +4966,19 @@ async function executeAutomationRunInner(
     .where(eq(automationRuns.id, run.id)));
 
   const targetAdmission = await withAutomationRuntimeDb(() =>
-    loadAutomationTargetAdmission(automation, targetDeviceIds));
-  const deviceRows = targetAdmission.admitted;
+    loadAutomationTargetAdmission(automation, targetDeviceIds, run.id));
+  // Devices whose organization or partner is not active are refused before
+  // the first action, recorded as failed with the reason, and never seeded.
+  const tenantSplit = await splitTenantRefusedDevices(targetAdmission.admitted);
+  const deviceRows = tenantSplit.admitted;
   const preRunDeniedDevices = targetAdmission.movedOut;
+  const reinstalledDevices = targetAdmission.reinstalled;
+  const tenantRefusedDevices = tenantSplit.refused;
   const knownDeviceIds = new Set([
     ...deviceRows.map((device) => device.id),
     ...preRunDeniedDevices.map((device) => device.id),
+    ...reinstalledDevices.map((device) => device.id),
+    ...tenantRefusedDevices.map(({ device }) => device.id),
   ]);
   const deletedTargetIds = targetDeviceIds.filter((id) => !knownDeviceIds.has(id));
 
@@ -4395,6 +5016,19 @@ async function executeAutomationRunInner(
     normalized.actions.length,
     AUTOMATION_TARGET_AUTHORITY_LOST,
   );
+  await recordTenantRefusedDevices(run.id, tenantRefusedDevices, resumedDeviceIds, normalized.actions.length);
+  await withAutomationRuntimeDb(() => recordPreRunDeniedDeviceResults(
+    run.id,
+    reinstalledDevices,
+    AUTOMATION_TARGET_REINSTALLED,
+  ));
+  await settleDeniedResumedDevices(
+    run.id,
+    reinstalledDevices.map((device) => device.id),
+    resumedDeviceIds,
+    normalized.actions.length,
+    AUTOMATION_TARGET_REINSTALLED,
+  );
 
   const existingLogs = getExistingLogs(run.logs);
   const logs: AutomationLogEntry[] = [...existingLogs];
@@ -4426,11 +5060,21 @@ async function executeAutomationRunInner(
   const { devicesSucceeded, hasNonterminalActions } = actionOutcome;
   // Pre-run denials count as failures. They are real, recorded, terminal device
   // results, and `devicesTargeted` already includes them.
-  const devicesFailed = actionOutcome.devicesFailed + preRunDeniedDevices.length;
+  const devicesFailed = actionOutcome.devicesFailed + preRunDeniedDevices.length + reinstalledDevices.length
+    + tenantRefusedDevices.length;
   if (preRunDeniedDevices.length > 0) {
     logs.push(logEntry(AUTOMATION_TARGET_AUTHORITY_LOST, 'error', {
       details: {
         deviceIds: preRunDeniedDevices.map((device) => device.id),
+        phase: 'pre_run',
+      },
+    }));
+  }
+  logs.push(...tenantRefusalLogs(tenantRefusedDevices));
+  if (reinstalledDevices.length > 0) {
+    logs.push(logEntry(AUTOMATION_TARGET_REINSTALLED, 'error', {
+      details: {
+        deviceIds: reinstalledDevices.map((device) => device.id),
         phase: 'pre_run',
       },
     }));
@@ -4455,11 +5099,12 @@ async function executeAutomationRunInner(
   await withAutomationRuntimeDb(() => db.update(automationRuns).set({ logs }).where(eq(automationRuns.id, run.id)));
   await withAutomationRuntimeDb(() => reconcileAutomationRun(run.id));
   if (deviceRows.length === 0 || normalized.actions.length === 0) {
+    const deniedCount = preRunDeniedDevices.length + reinstalledDevices.length + tenantRefusedDevices.length;
     await withAutomationRuntimeDb(() => db.update(automationRuns).set({
       // A run whose ONLY targets were denied is not a clean no-op completion.
-      status: preRunDeniedDevices.length > 0 ? 'failed' : 'completed',
+      status: deniedCount > 0 ? 'failed' : 'completed',
       devicesSucceeded: 0,
-      devicesFailed: preRunDeniedDevices.length,
+      devicesFailed: deniedCount,
       completedAt: new Date(),
     }).where(and(eq(automationRuns.id, run.id), eq(automationRuns.status, 'running'))));
   }
@@ -4552,6 +5197,11 @@ async function admitConfigPolicyAutomationRun(
   resolvedReferences: ResolvedAutomationReferences | null;
   /** #3189 — true when the occurrence already had a run and it was returned. */
   reused: boolean;
+  /**
+   * The owner or every target is not active and the occurrence already had a
+   * run: the executor acts only on that run's own recorded devices.
+   */
+  tenantRefused?: true;
 }> {
   return db.transaction(async (tx) => {
     const context = await resolveConfigPolicyAutomationContext(
@@ -4579,6 +5229,32 @@ async function admitConfigPolicyAutomationRun(
         actions,
       )
       : null;
+
+    // The same tenant rule as a standalone run: no run record for a policy
+    // owner that is not active, and a partner-owned policy acts only on the
+    // devices of active organizations. A replayed occurrence that already has
+    // a run gets that run back (a run admitted earlier is not cancelled here).
+    const owner = { orgId: context.orgId, partnerId: context.partnerId };
+    let admittedTargetIds: string[];
+    try {
+      await assertAutomationOwnerAcceptsWork(owner);
+      admittedTargetIds = await automationTargetsOfActiveTenants(owner, options.targetDeviceIds);
+    } catch (err) {
+      if (err instanceof AutomationTenantInactiveError && options.occurrenceKey) {
+        const [existing] = await tx
+          .select()
+          .from(automationRuns)
+          .where(and(
+            isNull(automationRuns.automationId),
+            eq(automationRuns.configPolicyId, context.configPolicyId),
+            eq(automationRuns.occurrenceKey, options.occurrenceKey),
+          ))
+          .limit(1);
+        if (existing) return { run: existing, context, resolvedReferences, reused: true, tenantRefused: true };
+      }
+      throw err;
+    }
+
     const insert = tx
       .insert(automationRuns)
       .values({
@@ -4587,10 +5263,12 @@ async function admitConfigPolicyAutomationRun(
         configItemName: options.automation.name,
         triggeredBy: options.triggeredBy,
         status: 'running',
-        devicesTargeted: options.targetDeviceIds.length,
+        devicesTargeted: admittedTargetIds.length,
         devicesSucceeded: 0,
         devicesFailed: 0,
         occurrenceKey: options.occurrenceKey ?? null,
+        targetDeviceIds: admittedTargetIds,
+        targetDeviceIncarnations: targetDeviceIncarnationsSql(admittedTargetIds),
         logs: [
           logEntry('Config policy automation run created', 'info', {
             details: {
@@ -4743,6 +5421,9 @@ async function admitConfigPolicyRunOrRecordFailure(
   try {
     return await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, actions, true));
   } catch (error) {
+    // A tenant that is not active gets no run record: the occurrence is
+    // skipped, not failed (the callers catch this error).
+    if (error instanceof AutomationTenantInactiveError) throw error;
     try {
       await recordConfigPolicyAutomationRunNotStarted({
         automation: options.automation,
@@ -4786,8 +5467,32 @@ export async function createConfigPolicyAutomationRun(options: {
 }
 
 /**
+ * The trigger stage's half of a config-policy run: write the run row with the
+ * devices it was triggered for, the trigger label and its occurrence, and
+ * commit it, before the execute job is enqueued. The execute job names only
+ * this row (`runId`); `executeConfigPolicyAutomationRun` re-admits the same
+ * occurrence, finds this row and dispatches only to its recorded devices.
+ * A replayed trigger for the same occurrence returns the existing row.
+ * Commits in its own system transaction even beneath an ambient one.
+ */
+export async function recordConfigPolicyAutomationRun(options: {
+  automation: ConfigPolicyAutomationRow;
+  /** The ASSIGNED policy this run executes under (#5080). */
+  configPolicyId: string;
+  targetDeviceIds: string[];
+  triggeredBy: string;
+  occurrenceKey: string;
+}): Promise<{ runId: string; reused: boolean }> {
+  const admission = await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, null, true));
+  return { runId: admission.run.id, reused: admission.reused };
+}
+
+/**
  * Executes a config policy automation against a list of target devices.
  * Reuses the existing action execution infrastructure (executeAction) under the hood.
+ * When the admitted run records its devices (written by the trigger stage),
+ * only devices on that record are dispatched: the caller's list can narrow
+ * it, never widen it.
  */
 export async function executeConfigPolicyAutomationRun(
   automation: ConfigPolicyAutomationRow,
@@ -4864,9 +5569,23 @@ export async function executeConfigPolicyAutomationRun(
   // #3189 — same short-circuit as the standalone runner.
   const finished = terminalRunOutcome(run);
   if (finished) return { runId: run.id, ...finished };
+  if (run.targetDeviceIds) {
+    const recorded = new Set(run.targetDeviceIds);
+    targetDeviceIds = targetDeviceIds.filter((id) => recorded.has(id));
+  }
   const resumedDeviceIds = admission.reused
     ? new Set(await withAutomationRuntimeDb(() => ledgerDeviceIdsForRun(run.id)))
     : new Set<string>();
+  // A replayed occurrence refused for its tenant acts only on the devices its
+  // run recorded (a row in either result table), never on the job's
+  // frozen-at-enqueue list. With none, the run ends failed with the reason.
+  const runTargetIds = admission.tenantRefused
+    ? await withAutomationRuntimeDb(() => recordedDeviceIdsForRun(run.id))
+    : targetDeviceIds;
+  if (admission.tenantRefused && runTargetIds.length === 0) {
+    await withAutomationRuntimeDb(() => closeRunRefusedForTenant(run));
+    return { runId: run.id, status: 'failed', devicesSucceeded: 0, devicesFailed: 0 };
+  }
 
   const onFailure = automation.onFailure ?? 'stop';
 
@@ -4891,10 +5610,10 @@ export async function executeConfigPolicyAutomationRun(
   // or for a partner-owned policy every organization of THAT partner (never a
   // quick-support or holding org). Read at run time, so an organization moved
   // to another partner after the dispatch was queued is not reached (#2286).
-  const ownerOrgIds = targetDeviceIds.length > 0
+  const ownerOrgIds = runTargetIds.length > 0
     ? await withAutomationRuntimeDb(() => automationOwnerOrgIds(owner))
     : [];
-  const deviceRows = targetDeviceIds.length > 0 && ownerOrgIds.length > 0
+  const loadedRows = runTargetIds.length > 0 && ownerOrgIds.length > 0
     ? await withAutomationRuntimeDb(() => db
       .select({
         id: devices.id,
@@ -4908,18 +5627,32 @@ export async function executeConfigPolicyAutomationRun(
         // both feed the same ActionExecutionContext.device.
         siteId: devices.siteId,
         customFields: devices.customFields,
+        reinstalledSinceRun: reinstalledSinceRunSql(run.id),
       })
       .from(devices)
-      .where(and(inArray(devices.id, targetDeviceIds), inArray(devices.orgId, ownerOrgIds))))
+      .where(and(inArray(devices.id, runTargetIds), inArray(devices.orgId, ownerOrgIds))))
     : [];
   const targetLeftOwnerMessage = owner.orgId
     ? CONFIG_POLICY_TARGET_ORG_CHANGED
     : CONFIG_POLICY_TARGET_PARTNER_CHANGED;
+  // A target reinstalled after a recorded run was created gets nothing from it
+  // (AUTOMATION_TARGET_REINSTALLED); recorded as failed below.
+  const reinstalledDevices = loadedRows
+    .filter((row) => row.reinstalledSinceRun)
+    .map(({ reinstalledSinceRun: _reinstalled, ...device }) => device);
+  const loadedDeviceRows = loadedRows
+    .filter((row) => !row.reinstalledSinceRun)
+    .map(({ reinstalledSinceRun: _reinstalled, ...device }) => device);
   // Targets that still exist but have left the policy's org (or, for a
   // partner-owned policy, its partner's organizations). Recorded as failed
   // rather than dropped, for the reason in recordPreRunDeniedDeviceResults.
-  const admittedIds = new Set(deviceRows.map((device) => device.id));
-  const deniedDeviceIds = targetDeviceIds.filter((id) => !admittedIds.has(id));
+  const admittedIds = new Set(loadedRows.map((device) => device.id));
+  const deniedDeviceIds = runTargetIds.filter((id) => !admittedIds.has(id));
+  // The same tenant check as the standalone runner, on the loaded devices
+  // that were not reinstalled since the run was created.
+  const tenantSplit = await splitTenantRefusedDevices(loadedDeviceRows);
+  const deviceRows = tenantSplit.admitted;
+  const tenantRefusedDevices = tenantSplit.refused;
   const deniedDevices = deniedDeviceIds.length > 0
     ? await withAutomationRuntimeDb(() => db
       .select({
@@ -4967,6 +5700,19 @@ export async function executeConfigPolicyAutomationRun(
     resumedDeviceIds,
     actions.length,
     targetLeftOwnerMessage,
+  );
+  await recordTenantRefusedDevices(run.id, tenantRefusedDevices, resumedDeviceIds, actions.length);
+  await withAutomationRuntimeDb(() => recordPreRunDeniedDeviceResults(
+    run.id,
+    reinstalledDevices,
+    AUTOMATION_TARGET_REINSTALLED,
+  ));
+  await settleDeniedResumedDevices(
+    run.id,
+    reinstalledDevices.map((device) => device.id),
+    resumedDeviceIds,
+    actions.length,
+    AUTOMATION_TARGET_REINSTALLED,
   );
 
   const notificationChannelIds = new Set<string>();
@@ -5021,10 +5767,17 @@ export async function executeConfigPolicyAutomationRun(
   });
   logs.push(...actionOutcome.logs);
   const { devicesSucceeded, hasNonterminalActions } = actionOutcome;
-  const devicesFailed = actionOutcome.devicesFailed + deniedDeviceIds.length;
+  const devicesFailed = actionOutcome.devicesFailed + deniedDeviceIds.length + reinstalledDevices.length
+    + tenantRefusedDevices.length;
   if (deniedDeviceIds.length > 0) {
     logs.push(logEntry(targetLeftOwnerMessage, 'error', {
       details: { deviceIds: [...deniedDeviceIds], phase: 'pre_run' },
+    }));
+  }
+  logs.push(...tenantRefusalLogs(tenantRefusedDevices));
+  if (reinstalledDevices.length > 0) {
+    logs.push(logEntry(AUTOMATION_TARGET_REINSTALLED, 'error', {
+      details: { deviceIds: reinstalledDevices.map((device) => device.id), phase: 'pre_run' },
     }));
   }
 
@@ -5032,17 +5785,18 @@ export async function executeConfigPolicyAutomationRun(
     details: {
       devicesSucceeded,
       devicesFailed,
-      devicesTargeted: targetDeviceIds.length,
+      devicesTargeted: runTargetIds.length,
     },
   }));
 
   await withAutomationRuntimeDb(() => db.update(automationRuns).set({ logs }).where(eq(automationRuns.id, run.id)));
   await withAutomationRuntimeDb(() => reconcileAutomationRun(run.id));
   if (deviceRows.length === 0 || actions.length === 0) {
+    const deniedCount = deniedDeviceIds.length + reinstalledDevices.length + tenantRefusedDevices.length;
     await withAutomationRuntimeDb(() => db.update(automationRuns).set({
-      status: deniedDeviceIds.length > 0 ? 'failed' : 'completed',
+      status: deniedCount > 0 ? 'failed' : 'completed',
       devicesSucceeded: 0,
-      devicesFailed: deniedDeviceIds.length,
+      devicesFailed: deniedCount,
       completedAt: new Date(),
     }).where(and(eq(automationRuns.id, run.id), eq(automationRuns.status, 'running'))));
   }
@@ -5078,4 +5832,5 @@ export const __testOnly = {
   cancelDispatchIfRunCancelled,
   executeAutomationActionsInOrder,
   lockCurrentAutomationTargetDevices,
+  AUTOMATION_TENANT_NOT_ACTIVE,
 };

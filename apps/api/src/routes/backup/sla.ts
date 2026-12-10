@@ -20,8 +20,7 @@ import {
   slaEventsQuerySchema,
 } from './schemas';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 export const slaRoutes = new Hono();
 
 const idParamSchema = z.object({ id: z.string().guid() });
@@ -85,9 +84,11 @@ slaRoutes.post(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const now = new Date();
     const [row] = await db
       .insert(backupSlaConfigs)
@@ -178,6 +179,8 @@ slaRoutes.patch(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const { id } = c.req.valid('param');
 

@@ -24,6 +24,8 @@ import {
   isBuiltinProvider,
 } from './builtinDeploymentPackages';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
+import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
+import { VERSION_UPDATE_INSTALLER_FIELDS, versionUpdateChangesInstaller, versionUpdateChangesSupportedOs } from './softwareInstallerChange';
 import { deleteObjects } from './s3Storage';
 import { captureMessage } from './sentry';
 import {
@@ -403,6 +405,23 @@ export async function duplicateVersionRefusal(
 }
 
 /**
+ * Why a version write asks for devices:execute: a non-blank install script
+ * (#6958), or a change to what runs (a new installer, a download URL or
+ * silent-args edit, a promote; services/softwareInstallerChange.ts).
+ */
+export type DevicesExecuteReason = 'install_script' | 'installer_change';
+
+/**
+ * Site ceiling for a version write that changes what runs: such a write
+ * reaches every device the package installs on, across all sites, so a
+ * site-restricted caller may not make it. null = allowed.
+ */
+export function installerChangeSiteDenial(auth: AuthContext): SoftwareVersionWriteRefusal | null {
+  if (canMutateOrgWideGovernance(auth)) return null;
+  return { ok: false, status: 403, body: { error: SITE_CEILING_WRITE_DENIED_MESSAGE } };
+}
+
+/**
  * Everything POST /catalog/:id/versions does between loading the catalog row
  * and inserting the version: dual-axis write authorization (#2135), the
  * built-in immutability rule (#6958), supportedOs normalization, the
@@ -410,17 +429,19 @@ export async function duplicateVersionRefusal(
  * defaults and the install-spec check. Returns the exact values the route
  * hands to insertLatestSoftwareVersion.
  *
- * `denyUnlessDevicesExecute` runs only when the payload carries a non-blank
- * script, at the same point in the sequence the route always ran it; a
- * non-null result is passed back untouched as `{ ok: false, denied }` (the
- * route returns the permission middleware's own response).
+ * `denyUnlessDevicesExecute` runs when the payload carries a non-blank
+ * script, and when it carries an installer field (a new version becomes the
+ * latest one, which armed auto-install picks up); a non-null result is passed
+ * back untouched as `{ ok: false, denied }` (the route returns the permission
+ * middleware's own response). An installer write is also refused for a
+ * site-restricted caller.
  */
 export async function prepareSoftwareVersionCreate<D>(params: {
   auth: AuthContext;
   catalogItem: SoftwareCatalogRow;
   requestedOrgId: string | undefined;
   payload: CreateSoftwareVersionPayload;
-  denyUnlessDevicesExecute: () => Promise<D | null>;
+  denyUnlessDevicesExecute: (reason: DevicesExecuteReason) => Promise<D | null>;
 }): Promise<
   | { ok: true; values: SoftwareVersionInsert; fileType: string | null }
   | SoftwareVersionWriteRefusal
@@ -444,9 +465,16 @@ export async function prepareSoftwareVersionCreate<D>(params: {
   // A non-blank script runs as SYSTEM/root on every target: devices.execute.
   const scriptsEnabled = hasInstallScript(payload);
   if (scriptsEnabled) {
-    const executeDenied = await denyUnlessDevicesExecute();
+    const executeDenied = await denyUnlessDevicesExecute('install_script');
     if (executeDenied) return { ok: false, denied: executeDenied };
   }
+  // Every new version becomes the package's latest (insertLatestSoftwareVersion),
+  // which armed auto-install and `latest` deployments then run, so a create
+  // changes what runs even when it carries no installer field.
+  const siteDenied = installerChangeSiteDenial(auth);
+  if (siteDenied) return siteDenied;
+  const executeDenied = await denyUnlessDevicesExecute('installer_change');
+  if (executeDenied) return { ok: false, denied: executeDenied };
 
   // A URL-created version never recorded a fileType, so the dispatcher fell
   // back to 'exe' and the agent exec'd the downloaded file directly — which
@@ -510,7 +538,8 @@ export async function prepareSoftwareVersionCreate<D>(params: {
  * catalog row and the UPDATE: dual-axis write authorization, the built-in
  * immutability rule, loading the version (404), the script-bound OS rules, the
  * devices.execute gate for a script-enabled version, the silent-args spec
- * check, building the partial update and its two refusals. Returns the exact
+ * check, the devices.execute gate and site ceiling for a download URL or
+ * silent-args change, building the partial update and its two refusals. Returns the exact
  * `updates` record the route writes, plus the loaded version row.
  */
 export async function prepareSoftwareVersionUpdate<D>(params: {
@@ -519,7 +548,7 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
   requestedOrgId: string | undefined;
   versionId: string;
   payload: UpdateSoftwareVersionPayload;
-  denyUnlessDevicesExecute: () => Promise<D | null>;
+  denyUnlessDevicesExecute: (reason: DevicesExecuteReason) => Promise<D | null>;
 }): Promise<
   | { ok: true; updates: Record<string, unknown>; existingVersion: SoftwareVersionRow }
   | SoftwareVersionWriteRefusal
@@ -581,7 +610,16 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
   // A script-enabled version's download and args are what its SYSTEM/root
   // script operates on, so editing one needs devices.execute too.
   if (existingVersion.installScriptsEnabled && hasInstallScript(existingVersion)) {
-    const executeDenied = await denyUnlessDevicesExecute();
+    const executeDenied = await denyUnlessDevicesExecute('install_script');
+    if (executeDenied) return { ok: false, denied: executeDenied };
+  }
+  // A download URL, silent-args or supported-OS edit changes what
+  // auto-install and deployments run on this version, or where: refused for
+  // a site-restricted caller, and devices.execute for everyone else.
+  if (versionUpdateChangesInstaller(payload, existingVersion)) {
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return siteDenied;
+    const executeDenied = await denyUnlessDevicesExecute('installer_change');
     if (executeDenied) return { ok: false, denied: executeDenied };
   }
   // NEW silent-install args on a type whose installer ignores them are
@@ -611,23 +649,37 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
     if (placeholderError) return { ok: false, status: 400, body: placeholderError };
   }
 
+  // An installer field re-sent with its stored value (a form that posts every
+  // field) is not written: the devices.execute gate above judged it as no
+  // change, so writing it back could undo a concurrent installer change.
+  const installerFieldChanged = (field: (typeof VERSION_UPDATE_INSTALLER_FIELDS)[number]): boolean =>
+    payload[field] !== undefined && (payload[field] ?? null) !== (existingVersion[field] ?? null);
+
   const updates: Record<string, unknown> = {};
   if (payload.version !== undefined) updates.version = payload.version;
   if (payload.releaseDate !== undefined) updates.releaseDate = new Date(payload.releaseDate);
   if (payload.releaseNotes !== undefined) updates.releaseNotes = payload.releaseNotes;
-  if (payload.downloadUrl !== undefined) updates.downloadUrl = payload.downloadUrl;
-  if (supportedOs !== undefined) updates.supportedOs = supportedOs;
+  if (installerFieldChanged('downloadUrl')) updates.downloadUrl = payload.downloadUrl;
+  // Re-sent unchanged, the list is not written (see installerFieldChanged).
+  if (supportedOs !== undefined && versionUpdateChangesSupportedOs({ supportedOs }, existingVersion)) {
+    updates.supportedOs = supportedOs;
+  }
   if (payload.architecture !== undefined) updates.architecture = payload.architecture;
-  if (payload.silentInstallArgs !== undefined) updates.silentInstallArgs = payload.silentInstallArgs;
-  if (payload.silentUninstallArgs !== undefined) updates.silentUninstallArgs = payload.silentUninstallArgs;
+  if (installerFieldChanged('silentInstallArgs')) updates.silentInstallArgs = payload.silentInstallArgs;
+  if (installerFieldChanged('silentUninstallArgs')) updates.silentUninstallArgs = payload.silentUninstallArgs;
   if (payload.detectionRules !== undefined) updates.detectionRules = payload.detectionRules;
   if (payload.successExitCodes !== undefined) updates.successExitCodes = payload.successExitCodes ?? [];
-  if (Object.keys(updates).length === 0) {
-    return { ok: false, status: 400, body: { error: 'No fields to update' } };
-  }
   // A URL-sourced version must not end up with neither URL nor uploaded file.
-  if (updates.downloadUrl === null && !existingVersion.s3Key) {
+  if (payload.downloadUrl === null && !existingVersion.s3Key) {
     return { ok: false, status: 400, body: { error: 'This version has no uploaded file — it needs a download URL' } };
+  }
+  if (Object.keys(updates).length === 0) {
+    // Only installer fields re-sent with their stored values: nothing to
+    // write, and nothing wrong with the request.
+    if (VERSION_UPDATE_INSTALLER_FIELDS.some((field) => payload[field] !== undefined) || payload.supportedOs !== undefined) {
+      return { ok: true, updates, existingVersion };
+    }
+    return { ok: false, status: 400, body: { error: 'No fields to update' } };
   }
 
   return { ok: true, updates, existingVersion };

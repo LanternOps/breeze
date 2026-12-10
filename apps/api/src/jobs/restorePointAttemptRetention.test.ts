@@ -66,6 +66,13 @@ function flat(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+/** The module with a server window from the environment (read at load). */
+async function loadWithServerWindow(days: string): Promise<typeof import('./restorePointAttemptRetention')> {
+  vi.stubEnv('RESTORE_POINT_ATTEMPT_RETENTION_DAYS', days);
+  vi.resetModules();
+  return import('./restorePointAttemptRetention');
+}
+
 describe('restore-point attempt retention', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -76,7 +83,7 @@ describe('restore-point attempt retention', () => {
   it('prunes terminal rows only, keyed on requested_at past the retention window', async () => {
     pruneMock.mockResolvedValue({ deleted: 4, batches: 1, hasMore: false });
 
-    const result = await runRestorePointAttemptRetention({ retentionDays: 30 });
+    const result = await runRestorePointAttemptRetention({ retentionDays: 120 });
 
     expect(result.terminalDeleted).toBe(4);
     expect(pruneMock).toHaveBeenCalledTimes(1);
@@ -86,7 +93,7 @@ describe('restore-point attempt retention', () => {
     // A `requested` row is NEVER deleted by the terminal sweep: that is the
     // orphan sweep's job, behind the command-deadline guard.
     expect(flat(predicate.sql)).toBe("status <> 'requested' AND requested_at < $1::timestamptz");
-    expect(Date.parse(predicate.params[0] as string)).toBeCloseTo(Date.now() - 30 * DAY_MS, -4);
+    expect(Date.parse(predicate.params[0] as string)).toBeCloseTo(Date.now() - 120 * DAY_MS, -4);
   });
 
   it('defaults to a 90-day window and caps an oversized request at 365', async () => {
@@ -126,7 +133,12 @@ describe('restore-point attempt retention', () => {
   });
 
   it('never orphans a requested row younger than the command-lifetime ceiling, even under a 1-day window', async () => {
-    await runRestorePointAttemptRetention({ retentionDays: 1 });
+    const mod = await loadWithServerWindow('1');
+    try {
+      await mod.runRestorePointAttemptRetention();
+    } finally {
+      vi.unstubAllEnvs();
+    }
 
     const query = render(executeMock.mock.calls[0]![0]);
     const cutoffMs = Date.parse(query.params[0] as string);
@@ -138,10 +150,11 @@ describe('restore-point attempt retention', () => {
   });
 
   it('reads the delivery TTL knobs per run, and takes the longest class', async () => {
+    const mod = await loadWithServerWindow('1');
     vi.stubEnv('DEVICE_COMMAND_QUEUE_TTL_HOURS', '48');
     vi.stubEnv('DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS', '72');
     try {
-      await runRestorePointAttemptRetention({ retentionDays: 1 });
+      await mod.runRestorePointAttemptRetention();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -150,6 +163,12 @@ describe('restore-point attempt retention', () => {
       Date.now() - (72 * 3_600_000 + __testOnly.COMMAND_EXECUTION_ALLOWANCE_MS),
       -4,
     );
+  });
+
+  it('keeps the server window when a job payload asks for a shorter one', async () => {
+    await runRestorePointAttemptRetention({ retentionDays: 1 });
+    const terminal = render(pruneMock.mock.calls[0]![0].where);
+    expect(Date.parse(terminal.params[0] as string)).toBeCloseTo(Date.now() - __testOnly.DEFAULT_RETENTION_DAYS * DAY_MS, -4);
   });
 
   it('uses the retention window for orphans when it is longer than the ceiling', async () => {

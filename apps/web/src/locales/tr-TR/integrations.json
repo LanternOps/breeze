@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "İzin oturumunun süresi doldu. Onaylamayı yeniden başlatın.",
-      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Onaylamayı yeniden başlatın.",
+      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Bu bağlantı için Microsoft oturum açma işlemi başka bir sekmede hâlâ açıksa orada tamamlayın; aksi halde onaylamayı yeniden başlatın.",
       "consent_cancelled": "Microsoft onayı iptal edildi.",
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "İzin oturumunun süresi doldu. Onaylamayı yeniden başlatın.",
-      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Onaylamayı yeniden başlatın.",
+      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Bu bağlantı için Microsoft oturum açma işlemi başka bir sekmede hâlâ açıksa orada tamamlayın; aksi halde onaylamayı yeniden başlatın.",
       "consent_cancelled": "Microsoft onayı iptal edildi.",
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",

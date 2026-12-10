@@ -1744,6 +1744,10 @@ describe('POST /devices/:id/move-org', () => {
       const discoveryPinDetach = collapseStmt(statements[15]!);
       expect(discoveryPinDetach).toContain('UPDATE discovery_profiles SET pinned_device_id = NULL');
       expect(discoveryPinDetach).toMatch(/AND org_id =/);
+      // Device first, then the discovered assets linking it
+      // (services/deviceAssetLockOrder.ts): nothing locks an asset before the
+      // device row.
+      expect(statements.slice(0, 16).some((s) => s.includes('discovered_assets'))).toBe(false);
       expect(statements[16]).toBe('SELECT devices FOR update');
       expect(collapseStmt(statements[17]!)).toContain('SELECT requester_binding_id, target_binding_id FROM caller_verifications');
       expect(collapseStmt(statements[18]!)).toContain('UPDATE caller_verifications');
@@ -1785,6 +1789,16 @@ describe('POST /devices/:id/move-org', () => {
         `OR p.org_id IS NULL AND p.partner_id IS DISTINCT FROM (SELECT partner_id FROM organizations WHERE id = ${TARGET_ORG}::uuid)`,
       );
       expect(statements[27]).toBe('UPDATE devices');
+      // The source org's asset links to the device are cleared after the flip,
+      // in ONE statement that locks the linked assets in ascending id and reads
+      // the asset table by the link column once.
+      const assetStatements = statements.map(collapseStmt).filter((s) => s.includes('discovered_assets'));
+      expect(assetStatements).toHaveLength(1);
+      const linkClear = assetStatements[0]!;
+      expect(statements.map(collapseStmt).indexOf(linkClear)).toBeGreaterThan(27);
+      expect(linkClear).toMatch(
+        /^WITH linked AS MATERIALIZED \( SELECT id FROM discovered_assets WHERE linked_device_id = \S+ AND org_id <> \S+ ORDER BY id FOR UPDATE \) UPDATE discovered_assets SET linked_device_id = NULL, link_source = NULL, updated_at = now\(\) FROM linked WHERE discovered_assets\.id = linked\.id$/,
+      );
       expect(pamGuardMock).toHaveBeenCalledWith(expect.anything(), {
         deviceId: DEVICE_ID,
         sourceOrgId: SOURCE_ORG,
@@ -2586,6 +2600,69 @@ describe('POST /devices/:id/move-org', () => {
       expect(res.status).toBe(503);
       expect(validateStepUpGrant).not.toHaveBeenCalled();
       expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The move transaction ends in a detected deadlock on its first `n`
+     * attempts: the engine runs (and consumes the grant), then the attempt is
+     * rolled back with SQLSTATE 40P01, as Postgres does to a deadlock victim.
+     */
+    function deadlockFirstAttempts(n: number) {
+      let attempts = 0;
+      const attempt = async (...args: Parameters<typeof db.transaction>) => {
+        attempts += 1;
+        // A fresh transaction recorder per attempt (it replaces the mock), as
+        // each real attempt is a new savepoint.
+        rigTransactionSuccess();
+        const fresh = vi.mocked(db.transaction).getMockImplementation()! as (...a: unknown[]) => Promise<unknown>;
+        vi.mocked(db.transaction).mockImplementation(attempt as never);
+        const result = await fresh(...args);
+        if (attempts <= n) throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+        return result;
+      };
+      vi.mocked(db.transaction).mockImplementation(attempt as never);
+      return () => attempts;
+    }
+
+    it('retries a move that lost a deadlock and commits it, consuming the grant once', async () => {
+      rigMove();
+      const attempts = deadlockFirstAttempts(1);
+      const res = await move();
+      expect(res.status).toBe(200);
+      expect(attempts()).toBe(2);
+      // The actor is re-checked in every attempt; the single-use grant is spent once.
+      expect(lockActorAssurance).toHaveBeenCalledTimes(2);
+      expect(consumeStepUpGrant).toHaveBeenCalledTimes(1);
+      // Post-commit work and audit run once, for the attempt that committed.
+      expect(schedulePeripheralPolicyDeviceMock).toHaveBeenCalledTimes(1);
+      expect(requestDeviceGroupReevaluationAfterCommitMock).toHaveBeenCalledTimes(1);
+      const actions = vi.mocked(writeRouteAudit).mock.calls.map((c) => c[1].action);
+      expect(actions.sort()).toEqual(['device.move_org.source', 'device.move_org.target']);
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+    });
+
+    it('answers the busy conflict, not a 500, when every attempt loses a deadlock', async () => {
+      rigMove();
+      const attempts = deadlockFirstAttempts(Number.POSITIVE_INFINITY);
+      const res = await move();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'Device is busy: another operation is currently modifying it. Try again in a moment.',
+      });
+      expect(attempts()).toBe(3);
+      expect(consumeStepUpGrant).toHaveBeenCalledTimes(1);
+      expect(schedulePeripheralPolicyDeviceMock).not.toHaveBeenCalled();
+      expect(disconnectAgent).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+      expect(vi.mocked(writeRouteAudit).mock.calls.map((c) => c[1].action)).toEqual([]);
+    });
+
+    it('does not retry a move that failed for another reason', async () => {
+      rigMove();
+      rigTransactionSuccess(undefined, Object.assign(new Error('other check'), { code: '23514', constraint_name: 'some_other_constraint' }));
+      const res = await move();
+      expect(res.status).toBe(500);
+      expect(vi.mocked(db.transaction)).toHaveBeenCalledTimes(1);
     });
 
     it('moves with a valid grant: locks the actor, consumes with the exact binding BEFORE the org locks, and audits stepUp: grant', async () => {

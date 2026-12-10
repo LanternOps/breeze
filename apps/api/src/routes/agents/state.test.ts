@@ -52,6 +52,16 @@ vi.mock('./helpers', () => ({
 import { db } from '../../db';
 import { stateRoutes } from './state';
 
+/** The per-device lock and the merge-path reads every policy state write makes. */
+function lockAndReads() {
+  return {
+    execute: vi.fn().mockResolvedValue([]),
+    select: vi.fn((fields: Record<string, unknown>) => ({
+      from: () => ({ where: async () => ('held' in fields ? [{ held: 0 }] : []) }),
+    })),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -93,6 +103,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -137,6 +148,7 @@ describe('state routes', () => {
       } as any);
       const values = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) });
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+        ...lockAndReads(),
         delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
         insert: vi.fn().mockReturnValue({ values }),
       }));
@@ -194,6 +206,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -261,6 +274,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -308,6 +322,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -437,6 +452,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -480,6 +496,7 @@ describe('state routes', () => {
       });
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),

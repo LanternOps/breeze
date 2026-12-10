@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { timingSafeEqual } from 'node:crypto';
 import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '../../lib/validation';
-import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, notInArray, sql } from 'drizzle-orm';
 import { loadDeviceHierarchy, type DeviceHierarchy } from '../../services/deviceHierarchy';
 import { loadDevicePolicySet, withPolicySet, type DevicePolicySet } from '../../services/devicePolicySet';
 import { db, runAfterDbContextExit, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
@@ -27,6 +27,8 @@ import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
 import type { AssistOwnerRevision, BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
 import { ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { recordWithheldAgentReportedRole, resolveAgentReportedDeviceRole } from '../../services/agentReportedDeviceRole';
+import { raiseRenamedHostnameCollisionAlert } from '../../services/deviceIdentityCollisionAlert';
 import { refreshReadinessAfterRecovery } from '../../services/bareMetalReadinessRefresh';
 import { recordBackupCapabilityRegressed, type BackupHelperCapability } from '../../services/backupMetrics';
 import {
@@ -73,7 +75,6 @@ import {
   resolvePinnedUpgradeTarget,
   resolvePinnedUpgradeTargets,
   agentAcceptsServedEdition,
-  shouldAutoApplyAgentReportedDeviceRole,
   type AgentVersionPins,
   type UpgradeOsHold,
   type OnedriveConfigPlan,
@@ -93,7 +94,7 @@ import {
 } from './heartbeatSettingsDecision';
 import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCollectors } from '../../services/unifi/unifiCollectorService';
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
-import { processDeviceIPHistoryUpdate } from '../../services/deviceIpHistory';
+import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../../services/deviceIpHistory';
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
@@ -114,6 +115,18 @@ import {
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { normalizeReportedScriptSecretEnvVersion } from '../../services/scriptSecretDelivery';
 import { redactSecretsDeep } from '../../services/secretRedaction';
+import { requireAgentRole } from '../../middleware/requireAgentRole';
+import {
+  applyMonitoringFailureCounters,
+  MAX_MONITORING_EVENTS_PER_REQUEST,
+  MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE,
+  monitoringResultMinIntervalMs,
+  parseMonitoringResults,
+  planMonitoringWrites,
+  selectConfiguredResults,
+  type LatestMonitoringRow,
+  type MonitoringResult,
+} from '../../services/monitoringResultsIngest';
 import {
   recordAgentHeartbeat,
   recordAgentHeartbeatEch,
@@ -855,6 +868,16 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     captureException(err);
   }
 
+  // Daily new address-row budget (services/deviceIpHistory.ts): read here,
+  // before the org transaction, and charged after it, so no Redis round trip
+  // runs while the transaction is open. Only a report that names changes can
+  // add rows; any other report runs as if at the limit (reuse first).
+  const ipHistoryNewRowsAllowed = (data.ipHistoryUpdate?.changedIPs?.length ?? 0) > 0
+    ? await checkIpHistoryNewRowBudget(agent.deviceId)
+    : false;
+  let ipHistoryInsertedRows = 0;
+  let ipHistoryDeviceId: string | null = null;
+
   // #8318 §6.4: what the scoped block hands back when this beat turns out to
   // be a stale caller (see `ownDeviceRowChangedHands` below). The rejection is
   // thrown after the block, and agent auth's own error rendering answers it.
@@ -1487,24 +1510,23 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // steady-state heartbeat would look like a filterable change and trigger a
   // dynamic-group re-evaluation (#4630 review).
   //
-  // A flip INTO a privileged role (server/DC-style dynamic-group targeting)
-  // is agent-reported and server-unverified, so it is not auto-applied: the
-  // stored role is left as-is and the claim is audit-logged for review
-  // instead of silently granted the group memberships that role targets.
-  if (data.deviceRole && device.deviceRoleSource === 'auto' && data.deviceRole !== device.deviceRole) {
-    if (shouldAutoApplyAgentReportedDeviceRole(device.deviceRole, data.deviceRole)) {
-      deviceUpdates.deviceRole = data.deviceRole;
-    } else {
-      writeAuditEvent(c, {
-        orgId: agent.orgId,
-        action: 'device.role.self_reported_privileged_flip_blocked',
-        resourceType: 'device',
-        resourceId: device.id,
-        result: 'success',
-        actorType: 'agent',
-        details: { from: device.deviceRole, reported: data.deviceRole },
-      });
-    }
+  // A flip INTO or OUT OF a privileged role (server/DC-style dynamic-group
+  // targeting, per-role contract lines) is agent-reported and
+  // server-unverified, so it is not auto-applied: the stored role is left
+  // as-is and the claim is recorded for review instead, once per change rather
+  // than once per beat. Re-enrollment applies
+  // the same rule (services/agentReportedDeviceRole.ts).
+  const roleOutcome = resolveAgentReportedDeviceRole(device, data.deviceRole);
+  if (roleOutcome.kind === 'apply') {
+    deviceUpdates.deviceRole = roleOutcome.deviceRole;
+  } else if (roleOutcome.kind === 'withheld') {
+    recordWithheldAgentReportedRole(c, {
+      orgId: agent.orgId,
+      deviceId: device.id,
+      agentId: agent.agentId,
+      from: roleOutcome.from,
+      reported: roleOutcome.reported,
+    });
   }
 
   // Keep devices.watchdog_version fresh from the main agent's heartbeat (#1802).
@@ -1995,6 +2017,22 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       });
     }
 
+    // A rename runs the hostname-collision check enrollment runs
+    // (services/deviceIdentityCollisionAlert.ts). After this context exits,
+    // in its own system context: alert creation does Redis/BullMQ work. The
+    // check re-reads the stored hostname, so a rolled-back rename raises
+    // nothing.
+    const renamedHostname = deviceUpdates.hostname;
+    if (typeof renamedHostname === 'string') {
+      const renamed = { deviceId: device.id, hostname: renamedHostname };
+      runAfterDbContextExit('heartbeat-hostname-collision-check', () =>
+        runOutsideDbContext(() => withSystemDbAccessContext(() => raiseRenamedHostnameCollisionAlert(renamed)))
+          .catch((err) => {
+            console.error('[heartbeat] hostname collision check failed', { deviceId: renamed.deviceId, err });
+            captureException(err);
+          }));
+    }
+
     // Groups whose rule uses `status`, after this transaction commits. The
     // previous status is the one read at the top of the block under the row
     // lock, so no other writer changed it in between; a beat from an online
@@ -2098,12 +2136,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       console.warn(`[agents] rejecting mismatched ipHistoryUpdate.deviceId for ${agentId}: sent=${data.ipHistoryUpdate.deviceId.slice(0, 64)} expected=${device.id}`);
     } else {
       try {
-        await processDeviceIPHistoryUpdate(device.id, device.orgId, {
+        const ipResult = await processDeviceIPHistoryUpdate(device.id, device.orgId, {
           ...data.ipHistoryUpdate,
           currentIPs: data.ipHistoryUpdate.currentIPs ?? undefined,
           changedIPs: data.ipHistoryUpdate.changedIPs ?? undefined,
           removedIPs: data.ipHistoryUpdate.removedIPs ?? undefined,
-        });
+        }, { newRowsAllowed: ipHistoryNewRowsAllowed });
+        ipHistoryInsertedRows = ipResult?.insertedRows ?? 0;
+        ipHistoryDeviceId = device.id;
       } catch (err) {
         const errorCode = (err as Record<string, unknown>)?.code ?? 'UNKNOWN';
         console.error(`[agents] failed to process ip history update for ${agentId} (device=${device.id}, org=${device.orgId}, dbError=${errorCode}):`, err);
@@ -2765,6 +2805,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   };
     },
   );
+
+  // Charge the address rows the org transaction inserted, now that it is
+  // released (never throws; see ingestQuota.ts).
+  if (ipHistoryDeviceId && ipHistoryInsertedRows > 0) {
+    await recordIpHistoryNewRows(ipHistoryDeviceId, ipHistoryInsertedRows);
+  }
 
   // 404 / 401 / watchdog branches returned a Response directly from the scoped
   // block — pass it through.
@@ -3518,9 +3564,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
  * the per-request insert and the per-result Redis/event work below.
  */
 export const MAX_MONITORING_RESULTS_PER_REQUEST = 1000;
+export { MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE, MAX_MONITORING_EVENTS_PER_REQUEST };
 
-// Receive service/process monitoring check results from agent
-heartbeatRoutes.put('/:id/monitoring-results', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), async (c) => {
+// Receive service/process monitoring check results from agent. Main agent
+// credential only, like the other telemetry ingest routes (this router is
+// mounted before the wildcard role guards, so it carries its own).
+heartbeatRoutes.put('/:id/monitoring-results', requireAgentRole, bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), async (c) => {
   const agentId = c.req.param('id');
   const agent = c.get('agent') as { orgId?: string; partnerId?: string | null } | undefined;
 
@@ -3564,15 +3613,21 @@ heartbeatRoutes.put('/:id/monitoring-results', bodyLimit({ maxSize: 1024 * 1024,
   const { getRedis } = await import('../../services/redis');
   const { publishEvent } = await import('../../services/eventBus');
 
-  // Phase 1 (one short org-scoped context): resolve the device and persist
-  // the batch. Nothing but DB work runs while this transaction is open.
+  // Each element on its own: a malformed one is dropped, not a 500 for all.
+  const parsed = parseMonitoringResults(body.results);
+
+  // Phase 1 (one short org-scoped context): resolve the device and its watch
+  // set, keep only results for configured watches, and persist them. Nothing
+  // but DB work (and the policy-cache read the heartbeat also does) runs
+  // while this transaction is open.
   type StoreOutcome =
     | { kind: 'not_found' }
     | { kind: 'insert_failed' }
     | {
         kind: 'stored';
         device: { id: string; orgId: string; siteId: typeof devices.$inferSelect['siteId'] };
-        insertValues: Array<{ name: string; watchType: 'service' | 'process'; status: 'running' | 'stopped' | 'not_found' | 'error' }>;
+        stored: MonitoringResult[];
+        dropped: number;
       };
   const outcome = await withDbAccessContext(dbContext, async (): Promise<StoreOutcome> => {
     const [device] = await db
@@ -3585,34 +3640,113 @@ heartbeatRoutes.put('/:id/monitoring-results', bodyLimit({ maxSize: 1024 * 1024,
       return { kind: 'not_found' };
     }
 
-    const insertValues = body.results.map((r) => ({
-      orgId: device.orgId,
-      deviceId: device.id,
-      watchType: (r.watchType === 'service' ? 'service' : 'process') as 'service' | 'process',
-      name: String(r.name ?? ''),
-      status: (['running', 'stopped', 'not_found', 'error'].includes(r.status as string) ? r.status : 'error') as 'running' | 'stopped' | 'not_found' | 'error',
-      cpuPercent: typeof r.cpuPercent === 'number' ? r.cpuPercent : null,
-      memoryMb: typeof r.memoryMb === 'number' ? r.memoryMb : null,
-      pid: typeof r.pid === 'number' ? r.pid : null,
+    // The watch set the heartbeat delivers to this agent. Its own savepoint,
+    // with the catch outside, so a resolver error cannot abort the insert.
+    let watchSet: Awaited<ReturnType<typeof buildMonitoringConfigUpdate>> | undefined;
+    try {
+      watchSet = await withDbTransaction(() => buildMonitoringConfigUpdate(device.id, { orgId: device.orgId }));
+    } catch (err) {
+      console.warn(`[monitoring] watch set unresolved for device ${device.id}; keeping results unfiltered:`, err);
+      watchSet = null;
+    }
+    const selection = selectConfiguredResults(parsed.results, watchSet);
+    const dropped = parsed.dropped + selection.dropped;
+    if (dropped > 0) {
+      console.warn(
+        `[monitoring] dropped ${dropped} of ${body.results.length} check result(s) for device ${device.id} ` +
+        `(invalid=${parsed.dropped}, unconfigured_or_repeated=${selection.dropped}, watchSetKnown=${selection.watchSetKnown})`,
+      );
+    }
+
+    // One stored row per watch per minimum interval: a result that arrives
+    // sooner than that after the watch's latest row replaces it. The read is
+    // its own savepoint with the catch outside; on failure every result gets
+    // a row, so nothing is lost. The device's reports are serialized from
+    // this read to commit by a transaction-scoped advisory lock taken in this
+    // org transaction (not a savepoint), so two concurrent reports cannot
+    // both find no row in the window and both insert.
+    const now = new Date();
+    const minIntervalMs = monitoringResultMinIntervalMs(watchSet?.check_interval_seconds);
+    let latest: LatestMonitoringRow[] = [];
+    if (selection.accepted.length > 0) {
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`svc-mon-results:${device.id}`}, 0))`);
+      try {
+        const rows: unknown = await withDbTransaction(() => db
+          .select({
+            id: serviceProcessCheckResults.id,
+            watchType: serviceProcessCheckResults.watchType,
+            name: serviceProcessCheckResults.name,
+            status: serviceProcessCheckResults.status,
+            timestamp: serviceProcessCheckResults.timestamp,
+          })
+          .from(serviceProcessCheckResults)
+          .where(and(
+            eq(serviceProcessCheckResults.deviceId, device.id),
+            inArray(serviceProcessCheckResults.name, [...new Set(selection.accepted.map((r) => r.name))]),
+            gte(serviceProcessCheckResults.timestamp, new Date(now.getTime() - minIntervalMs)),
+          ))
+          .orderBy(desc(serviceProcessCheckResults.timestamp)));
+        latest = Array.isArray(rows) ? rows as LatestMonitoringRow[] : [];
+      } catch (err) {
+        console.warn(`[monitoring] latest check results unreadable for device ${device.id}; storing every result:`, err);
+        latest = [];
+      }
+    }
+    const plan = planMonitoringWrites(selection.accepted, latest, now, minIntervalMs);
+    const latestStatus = new Map(
+      (latest as Array<LatestMonitoringRow & { status?: unknown }>).map((row) => [row.id, row.status]),
+    );
+
+    const rowValues = (r: MonitoringResult) => ({
+      status: r.status,
+      cpuPercent: r.cpuPercent,
+      memoryMb: r.memoryMb,
+      pid: r.pid,
       // #2434: details is an agent-supplied free-form blob surfaced in the
       // service-monitoring UI — redact secret-shaped strings before persistence.
-      details: (r.details && typeof r.details === 'object') ? redactSecretsDeep(r.details) : null,
-      autoRestartAttempted: r.autoRestartAttempted === true,
-      autoRestartSucceeded: typeof r.autoRestartSucceeded === 'boolean' ? r.autoRestartSucceeded : null,
+      details: r.details ? redactSecretsDeep(r.details) : null,
+      autoRestartAttempted: r.autoRestartAttempted,
+      autoRestartSucceeded: r.autoRestartSucceeded,
+    });
+    const insertValues = plan.inserts.map((r) => ({
+      orgId: device.orgId,
+      deviceId: device.id,
+      watchType: r.watchType,
+      name: r.name,
+      ...rowValues(r),
+      timestamp: now,
     }));
 
-    // Batch insert results
-    try {
-      await db.insert(serviceProcessCheckResults).values(insertValues);
-    } catch (err) {
-      console.error(`[monitoring] failed to insert check results for device ${device.id}:`, err);
-      return { kind: 'insert_failed' };
+    if (insertValues.length > 0 || plan.replacements.length > 0) {
+      try {
+        await withDbTransaction(async () => {
+          if (insertValues.length > 0) {
+            await db.insert(serviceProcessCheckResults).values(insertValues);
+          }
+          // A replacement keeps the row's timestamp, so the window stays
+          // anchored at the row's first reading and a run of close results
+          // gets a new row once the window has passed. A changed status is
+          // dated at this reading, so a reader asking for rows since a time
+          // sees the change.
+          for (const { id, result } of plan.replacements) {
+            const statusChanged = latestStatus.get(id) !== result.status;
+            await db
+              .update(serviceProcessCheckResults)
+              .set(statusChanged ? { ...rowValues(result), timestamp: now } : rowValues(result))
+              .where(and(eq(serviceProcessCheckResults.id, id), eq(serviceProcessCheckResults.deviceId, device.id)));
+          }
+        });
+      } catch (err) {
+        console.error(`[monitoring] failed to insert check results for device ${device.id}:`, err);
+        return { kind: 'insert_failed' };
+      }
     }
 
     return {
       kind: 'stored',
       device: { id: device.id, orgId: device.orgId, siteId: device.siteId },
-      insertValues: insertValues.map(({ name, watchType, status }) => ({ name, watchType, status })),
+      stored: selection.accepted,
+      dropped,
     };
   });
 
@@ -3622,70 +3756,77 @@ heartbeatRoutes.put('/:id/monitoring-results', bodyLimit({ maxSize: 1024 * 1024,
   if (outcome.kind === 'insert_failed') {
     return c.json({ error: 'Failed to store results' }, 500);
   }
-  const { device, insertValues } = outcome;
+  const { device, stored, dropped } = outcome;
 
-  // Phase 2 (no DB context held): track consecutive failures in Redis and
-  // publish the real-time events. One pipelined round trip for the whole
-  // batch instead of one-to-two sequential round trips per result.
+  // Phase 2 (no DB context held): track consecutive failures in the device's
+  // counter hash (one round trip) and publish the real-time events, at most
+  // MAX_MONITORING_EVENTS_PER_REQUEST of them.
   const redis = getRedis();
-  if (redis) {
-    const keyFor = (name: string) => `svc-mon:${device.id}:${name}:failures`;
-    const pipeline = redis.pipeline();
-    for (const result of insertValues) {
-      const failureKey = keyFor(result.name);
-      if (result.status !== 'running') {
-        pipeline.incr(failureKey);
-        pipeline.expire(failureKey, 3600); // TTL 1h
-      } else {
-        pipeline.get(failureKey);
-        pipeline.del(failureKey);
-      }
-    }
-
-    let replies: Array<[Error | null, unknown]> | null = null;
+  if (redis && stored.length > 0) {
+    let counts: number[] | null = null;
     try {
-      replies = (await pipeline.exec()) as Array<[Error | null, unknown]> | null;
+      counts = await applyMonitoringFailureCounters(redis, device.id, stored);
     } catch (err) {
-      console.warn(`[monitoring] Redis failure counter pipeline error for ${device.id}:`, err);
+      // Includes a write refused because Redis is out of memory: no counter
+      // moves and no event is published for this batch.
+      console.warn(`[monitoring] Redis failure counter error for ${device.id}:`, err);
     }
 
-    if (replies) {
-      // Each result queued exactly two commands, in order; the first reply of
-      // each pair carries the value the event needs.
-      insertValues.forEach((result, i) => {
-        const [err, value] = replies![i * 2] ?? [new Error('missing reply'), null];
-        if (err) {
-          console.warn(`[monitoring] Redis failure counter error for ${device.id}/${result.name}:`, err);
+    if (counts) {
+      let published = 0;
+      let suppressed = 0;
+      let uncounted = 0;
+      stored.forEach((result, i) => {
+        const value = counts![i] ?? 0;
+        const isFailure = result.status !== 'running';
+        if (isFailure && value < 0) {
+          uncounted += 1;
           return;
         }
-        if (result.status !== 'running') {
+        if (!isFailure && !(value > 0)) return;
+        if (published >= MAX_MONITORING_EVENTS_PER_REQUEST) {
+          suppressed += 1;
+          return;
+        }
+        published += 1;
+        if (isFailure) {
           // Publish event for real-time UI updates
           publishEvent(
             'monitoring.check_failed',
             device.orgId,
-            { deviceId: device.id, name: result.name, watchType: result.watchType, status: result.status, consecutiveFailures: Number(value) },
+            { deviceId: device.id, name: result.name, watchType: result.watchType, status: result.status, consecutiveFailures: value },
             'agent-monitoring',
             { siteId: device.siteId }
           );
-        } else if (value && Number(value) > 0) {
+        } else {
           publishEvent(
             'monitoring.check_recovered',
             device.orgId,
-            { deviceId: device.id, name: result.name, watchType: result.watchType, previousFailures: Number(value) },
+            { deviceId: device.id, name: result.name, watchType: result.watchType, previousFailures: value },
             'agent-monitoring',
             { siteId: device.siteId }
           );
         }
       });
+      if (suppressed > 0 || uncounted > 0) {
+        console.warn(
+          `[monitoring] device ${device.id}: ${suppressed} event(s) over the per-request cap, ` +
+          `${uncounted} failure(s) not counted (counter hash at ${MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE} fields)`,
+        );
+      }
     }
   }
 
-  return c.json({ accepted: insertValues.length });
+  return c.json({ accepted: stored.length, ...(dropped > 0 ? { dropped } : {}) });
 });
 
 // Get agent config
-heartbeatRoutes.get('/:id/config', async (c) => {
-  const agentId = c.req.param('id');
+// Main-agent only, by its own guard: the router as a whole stays open to the
+// watchdog credential for its heartbeat.
+heartbeatRoutes.get('/:id/config', requireAgentRole, async (c) => {
+  // The untyped guard ahead of the handler widens the param type; the path
+  // always carries it.
+  const agentId = c.req.param('id') ?? '';
 
   const [device] = await db
     .select()

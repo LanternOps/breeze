@@ -1210,6 +1210,7 @@
       "sso_provider": "SSO-Anbieter",
       "sso_verified_domain": "SSO-verifizierte Domain",
       "system": "System",
+      "td_synnex_sftp_integration": "TD-SYNNEX-SFTP-Integration",
       "tenant_variable": "Mandantenvariable",
       "ticket": "Ticket",
       "ticket_approval_request": "Ticket-Genehmigungsanfrage",

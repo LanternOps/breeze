@@ -143,6 +143,8 @@ Certbot will automatically modify your nginx config. Renewal is handled by a sys
 
 Create `/etc/nginx/sites-available/breeze`:
 
+`X-Forwarded-For` is set to `$remote_addr`, so nginx replaces whatever the client sent. Do not use `$proxy_add_x_forwarded_for` here: it appends to the client's value, and the API reads the first address in the list. If another proxy or CDN sits in front of nginx, use `set_real_ip_from` and `real_ip_header` so that `$remote_addr` is the real client.
+
 ```nginx
 # Redirect HTTP -> HTTPS
 server {
@@ -173,7 +175,7 @@ server {
         proxy_pass http://127.0.0.1:3001;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -185,7 +187,7 @@ server {
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
 
         # Disable buffering for real-time data

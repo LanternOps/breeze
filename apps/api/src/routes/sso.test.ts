@@ -3,7 +3,7 @@ import http from 'http';
 import https from 'https';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { createHmac, createHash } from 'crypto';
 import { Hono } from 'hono';
 import { ssoRoutes } from './sso';
@@ -546,6 +546,7 @@ import { notifyAccountLocked } from './auth/login';
 import { users as usersTable, organizationUsers as organizationUsersTable } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
 import {
+  buildAuthorizationUrl,
   discoverOIDCConfig,
   exchangeCodeForTokens,
   getUserInfo,
@@ -696,6 +697,7 @@ describe('sso routes', () => {
     ssoTransitionMocks.claimSsoCallbackIssuance.mockImplementation(async () => {
       const [session] = await (db.delete({} as any) as any).where({}).returning();
       if (!session) return null;
+      if (session.testUserId) return { kind: 'test', session };
       return session.linkUserId
         ? { kind: 'link', session }
         : { kind: 'login', session, capability };
@@ -763,6 +765,19 @@ describe('sso routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toHaveLength(1);
+  });
+
+  it('lists which callback address each provider uses, for organization and partner lists', async () => {
+    const selectSpy = vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) })
+    } as any);
+
+    await app.request('/sso/providers', { method: 'GET' });
+    expect(selectSpy.mock.calls.at(-1)?.[0]).toHaveProperty('redirectUriMode');
+
+    setAuthContext({ scope: 'partner', orgId: null, partnerId: PARTNER_UUID, accessibleOrgIds: null });
+    await app.request('/sso/providers?scope=partner', { method: 'GET' });
+    expect(selectSpy.mock.calls.at(-1)?.[0]).toHaveProperty('redirectUriMode');
   });
 
   it('requires an orgId when listing providers', async () => {
@@ -1238,6 +1253,80 @@ describe('sso routes', () => {
     });
   });
 
+  it('refuses an org-axis provider on the partner\'s Quick Support org (it would provision standing members there)', async () => {
+    const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+    const res = await app.request('/sso/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'OneLogin', type: 'oidc', issuer: 'https://idp.example.com', autoProvision: true })
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses to edit an org-axis provider on the partner\'s Quick Support org', async () => {
+    const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{ id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, status: 'active', enforceSSO: false }])
+        })
+      })
+    } as any);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+
+    const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoProvision: true })
+    });
+
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(res.status).toBe(409);
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_UUID);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to enable an org-axis provider on the partner\'s Quick Support org, and still lets it be switched off', async () => {
+    const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{ id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, status: 'inactive', enforceSSO: false }])
+        })
+      })
+    } as any);
+    vi.mocked(managedOrgRefusal).mockResolvedValue({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: PROVIDER_UUID, status: 'inactive' }])
+        })
+      })
+    } as any);
+
+    try {
+      const enable = await app.request(`/sso/providers/${PROVIDER_UUID}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'active' })
+      });
+      expect(enable.status).toBe(409);
+      expect(db.update).not.toHaveBeenCalled();
+
+      const disable = await app.request(`/sso/providers/${PROVIDER_UUID}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'inactive' })
+      });
+      expect(disable.status).not.toBe(409);
+    } finally {
+      vi.mocked(managedOrgRefusal).mockResolvedValue(null);
+    }
+  });
+
   it('updates a provider', async () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
@@ -1447,6 +1536,7 @@ describe('sso routes', () => {
       tokenUrl: 'https://old-issuer.example.com/token',
       clientSecret: 'enc:stored-client-secret',
       configVersion: 1,
+      redirectUriMode: 'shared',
       type: 'oidc',
     };
 
@@ -2081,6 +2171,7 @@ describe('sso routes', () => {
               type: 'oidc',
               status: 'active',
               configVersion: 1,
+              redirectUriMode: 'shared',
               issuer: 'https://issuer.example.com',
               authorizationUrl: 'https://issuer.example.com/auth',
               tokenUrl: 'https://issuer.example.com/token',
@@ -2273,6 +2364,7 @@ describe('sso routes', () => {
               type: 'oidc',
               status: 'active',
               configVersion: 1,
+              redirectUriMode: 'shared',
               issuer: 'https://issuer.example.com',
               authorizationUrl: 'https://issuer.example.com/auth',
               tokenUrl: 'https://issuer.example.com/token',
@@ -2349,7 +2441,11 @@ describe('sso routes', () => {
     // under test is the binding-cookie / state interaction. The session is
     // claimed via delete().returning(); a falsy `deleteReturns` simulates a
     // state that's already been consumed (atomic single-use).
-    const wireHappyPathDb = (opts: { deleteReturns?: boolean } = {}) => {
+    const wireHappyPathDb = (opts: {
+      deleteReturns?: boolean;
+      provider?: Record<string, unknown>;
+      session?: Record<string, unknown>;
+    } = {}) => {
       const { deleteReturns = true } = opts;
 
       vi.mocked(exchangeCodeForTokens).mockResolvedValue({
@@ -2378,7 +2474,8 @@ describe('sso routes', () => {
                 nonce: 'nonce',
                 codeVerifier: 'verifier',
                 redirectUrl: '/dashboard',
-                providerVersion: 1
+                providerVersion: 1,
+                ...opts.session,
               }]
             : [])
         })
@@ -2405,7 +2502,9 @@ describe('sso routes', () => {
                 attributeMapping: { email: 'email', name: 'name' },
                 autoProvision: false,
                 allowedDomains: null,
-                defaultRoleId: null
+                defaultRoleId: null,
+                redirectUriMode: 'shared',
+                ...opts.provider,
               }])
             })
           })
@@ -2513,6 +2612,302 @@ describe('sso routes', () => {
       // Binding cookie is cleared after a successful flow.
       const setCookie = res.headers.get('set-cookie') ?? '';
       expect(setCookie).toContain('breeze_sso_state=;');
+    });
+
+    describe('authorization response issuer (iss)', () => {
+      const callbackWith = (query: string, cookie: string) =>
+        app.request(`/sso/callback?code=oidc-code&state=state${query}`, {
+          method: 'GET',
+          headers: { cookie },
+        });
+
+      it('refuses a response whose iss names a different provider, before the code is exchanged', async () => {
+        wireHappyPathDb();
+
+        const res = await callbackWith(
+          `&iss=${encodeURIComponent('https://other-idp.example.net')}`,
+          ssoStateCookieHeader('state'),
+        );
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+        expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+        expect(createTokenPair).not.toHaveBeenCalled();
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(authTransitionMocks.cancelAuthIssuance).toHaveBeenCalledTimes(1);
+        expect(writeRouteAudit).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            action: 'sso.callback.rejected',
+            result: 'denied',
+            details: expect.objectContaining({ phase: 'response_issuer', mode: 'login' }),
+          }),
+        );
+        expect(res.headers.get('set-cookie') ?? '').toContain('breeze_sso_state=;');
+      });
+
+      it('refuses an empty iss parameter', async () => {
+        wireHappyPathDb();
+
+        const res = await callbackWith('&iss=', ssoStateCookieHeader('state'));
+
+        expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+        expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      });
+
+      it('refuses a repeated iss parameter even when one value matches', async () => {
+        wireHappyPathDb();
+
+        const res = await callbackWith(
+          `&iss=${encodeURIComponent('https://issuer.example.com')}&iss=${encodeURIComponent('https://other-idp.example.net')}`,
+          ssoStateCookieHeader('state'),
+        );
+
+        expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+        expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      });
+
+      it('completes when iss matches the provider issuer exactly', async () => {
+        wireHappyPathDb();
+
+        const res = await callbackWith(
+          `&iss=${encodeURIComponent('https://issuer.example.com')}`,
+          ssoStateCookieHeader('state'),
+        );
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
+        expect(exchangeCodeForTokens).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses an iss that differs from the provider issuer only by a trailing slash', async () => {
+        wireHappyPathDb();
+
+        const res = await callbackWith(
+          `&iss=${encodeURIComponent('https://issuer.example.com/')}`,
+          ssoStateCookieHeader('state'),
+        );
+
+        expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+        expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      });
+
+    });
+
+    describe('callback address per provider', () => {
+      const OTHER_PROVIDER_UUID = '00000000-0000-4000-8000-0000000000b2';
+      const PARTNER_PROVIDER_UUID = '00000000-0000-4000-8000-0000000000b3';
+      const ownAddress = (id: string) => `/sso/callback/${id}?code=oidc-code&state=state`;
+      const savedCutoff = process.env.SSO_SHARED_CALLBACK_CUTOFF;
+      afterEach(() => {
+        if (savedCutoff === undefined) delete process.env.SSO_SHARED_CALLBACK_CUTOFF;
+        else process.env.SSO_SHARED_CALLBACK_CUTOFF = savedCutoff;
+      });
+      const expectRefusedBeforeExchange = (res: Response, reason: string) => {
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+        expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+        expect(createTokenPair).not.toHaveBeenCalled();
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(authTransitionMocks.cancelAuthIssuance).toHaveBeenCalledTimes(1);
+        expect(writeRouteAudit).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            action: 'sso.callback.rejected',
+            result: 'denied',
+            details: expect.objectContaining({ phase: 'callback_address', reason }),
+          }),
+        );
+        expect(res.headers.get('set-cookie') ?? '').toContain('breeze_sso_state=;');
+      };
+
+      it("completes a sign-in on its own provider's address, exchanging the code for that address", async () => {
+        wireHappyPathDb({ provider: { redirectUriMode: 'per_provider' } });
+
+        const res = await app.request(ownAddress(PROVIDER_UUID), {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
+        expect(exchangeCodeForTokens).toHaveBeenCalledWith(expect.objectContaining({
+          redirectUri: expect.stringMatching(new RegExp(`/api/v1/sso/callback/${PROVIDER_UUID}$`)),
+        }));
+      });
+
+      it("refuses a sign-in that returns on another provider's address", async () => {
+        // Started with the organization provider; the response arrives on the
+        // partner provider's own address.
+        wireHappyPathDb({ provider: { redirectUriMode: 'per_provider' } });
+
+        const res = await app.request(ownAddress(PARTNER_PROVIDER_UUID), {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expectRefusedBeforeExchange(res, 'other_provider');
+      });
+
+      it("refuses a state started with another provider on a provider's own address", async () => {
+        wireHappyPathDb({
+          session: { providerId: OTHER_PROVIDER_UUID },
+          provider: { id: OTHER_PROVIDER_UUID, redirectUriMode: 'shared' },
+        });
+
+        const res = await app.request(ownAddress(PROVIDER_UUID), {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expectRefusedBeforeExchange(res, 'other_provider');
+      });
+
+      it('refuses a new provider on the shared callback address', async () => {
+        wireHappyPathDb({ provider: { redirectUriMode: 'per_provider' } });
+
+        const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expectRefusedBeforeExchange(res, 'provider_address_required');
+      });
+
+      it('refuses a provider switched to its own address on the shared callback address', async () => {
+        wireHappyPathDb({
+          provider: { redirectUriMode: 'per_provider', configVersion: 2 },
+          session: { providerVersion: 2 },
+        });
+
+        const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expectRefusedBeforeExchange(res, 'provider_address_required');
+      });
+
+      it('refuses a provider row with no recorded address mode on the shared callback address', async () => {
+        wireHappyPathDb({ provider: { redirectUriMode: undefined } });
+
+        const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expectRefusedBeforeExchange(res, 'provider_address_required');
+      });
+
+      it('completes an unswitched provider on the shared address before a configured cutoff', async () => {
+        process.env.SSO_SHARED_CALLBACK_CUTOFF = new Date(Date.now() + 86_400_000).toISOString();
+        wireHappyPathDb({ provider: { redirectUriMode: 'shared' } });
+
+        const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
+        expect(exchangeCodeForTokens).toHaveBeenCalledWith(expect.objectContaining({
+          redirectUri: expect.stringMatching(/\/api\/v1\/sso\/callback$/),
+        }));
+      });
+
+      it('refuses an unswitched provider on the shared address after a configured cutoff', async () => {
+        process.env.SSO_SHARED_CALLBACK_CUTOFF = new Date(Date.now() - 86_400_000).toISOString();
+        wireHappyPathDb({ provider: { redirectUriMode: 'shared' } });
+
+        const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expectRefusedBeforeExchange(res, 'shared_address_retired');
+      });
+
+      it("still completes an unswitched provider on its own address after the cutoff", async () => {
+        process.env.SSO_SHARED_CALLBACK_CUTOFF = new Date(Date.now() - 86_400_000).toISOString();
+        wireHappyPathDb({ provider: { redirectUriMode: 'shared' } });
+
+        const res = await app.request(ownAddress(PROVIDER_UUID), {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
+      });
+
+      it('rejects a provider address that is not a UUID', async () => {
+        const res = await app.request('/sso/callback/not-a-uuid?code=oidc-code&state=state', {
+          headers: { cookie: ssoStateCookieHeader('state') },
+        });
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+        expect(db.delete).not.toHaveBeenCalled();
+      });
+
+      describe('test sign-in', () => {
+        it('reports success on the provider address without signing in or linking', async () => {
+          wireHappyPathDb({ session: { testUserId: USER_UUID, redirectUrl: '/settings/sso' } });
+
+          const res = await app.request(ownAddress(PROVIDER_UUID), {
+            headers: { cookie: ssoStateCookieHeader('state') },
+          });
+
+          expect(res.status).toBe(302);
+          expect(res.headers.get('location')).toBe('/settings/sso?ssoCallbackTest=passed');
+          expect(exchangeCodeForTokens).toHaveBeenCalledWith(expect.objectContaining({
+            redirectUri: expect.stringMatching(new RegExp(`/api/v1/sso/callback/${PROVIDER_UUID}$`)),
+          }));
+          expect(verifyIdTokenSignature).toHaveBeenCalledTimes(1);
+          expect(getUserInfo).not.toHaveBeenCalled();
+          expect(createTokenPair).not.toHaveBeenCalled();
+          expect(db.insert).not.toHaveBeenCalled();
+          expect(writeRouteAudit).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ action: 'sso.provider.callback_test', result: 'success' }),
+          );
+        });
+
+        it('reports a failure when the ID token does not verify', async () => {
+          wireHappyPathDb({ session: { testUserId: USER_UUID } });
+          vi.mocked(verifyIdTokenSignature).mockRejectedValueOnce(new Error('bad signature'));
+
+          const res = await app.request(ownAddress(PROVIDER_UUID), {
+            headers: { cookie: ssoStateCookieHeader('state') },
+          });
+
+          expect(res.headers.get('location')).toBe('/settings/sso?ssoCallbackTest=failed');
+          expect(createTokenPair).not.toHaveBeenCalled();
+          expect(writeRouteAudit).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ action: 'sso.provider.callback_test', result: 'failure' }),
+          );
+        });
+
+        it('reports a failure without exchanging the code when the provider changed after the test started', async () => {
+          wireHappyPathDb({ session: { testUserId: USER_UUID, providerVersion: 0 } });
+
+          const res = await app.request(ownAddress(PROVIDER_UUID), {
+            headers: { cookie: ssoStateCookieHeader('state') },
+          });
+
+          expect(res.headers.get('location')).toBe('/settings/sso?ssoCallbackTest=failed');
+          expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+          expect(writeRouteAudit).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+              action: 'sso.provider.callback_test',
+              result: 'failure',
+              details: expect.objectContaining({ reason: 'config_changed' }),
+            }),
+          );
+        });
+
+        it('is refused on the shared callback address', async () => {
+          wireHappyPathDb({ session: { testUserId: USER_UUID } });
+
+          const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+            headers: { cookie: ssoStateCookieHeader('state') },
+          });
+
+          expect(res.headers.get('location')).toBe('/settings/sso?ssoCallbackTest=failed');
+          expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+        });
+      });
     });
 
     it('rejects provider drift during guarded login finalization and releases the claim', async () => {
@@ -2673,7 +3068,7 @@ describe('sso routes', () => {
       from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }) })
     } as any);
     const PROVIDER_ROW = [{
-      id: PROVIDER_UUID, orgId: ORG_UUID, type: 'oidc', status: 'active', configVersion: 1,
+      id: PROVIDER_UUID, orgId: ORG_UUID, type: 'oidc', status: 'active', configVersion: 1, redirectUriMode: 'shared',
       issuer: 'https://issuer.example.com', authorizationUrl: 'https://issuer.example.com/auth',
       tokenUrl: 'https://issuer.example.com/token', userInfoUrl: 'https://issuer.example.com/userinfo',
       jwksUrl: 'https://issuer.example.com/jwks', clientId: 'client-id', clientSecret: 'client-secret',
@@ -2704,6 +3099,41 @@ describe('sso routes', () => {
       expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
       // The session is the LINKED user — proving the email was not the lookup key.
       expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_UUID }), expect.any(Object));
+    });
+
+    // A sign-in started before the org's provider stopped being a sign-in
+    // target (or on an older build) still reaches the callback: an already
+    // linked member must not get a session on a Breeze-managed org either.
+    it('refuses an already linked member when the provider\'s org is managed by Breeze', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockImplementation(async (orgId: string) => (
+        orgId === ORG_UUID
+          ? { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' }
+          : null
+      ));
+      try {
+        primeCallback();
+        vi.mocked(db.select)
+          .mockReturnValueOnce(sel(PROVIDER_ROW))
+          .mockReturnValueOnce(sel([{ userId: USER_UUID }])) // identity link by (provider, sub)
+          .mockReturnValueOnce(sel([{ id: USER_UUID, email: 'test@example.com', name: 'Linked' }]))
+          .mockReturnValueOnce(selJoin([{ orgId: ORG_UUID, roleId: 'role-1', roleName: 'Member', roleScope: 'organization' }]))
+          .mockReturnValueOnce(sel([{ id: 'identity-1', userId: USER_UUID }]));
+
+        const res = await doCallback();
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('/login?error=invalid_provider_configuration');
+        expect(createTokenPair).not.toHaveBeenCalled();
+        expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_UUID);
+        expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          action: 'sso.callback.rejected',
+          result: 'denied',
+          details: expect.objectContaining({ phase: 'managed_org' })
+        }));
+      } finally {
+        vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+      }
     });
 
     // SR2-14: the callback re-reads the provider and builds its OIDC config via
@@ -3235,7 +3665,7 @@ describe('sso routes', () => {
       from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }) })
     } as any);
     const ORG_PROVIDER = {
-      id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, type: 'oidc', status: 'active', configVersion: 1,
+      id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, type: 'oidc', status: 'active', configVersion: 1, redirectUriMode: 'shared',
       issuer: 'https://issuer.example.com', authorizationUrl: 'https://issuer.example.com/auth',
       tokenUrl: 'https://issuer.example.com/token', userInfoUrl: 'https://issuer.example.com/userinfo',
       jwksUrl: 'https://issuer.example.com/jwks', clientId: 'client-id', clientSecret: 'client-secret',
@@ -4047,6 +4477,7 @@ describe('sso routes', () => {
     type: 'oidc',
     status: 'active',
     configVersion: 4,
+    redirectUriMode: 'shared',
     issuer: 'https://issuer.example.com',
     authorizationUrl: 'https://issuer.example.com/auth',
     tokenUrl: 'https://issuer.example.com/token',
@@ -4196,6 +4627,30 @@ describe('sso routes', () => {
       expect(res.headers.get('set-cookie') ?? '').toContain('breeze_sso_state=');
     });
 
+    it('404s for a Breeze-managed org even when it has an active provider', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockImplementation(async (orgId: string) => (
+        orgId === ORG_UUID
+          ? { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' }
+          : null
+      ));
+      try {
+        vi.mocked(db.select).mockReturnValueOnce(
+          providerSelectChain([{ ...ACTIVE_OIDC_PROVIDER_ROW, orgId: ORG_UUID, partnerId: null }]) as any
+        );
+        const valuesMock = vi.fn().mockResolvedValue(undefined);
+        vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+        const res = await app.request(`/sso/login/${ORG_UUID}`);
+
+        expect(res.status).toBe(404);
+        expect(valuesMock).not.toHaveBeenCalled();
+        expect(res.headers.get('set-cookie') ?? '').not.toContain('breeze_sso_state=');
+      } finally {
+        vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+      }
+    });
+
     // SR2-14: an endpoint that was persisted (or left stale by a PATCH issuer
     // change) pointing at a non-HTTPS/internal host must yield a clean 400, not
     // an unhandled 500 from getOIDCConfig throwing out of the handler.
@@ -4269,6 +4724,27 @@ describe('sso routes', () => {
         loginUrl: `/api/v1/sso/login/${ORG_UUID}`
       });
     });
+
+    it('answers ssoEnabled false for a Breeze-managed org even when it has an active provider', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockImplementation(async (orgId: string) => (
+        orgId === ORG_UUID
+          ? { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' }
+          : null
+      ));
+      try {
+        vi.mocked(db.select).mockReturnValueOnce(
+          providerSelectChain([{ id: PROVIDER_UUID, name: 'Okta', type: 'oidc', enforceSSO: true }]) as any
+        );
+
+        const res = await app.request(`/sso/check/${ORG_UUID}`);
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ssoEnabled: false });
+      } finally {
+        vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+      }
+    });
   });
 
   describe('SSO callback — partner axis (#2183)', () => {
@@ -4280,6 +4756,7 @@ describe('sso routes', () => {
       type: 'oidc',
       status: 'active',
       configVersion: 1,
+      redirectUriMode: 'shared',
       issuer: 'https://issuer.example.com',
       authorizationUrl: 'https://issuer.example.com/auth',
       tokenUrl: 'https://issuer.example.com/token',
@@ -4338,6 +4815,48 @@ describe('sso routes', () => {
         expect.anything(),
         expect.objectContaining({ scope: 'partner', method: 'sso-partner', orgId: null, partnerId: PARTNER_UUID, userId: USER_UUID })
       );
+    });
+
+    it('refuses a partner sign-in whose iss names a different provider, before the code is exchanged', async () => {
+      prime();
+      vi.mocked(db.select).mockReturnValueOnce(sel([PARTNER_PROVIDER]));
+
+      const res = await app.request(
+        `/sso/callback?code=oidc-code&state=state&iss=${encodeURIComponent('https://other-idp.example.net')}`,
+        { method: 'GET', headers: { cookie: ssoStateCookieHeader('state') } },
+      );
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+      expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      expect(createTokenPair).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(writeRouteAudit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'sso.callback.rejected',
+          partnerId: PARTNER_UUID,
+          details: expect.objectContaining({ phase: 'response_issuer' }),
+        }),
+      );
+    });
+
+    it('completes a partner sign-in whose iss matches the provider issuer', async () => {
+      prime();
+      vi.mocked(db.select)
+        .mockReturnValueOnce(sel([PARTNER_PROVIDER]))
+        .mockReturnValueOnce(sel([{ userId: USER_UUID }]))
+        .mockReturnValueOnce(sel([STAFF]))
+        .mockReturnValueOnce(selJoin([{ roleId: 'prole-1', roleScope: 'partner' }]))
+        .mockReturnValueOnce(sel([{ id: 'identity-1', userId: USER_UUID }]));
+
+      const res = await app.request(
+        `/sso/callback?code=oidc-code&state=state&iss=${encodeURIComponent(PARTNER_PROVIDER.issuer)}`,
+        { method: 'GET', headers: { cookie: ssoStateCookieHeader('state') } },
+      );
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
     });
 
     it('denies a linked partner SSO identity outside the partner IP allowlist before minting', async () => {
@@ -4706,7 +5225,7 @@ describe('sso routes', () => {
     } as any);
 
     const ORG_PROVIDER = {
-      id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, status: 'active', configVersion: 1, type: 'oidc',
+      id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, status: 'active', configVersion: 1, redirectUriMode: 'shared', type: 'oidc',
       name: 'Okta', issuer: 'https://issuer.example.com',
       authorizationUrl: 'https://issuer.example.com/auth', tokenUrl: 'https://issuer.example.com/token',
       userInfoUrl: 'https://issuer.example.com/userinfo', jwksUrl: 'https://issuer.example.com/jwks',
@@ -4916,6 +5435,21 @@ describe('sso routes', () => {
       );
     });
 
+    it('callback link mode refuses a response whose iss names a different provider, without linking', async () => {
+      primeLinkCallback({ linkUserId: USER_UUID });
+
+      const res = await app.request(
+        `/sso/callback?code=oidc-code&state=state&iss=${encodeURIComponent('https://other-idp.example.net')}`,
+        { method: 'GET', headers: { cookie: ssoStateCookieHeader('state') } },
+      );
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('/settings/profile?ssoLinkError=invalid_callback');
+      expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(createTokenPair).not.toHaveBeenCalled();
+    });
+
     it('callback link mode rejects provider drift after IdP verification without linking', async () => {
       primeLinkCallback({ linkUserId: USER_UUID });
       ssoTransitionMocks.withLockedSsoProviderAuthority.mockResolvedValueOnce({
@@ -5103,7 +5637,7 @@ describe('sso routes', () => {
     // Minimal org-axis provider shape: enough to pass the org-XOR-partner
     // guard and reach the generation gate, which runs BEFORE anything that
     // would need type/issuer/clientId (getOIDCConfig, default-role lookup).
-    const GEN_PROVIDER = { id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, type: 'oidc', defaultRoleId: null };
+    const GEN_PROVIDER = { id: PROVIDER_UUID, orgId: ORG_UUID, partnerId: null, type: 'oidc', defaultRoleId: null, redirectUriMode: 'shared' };
     const claimSession = (overrides: Record<string, unknown>) => {
       vi.mocked(db.delete).mockReturnValueOnce({
         where: vi.fn().mockReturnValue({
@@ -5534,6 +6068,7 @@ describe('sso routes', () => {
       type: 'oidc',
       status: 'active',
       configVersion: 1,
+      redirectUriMode: 'shared',
       issuer: 'https://issuer.example.com',
       authorizationUrl: 'https://issuer.example.com/auth',
       tokenUrl: 'https://issuer.example.com/token',
@@ -5754,6 +6289,66 @@ describe('sso routes', () => {
       expect(getUserPermissions).toHaveBeenCalledWith(CONFIGURER_UUID, {
         orgId: ORG_UUID, partnerId: PARTNER_UUID
       });
+    });
+
+    it('refuses JIT onto a Breeze-managed org through a provider that already exists there', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockImplementation(async (orgId: string) => (
+        orgId === ORG_UUID
+          ? { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' }
+          : null
+      ));
+      try {
+        permissionsByUser[CONFIGURER_UUID] = { permissions: [{ resource: 'users', action: 'write' }] };
+        // Everything after the managed-org check is primed to provision, so only
+        // that check can stop it.
+        primeJitCallback(
+          jitProvider(),
+          selLimit([ORG_ROLE_ROW]),
+          selLimit([{ id: CONFIGURER_UUID, status: 'active' }]),
+          selLimit([{ partnerId: PARTNER_UUID }]),
+          selLimit([{ parentRoleId: null }]),
+          selJoin([{ resource: 'users', action: 'write' }]),
+          selLimit([])
+        );
+        const usersInsertValues = vi.fn(() => ({
+          returning: vi.fn().mockResolvedValue([{
+            id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
+          }])
+        }));
+        const orgUsersInsertValues = vi.fn(() => ({
+          returning: vi.fn().mockResolvedValue([]),
+          onConflictDoNothing: vi.fn(() => ({
+            returning: vi.fn().mockResolvedValue([{ id: 'new-identity-id' }]),
+          })),
+        }));
+        const identityInsertValues = vi.fn(() => ({
+          onConflictDoNothing: vi.fn(() => ({
+            returning: vi.fn().mockResolvedValue([{ id: 'new-identity-id' }]),
+          })),
+        }));
+        vi.mocked(db.insert).mockImplementation((table: unknown) => {
+          if (table === usersTable) return { values: usersInsertValues } as any;
+          if (table === organizationUsersTable) return { values: orgUsersInsertValues } as any;
+          return { values: identityInsertValues } as any;
+        });
+
+        const res = await doJitCallback();
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('/login?error=invalid_provider_configuration');
+        expect(usersInsertValues).not.toHaveBeenCalled();
+        expect(orgUsersInsertValues).not.toHaveBeenCalled();
+        expect(issueUserSessionMock).not.toHaveBeenCalled();
+        expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_UUID);
+        expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          action: 'sso.callback.rejected',
+          result: 'denied',
+          details: expect.objectContaining({ phase: 'managed_org' })
+        }));
+      } finally {
+        vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+      }
     });
 
     it('falls back to created_by when default_role_configured_by is NULL (legacy rows)', async () => {
@@ -6384,6 +6979,7 @@ describe('sso routes', () => {
       type: 'oidc',
       status: 'active',
       configVersion: 1,
+      redirectUriMode: 'shared',
       trustsIdpMfa: false,
     };
 
@@ -6707,6 +7303,463 @@ describe('sso routes', () => {
           ([, payload]) => (payload as { action?: string }).action === 'sso.link.ceremony_rejected',
         );
         expect((rejection?.[1] as { details?: { reason?: string } })?.details?.reason).toBe('epoch_mismatch');
+      });
+    });
+  });
+
+  describe('per-provider callback addresses: start routes and settings', () => {
+    const OIDC_PROVIDER = {
+      id: PROVIDER_UUID,
+      orgId: ORG_UUID,
+      partnerId: null,
+      name: 'Okta',
+      type: 'oidc',
+      status: 'active',
+      configVersion: 3,
+      issuer: 'https://issuer.example.com',
+      authorizationUrl: 'https://issuer.example.com/auth',
+      tokenUrl: 'https://issuer.example.com/token',
+      userInfoUrl: 'https://issuer.example.com/userinfo',
+      jwksUrl: 'https://issuer.example.com/jwks',
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      scopes: 'openid profile email',
+      redirectUriMode: 'shared',
+    };
+    const savedCutoff = process.env.SSO_SHARED_CALLBACK_CUTOFF;
+    afterEach(() => {
+      if (savedCutoff === undefined) delete process.env.SSO_SHARED_CALLBACK_CUTOFF;
+      else process.env.SSO_SHARED_CALLBACK_CUTOFF = savedCutoff;
+    });
+    const ownUri = new RegExp(`/api/v1/sso/callback/${PROVIDER_UUID}$`);
+    const sharedUri = /\/api\/v1\/sso\/callback$/;
+    const selectRows = (rows: unknown[]) => ({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(rows),
+          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      }),
+    }) as any;
+    const startOrgLogin = async (provider: Record<string, unknown>) => {
+      vi.mocked(db.select).mockReturnValueOnce(selectRows([provider]));
+      return app.request(`/sso/login/${ORG_UUID}`, { method: 'GET' });
+    };
+
+    it('starts a sign-in for a provider on its own address with that address as redirect URI', async () => {
+      const res = await startOrgLogin({ ...OIDC_PROVIDER, redirectUriMode: 'per_provider' });
+
+      expect(res.status).toBe(302);
+      expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({
+        redirectUri: expect.stringMatching(ownUri),
+      }));
+    });
+
+    it('keeps an unswitched provider on the shared redirect URI', async () => {
+      const res = await startOrgLogin(OIDC_PROVIDER);
+
+      expect(res.status).toBe(302);
+      expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({
+        redirectUri: expect.stringMatching(sharedUri),
+      }));
+    });
+
+    it("starts an unswitched provider on its own address once a configured cutoff has passed", async () => {
+      process.env.SSO_SHARED_CALLBACK_CUTOFF = new Date(Date.now() - 86_400_000).toISOString();
+
+      const res = await startOrgLogin(OIDC_PROVIDER);
+
+      expect(res.status).toBe(302);
+      expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({
+        redirectUri: expect.stringMatching(ownUri),
+      }));
+    });
+
+    describe.each([
+      ['per_provider', ownUri],
+      ['shared', sharedUri],
+    ] as const)('redirect URI sent by the other start routes for a provider in %s mode', (mode, expected) => {
+      it('partner sign-in start', async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([
+          { ...OIDC_PROVIDER, orgId: null, partnerId: PARTNER_UUID, redirectUriMode: mode },
+        ]));
+
+        const res = await app.request(`/sso/login/partner/${PARTNER_UUID}`, { method: 'GET' });
+
+        expect(res.status).toBe(302);
+        expect(buildAuthorizationUrl).toHaveBeenCalledTimes(1);
+        expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({
+          redirectUri: expect.stringMatching(expected),
+        }));
+      });
+
+      it('connect-account (link) start', async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([{ ...OIDC_PROVIDER, redirectUriMode: mode }]));
+
+        const res = await app.request(`/sso/link/start/${PROVIDER_UUID}`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token' },
+        });
+
+        expect(res.status).toBe(200);
+        expect(buildAuthorizationUrl).toHaveBeenCalledTimes(1);
+        expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({
+          redirectUri: expect.stringMatching(expected),
+        }));
+      });
+    });
+
+    it('creates new providers on their own callback address only', async () => {
+      vi.mocked(discoverOIDCConfig).mockResolvedValue({
+        issuer: 'https://issuer.example.com',
+        authorization_endpoint: 'https://issuer.example.com/auth',
+        token_endpoint: 'https://issuer.example.com/token',
+        userinfo_endpoint: 'https://issuer.example.com/userinfo',
+        jwks_uri: 'https://issuer.example.com/jwks'
+      } as any);
+      const valuesMock = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...OIDC_PROVIDER, redirectUriMode: 'per_provider', status: 'inactive' }])
+      });
+      vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+      const res = await app.request('/sso/providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Okta',
+          type: 'oidc',
+          issuer: 'https://issuer.example.com',
+          clientId: 'client-id',
+          clientSecret: 'client-secret',
+          redirectUriMode: 'shared',
+        })
+      });
+
+      expect(res.status).toBe(201);
+      expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ redirectUriMode: 'per_provider' }));
+      const body = await res.json();
+      expect(body.data.callback).toEqual(expect.objectContaining({
+        redirectUriMode: 'per_provider',
+        providerCallbackUrl: expect.stringMatching(ownUri),
+      }));
+    });
+
+    describe('provider updates that point at another identity provider', () => {
+      const discoveryOf = (issuer: string) => ({
+        issuer,
+        authorization_endpoint: `${issuer}/auth`,
+        token_endpoint: `${issuer}/token`,
+        userinfo_endpoint: `${issuer}/userinfo`,
+        jwks_uri: `${issuer}/jwks`,
+      }) as any;
+      const patchProvider = async (
+        existing: Record<string, unknown>,
+        body: Record<string, unknown>,
+      ) => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([existing]));
+        const setMock = vi.fn((updates: Record<string, unknown>) => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(() => Promise.resolve([{ ...existing, ...updates, configVersion: 4 }])),
+          })),
+        }));
+        vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as any);
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return { res, setMock };
+      };
+
+      it('moves a provider on the shared address to its own address when its issuer changes', async () => {
+        vi.mocked(discoverOIDCConfig).mockResolvedValue(discoveryOf('https://other-idp.example.com'));
+
+        const { res, setMock } = await patchProvider(OIDC_PROVIDER, {
+          issuer: 'https://other-idp.example.com',
+          clientSecret: 'replacement-client-secret',
+        });
+
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledTimes(1);
+        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
+          issuer: 'https://other-idp.example.com',
+          tokenUrl: 'https://other-idp.example.com/token',
+          redirectUriMode: 'per_provider',
+        }));
+        const body = await res.json();
+        expect(body.data.callback).toEqual(expect.objectContaining({
+          redirectUriMode: 'per_provider',
+          providerCallbackUrl: expect.stringMatching(ownUri),
+        }));
+        expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          action: 'sso.provider.update',
+          details: expect.objectContaining({ movedToOwnRedirectUri: true }),
+        }));
+      });
+
+      it('refuses to turn a SAML provider on the shared address into OIDC and leaves it unchanged', async () => {
+        vi.mocked(discoverOIDCConfig).mockResolvedValue(discoveryOf('https://other-idp.example.com'));
+        const samlProvider = {
+          ...OIDC_PROVIDER,
+          type: 'saml',
+          issuer: null,
+          authorizationUrl: null,
+          tokenUrl: null,
+          userInfoUrl: null,
+          jwksUrl: null,
+          clientSecret: null,
+        };
+
+        const { res, setMock } = await patchProvider(samlProvider, {
+          type: 'oidc',
+          issuer: 'https://other-idp.example.com',
+        });
+
+        // A provider's type cannot be changed after creation, so the update is
+        // refused before anything is written or rediscovered.
+        expect(res.status).toBe(400);
+        expect(discoverOIDCConfig).not.toHaveBeenCalled();
+        expect(setMock).not.toHaveBeenCalled();
+      });
+
+      it('refuses a type-only change for a provider on the shared address and leaves it unchanged', async () => {
+        const { res, setMock } = await patchProvider(OIDC_PROVIDER, { type: 'saml' });
+
+        expect(res.status).toBe(400);
+        expect(discoverOIDCConfig).not.toHaveBeenCalled();
+        expect(setMock).not.toHaveBeenCalled();
+      });
+
+      it('moves a partner provider on the shared address to its own address when its issuer changes', async () => {
+        setAuthContext({
+          scope: 'partner',
+          orgId: null,
+          partnerId: PARTNER_UUID,
+          accessibleOrgIds: [],
+          partnerOrgAccess: 'all',
+        });
+        vi.mocked(discoverOIDCConfig).mockResolvedValue(discoveryOf('https://other-idp.example.com'));
+
+        const { res, setMock } = await patchProvider(
+          { ...OIDC_PROVIDER, orgId: null, partnerId: PARTNER_UUID },
+          { issuer: 'https://other-idp.example.com', clientSecret: 'replacement-client-secret' },
+        );
+
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
+          issuer: 'https://other-idp.example.com',
+          redirectUriMode: 'per_provider',
+        }));
+      });
+
+      it('leaves the address alone when the form resubmits the same issuer and type', async () => {
+        const { res, setMock } = await patchProvider(OIDC_PROVIDER, {
+          name: 'Okta (renamed)',
+          type: 'oidc',
+          issuer: OIDC_PROVIDER.issuer,
+        });
+
+        expect(res.status).toBe(200);
+        expect(discoverOIDCConfig).not.toHaveBeenCalled();
+        const updates = setMock.mock.calls[0]?.[0] ?? {};
+        expect(updates).not.toHaveProperty('redirectUriMode');
+        const body = await res.json();
+        expect(body.data.callback).toEqual(expect.objectContaining({ redirectUriMode: 'shared' }));
+      });
+
+      it('leaves the address alone when the update changes neither issuer nor type', async () => {
+        const { res, setMock } = await patchProvider(OIDC_PROVIDER, { scopes: 'openid email' });
+
+        expect(res.status).toBe(200);
+        const updates = setMock.mock.calls[0]?.[0] ?? {};
+        expect(updates).not.toHaveProperty('redirectUriMode');
+      });
+
+      it('writes nothing when re-discovery for the new issuer fails', async () => {
+        vi.mocked(discoverOIDCConfig).mockRejectedValue(new Error('OIDC discovery failed: not found'));
+
+        const { res, setMock } = await patchProvider(OIDC_PROVIDER, {
+          issuer: 'https://other-idp.example.com',
+          clientSecret: 'replacement-client-secret',
+        });
+
+        expect(res.status).toBe(400);
+        expect(setMock).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('provider details', () => {
+      it("returns the provider's own callback address and whether it still uses the shared one", async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([OIDC_PROVIDER]));
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}`);
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.data.callback).toEqual({
+          redirectUriMode: 'shared',
+          providerCallbackUrl: expect.stringMatching(ownUri),
+          sharedCallbackUrl: expect.stringMatching(sharedUri),
+          sharedCallbackCutoff: null,
+        });
+      });
+
+      it('includes the cutoff only when one is configured', async () => {
+        process.env.SSO_SHARED_CALLBACK_CUTOFF = '2030-02-01';
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([OIDC_PROVIDER]));
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}`);
+
+        const body = await res.json();
+        expect(body.data.callback.sharedCallbackCutoff).toBe('2030-02-01T00:00:00.000Z');
+      });
+    });
+
+    describe('test sign-in start', () => {
+      it("starts a test sign-in on the provider's own address without switching it", async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([OIDC_PROVIDER]));
+        const insertValues = vi.fn((_values: Record<string, unknown>) => Promise.resolve([]));
+        vi.mocked(db.insert).mockReturnValueOnce({ values: insertValues } as any);
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/callback-test`, { method: 'POST' });
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ authUrl: 'https://idp.example.com/auth' });
+        expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({
+          providerId: PROVIDER_UUID,
+          testUserId: USER_UUID,
+          providerVersion: 3,
+        }));
+        expect(insertValues.mock.calls[0]?.[0]).not.toHaveProperty('linkUserId');
+        expect(insertValues.mock.calls[0]?.[0]).not.toHaveProperty('reauthUserId');
+        expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({
+          redirectUri: expect.stringMatching(ownUri),
+        }));
+        expect(res.headers.get('set-cookie') ?? '').toContain('breeze_sso_state=');
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('requires MFA and the SSO admin permission', async () => {
+        mfaGate.deny = true;
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/callback-test`, { method: 'POST' });
+        expect(res.status).toBe(403);
+        expect(db.insert).not.toHaveBeenCalled();
+      });
+
+      it('refuses a provider in another organization', async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([{ ...OIDC_PROVIDER, orgId: ORG_UUID_OTHER }]));
+        setAuthContext({ canAccessOrg: (id: string) => id === ORG_UUID, accessibleOrgIds: [ORG_UUID] });
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/callback-test`, { method: 'POST' });
+
+        expect(res.status).toBe(403);
+        expect(db.insert).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('switching to the provider address', () => {
+      it('records the switch, starts a new configuration generation and audits it', async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([OIDC_PROVIDER]));
+        const setMock = vi.fn(() => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(() => Promise.resolve([{ ...OIDC_PROVIDER, redirectUriMode: 'per_provider', configVersion: 4 }])),
+          })),
+        }));
+        vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as any);
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/redirect-uri-mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'per_provider' }),
+        });
+
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
+          redirectUriMode: 'per_provider',
+          configVersion: expect.anything(),
+        }));
+        const body = await res.json();
+        expect(body.data.callback.redirectUriMode).toBe('per_provider');
+        expect(body.data.clientSecret).toBeUndefined();
+        expect(writeRouteAudit).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ action: 'sso.provider.redirect_uri_mode.update', resourceId: PROVIDER_UUID }),
+        );
+      });
+
+      it('never switches a provider back to the shared address', async () => {
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/redirect-uri-mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'shared' }),
+        });
+
+        expect(res.status).toBe(400);
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('requires MFA and the SSO admin permission', async () => {
+        mfaGate.deny = true;
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/redirect-uri-mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'per_provider' }),
+        });
+        expect(res.status).toBe(403);
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('refuses a provider the caller cannot manage', async () => {
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([{ ...OIDC_PROVIDER, orgId: ORG_UUID_OTHER }]));
+        setAuthContext({ canAccessOrg: (id: string) => id === ORG_UUID, accessibleOrgIds: [ORG_UUID] });
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/redirect-uri-mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'per_provider' }),
+        });
+
+        expect(res.status).toBe(403);
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it("refuses to switch a provider on a Breeze-managed organization, and writes nothing", async () => {
+        const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([OIDC_PROVIDER]));
+        vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/redirect-uri-mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'per_provider' }),
+        });
+
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+        expect(managedOrgRefusal).toHaveBeenCalledWith(OIDC_PROVIDER.orgId);
+        expect(db.update).not.toHaveBeenCalled();
+        expect(writeRouteAudit).not.toHaveBeenCalled();
+      });
+
+      it('checks the organization and still switches a provider on an ordinary organization', async () => {
+        const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+        vi.mocked(db.select).mockReturnValueOnce(selectRows([OIDC_PROVIDER]));
+        const setMock = vi.fn(() => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(() => Promise.resolve([{ ...OIDC_PROVIDER, redirectUriMode: 'per_provider', configVersion: 4 }])),
+          })),
+        }));
+        vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as any);
+
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}/redirect-uri-mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'per_provider' }),
+        });
+
+        expect(res.status).toBe(200);
+        expect(managedOrgRefusal).toHaveBeenCalledWith(OIDC_PROVIDER.orgId);
+        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ redirectUriMode: 'per_provider' }));
       });
     });
   });

@@ -487,20 +487,27 @@ export function sanitizeUntrustedToolStdout(stdout: string, flags?: string[]): s
  * treats it as data, not instructions (prompt-injection defense).
  *
  * The body may contain text that mimics system instructions or forges the fence
- * boundary, so fence markers are neutralized and the body is capped. Callers
+ * boundary, so fence markers are neutralized and the body is capped at
+ * `maxLength` (default `UNTRUSTED_BLOCK_MAX_LENGTH`); a longer body is cut
+ * there and ends with `UNTRUSTED_TRUNCATION_MARKER`. Callers
  * should ALSO run each field through `sanitizeUntrustedText` — the fence is a
  * boundary, not a filter.
  */
-export function wrapUntrustedData(label: string, body: string, flags?: string[]): string {
+export function wrapUntrustedData(
+  label: string,
+  body: string,
+  flags?: string[],
+  maxLength: number = UNTRUSTED_BLOCK_MAX_LENGTH,
+): string {
   const sink = flags ?? [];
   // Neutralize any fence markers in the body (terminated or not, split by
   // invisible characters or not) so untrusted content can't forge an
   // end-of-block boundary and resume as trusted instructions.
   let safe = neutralizeFenceTagsIn(body, [UNTRUSTED_FENCE], sink);
-  if (safe.length > UNTRUSTED_BLOCK_MAX_LENGTH) {
+  if (safe.length > maxLength) {
     // Again after the cut: it can strand a fence name (`<untrusted_datax`
     // cut after `<untrusted_data`) that was not a tag before.
-    safe = `${neutralizeFenceTagsIn(safe.slice(0, UNTRUSTED_BLOCK_MAX_LENGTH), [UNTRUSTED_FENCE], sink)}\n${UNTRUSTED_TRUNCATION_MARKER}`;
+    safe = `${neutralizeFenceTagsIn(safe.slice(0, maxLength), [UNTRUSTED_FENCE], sink)}\n${UNTRUSTED_TRUNCATION_MARKER}`;
     addFlag(sink, 'truncated');
   }
   return [

@@ -1321,3 +1321,26 @@ describe('OAUTH_AUTH_EPOCH_ENFORCE_AFTER parsing', () => {
     ).toBeNull();
   });
 });
+
+describe('legacy mcp:write warning', () => {
+  it('warns once per client and keeps the warned-client set bounded', async () => {
+    const mod = await import('./bearerTokenAuth');
+    const count = (mod as unknown as { _legacyMcpWriteWarnedClientCountForTests: () => number })
+      ._legacyMcpWriteWarnedClientCountForTests;
+    mod._resetLegacyMcpWriteWarningsForTests();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      mod.expandOAuthScopes(['mcp:write'], 'client-a');
+      mod.expandOAuthScopes(['mcp:write'], 'client-a');
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      for (let i = 0; i < 5_000; i += 1) {
+        mod.expandOAuthScopes(['mcp:write'], `client-${i}`);
+      }
+      expect(count()).toBeLessThanOrEqual(1_000);
+    } finally {
+      warnSpy.mockRestore();
+      mod._resetLegacyMcpWriteWarningsForTests();
+    }
+  });
+});

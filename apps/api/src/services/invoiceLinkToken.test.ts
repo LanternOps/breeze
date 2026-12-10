@@ -3,26 +3,29 @@ import { createHash } from 'node:crypto';
 
 // DB mock: select chains resolve queued row sets; update().set().where().returning()
 // resolves the queued returning set. Mirrors invoiceResend.test.ts.
-const { dbResults, updateReturning, updateSetMock } = vi.hoisted(() => ({
+const { dbResults, updateReturning, updateSetMock, callOrder } = vi.hoisted(() => ({
   dbResults: [] as unknown[][],
   updateReturning: [] as unknown[][],
   updateSetMock: vi.fn(),
+  callOrder: [] as string[],
 }));
 vi.mock('../db', () => {
   const makeChain = () => {
     const chain: Record<string, unknown> = {};
     for (const m of ['select', 'from', 'where', 'limit']) chain[m] = vi.fn(() => chain);
+    chain.for = vi.fn((mode: string) => { callOrder.push(`lock:${mode}`); return chain; });
     (chain as { then: unknown }).then = (resolve: (v: unknown) => unknown) =>
       Promise.resolve(dbResults.shift() ?? []).then(resolve);
     (chain as { update: unknown }).update = vi.fn(() => ({
       set: (v: unknown) => {
+        callOrder.push('update');
         updateSetMock(v);
         return { where: () => ({ returning: () => Promise.resolve(updateReturning.shift() ?? []) }) };
       },
     }));
     return chain;
   };
-  return { db: makeChain() };
+  return { db: makeChain(), assertInTransaction: vi.fn() };
 });
 
 // Reversible fake crypto so tests can build a "stored" row for the reproduce path.
@@ -41,6 +44,8 @@ const { captureMock } = vi.hoisted(() => ({ captureMock: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: captureMock }));
 const { revokeLinksMock } = vi.hoisted(() => ({ revokeLinksMock: vi.fn(async () => 0) }));
 vi.mock('./autopay/linkTokens', () => ({ revokeBillingLinkTokens: revokeLinksMock }));
+const { assertRevokedMock } = vi.hoisted(() => ({ assertRevokedMock: vi.fn(async () => { callOrder.push('assert_sessions_revoked'); }) }));
+vi.mock('./stripeSessionRevocation', () => ({ assertInvoiceSessionsRevoked: assertRevokedMock }));
 
 import {
   getOrMintInvoiceLink, resetInvoiceLink, resolveInvoiceByLinkToken,
@@ -154,6 +159,45 @@ describe('resetInvoiceLink', () => {
     expect(link.origin).toBe('reset');
     const written = updateSetMock.mock.calls[0]![0] as Record<string, unknown>;
     expect(written.publicLinkTokenHash).toBe(sha(link.token));
+  });
+
+  it('records when the link was reset', async () => {
+    updateReturning.push([{ id: INV_ID, orgId: ORG_ID }]);
+    await resetInvoiceLink({ id: INV_ID, dueDate: null });
+    const written = updateSetMock.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written.publicLinkResetAt).toBeDefined();
+    // The write time, not the transaction start: a reset request's transaction
+    // opens before the session revocation it waits on, and a session opened in
+    // that gap must still count as opened before the reset.
+    expect(JSON.stringify((written.publicLinkResetAt as { queryChunks: unknown }).queryChunks)).toContain('clock_timestamp()');
+  });
+
+  it('getOrMintInvoiceLink does not record a reset when it mints', async () => {
+    updateReturning.push([{ id: INV_ID }]);
+    await getOrMintInvoiceLink({
+      id: INV_ID, dueDate: null, publicLinkTokenHash: null, publicLinkTokenCt: null, publicLinkExpiresAt: null,
+    });
+    const written = updateSetMock.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written).not.toHaveProperty('publicLinkResetAt');
+  });
+
+  it('locks the invoice row before checking its payment sessions are closed, then replaces the link', async () => {
+    callOrder.length = 0;
+    updateReturning.push([{ id: INV_ID, orgId: ORG_ID }]);
+    await resetInvoiceLink({ id: INV_ID, dueDate: null });
+    // A pay request publishing a session must either commit before the lock
+    // (and be seen by the check) or wait and see the new reset.
+    expect(callOrder).toEqual(['lock:update', 'assert_sessions_revoked', 'update']);
+    expect(assertRevokedMock).toHaveBeenCalledWith(INV_ID, expect.anything());
+  });
+
+  it('leaves the link untouched while a payment session is still open', async () => {
+    callOrder.length = 0;
+    assertRevokedMock.mockImplementationOnce(async () => { callOrder.push('assert_sessions_revoked'); throw new Error('still open'); });
+    await expect(resetInvoiceLink({ id: INV_ID, dueDate: null })).rejects.toThrow('still open');
+    expect(callOrder).toEqual(['lock:update', 'assert_sessions_revoked']);
+    expect(updateSetMock).not.toHaveBeenCalled();
+    expect(revokeLinksMock).not.toHaveBeenCalled();
   });
 
   it('also revokes every autopay link tied to the invoice', async () => {

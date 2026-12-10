@@ -45,7 +45,7 @@ import { findUnknownInputKeys, formatUnknownKeyFinding } from './aiToolUnknownKe
 import { EVENT_TYPES } from './eventBus';
 import type { SubscriberId } from './eventSubscriberIds';
 import { FLOW_OWNED_REFERENCE_FIELDS, isRegisteredCoreTool, loadFlowCatalog, type FlowCatalog, type FlowCatalogEntry } from './flows/catalog';
-import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedScriptIds, type ScriptReadExecutor } from './flows/ownedReferences';
+import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedScriptIds, type ReferenceCallerReach, type ScriptReadExecutor } from './flows/ownedReferences';
 import { builtinApprovalScope, builtinStepTier, checkFleetFilterGroups, fleetBuiltinReferences, isFlowToolName, validateBuiltinStep, validateNoticesChannel } from './flows/validateBuiltins';
 import {
   containsTemplate,
@@ -74,6 +74,13 @@ export interface FlowValidationContext {
    * context; absent, validation is exactly as before.
    */
   scriptReadExecutor?: ScriptReadExecutor;
+  /**
+   * The site and exact-device reach of the person saving or validating a
+   * draft, when it is narrower than the owner organization
+   * (`restrictedReferenceReach`). Literal devices and device groups must then
+   * also be inside it. Absent for enable, read-back and run-time checks.
+   */
+  callerReach?: ReferenceCallerReach;
 }
 
 export type FlowDocumentValidation = FlowValidationResult & { document?: FlowDocumentV1 };
@@ -300,6 +307,7 @@ export async function validateFlowDocument(doc: unknown, ctx: FlowValidationCont
         owner, catalog, earlierSteps: document.steps.slice(0, i),
         ...(fleetGroupChecks ? { fleetGroupChecks } : {}),
         ...(ctx.scriptReadExecutor ? { scriptReadExecutor: ctx.scriptReadExecutor } : {}),
+        ...(ctx.callerReach ? { callerReach: ctx.callerReach } : {}),
       }));
       tier = builtinStepTier(step, catalog);
     } else if (entry.source === 'tenant') {
@@ -366,7 +374,10 @@ export async function validateFlowDocument(doc: unknown, ctx: FlowValidationCont
         issues.push(issue('group_in_partner_flow', 'A partner-wide flow cannot name one organization\'s device group; use a template.', { stepId: r.stepId, pointer: r.pointer }));
       }
     } else {
-      const ok = await findOwnedDeviceGroupIds(owner.orgId, groupRefs.map((r) => r.id));
+      const ids = groupRefs.map((r) => r.id);
+      const ok = ctx.callerReach
+        ? await findOwnedDeviceGroupIds(owner.orgId, ids, { reach: ctx.callerReach })
+        : await findOwnedDeviceGroupIds(owner.orgId, ids);
       for (const r of groupRefs) {
         if (!ok.has(r.id)) issues.push(issue('reference_not_owned', 'This device group is not available to the flow\'s owner.', { stepId: r.stepId, pointer: r.pointer }));
       }
@@ -378,7 +389,10 @@ export async function validateFlowDocument(doc: unknown, ctx: FlowValidationCont
         issues.push(issue('device_in_partner_flow', 'A partner-wide flow cannot name a specific device; use a template such as {{trigger.device.id}}.', { stepId: r.stepId, pointer: r.pointer }));
       }
     } else {
-      const ok = await findOwnedDeviceIds(owner.orgId, deviceRefs.map((r) => r.id));
+      const ids = deviceRefs.map((r) => r.id);
+      const ok = ctx.callerReach
+        ? await findOwnedDeviceIds(owner.orgId, ids, { reach: ctx.callerReach })
+        : await findOwnedDeviceIds(owner.orgId, ids);
       for (const r of deviceRefs) {
         if (!ok.has(r.id)) issues.push(issue('device_not_owned', 'This device is not in the flow\'s organization.', { stepId: r.stepId, pointer: r.pointer }));
       }

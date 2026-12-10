@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} h incluidas en el contrato",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Cada registro factura sus minutos redondeados a horas (2 decimales) × su tarifa.",
+    "noTimeAccess": "No tiene permiso para ver los registros de tiempo de este ticket.",
     "missingRateCount_one": "1 entrada no tiene tarifa por hora; no está incluida en el monto anterior",
     "missingRateCount_other": "{{count}} entradas no tienen tarifa por hora; no están incluidas en el monto anterior",
     "deleteEntry": "Eliminar la entrada de tiempo de {{duration}} de {{tech}}",

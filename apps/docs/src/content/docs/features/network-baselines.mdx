@@ -107,7 +107,7 @@ These policies are configured in the organization's settings under the `network`
      -H "Authorization: Bearer $TOKEN"
    ```
 
-   This enqueues a BullMQ job. The response includes the `queueJobId` for tracking.
+   This creates the discovery job for the baseline's subnet right away (or reuses one that is already running) and queues its dispatch to an agent. The response includes the discovery job's id as `discoveryJobId` (also returned as `queueJobId` for existing clients).
 
 4. **Review results.** After the scan completes, the baseline's `knownDevices` array contains every host found. Subsequent scans compare against this list.
 
@@ -121,17 +121,17 @@ These policies are configured in the organization's settings under the `network`
 
 ## How Baseline Comparison Works
 
-When a scan completes, the `compareBaselineScan` function runs inside a database transaction with a row-level lock on the baseline to prevent concurrent scans from overwriting each other.
+When a scan completes and its results are stored, the `compareBaselineScan` function runs inside a database transaction with a row-level lock on the baseline to prevent concurrent scans from overwriting each other. It compares only the baseline's most recent scan; when a newer scan has started in the meantime, that newer scan delivers its own comparison.
 
 <Steps>
 
 1. **Lock the baseline row** using `SELECT ... FOR UPDATE`.
 
-2. **Enrich scan results** by cross-referencing discovered assets in the database, filling in linked device IDs, MAC addresses, and manufacturer data.
+2. **Read the scan results as stored** -- the organization's discovered assets that this scan last updated, with their MAC address, hostname, detected type, manufacturer, open ports and linked device (a linked device counts only while it belongs to the baseline's organization).
 
 3. **Detect new devices** -- any IP in the scan results not present in `knownDevices`.
 
-4. **Detect changed devices** -- any IP in both the scan and `knownDevices` where the MAC, hostname, or asset type differs.
+4. **Detect changed devices** -- any IP in both the scan and `knownDevices` where the MAC, hostname, or asset type differs. A hostname an operator entered on the asset is not compared (editing it is not a device change), and the compared type is the scan's detected type, never an operator override. A known device recorded before comparisons read stored scan results is compared on MAC and hostname only on its next scan, then updated, so an upgrade raises no change events for unchanged devices.
 
 5. **Detect disappeared devices** -- any IP in `knownDevices` not in the scan results and last seen more than 24 hours ago.
 

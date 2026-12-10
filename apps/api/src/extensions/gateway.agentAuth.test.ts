@@ -74,6 +74,13 @@ vi.mock('../services', () => ({
   rateLimiter: vi.fn(),
 }));
 
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
+
 vi.mock('../services/agentStorageSessionRateLimit', () => ({
   checkAgentStorageSessionRateLimit: vi.fn(async () => ({ allowed: true })),
 }));
@@ -151,6 +158,7 @@ import { mountExtensionGateway } from './gateway';
 const AGENT_ID = 'a1b2c3d4e5f6';
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 const TOKEN = 'brz_workspace_agent_token';
+const WATCHDOG_TOKEN = 'brz_workspace_watchdog_token';
 
 function sha(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -166,7 +174,7 @@ function device() {
     agentTokenHash: sha(TOKEN),
     previousTokenHash: null,
     previousTokenExpiresAt: null,
-    watchdogTokenHash: null,
+    watchdogTokenHash: sha(WATCHDOG_TOKEN),
     previousWatchdogTokenHash: null,
     previousWatchdogTokenExpiresAt: null,
     pendingTokenHash: null,
@@ -232,6 +240,8 @@ function makeManifest(): ExtensionManifestV1 {
 }
 
 const handled = vi.fn();
+const subAppReached = vi.fn();
+const catchAllReached = vi.fn();
 
 function agentIdentity(c: Context) {
   const agent = c.get('agent') as { deviceId: string; agentId: string; orgId: string };
@@ -243,15 +253,21 @@ function makeApp(
   isEnabled: (name: string) => Promise<boolean> = async () => true,
   readEnabledInAgentLookup?: (name: string) => Promise<boolean>,
 ) {
-  // Same dual mount as ee/workspace/src/index.ts.
+  // Same dual mount, the same six agent routes and the same two catch-alls as
+  // ee/workspace/src/index.ts and ee/workspace/src/routes/agent.ts.
   const agentApp = new Hono();
+  agentApp.use('*', async (_c, next) => { subAppReached(); await next(); });
   agentApp.get('/crawl-config', (c) => c.json(agentIdentity(c)));
+  agentApp.post('/sources/:id/credential', (c) => c.json(agentIdentity(c)));
   agentApp.post('/runs', (c) => c.json(agentIdentity(c)));
   agentApp.post('/runs/:runId/batch', (c) => c.json(agentIdentity(c)));
+  agentApp.post('/runs/:runId/complete', (c) => c.json(agentIdentity(c)));
+  agentApp.post('/sources/:id/events', (c) => c.json(agentIdentity(c)));
   const routeApp = new Hono();
   routeApp.route('/agent/:agentId', agentApp);
   routeApp.route('/agent', agentApp);
-  routeApp.all('/agent/*', (c) => c.json({ error: 'not found' }, 404));
+  routeApp.all('/agent', (c) => { catchAllReached(c.req.path); return c.json({ error: 'not found' }, 404); });
+  routeApp.all('/agent/*', (c) => { catchAllReached(c.req.path); return c.json({ error: 'not found' }, 404); });
 
   const registry = new ExtensionContributionRegistry();
   const session = registry.begin(makeManifest());
@@ -279,8 +295,11 @@ function request(app: Hono, method: 'GET' | 'POST', path: string, token = TOKEN)
 
 const ROUTES: Array<{ method: 'GET' | 'POST'; action: string }> = [
   { method: 'GET', action: 'crawl-config' },
+  { method: 'POST', action: 'sources/source-1/credential' },
   { method: 'POST', action: 'runs' },
   { method: 'POST', action: 'runs/run-1/batch' },
+  { method: 'POST', action: 'runs/run-1/complete' },
+  { method: 'POST', action: 'sources/source-1/events' },
 ];
 
 beforeEach(() => {
@@ -355,6 +374,35 @@ describe('extension gateway + real agent auth on /api/v1/workspace/agent (#12690
     expect(flat.status).toBe(401);
     expect(flat.headers.get('Retry-After')).toBeNull();
     expect(isEnabled).not.toHaveBeenCalled();
+  });
+
+  it.each(ROUTES)('refuses the watchdog credential on $method /agent/<agentId>/$action at the gateway', async ({ method, action }) => {
+    const app = makeApp();
+    const res = await request(app, method, `/api/v1/workspace/agent/${AGENT_ID}/${action}`, WATCHDOG_TOKEN);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'This endpoint requires the agent credential' });
+    // The watchdog credential did authenticate; the role check refused it.
+    expect(lookedUpAgentIds).toEqual([AGENT_ID]);
+    expect(subAppReached).not.toHaveBeenCalled();
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'an unknown agent path', path: `/api/v1/workspace/agent/${AGENT_ID}/unknown` },
+    { name: 'the agent id alone', path: `/api/v1/workspace/agent/${AGENT_ID}` },
+  ])('refuses the watchdog credential on $name before the catch-alls', async ({ path }) => {
+    const app = makeApp();
+    const res = await request(app, 'GET', path, WATCHDOG_TOKEN);
+
+    expect(res.status).toBe(403);
+    expect(catchAllReached).not.toHaveBeenCalled();
+    expect(subAppReached).not.toHaveBeenCalled();
+
+    // The main agent on the same path reaches the extension's own answer.
+    const agent = await request(app, 'GET', path);
+    expect(agent.status).toBe(404);
+    expect(catchAllReached).toHaveBeenCalledTimes(1);
   });
 
   it('routes through the real middleware, not a stub', () => {

@@ -184,6 +184,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { devices, alerts, mobileDevices, aiSessions } from '../db/schema';
 import { PERMISSIONS } from '../services/permissions';
 import { authMiddleware, requirePermission } from '../middleware/auth';
+import { tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const mockSelectLimitChain = (result: unknown) => ({
   from: vi.fn().mockReturnValue({
@@ -663,6 +664,7 @@ describe('mobile routes', () => {
       vi.mocked(db.delete).mockReturnValue(
         mockDeleteReturning([{ id: 'mobile-1' }]) as any
       );
+      vi.mocked(db.update).mockReturnValue(mockUpdateReturning([]) as any);
 
       const res = await app.request('/mobile/notifications/unregister', {
         method: 'POST',
@@ -696,7 +698,7 @@ describe('mobile routes', () => {
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'device-123' },
         body: JSON.stringify({
           deviceId: 'device-123',
           platform: 'android',
@@ -713,7 +715,7 @@ describe('mobile routes', () => {
     it('should validate platform token requirements', async () => {
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'device-123' },
         body: JSON.stringify({
           deviceId: 'device-123',
           platform: 'ios'
@@ -731,14 +733,14 @@ describe('mobile routes', () => {
         mockSelectLimitChain([{ status: 'active', userId: 'victim-user-999' }]) as any
       );
       vi.mocked(db.insert).mockReturnValue(
-        mockInsertOnConflictReturning([{ id: 'stolen', deviceId: 'victim-device', platform: 'android' }]) as any
+        mockInsertOnConflictReturning([{ id: 'upserted-row', deviceId: 'other-users-install-id', platform: 'android' }]) as any
       );
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'other-users-install-id' },
         body: JSON.stringify({
-          deviceId: 'victim-device',
+          deviceId: 'other-users-install-id',
           platform: 'android',
           fcmToken: 'attacker-fcm'
         })
@@ -763,7 +765,7 @@ describe('mobile routes', () => {
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'device-123' },
         body: JSON.stringify({
           deviceId: 'device-123',
           platform: 'android',
@@ -776,6 +778,61 @@ describe('mobile routes', () => {
       expect(body.deviceId).toBe('device-123');
     });
 
+    describe('device identity keying', () => {
+      function registerDevice(headers: Record<string, string> = {}) {
+        return app.request('/mobile/devices', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ deviceId: 'body-device-id', platform: 'android', fcmToken: 'fcm-1' })
+        });
+      }
+
+      function captureWrites() {
+        const where = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) });
+        vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as any);
+        const values = vi.fn().mockReturnValue({
+          onConflictDoUpdate: vi.fn().mockReturnValue({
+            returning: vi.fn().mockImplementation(async () => [
+              { id: 'mobile-1', deviceId: values.mock.calls[0]?.[0]?.deviceId, platform: 'android' }
+            ])
+          })
+        });
+        vi.mocked(db.insert).mockReturnValue({ values } as any);
+        return { values };
+      }
+
+      it('keys the row on the signed installation id, not the body or header', async () => {
+        authState.token = { mdid: 'signed-install-id' };
+        const { values } = captureWrites();
+
+        const res = await registerDevice({ 'X-Breeze-Mobile-Device-Id': 'header-install-id' });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'signed-install-id' }));
+        expect((await res.json()).deviceId).toBe('signed-install-id');
+      });
+
+      it('uses the installation header for a token without a signed installation id', async () => {
+        const { values } = captureWrites();
+
+        const res = await registerDevice({ 'X-Breeze-Mobile-Device-Id': 'header-install-id' });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'header-install-id' }));
+      });
+
+      it('refuses a caller that sends neither, without touching the table', async () => {
+        captureWrites();
+
+        const res = await registerDevice();
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('installation_id_required');
+        expect(db.select).not.toHaveBeenCalled();
+        expect(db.insert).not.toHaveBeenCalled();
+      });
+    });
+
     it('returns 409 when the conflict upsert matches no owned row (race defense, SR-002)', async () => {
       // No row visible at pre-check time, but the conflicting row turns out
       // not to be owned by the caller → setWhere matches 0 rows → empty
@@ -785,7 +842,7 @@ describe('mobile routes', () => {
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'raced-device' },
         body: JSON.stringify({
           deviceId: 'raced-device',
           platform: 'android',
@@ -848,6 +905,7 @@ describe('mobile routes', () => {
   describe('DELETE /mobile/devices/:id', () => {
     it('should return 404 when device is missing', async () => {
       vi.mocked(db.delete).mockReturnValue(mockDeleteReturning([]) as any);
+      vi.mocked(db.update).mockReturnValue(mockUpdateReturning([]) as any);
 
       const res = await app.request('/mobile/devices/mobile-1', {
         method: 'DELETE'
@@ -860,6 +918,7 @@ describe('mobile routes', () => {
       vi.mocked(db.delete).mockReturnValue(
         mockDeleteReturning([{ id: 'mobile-1' }]) as any
       );
+      vi.mocked(db.update).mockReturnValue(mockUpdateReturning([]) as any);
 
       const res = await app.request('/mobile/devices/mobile-1', {
         method: 'DELETE'
@@ -868,6 +927,23 @@ describe('mobile routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.success).toBe(true);
+    });
+
+    it('keeps a blocked device as a blocked marker and clears its push tokens', async () => {
+      vi.mocked(db.delete).mockReturnValue(mockDeleteReturning([]) as any);
+      const update = mockUpdateReturning([{ id: 'mobile-1', deviceId: 'install-1' }]);
+      vi.mocked(db.update).mockReturnValue(update as any);
+
+      const res = await app.request('/mobile/devices/mobile-1', {
+        method: 'DELETE'
+      });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).success).toBe(true);
+      expect(update.set).toHaveBeenCalledWith(
+        expect.objectContaining({ fcmToken: null, apnsToken: null, notificationsEnabled: false })
+      );
+      expect(update.set).not.toHaveBeenCalledWith(expect.objectContaining({ status: expect.anything() }));
     });
   });
 
@@ -2250,6 +2326,27 @@ describe('mobile routes', () => {
         await expect(res.json()).resolves.toMatchObject({ code: 'DEVICE_PENDING_ASSIGNMENT' });
       } finally {
         parkedDeviceIds.clear();
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a device action for a device whose organization or partner is not active', async () => {
+      vi.mocked(db.select).mockReturnValue(
+        mockSelectLimitChain([
+          { id: '11111111-2222-4333-8444-555555555555', orgId: 'org-123', status: 'online', siteId: null }
+        ]) as any
+      );
+      tenantStateByDevice.set('11111111-2222-4333-8444-555555555555', null);
+      try {
+        const res = await app.request('/mobile/devices/11111111-2222-4333-8444-555555555555/actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reboot' })
+        });
+        expect(res.status).toBe(409);
+        await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+      } finally {
+        tenantStateByDevice.clear();
       }
       expect(db.insert).not.toHaveBeenCalled();
     });

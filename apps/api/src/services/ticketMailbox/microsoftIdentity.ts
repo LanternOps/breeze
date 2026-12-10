@@ -26,6 +26,9 @@ export interface MicrosoftIdentityDependencies {
 }
 
 const MICROSOFT_LOGIN_ORIGIN = 'https://login.microsoftonline.com';
+// Callers run these requests inside an open database transaction, so a slow
+// Microsoft endpoint must not hold the connection open indefinitely.
+const MICROSOFT_REQUEST_TIMEOUT_MS = 10_000;
 const MICROSOFT_JWKS_URL = `${MICROSOFT_LOGIN_ORIGIN}/common/discovery/v2.0/keys`;
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_ALGORITHMS = ['RS256'] as const;
@@ -72,6 +75,13 @@ export function buildMicrosoftAuthorizationUrl(input: {
   state: string;
   nonce: string;
   codeChallenge: string;
+  /**
+   * Delegated scopes to request. Defaults to the set the admin-role check
+   * needs (see below); a flow that only needs the signed-in tenant (the ID
+   * token's `tid`) can pass `openid profile`, which needs no extra permission
+   * on the app registration.
+   */
+  scope?: string;
 }): string {
   const tenant = requireTenantHint(input.tenantHint);
   const url = new URL(`/${tenant}/oauth2/v2.0/authorize`, MICROSOFT_LOGIN_ORIGIN);
@@ -83,7 +93,7 @@ export function buildMicrosoftAuthorizationUrl(input: {
   // to a live Graph directory-role lookup when the `wids` ID token claim is
   // absent. Must also be added as a Delegated permission on the app
   // registration and admin-consented, or the live check will 403.
-  url.searchParams.set('scope', 'openid profile Directory.Read.All');
+  url.searchParams.set('scope', input.scope ?? 'openid profile Directory.Read.All');
   url.searchParams.set('state', input.state);
   url.searchParams.set('nonce', input.nonce);
   url.searchParams.set('code_challenge', input.codeChallenge);
@@ -116,6 +126,7 @@ export async function exchangeMicrosoftAuthorizationCode(input: {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
       redirect: 'error',
+      signal: AbortSignal.timeout(MICROSOFT_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
       logIdentityCheckFailure('token_exchange_http', { status: response.status });
@@ -270,6 +281,7 @@ export async function checkMailboxConsentAdminRoleViaGraph(
       response = await fetchImpl(url, {
         headers: { authorization: `Bearer ${accessToken}` },
         redirect: 'error',
+        signal: AbortSignal.timeout(MICROSOFT_REQUEST_TIMEOUT_MS),
       });
     } catch {
       throw new GraphCheckFailure('graph_request_failed');

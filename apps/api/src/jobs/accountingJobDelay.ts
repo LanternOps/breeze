@@ -17,6 +17,12 @@ import {
 export { DEFAULT_RATE_LIMIT_DELAY_MS, rateLimitRetryAfterMs };
 
 export const MAX_RATE_LIMIT_DELAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * A throttle delay keeps the attempt budget, so a provider that throttles every run
+ * would delay the job for ever. Once a job has had this many delayed runs, each further
+ * throttle takes the normal retry path and counts an attempt, so the job ends.
+ */
+export const MAX_RATE_LIMIT_DELAYS = 50;
 /** A `Retry-After: 0` (or a past HTTP-date) must still back off. */
 const MIN_RATE_LIMIT_DELAY_MS = 1_000;
 
@@ -47,6 +53,15 @@ export async function delayJobForRateLimit(
 ): Promise<never> {
   if (!ctx?.job || !ctx.token) {
     console.error('[accountingJobDelay] cannot delay a rate-limited job without its lock token; falling back to a normal retry');
+    throw err;
+  }
+  // Every run increments attemptsStarted; a delayed run leaves attemptsMade alone and this
+  // run is not counted yet, so the difference less one is the job's delayed runs so far.
+  const delayedRuns = (ctx.job.attemptsStarted ?? 0) - (ctx.job.attemptsMade ?? 0) - 1;
+  if (delayedRuns >= MAX_RATE_LIMIT_DELAYS) {
+    console.error('[accountingJobDelay] throttled too many times; retrying normally so the attempt counts',
+      `job=${ctx.job.name ?? 'unknown'}`, `jobId=${ctx.job.id ?? 'unknown'}`, `delayedRuns=${delayedRuns}`,
+      `source=${rateLimitSourceOf(err) ?? 'unknown'}`, `operation=${throttledOperation(err)}`);
     throw err;
   }
   // NaN would clamp to NaN and schedule the job at "now": an immediate retry

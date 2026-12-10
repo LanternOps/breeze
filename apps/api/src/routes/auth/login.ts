@@ -47,7 +47,7 @@ import { advanceUserEpochs } from '../../services/authLifecycle';
 import { resolveNoFactorSessionMfa } from '../../services/mfaAssuranceSource';
 import { performOrdinaryTerminalLogout } from '../../services/terminalLogout';
 import { getEmailService } from '../../services/email';
-import { createHash } from 'crypto';
+import { issuePasswordResetGrant } from '../../services/passwordResetGrant';
 import { authMiddleware } from '../../middleware/auth';
 import { createAuditLogAsync } from '../../services/auditService';
 import { recordFailedLogin } from '../../services/anomalyMetrics';
@@ -196,21 +196,22 @@ export async function notifyAccountLocked(
     // SR2-08: same generation+email envelope as /forgot-password. Pre-auth
     // path (no ambient DB context) — wrap the epoch advance in the system
     // context, same reasoning as /forgot-password.
-    const resetToken = nanoid(48);
-    const tokenHash = createHash('sha256').update(resetToken).digest('hex');
+    // The grant is sealed by the API (services/passwordResetGrant.ts), the
+    // same writer the forgot-password worker uses. Without Redis the link
+    // carries a token that names no grant, exactly as before.
+    let resetToken = nanoid(48);
     const redis = getRedis();
     if (redis) {
       const gen = await withSystemDbAccessContext(() =>
         db.transaction(async (tx) => advanceUserEpochs(tx, user.id, { passwordReset: true }))
       );
-      const envelope = {
+      resetToken = await issuePasswordResetGrant(redis, {
         userId: user.id,
         passwordResetEpoch: gen.passwordResetEpoch,
         // The lockout path only has the user's live email (not a
         // request-supplied address) — this is always the current one.
         email: user.email.toLowerCase(),
-      };
-      await redis.setex(`reset:${tokenHash}`, 3600, JSON.stringify(envelope));
+      });
     }
     const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
     const resetUrl = `${appBaseUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;

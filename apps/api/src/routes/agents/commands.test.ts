@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // #3409 PR4a: sealing a secret envelope requires v3 (AAD-bound) encryption,
@@ -221,6 +221,8 @@ vi.mock('../../services/sentry', () => ({
 }));
 
 import { captureMessage } from '../../services/sentry';
+import { captureException } from '../../services/sentry';
+import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
 import { handleCisCommandResult } from './helpers';
 import { commandsRoutes } from './commands';
 import { and, eq } from 'drizzle-orm';
@@ -361,6 +363,64 @@ describe('agent commands routes', () => {
       expect(writes).toHaveLength(1);
       expect(handleCisCommandResult).not.toHaveBeenCalled();
       expect(writeAuditEventMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('post-apply audit policy collection', () => {
+    const types = CommandTypes as Record<string, string>;
+    beforeEach(() => {
+      types.APPLY_AUDIT_POLICY_BASELINE = 'apply_audit_policy_baseline';
+      types.COLLECT_AUDIT_POLICY = 'collect_audit_policy';
+      updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+    });
+    afterEach(() => {
+      delete types.APPLY_AUDIT_POLICY_BASELINE;
+      delete types.COLLECT_AUDIT_POLICY;
+    });
+
+    async function postApplyResult() {
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'apply_audit_policy_baseline', status: 'sent', payload: {} },
+      ]));
+      return app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{}' }),
+      });
+    }
+
+    it('logs at debug only, with no error and no exception capture, when the device\'s organization or partner is not active', async () => {
+      vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
+        error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+        refusal: 'tenant_inactive',
+      });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+
+      const res = await postApplyResult();
+      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
+      const debugCalls = debugSpy.mock.calls.map((call) => String(call[0]));
+      errorSpy.mockRestore();
+      debugSpy.mockRestore();
+
+      expect(res.status).toBe(200);
+      expect(queueCommandForExecution).toHaveBeenCalledWith('device-1', 'collect_audit_policy', {}, { preferHeartbeat: false });
+      expect(debugCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
+      expect(errorCalls.filter((m) => m.includes('post-apply audit policy collection'))).toEqual([]);
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('any other enqueue failure is still logged as an error and captured', async () => {
+      vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'Failed to create command' });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const res = await postApplyResult();
+      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
+      errorSpy.mockRestore();
+
+      expect(res.status).toBe(200);
+      expect(errorCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
+      expect(captureException).toHaveBeenCalledTimes(1);
     });
   });
 

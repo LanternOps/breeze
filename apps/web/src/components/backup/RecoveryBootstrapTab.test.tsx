@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
+  apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -345,6 +346,56 @@ describe('RecoveryBootstrapTab', () => {
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
     expect(bodies[1]).toMatchObject({ snapshotId: 'snapshot-1', confirmUnattestedRestore: true });
     expect(bodies[0]).not.toHaveProperty('confirmUnattestedRestore');
+  });
+
+  it('confirms a second factor and then the unattested restore, minting the second-factor grant once', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let tokenPosts = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url === '/users/me') return makeJsonResponse({ mfaEnabled: true, mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return makeJsonResponse([]);
+      if (url === '/auth/mfa/step-up' && method === 'POST') return makeJsonResponse({ stepUpGrantId: 'grant-token' });
+      if (url === '/backup/bmr/tokens' && method === 'POST') {
+        tokenPosts += 1;
+        if (tokenPosts === 1) return makeJsonResponse({
+          error: 'Confirm', code: 'MFA_STEP_UP_REQUIRED',
+          stepUp: { operation: 'recovery_credential_mint', resource: { kind: 'bmr_token', snapshotId: 'snapshot-1' } },
+        }, false, 403);
+        if (tokenPosts === 2) return makeJsonResponse({
+          error: 'Confirm the restore.',
+          code: 'STEP_UP_REQUIRED',
+          stepUp: {
+            operation: 'backup_unattested_restore',
+            method: 'confirm',
+            reason: 'unattested_legacy',
+            resource: { snapshotId: 'snapshot-1', targetDeviceId: 'device-1', commandType: 'bmr_recover' },
+          },
+        }, false, 403);
+      }
+      return base(input, init);
+    });
+
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('Nightly Snapshot');
+    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+
+    fireEvent.change(await screen.findByTestId('second-factor-stepup-code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('second-factor-stepup-confirm'));
+    fireEvent.click(await screen.findByTestId('unattested-restore-stepup-confirm'));
+
+    const expectedCommand = `breeze-backup bmr-recover --token brz_rec_123 --server ${window.location.origin}`;
+    expect(await screen.findByText(expectedCommand)).toBeTruthy();
+    const bodies = fetchMock.mock.calls
+      .filter(([url, init]) => url === '/backup/bmr/tokens' && (init as RequestInit | undefined)?.method === 'POST')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]).not.toHaveProperty('secondFactorGrant');
+    expect(bodies[1]).toMatchObject({ secondFactorGrant: 'grant-token' });
+    expect(bodies[1]).not.toHaveProperty('confirmUnattestedRestore');
+    expect(bodies[2]).toMatchObject({ secondFactorGrant: 'grant-token', confirmUnattestedRestore: true });
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/auth/mfa/step-up')).toHaveLength(1);
   });
 
   it('sends a user without a second factor to set one up before creating a token, and Retry resubmits it', async () => {

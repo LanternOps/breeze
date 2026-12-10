@@ -152,8 +152,8 @@ async function claimState(id: string, commandId: string): Promise<string | null>
 }
 
 async function ackOf(relayId: string): Promise<unknown> {
-  const raw = await redisA.getRedis()!.get(`agent-relay-ack:${relayId}`);
-  return raw === null ? undefined : JSON.parse(raw);
+  const raw = await redisA.getRedis()!.get(`agent-relay-ack:v1:${relayId}`);
+  return raw === null ? undefined : relayA.openRelayAck(relayId, raw);
 }
 
 let B: Instance;

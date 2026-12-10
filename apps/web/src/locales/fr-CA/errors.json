@@ -46,5 +46,6 @@
   "PORTAL_INVITE_USER_DISABLED": "L’identifiant de portail de cette personne est désactivé. Réactivez-le plutôt que de l’inviter de nouveau.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Ce courriel correspond uniquement à une connexion Microsoft Entra. Aucune invitation au portail Web ne peut être envoyée.",
   "approval_request_missing": "Cette action ne peut plus être approuvée depuis la conversation. Redemandez-la à Breeze AI dans un nouveau message.",
-  "GROUP_REFRESH_RATE_LIMITED": "Ce groupe a été actualisé il y a moins d’une minute. Réessayez dans un moment."
+  "GROUP_REFRESH_RATE_LIMITED": "Ce groupe a été actualisé il y a moins d’une minute. Réessayez dans un moment.",
+  "TENANT_INACTIVE": "L'organisation ou le partenaire de cet appareil n'est pas actif. L'appareil ne peut recevoir que des commandes de suppression et d'arrêt."
 }

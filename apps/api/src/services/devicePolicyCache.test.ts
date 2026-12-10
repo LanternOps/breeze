@@ -21,6 +21,8 @@ import {
 import type { DeviceHierarchy } from './deviceHierarchy';
 
 const DEVICE = 'dev-1';
+/** The cache layer is under test here, not a feature's shape. */
+const asIs = (settings: unknown) => settings;
 
 function hierarchy(orgId: string): DeviceHierarchy {
   return { deviceId: DEVICE, orgId, siteId: 's', deviceRole: 'workstation', osType: 'windows', org: null, site: null, groupIds: [] };
@@ -53,15 +55,15 @@ describe('read/write', () => {
   it('serves an entry only to the org it was written for', async () => {
     await writeDevicePolicyCache('pam', DEVICE, 'org-a', { uacInterceptionEnabled: true }, 120);
     expect(m.redis!.set).toHaveBeenCalledWith('pam:settings:v2:device:dev-1', JSON.stringify({ orgId: 'org-a', settings: { uacInterceptionEnabled: true } }), 'EX', 120);
-    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a')).toEqual({ uacInterceptionEnabled: true });
-    expect(await readDevicePolicyCache('pam', DEVICE, 'org-b')).toBeNull();
+    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a', asIs)).toEqual({ uacInterceptionEnabled: true });
+    expect(await readDevicePolicyCache('pam', DEVICE, 'org-b', asIs)).toBeNull();
   });
 
   it('never reads the pre-#8257 unbound key, and treats a bare value under the new key as a miss', async () => {
     m.store.set('pam:settings:device:dev-1', JSON.stringify({ uacInterceptionEnabled: true }));
-    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a')).toBeNull();
+    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a', asIs)).toBeNull();
     m.store.set('pam:settings:v2:device:dev-1', JSON.stringify({ uacInterceptionEnabled: true }));
-    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a')).toBeNull();
+    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a', asIs)).toBeNull();
   });
 
   it('writes a key an API replica on the previous release never reads (rolling deploy)', async () => {
@@ -73,13 +75,13 @@ describe('read/write', () => {
   it('neither reads nor writes without an org', async () => {
     await writeDevicePolicyCache('pam', DEVICE, null, { uacInterceptionEnabled: true }, 120);
     expect(m.redis!.set).not.toHaveBeenCalled();
-    expect(await readDevicePolicyCache('pam', DEVICE, null)).toBeNull();
+    expect(await readDevicePolicyCache('pam', DEVICE, null, asIs)).toBeNull();
     expect(m.redis!.get).not.toHaveBeenCalled();
   });
 
   it('a Redis error or a failed parse is a miss, never a throw', async () => {
     m.redis!.get.mockRejectedValueOnce(new Error('redis down'));
-    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a')).toBeNull();
+    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a', asIs)).toBeNull();
     m.redis!.set.mockRejectedValueOnce(new Error('redis down'));
     await expect(writeDevicePolicyCache('pam', DEVICE, 'org-a', {}, 120)).resolves.toBeUndefined();
 
@@ -90,7 +92,7 @@ describe('read/write', () => {
 
   it('no Redis configured: a miss', async () => {
     m.redis = null;
-    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a')).toBeNull();
+    expect(await readDevicePolicyCache('pam', DEVICE, 'org-a', asIs)).toBeNull();
   });
 });
 

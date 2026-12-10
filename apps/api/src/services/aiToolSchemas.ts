@@ -51,6 +51,7 @@ import {
 import { WORKLOAD_RUNTIMES, WORKLOAD_STATES, ACTOR_TYPES, assignPolicySchema, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, QUOTE_ACCEPT_ON_BEHALF_METHODS, currencyCodeSchema, monitorKindSchema, ticketLinkTypeSchema, ticketTypeSchema } from '@breeze/shared';
 import {
   backupProfileSelectionsSchema,
+  onlyRetryablePatternCheckIssues,
   proposeScriptInputSchema,
   ringAutoApproveSchema,
   ringAppRulesSchema,
@@ -2846,6 +2847,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   ...m365ToolSchemas,
 };
 
+/** The answer for an input refused only because pattern checks were busy (retryable). */
+export const PATTERN_CHECK_BUSY_MESSAGE = 'Pattern checks are busy. Try again in a moment with the same input.';
+
 /**
  * Validate tool input against the registered schema.
  * Returns { success: true } if valid, or { success: false, error } with details.
@@ -2877,6 +2881,12 @@ export function validateToolInput(
   const zodIssues = result.success
     ? []
     : result.error.issues.filter((i) => !(i.code === 'unrecognized_keys' && unknownKeysCovered(unknown, i.path, i.keys)));
+
+  // A pattern check refused only because the shared per-turn probe budget was
+  // spent says nothing about the input: the same call can pass in a moment.
+  if (unknown.length === 0 && onlyRetryablePatternCheckIssues(zodIssues)) {
+    return { success: false, error: PATTERN_CHECK_BUSY_MESSAGE };
+  }
 
   // Object-level refinements (e.g. "install requires patchIds and deviceIds")
   // carry an empty `path`, so prefixing every message with `${path}: ` yields a

@@ -48,6 +48,16 @@ function previewText(text: string | null): { text: string | null; truncated: boo
   return { text: `${codePoints.slice(0, INCIDENT_DESCRIPTION_PREVIEW_CHARS).join('').trimEnd()}…`, truncated: true };
 }
 
+/**
+ * An incident keeps the device id it was reported against. The device is
+ * joined only while it is still in the incident's organization: after a move
+ * the stored id would otherwise pick up another organization's device.
+ */
+const incidentDeviceJoin = and(
+  eq(huntressIncidents.deviceId, devices.id),
+  eq(devices.orgId, huntressIncidents.orgId),
+)!;
+
 export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
   function registerTool(tool: AiTool): void {
     aiTools.set(tool.definition.name, tool);
@@ -368,7 +378,9 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             id: huntressIncidents.id,
             orgId: huntressIncidents.orgId,
             integrationId: huntressIncidents.integrationId,
-            deviceId: huntressIncidents.deviceId,
+            // The joined device: a link to a device that has left the
+            // incident's organization reads as none.
+            deviceId: devices.id,
             huntressIncidentId: huntressIncidents.huntressIncidentId,
             severity: huntressIncidents.severity,
             category: huntressIncidents.category,
@@ -384,7 +396,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             deviceHostname: devices.hostname,
           })
           .from(huntressIncidents)
-          .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+          .leftJoin(devices, incidentDeviceJoin)
           .where(and(...scopeConditions, eq(huntressIncidents.id, incidentId)))
           .limit(1);
         if (!incident) {
@@ -397,7 +409,11 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
       if (typeof input.integrationId === 'string') conditions.push(eq(huntressIncidents.integrationId, input.integrationId));
       if (typeof input.status === 'string') conditions.push(eq(huntressIncidents.status, input.status));
       if (typeof input.severity === 'string') conditions.push(eq(huntressIncidents.severity, input.severity));
-      if (typeof input.deviceId === 'string') conditions.push(eq(huntressIncidents.deviceId, input.deviceId));
+      if (typeof input.deviceId === 'string') {
+        // Only a device still in the incident's organization matches.
+        conditions.push(eq(huntressIncidents.deviceId, input.deviceId));
+        conditions.push(sql`exists (select 1 from ${devices} where ${devices.id} = ${huntressIncidents.deviceId} and ${devices.orgId} = ${huntressIncidents.orgId})`);
+      }
       if (typeof input.search === 'string' && input.search.trim()) {
         const searchPattern = '%' + escapeLike(input.search.trim()) + '%';
         conditions.push(ilike(huntressIncidents.title, searchPattern));
@@ -412,7 +428,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
           .select({
             id: huntressIncidents.id,
             orgId: huntressIncidents.orgId,
-            deviceId: huntressIncidents.deviceId,
+            deviceId: devices.id,
             deviceHostname: devices.hostname,
             severity: huntressIncidents.severity,
             category: huntressIncidents.category,
@@ -423,7 +439,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             resolvedAt: huntressIncidents.resolvedAt,
           })
           .from(huntressIncidents)
-          .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+          .leftJoin(devices, incidentDeviceJoin)
           .where(where)
           .orderBy(desc(huntressIncidents.reportedAt), desc(huntressIncidents.createdAt), desc(huntressIncidents.id))
           .limit(limit)

@@ -166,6 +166,7 @@ import { loadDevicePatchApprovalView } from '../../services/devicePatchApprovalV
 import { captureException } from '../../services/sentry';
 import { containerImageComplianceTerms } from '../../services/workloads/imageCompliance';
 import { getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 function selectWhereResult(rows: unknown[]) {
   return {
@@ -1408,5 +1409,24 @@ describe('device patch routes', () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Patch is not installed on this device' });
     expect(queueCommandForExecution).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 TENANT_INACTIVE for a rollback when the device's organization or partner is not active", async () => {
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
+    vi.mocked(db.select).mockReturnValueOnce(selectJoinWhereLimitResult([
+      { id: PATCH_ID, source: 'apple', externalId: 'apple:example', title: 'Example Patch' }
+    ]) as any);
+    vi.mocked(queueCommandForExecution).mockResolvedValue({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive'
+    } as any);
+
+    const res = await app.request(`/devices/${DEVICE_ID}/patches/${PATCH_ID}/rollback`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' }
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
   });
 });

@@ -202,16 +202,17 @@ function softwarePolicyAccessCondition(auth: AuthContext): SQL | undefined {
   return orgCond;
 }
 
-async function getPolicyWithAccess(policyId: string, auth: AuthContext) {
+async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean }) {
   const conditions: SQL[] = [eq(softwarePolicies.id, policyId)];
   const accessCondition = softwarePolicyAccessCondition(auth);
   if (accessCondition) conditions.push(accessCondition);
 
-  const [policy] = await db
+  const query = db
     .select()
     .from(softwarePolicies)
     .where(and(...conditions))
     .limit(1);
+  const [policy] = options?.forUpdate ? await query.for('update') : await query;
 
   return policy ?? null;
 }
@@ -638,7 +639,10 @@ softwarePoliciesRoutes.patch(
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
 
-    const policy = await getPolicyWithAccess(id, auth);
+    // Locked for the rest of the request transaction: every gate below judges
+    // the policy as it stands when this update lands, not an earlier version
+    // a concurrent edit (e.g. adding executable rules) has since replaced.
+    const policy = await getPolicyWithAccess(id, auth, { forUpdate: true });
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
@@ -675,15 +679,16 @@ softwarePoliciesRoutes.patch(
       }
     }
 
-    // PAM authority (#5480): setting/changing rules.executable[], or
-    // switching mode on a policy that carries executable[], feeds the PAM
+    // PAM authority (#5480): setting/changing rules.executable[], switching
+    // mode on a policy that carries executable[], or setting such a policy
+    // active again (an inactive or deleted one) feeds the PAM
     // auto-approve/auto-deny bridge — needs pam.manage_policy on top of the
     // devices:write this route already carries.
     const storedRules = policy.rules as { executable?: unknown[] } | null | undefined;
     const execRulesDenied = await assertMayManageExecutableRules(
       c,
-      { mode: policy.mode, executable: storedRules?.executable },
-      { mode: payload.mode, executable: normalizedRules?.executable }
+      { mode: policy.mode, executable: storedRules?.executable, isActive: policy.isActive },
+      { mode: payload.mode, executable: normalizedRules?.executable, isActive: payload.isActive }
     );
     if (execRulesDenied) return execRulesDenied;
 

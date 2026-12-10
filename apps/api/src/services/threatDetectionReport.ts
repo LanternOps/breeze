@@ -346,6 +346,16 @@ function withEdr<T extends ThreatDetectionSummary>(summary: T, edr: EdrCoverage 
   };
 }
 
+/**
+ * An incident keeps the device id it was reported against. The device is
+ * joined only while it is still in the incident's organization: after a move
+ * the stored id would otherwise pick up another organization's device.
+ */
+const incidentDeviceJoin = and(
+  eq(huntressIncidents.deviceId, devices.id),
+  eq(devices.orgId, huntressIncidents.orgId),
+)!;
+
 type WindowIncident = {
   id: string;
   deviceId: string | null;
@@ -593,7 +603,7 @@ export async function generateThreatDetectionReport(
       resolvedAt: huntressIncidents.resolvedAt,
     })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...windowConditions))) as WindowIncident[];
 
   // Every row that survived the query above is attributable by construction:
@@ -606,8 +616,9 @@ export async function generateThreatDetectionReport(
   // `windowRows`: the rows it is meant to count were removed by the database
   // before any of this ran, so filtering the result set would report 0 forever
   // and the disclosure sentence would never print — the silent drop this field
-  // exists to prevent. Count them with their own query that does not join
-  // devices at all.
+  // exists to prevent. Count them with their own query, which carries no site
+  // predicate: an incident with no device, or whose device has since left this
+  // organization, is counted here.
   //
   // It applies whenever site predicates are in play, not only under a
   // restricted authority: an unrestricted run that narrowed by `cfg.sites`
@@ -619,11 +630,13 @@ export async function generateThreatDetectionReport(
     const [unattributableRow] = await db
       .select({ total: count() })
       .from(huntressIncidents)
+      .leftJoin(devices, incidentDeviceJoin)
       .where(and(
         eq(huntressIncidents.orgId, orgId),
         gte(huntressIncidents.reportedAt, window.start),
         lte(huntressIncidents.reportedAt, window.end),
-        isNull(huntressIncidents.deviceId),
+        // No device, or a device that has since left this organization.
+        isNull(devices.id),
       ));
     unattributableExcluded = Number(unattributableRow?.total ?? 0);
   }
@@ -644,7 +657,7 @@ export async function generateThreatDetectionReport(
   const detailRows = (await db
     .select({
       id: huntressIncidents.id,
-      deviceId: huntressIncidents.deviceId,
+      deviceId: devices.id,
       hostname: devices.hostname,
       severity: huntressIncidents.severity,
       category: huntressIncidents.category,
@@ -656,7 +669,7 @@ export async function generateThreatDetectionReport(
       recommendation: huntressIncidents.recommendation,
     })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...detailConditions))
     .orderBy(desc(huntressIncidents.reportedAt))
     .limit(cfg.topIncidents)) as DetailIncident[];
@@ -684,7 +697,7 @@ export async function generateThreatDetectionReport(
     const carried = (await db
       .select({
         id: huntressIncidents.id,
-        deviceId: huntressIncidents.deviceId,
+        deviceId: devices.id,
         hostname: devices.hostname,
         severity: huntressIncidents.severity,
         category: huntressIncidents.category,
@@ -695,7 +708,7 @@ export async function generateThreatDetectionReport(
         recommendation: huntressIncidents.recommendation,
       })
       .from(huntressIncidents)
-      .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+      .leftJoin(devices, incidentDeviceJoin)
       .where(and(...carriedConditions))
       .orderBy(desc(huntressIncidents.reportedAt))
       .limit(cfg.topIncidents)) as DetailIncident[];
@@ -710,7 +723,7 @@ export async function generateThreatDetectionReport(
   const [earliestRow] = await db
     .select({ earliest: min(huntressIncidents.reportedAt) })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...earliestConditions));
 
   // `MIN(reported_at)` is the earliest thing we HOLD — but an org with no

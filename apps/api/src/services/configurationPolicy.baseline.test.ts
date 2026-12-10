@@ -202,6 +202,10 @@ describe('resolveEffectiveConfig — device_group membership gated by field prov
       'org-1',
       'config_policy.execution_target_refused_agent_reported_fields',
       [{ id: 'grp-1', refusedFields: ['hostname'] }],
+      // Per-group details naming the held-back policies and features (none here).
+      expect.any(Function),
     );
+    const detailsFor = mockAuditRefusedExecutionGroups.mock.calls[0]![3] as (g: { id: string }) => unknown;
+    expect(detailsFor({ id: 'grp-1' })).toEqual({ features: [] });
   });
 });

@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts.
 vi.mock('../services/softwarePolicyCoverage', () => ({ checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })) }));
 import { Hono } from 'hono';
 import { inArray } from 'drizzle-orm';
 
+// Whether a default-list re-link brings executable rules back into force is
+// covered in softwareInventoryPolicy.test.ts and configPolicyExecutableRules.test.ts.
+vi.mock('../services/configPolicyExecutableRules', () => ({ defaultListLinkBringsExecutableRules: vi.fn(async () => false) }));
 vi.mock('../db', () => {
   const db: Record<string, any> = {
     select: vi.fn(),

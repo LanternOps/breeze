@@ -52,12 +52,18 @@ vi.mock('../services/helperSettings', () => ({
   buildHelperConfigUpdate: vi.fn(),
 }));
 
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  HELPER_SOURCE_LIMIT: { limit: 6000, windowSeconds: 60 },
+  enforceCredentialLookupSourceLimit: vi.fn(async () => null),
+}));
+
 import { helperAuth, helperDbAccessContext } from './helperAuth';
 import { buildHelperConfigUpdate } from '../services/helperSettings';
 import { db, withDbAccessContext } from '../db';
 import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { matchAgentTokenHash } from './agentAuth';
 import { getAgentTenantState } from '../services/tenantStatus';
+import { enforceCredentialLookupSourceLimit } from '../services/credentialLookupSourceLimit';
 
 function mockDeviceRow(overrides: Record<string, unknown> = {}) {
   vi.mocked(db.select).mockReturnValueOnce({
@@ -109,6 +115,28 @@ describe('helperAuth middleware', () => {
     vi.mocked(matchAgentTokenHash).mockReturnValue(true as never);
     vi.mocked(getAgentTenantState).mockResolvedValue('active');
     vi.mocked(buildHelperConfigUpdate).mockResolvedValue({ enabled: true } as never);
+  });
+
+  it('meters the source before looking the token up, and a refused source never reaches the device table', async () => {
+    vi.mocked(enforceCredentialLookupSourceLimit).mockImplementationOnce(async (c) =>
+      c.json({ error: 'Too many requests from this address; retry later' }, 429));
+
+    const res = await app.request('/probe', { headers: { Authorization: 'Bearer brz_' + 'a'.repeat(64) } });
+
+    expect(res.status).toBe(429);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(enforceCredentialLookupSourceLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      'helper-auth',
+      { limit: 6000, windowSeconds: 60 },
+    );
+  });
+
+  it('charges the source budget for a valid helper token too, then authenticates it', async () => {
+    mockDeviceRow();
+    const res = await app.request('/probe', { headers: { Authorization: 'Bearer brz_' + 'a'.repeat(64) } });
+    expect(res.status).toBe(200);
+    expect(enforceCredentialLookupSourceLimit).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a missing bearer token', async () => {

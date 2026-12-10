@@ -14,10 +14,11 @@ import {
   type AssistCustomLink,
   type AssistFirstTab,
 } from '@breeze/shared';
+import { z } from 'zod';
 import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { hierarchyFor } from './deviceHierarchy';
 import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
@@ -115,6 +116,33 @@ function customLinksFrom(raw: unknown): AssistCustomLink[] {
     if (links.length === ASSIST_MAX_CUSTOM_LINKS) break;
   }
   return links;
+}
+
+/**
+ * A cached helper entry (services/devicePolicyCache) is served only in the
+ * resolved shape: the four flags every decision carries, and each optional
+ * field of its own type when present (an entry cached before a field existed
+ * simply lacks it).
+ */
+const cachedHelperSettingsSchema = z.object({
+  enabled: z.boolean(),
+  showOpenPortal: z.boolean(),
+  showDeviceInfo: z.boolean(),
+  showRequestSupport: z.boolean(),
+  portalUrl: z.string().optional(),
+  lifecycleMode: z.enum(['auto', 'always-on', 'on-demand']).optional(),
+  endpointMessaging: z.object({ enabled: z.boolean(), allowUserReply: z.boolean() }).optional(),
+  branding: z.union([
+    z.object({ state: z.literal('set'), scopeId: z.string(), values: z.record(z.string(), z.unknown()) }),
+    z.object({ state: z.literal('cleared') }),
+  ]).optional(),
+  assistantEnabled: z.boolean().optional(),
+  firstTab: z.enum(ASSIST_FIRST_TABS).optional(),
+  firstRunNotice: z.boolean().optional(),
+  customLinks: z.array(assistCustomLinkSchema).optional(),
+});
+function parseCachedHelperSettings(settings: unknown): HelperSettings {
+  return cachedHelperSettingsSchema.parse(settings) as HelperSettings;
 }
 
 const HELPER_DEFAULTS: HelperSettings = {
@@ -290,6 +318,38 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   );
 }
 
+/**
+ * Whether any active helper policy these organizations can be governed by
+ * (their own, or their partner's partner-wide ones) turns endpoint messaging
+ * on. A device's flag comes only from the winning helper link among those
+ * policies (the legacy organization fallback leaves it off), so false means
+ * every device in these organizations resolves it as off, decided in one query
+ * instead of one resolution per device. True is only a superset answer.
+ */
+export async function endpointMessagingMayBeEnabled(orgIds: readonly string[]): Promise<boolean> {
+  const unique = [...new Set(orgIds)];
+  if (unique.length === 0) return false;
+  const orgs = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(inArray(organizations.id, unique));
+  if (orgs.length === 0) return false;
+  const [row] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .innerJoin(configPolicyEffectiveFeatureLinks, and(
+      eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+      eq(configPolicyEffectiveFeatureLinks.featureType, 'helper'),
+    ))
+    .where(and(
+      eq(configurationPolicies.status, 'active'),
+      or(...orgs.map((org) => policyOwnershipCondition({ orgId: org.id, partnerId: org.partnerId ?? null }))),
+      sql`${configPolicyEffectiveFeatureLinks.inlineSettings} -> 'endpointMessaging' -> 'enabled' = 'true'::jsonb`,
+    ))
+    .limit(1);
+  return row !== undefined;
+}
+
 const HELPER_CACHE_TTL_SECONDS = 120;
 
 /**
@@ -319,7 +379,7 @@ export interface HelperConfigUpdateOptions extends DevicePolicySetOpts {
  * error.
  */
 export async function readCachedHelperSettings(deviceId: string, orgId: string): Promise<HelperSettings | null> {
-  return readDevicePolicyCache<HelperSettings>('helper', deviceId, orgId);
+  return readDevicePolicyCache('helper', deviceId, orgId, parseCachedHelperSettings);
 }
 
 export async function buildHelperConfigUpdate(
@@ -334,7 +394,7 @@ export async function buildHelperConfigUpdate(
   // and so is a hierarchy for another org than `orgId` (#8257).
   const cacheOrgId = devicePolicyCacheOrg(deviceId, { ...opts, orgId });
   if (!opts?.skipCacheRead) {
-    const cached = await readDevicePolicyCache<HelperSettings>('helper', deviceId, cacheOrgId);
+    const cached = await readDevicePolicyCache('helper', deviceId, cacheOrgId, parseCachedHelperSettings);
     if (cached) return cached;
   }
 

@@ -41,6 +41,8 @@ const DEVICE_RW = [
   { resource: 'devices', action: 'write' },
 ];
 
+const DEVICE_RWX = [...DEVICE_RW, { resource: 'devices', action: 'execute' }];
+
 const ENV_KEYS = ['BREEZE_YARA_LINT_ONLY', 'BREEZE_YARAC_PATH'] as const;
 const savedEnv: Record<string, string | undefined> = {};
 
@@ -97,6 +99,13 @@ async function seed() {
   const orgUser = await createUser({ partnerId: partner.id, orgId: orgA.id, email: `yara-org-${u}@example.test` });
   await assignUserToOrganization(orgUser.id, orgA.id, orgRole.id);
 
+  // An org member who may also run actions on devices: the only kind that may
+  // add rules to a set with auto-quarantine on.
+  const orgExecRole = await createRole({ scope: 'organization', orgId: orgA.id, partnerId: partner.id });
+  await grantRolePermissions(orgExecRole.id, DEVICE_RWX);
+  const orgExecUser = await createUser({ partnerId: partner.id, orgId: orgA.id, email: `yara-orgx-${u}@example.test` });
+  await assignUserToOrganization(orgExecUser.id, orgA.id, orgExecRole.id);
+
   const pRole = await createRole({ scope: 'partner', partnerId: partner.id });
   await grantRolePermissions(pRole.id, DEVICE_RW);
   const partnerAdmin = await createUser({ partnerId: partner.id, email: `yara-padmin-${u}@example.test` });
@@ -114,6 +123,7 @@ async function seed() {
   return {
     partner, orgA, orgB, otherSetId: otherSet.id as string,
     org: await mint(orgUser, orgRole.id, { partnerId: partner.id, orgId: orgA.id, scope: 'organization' }),
+    orgExec: await mint(orgExecUser, orgExecRole.id, { partnerId: partner.id, orgId: orgA.id, scope: 'organization' }),
     padmin: await mint(partnerAdmin, pRole.id, { partnerId: partner.id, orgId: null, scope: 'partner' }),
     plimited: await mint(partnerLimited, pRole.id, { partnerId: partner.id, orgId: null, scope: 'partner' }),
   };
@@ -376,11 +386,19 @@ process.stdin.on('end', () => {
     const [row] = await (getTestDb() as any).insert(yaraRuleSets)
       .values({ orgId: w.orgA.id, name: 'aq', autoQuarantine: true }).returning({ id: yaraRuleSets.id });
     const setId = row.id as string;
-    await call(w.org, 'POST', `/yara/rule-sets/${setId}/rules`, { name: 'good_rule', source: 'rule good_rule { condition: true }' });
+    // A devices:write-only member may not add rules to a set that quarantines.
+    const refused = await call(w.org, 'POST', `/yara/rule-sets/${setId}/rules`, { name: 'good_rule', source: 'rule good_rule { condition: true }' });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect((await setRow(setId)).publishedBundle).toBeNull();
+    // A member who also holds devices:execute adds them.
+    const added = await call(w.orgExec, 'POST', `/yara/rule-sets/${setId}/rules`, { name: 'good_rule', source: 'rule good_rule { condition: true }' });
+    expect(added.status).toBe(201);
     expect(JSON.parse(Buffer.from((await setRow(setId)).publishedBundle).toString('utf8')).autoQuarantine).toBe(true);
-    const brokenRes = await call(w.org, 'POST', `/yara/rule-sets/${setId}/rules`, { name: 'bad_rule', source: 'rule bad_rule { condition: undefined_ident }' });
+    const brokenRes = await call(w.orgExec, 'POST', `/yara/rule-sets/${setId}/rules`, { name: 'bad_rule', source: 'rule bad_rule { condition: undefined_ident }' });
     expect((await brokenRes.json()).publish).toMatchObject({ published: false, stale: true });
 
+    // Switching auto-quarantine off narrows what is moved: devices:write is enough.
     const off = await call(w.org, 'PATCH', `/yara/rule-sets/${setId}`, { autoQuarantine: false });
     expect(off.status).toBe(200);
     expect((await off.json()).publish).toMatchObject({ published: true, autoQuarantineOnly: true, stale: true });
@@ -392,5 +410,42 @@ process.stdin.on('end', () => {
     // Still the last GOOD rules: the broken one is not shipped.
     expect(bundle.rules.map((r: { name: string }) => r.name)).toEqual(['good_rule']);
     expect(live.publishedSha256).toBe(createHash('sha256').update(Buffer.from(live.publishedBundle)).digest('hex'));
+  });
+  it('rule delete waits for the set row before touching the rule, so it cannot deadlock against a rule edit', async () => {
+    const w = await seed();
+    const created = await call(w.org, 'POST', '/yara/rule-sets', { name: 'Lock order' });
+    const setId = (await created.json()).data.id as string;
+    const ruleRes = await call(w.org, 'POST', `/yara/rule-sets/${setId}/rules`, { name: 'held_rule', source: 'rule held_rule { condition: true }' });
+    const ruleId = (await ruleRes.json()).data.id as string;
+    const raw = getTestDb() as any;
+
+    // Another session holds what a rule edit takes first: the set row. The
+    // delete starts while it is held, then that session takes the rule row,
+    // as an edit's second step does.
+    let deleting: Promise<Response> | undefined;
+    let editError: unknown = null;
+    try {
+      await raw.transaction(async (tx: any) => {
+        await tx.execute(sql`SELECT id FROM yara_rule_sets WHERE id = ${setId} FOR UPDATE`);
+        deleting = Promise.resolve(call(w.org, 'DELETE', `/yara/rules/${ruleId}`));
+        // Wait until the delete is blocked on a lock.
+        const deadline = Date.now() + 15_000;
+        for (;;) {
+          const [row] = await raw.execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND datname = current_database() AND query ILIKE '%yara%'`);
+          if (row.n > 0) break;
+          if (Date.now() > deadline) throw new Error('the delete never waited on a lock');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await tx.execute(sql`UPDATE yara_rules SET severity = 'low' WHERE id = ${ruleId}`);
+      });
+    } catch (err) {
+      editError = err;
+    }
+    expect(editError).toBeNull();
+    const res = await deleting!;
+    expect(res.status).toBe(200);
+    const [left] = await raw.execute(sql`SELECT count(*)::int AS n FROM yara_rules WHERE id = ${ruleId}`);
+    expect(left.n).toBe(0);
   });
 });

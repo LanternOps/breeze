@@ -14,6 +14,9 @@ vi.mock('../agentOsFloorCommands', async (importOriginal) => ({
   agentOsFloorRefusal: vi.fn(async () => null),
 }));
 import { partitionClaimable, revalidateCommandForDelivery } from '../commandClaimEligibility';
+// Containment rows carry the requester re-check in production; these rows have
+// no requester, so it passes them and the isolation checks decide.
+import '../deviceActionCommandRevalidation';
 import { agentVersions, deviceNetworkIsolations } from '../../db/schema';
 const device = { id: '11111111-1111-4111-8111-111111111111', orgId: '22222222-2222-4222-8222-222222222222', status: 'online', orgType: 'customer', installIncarnation: 1 };
 const isolationId = '33333333-3333-4333-8333-333333333333';

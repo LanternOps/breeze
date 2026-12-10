@@ -15,6 +15,7 @@ const GENERIC = 'Your IT support team';
 
 const h = vi.hoisted(() => ({
   device: null as Record<string, unknown> | null,
+  siteAllowed: true,
   insertOpening: vi.fn(),
   insertTech: vi.fn(),
   findTech: vi.fn(),
@@ -42,7 +43,7 @@ vi.mock('./chatStore', () => ({
   setMessageError: vi.fn(async () => null),
 }));
 vi.mock('./chatReads', () => ({
-  chatSiteAllowed: () => true,
+  chatSiteAllowed: () => h.siteAllowed,
   conversationView: (row: Record<string, unknown>) => ({ id: row.id, status: row.status }),
   findConversationForCaller: (...a: unknown[]) => h.findConversation(...a),
   messageView: (row: Record<string, unknown>) => ({ id: row.id }),
@@ -51,6 +52,7 @@ vi.mock('./chatReads', () => ({
 
 import { defaultChatDeps, openEndpointChat, sendEndpointChatMessage, type ChatDeps } from './chat';
 import { resolveMessageBranding } from './brandingSnapshot';
+import { markOpenFailed, setMessageError } from './chatStore';
 
 const now = new Date('2026-10-27T12:00:00Z');
 const conversationRow = { id: CONV, orgId: ORG, deviceId: DEV, status: 'opening', allowUserReply: true, openedBy: 'u1' };
@@ -80,6 +82,7 @@ const caller = (d: Partial<ChatDeps>) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   h.device = { id: DEV, orgId: ORG, siteId: 'site-1', osType: 'windows', agentVersion: '999.0.0', status: 'online' };
+  h.siteAllowed = true;
   h.findConversation.mockResolvedValue(null);
   h.insertOpening.mockResolvedValue({ kind: 'created', conversation: conversationRow, message: messageRow });
   h.findTech.mockResolvedValue(undefined);
@@ -123,5 +126,61 @@ describe('endpoint chat sender identity (#10190 W04)', () => {
     const [, type, payload] = d.dispatch.mock.calls[0]!;
     expect(type).toBe('chat_message');
     expect(payload.branding).toEqual({ companyName: GENERIC, displayName: GENERIC, accent: '#112233' });
+  });
+});
+
+describe('endpoint chat when the device\'s organization or partner is not active', () => {
+  const refused = {
+    error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+    refusal: 'tenant_inactive',
+  };
+
+  it('open answers 409 queue_failed with code TENANT_INACTIVE and records queue_failed on the rows', async () => {
+    const d = deps({ dispatch: vi.fn(async () => refused) as never });
+    const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
+    expect(outcome).toMatchObject({ ok: false, status: 409, body: { error: 'queue_failed', code: 'TENANT_INACTIVE', conversation: { id: CONV } } });
+    expect(markOpenFailed).toHaveBeenCalledWith(CONV, MSG, 'queue_failed');
+  });
+
+  it('message answers 409 queue_failed with code TENANT_INACTIVE and records queue_failed on the message', async () => {
+    h.findConversation.mockResolvedValue({ conversation: { ...conversationRow, status: 'open' }, openedByName: 'Sam' });
+    const d = deps({ dispatch: vi.fn(async () => refused) as never });
+    const outcome = await sendEndpointChatMessage(caller(d), CONV, { messageId: MSG, body: 'hi' } as never);
+    expect(outcome).toMatchObject({ ok: false, status: 409, body: { error: 'queue_failed', code: 'TENANT_INACTIVE', message: { id: MSG } } });
+    expect(setMessageError).toHaveBeenCalledWith(MSG, 'queue_failed');
+  });
+
+  it('open still answers device_not_found, not 409, for a device outside the caller\'s organizations', async () => {
+    h.device = null;
+    const d = deps({ dispatch: vi.fn(async () => refused) as never });
+    const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
+    expect(outcome).toEqual({ ok: false, status: 404, body: { error: 'device_not_found' } });
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(h.insertOpening).not.toHaveBeenCalled();
+  });
+
+  it('open still answers device_not_found, not 409, for a device on a site the caller cannot reach', async () => {
+    h.siteAllowed = false;
+    const d = deps({ dispatch: vi.fn(async () => refused) as never });
+    const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
+    expect(outcome).toEqual({ ok: false, status: 404, body: { error: 'device_not_found' } });
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(h.insertOpening).not.toHaveBeenCalled();
+  });
+
+  it('message still answers not_found, not 409, for a conversation the caller cannot see', async () => {
+    h.findConversation.mockResolvedValue(null);
+    const d = deps({ dispatch: vi.fn(async () => refused) as never });
+    const outcome = await sendEndpointChatMessage(caller(d), CONV, { messageId: MSG, body: 'hi' } as never);
+    expect(outcome).toEqual({ ok: false, status: 404, body: { error: 'not_found' } });
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(h.insertTech).not.toHaveBeenCalled();
+  });
+
+  it('any other queue failure carries no code', async () => {
+    const d = deps({ dispatch: vi.fn(async () => ({ error: 'Failed to create command' })) as never });
+    const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
+    expect(outcome).toMatchObject({ ok: false, status: 409, body: { error: 'queue_failed' } });
+    expect((outcome as { body: Record<string, unknown> }).body).not.toHaveProperty('code');
   });
 });

@@ -72,6 +72,12 @@ vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
 
+// Whether a linked software policy's executable rules are in force (a DB read)
+// is covered in featureLinks.executableRules.test.ts.
+vi.mock('../../services/configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: vi.fn(async () => false),
+}));
+
 import { featureLinkRoutes } from './featureLinks';
 
 
@@ -147,6 +153,19 @@ describe('featureLinks routes', () => {
       getConfigPolicyMock.mockResolvedValue(null);
       await app.request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
       for (const call of getConfigPolicyMock.mock.calls) expect(call).toHaveLength(2);
+    });
+
+    it("GET /:id/features returns a partner-wide policy's links display-safe to organization scope", async () => {
+      vi.clearAllMocks();
+      getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, orgId: null, partnerId: 'partner-1' });
+      listFeatureLinksMock.mockResolvedValue([{
+        id: LINK_ID, featureType: 'automation',
+        inlineSettings: { items: [{ name: 'Nightly', actions: [{ type: 'execute_command', command: 'net user svc value /add' }] }] },
+      }]);
+      const res = await buildApp().request(`/${POLICY_ID}/features`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].inlineSettings.items[0].actions[0]).toEqual({ type: 'execute_command' });
     });
   });
 
@@ -418,6 +437,73 @@ describe('featureLinks routes', () => {
   // ============================================================
   // PATCH /:id/features/:linkId — pam inlineSettings validation (Fix A)
   // ============================================================
+
+  describe('automation and compliance links carry the writer\'s script authority', () => {
+    const SCRIPT_ID = '44444444-4444-4444-8444-444444444444';
+    const runScriptSettings = {
+      items: [{ name: 'Nightly fix', triggerType: 'manual', actions: [{ type: 'run_script', scriptId: SCRIPT_ID }] }],
+    };
+
+    // A run_script automation also needs devices:execute + MFA (its own gate,
+    // which answers first), so these writers hold it.
+    it('POST passes scriptsExecute=false for a writer without scripts:execute', async () => {
+      permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] } as any;
+      getConfigPolicyMock.mockResolvedValue(STUB_POLICY);
+      addFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'automation' });
+      await app.request(`/${POLICY_ID}/features`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featureType: 'automation', inlineSettings: runScriptSettings }),
+      });
+      const options = addFeatureLinkMock.mock.calls[0]?.[6];
+      expect(options?.codeAuthority?.scriptsExecute).toBe(false);
+      expect(options?.codeAuthority?.canAccessOrg(ORG_ID)).toBe(true);
+    });
+
+    it('POST maps the shared refusal to its status and code', async () => {
+      const { ConfigPolicyCodeAuthoringError } = await import('../../services/configPolicyCodeAuthoring');
+      getConfigPolicyMock.mockResolvedValue(STUB_POLICY);
+      addFeatureLinkMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      const res = await app.request(`/${POLICY_ID}/features`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featureType: 'compliance', inlineSettings: { items: [{ name: 'Firewall', remediationScriptId: SCRIPT_ID, rules: [] }] } }),
+      });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as Record<string, unknown>).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+    });
+
+    it('PATCH of an automation link passes scriptsExecute=true for a writer that holds it', async () => {
+      permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }, { resource: 'scripts', action: 'execute' }] } as any;
+      getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [{ id: LINK_ID, featureType: 'automation' }] });
+      updateFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'automation' });
+      const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inlineSettings: runScriptSettings }),
+      });
+      expect(res.status).toBe(200);
+      expect(updateFeatureLinkMock.mock.calls[0]?.[5]?.codeAuthority?.scriptsExecute).toBe(true);
+    });
+
+    it('DELETE passes the caller\'s authority, since a child then follows its parent\'s link', async () => {
+      permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }] } as any;
+      getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [{ id: LINK_ID, featureType: 'automation' }] });
+      removeFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'automation', kept: false });
+      const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
+      expect(res.status).toBe(200);
+      expect(removeFeatureLinkMock.mock.calls[0]?.[2]?.codeAuthority?.scriptsExecute).toBe(false);
+    });
+
+    it('DELETE maps the shared refusal to its status and code', async () => {
+      const { ConfigPolicyCodeAuthoringError } = await import('../../services/configPolicyCodeAuthoring');
+      getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [{ id: LINK_ID, featureType: 'automation' }] });
+      removeFeatureLinkMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as Record<string, unknown>).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+    });
+  });
 
   describe('PATCH /:id/features/:linkId — pam inlineSettings validation', () => {
     beforeEach(() => {
@@ -1513,6 +1599,8 @@ describe('featureLinks routes', () => {
         }),
         POLICY_ID,
         expect.anything(),
+        undefined,
+        { onLockedPrevious: expect.any(Function) },
       );
     });
   });
@@ -1748,6 +1836,8 @@ describe('featureLinks routes', () => {
         expect.objectContaining({ inlineSettings: { hpCmsl: { enabled: false } } }),
         POLICY_ID,
         { userId: 'user-1' },
+        undefined,
+        { onLockedPrevious: expect.any(Function) },
       );
     });
 
@@ -2163,7 +2253,7 @@ describe('retired feature history response', () => {
     const response = await buildApp().request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, kept: true, reason: 'retired_history' });
-    expect(removeFeatureLinkMock).toHaveBeenCalledWith(LINK_ID, POLICY_ID);
+    expect(removeFeatureLinkMock).toHaveBeenCalledWith(LINK_ID, POLICY_ID, { codeAuthority: expect.anything() });
   });
 });
 
@@ -2543,7 +2633,7 @@ describe('security_agents feature links (#6960)', () => {
     expect(res.status).toBe(200);
     expect(updateFeatureLinkMock).toHaveBeenCalledWith(
       LINK_ID, { inlineSettings: DISABLED }, POLICY_ID, expect.anything(), undefined,
-      { securityAgentsArmAuthorized: true },
+      { securityAgentsArmAuthorized: true, onLockedPrevious: expect.any(Function) },
     );
   });
 });

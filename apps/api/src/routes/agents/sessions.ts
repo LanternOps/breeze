@@ -176,11 +176,11 @@ sessionsRoutes.put('/:id/sessions', zValidator('json', submitSessionsSchema), as
       // swallowed: a failed upload keeps the events queued on the agent for retry,
       // and the binding helper is idempotent.
       for (const session of activeSessions) {
-        await observeSessionPrincipal(device.orgId, device.hostname, session.username, session.principal);
+        await observeSessionPrincipal(device.orgId, { id: device.id, hostname: device.hostname }, session.username, session.principal);
       }
       for (const event of data.events ?? []) {
         if (event.type === 'login') {
-          await observeSessionPrincipal(device.orgId, device.hostname, event.username, event.principal);
+          await observeSessionPrincipal(device.orgId, { id: device.id, hostname: device.hostname }, event.username, event.principal);
         }
       }
     } catch (err) {

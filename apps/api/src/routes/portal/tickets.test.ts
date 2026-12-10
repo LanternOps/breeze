@@ -48,10 +48,12 @@ vi.mock('../../services/ticketService', () => ({
   announceCustomerComment: announceCustomerCommentMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
-    constructor(message: string, status = 400) {
+    code?: string;
+    constructor(message: string, status = 400, code?: string) {
       super(message);
       this.name = 'TicketServiceError';
       this.status = status;
+      this.code = code;
     }
   }
 }));
@@ -1179,6 +1181,19 @@ describe('portal PATCH /tickets/:id/comments/:commentId', () => {
     expect(res.status).toBe(409);
   });
 
+  it('409s with the same answer when a support reply lands before the edit takes the ticket', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    editTicketCommentMock.mockRejectedValueOnce(new (TicketServiceError as any)('Support has already responded', 409, 'STAFF_REPLIED'));
+    const res = await app.request(`/tickets/${TICKET_ID}/comments/${COMMENT_ID}`, {
+      method: 'PATCH',
+      headers: portalJsonHeaders,
+      body: JSON.stringify({ content: 'too late' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This reply can no longer be edited — support has already responded.' });
+    expect(writePortalAudit).not.toHaveBeenCalled();
+  });
+
   it('404s on another user\'s comment (not_author)', async () => {
     portalCommentMutableMock.mockResolvedValue({ ok: false, reason: 'not_author' });
     const res = await app.request(`/tickets/${TICKET_ID}/comments/${COMMENT_ID}`, {
@@ -1302,6 +1317,18 @@ describe('portal DELETE /tickets/:id/comments/:commentId', () => {
       headers: portalJsonHeaders,
     });
     expect(res.status).toBe(409);
+  });
+
+  it('409s with the same answer when a support reply lands before the delete takes the ticket', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    deleteTicketCommentMock.mockRejectedValueOnce(new (TicketServiceError as any)('Support has already responded', 409, 'STAFF_REPLIED'));
+    const res = await app.request(`/tickets/${TICKET_ID}/comments/${COMMENT_ID}`, {
+      method: 'DELETE',
+      headers: portalJsonHeaders,
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This reply can no longer be deleted — support has already responded.' });
+    expect(writePortalAudit).not.toHaveBeenCalled();
   });
 
   it('404s on another user\'s comment (not_author)', async () => {

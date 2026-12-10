@@ -52,6 +52,7 @@ vi.mock('../db', () => ({
 vi.mock('../db/schema', () => ({
   automations: { id: 'id', orgId: 'orgId', partnerId: 'partnerId', enabled: 'enabled' },
   configPolicyAutomations: { id: 'id', enabled: 'enabled' },
+  automationRuns: { id: 'runs.id', automationId: 'runs.automationId', configPolicyId: 'runs.configPolicyId', occurrenceKey: 'runs.occurrenceKey', triggeredBy: 'runs.triggeredBy', targetDeviceIds: 'runs.targetDeviceIds' },
   devices: { id: 'id', orgId: 'orgId', siteId: 'siteId' },
   deviceGroupMemberships: { deviceId: 'deviceId', groupId: 'groupId' },
   organizations: { id: 'id', partnerId: 'partnerId' },
@@ -61,6 +62,7 @@ vi.mock('../services/automationRuntime', () => ({
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
+  recordConfigPolicyAutomationRun: vi.fn(async () => ({ runId: '55555555-5555-4555-8555-555555555555', reused: false })),
   formatScheduleTriggerKey: vi.fn(() => '202601011000'),
   isCronDue: vi.fn(() => false),
   // Pass-through: queueEventTriggers only reads trigger.type / eventType / filter.
@@ -70,8 +72,20 @@ vi.mock('../services/automationRuntime', () => ({
 vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(async () => []),
   resolveAutomationsForDevice: vi.fn(async () => []),
+  // The config-policy run re-checks each device still resolves to the policy.
+  resolveAutomationsForDeviceWithPolicy: vi.fn(async () => ({
+    configPolicyId: '44444444-4444-4444-8444-444444444444',
+    automations: [{ id: '33333333-3333-4333-8333-333333333333' }],
+  })),
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
+}));
+
+// The execute stage's run claim is proven against Postgres
+// (configPolicyInheritanceAutomation.integration.test.ts); here it succeeds.
+vi.mock('../services/automationRunExecutionClaim', () => ({
+  claimConfigPolicyRunExecution: vi.fn(async () => true),
+  closeUnexecutedConfigPolicyRun: vi.fn(async () => true),
 }));
 
 vi.mock('./workerObservability', () => ({
@@ -82,6 +96,7 @@ import * as dbModule from '../db';
 import { db } from '../db';
 import { executeAutomationRun, executeConfigPolicyAutomationRun } from '../services/automationRuntime';
 import { createAutomationWorker, queueEventTriggers } from './automationWorker';
+import { resolveAutomationsForDeviceWithPolicy } from '../services/featureConfigResolver';
 import type { BreezeEvent } from '../services/eventBus';
 
 const PARTNER_WIDE_AUTOMATION = {
@@ -257,19 +272,24 @@ describe('automation execution DB context ownership', () => {
         // missing-policy guard BEFORE reaching executeConfigPolicyAutomationRun,
         // and this test would stay green while testing nothing about its subject.
         configPolicyId: '44444444-4444-4444-8444-444444444444',
-        targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
-        triggeredBy: 'scheduler',
+        runId: '55555555-5555-4555-8555-555555555555',
       },
-    }, 1],
+    }, 3],
   ])('runs %s outside the worker-wide system transaction', async (job, expectedShortSystemContexts) => {
     if ('configPolicyAutomationId' in job.data) {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ id: job.data.configPolicyAutomationId }]),
-          }),
-        }),
-      } as never);
+      const limited = (rows: unknown[]) => ({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }),
+      }) as never;
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limited([{ id: job.data.configPolicyAutomationId, enabled: true, retiredAt: null }]))
+        .mockReturnValueOnce(limited([{
+          id: job.data.runId,
+          automationId: null,
+          configPolicyId: job.data.configPolicyId,
+          occurrenceKey: `${job.data.configPolicyAutomationId}:schedule:202609260200`,
+          triggeredBy: 'schedule:202609260200',
+          targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
+        }]));
     }
     createAutomationWorker();
     expect(workerCapture.processor).not.toBeNull();
@@ -279,21 +299,32 @@ describe('automation execution DB context ownership', () => {
     expect(dbModule.withSystemDbAccessContext).toHaveBeenCalledTimes(expectedShortSystemContexts);
   });
 
-  it('passes the job occurrence key through so a replayed config-policy run resumes instead of re-admitting (#3189)', async () => {
+  it('executes the recorded run: devices, trigger label and occurrence come from the run row, not the job (#3189)', async () => {
     const data = {
       type: 'execute-config-policy-run',
       configPolicyAutomationId: '33333333-3333-4333-8333-333333333333',
       configPolicyId: '44444444-4444-4444-8444-444444444444',
-      targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
-      triggeredBy: 'schedule:202609260200',
-      occurrenceKey: '33333333-3333-4333-8333-333333333333:schedule:202609260200',
+      runId: '55555555-5555-4555-8555-555555555555',
+      targetDeviceIds: ['66666666-6666-4666-8666-666666666666'],
+      triggeredBy: 'manual',
     };
-    vi.mocked(db.select).mockReturnValueOnce({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([{ id: data.configPolicyAutomationId }]),
-        }),
-      }),
+    const row = {
+      id: data.runId,
+      automationId: null,
+      configPolicyId: data.configPolicyId,
+      occurrenceKey: '33333333-3333-4333-8333-333333333333:schedule:202609260200',
+      triggeredBy: 'schedule:202609260200',
+      targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
+    };
+    const limited = (rows: unknown[]) => ({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }),
+    }) as never;
+    vi.mocked(db.select)
+      .mockReturnValueOnce(limited([{ id: data.configPolicyAutomationId, enabled: true, retiredAt: null }]))
+      .mockReturnValueOnce(limited([row]));
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({
+      configPolicyId: data.configPolicyId,
+      automations: [{ id: data.configPolicyAutomationId } as never],
     } as never);
     createAutomationWorker();
     await workerCapture.processor!({ name: 'execute-config-policy-run', data });
@@ -301,9 +332,9 @@ describe('automation execution DB context ownership', () => {
     expect(executeConfigPolicyAutomationRun).toHaveBeenCalledWith(
       expect.objectContaining({ id: data.configPolicyAutomationId }),
       data.configPolicyId,
-      data.targetDeviceIds,
-      data.triggeredBy,
-      { occurrenceKey: data.occurrenceKey },
+      row.targetDeviceIds,
+      row.triggeredBy,
+      { occurrenceKey: row.occurrenceKey },
     );
   });
 });

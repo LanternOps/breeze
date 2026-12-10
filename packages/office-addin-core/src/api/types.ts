@@ -23,7 +23,7 @@ export type ToolExecutor = (input: Record<string, unknown>) => Promise<unknown>;
  * existing draft is being revised. Owned here (host-neutral) — it only
  * references `CellValue`.
  */
-export type WritePreview =
+export type WritePreview = (
   | {
       kind: 'grid';
       toolName: string;
@@ -33,7 +33,29 @@ export type WritePreview =
       changedCount: number;
     }
   | { kind: 'summary'; toolName: string; target: string; description: string }
-  | { kind: 'text'; toolName: string; target: string; before?: string; after: string };
+  | { kind: 'text'; toolName: string; target: string; before?: string; after: string }
+) & {
+  /**
+   * Set by a host whose tool writes to an IMPLICIT target (the current
+   * selection, the open email) rather than one named in the input. Captured
+   * when the preview is built, i.e. when the change is proposed. The store
+   * calls it right before executing: null means the target is still the one
+   * the user saw on the card; a string is the reason it moved, and the write
+   * is refused. Local to the pane — never sent over the wire.
+   */
+  targetCheck?: TargetCheck;
+  /**
+   * Input fields that pin the write to the target resolved when the change was
+   * proposed (for example a worksheet's or slide's stable id), so Apply writes
+   * exactly where the card said even if the user has moved on since. The
+   * store merges them over the request's input when it executes, and into the
+   * revert of a logged change. Local to the pane — never sent over the wire.
+   */
+  targetInput?: Record<string, unknown>;
+};
+
+/** See WritePreview.targetCheck. Resolves null when unchanged, else a reason. */
+export type TargetCheck = () => Promise<string | null>;
 
 export type DlpRedaction = { rule: string; count: number; location: string };
 export type TurnUsage = { inputTokens: number; outputTokens: number; costCents: number };
@@ -58,6 +80,11 @@ export type ClientAiStreamEvent =
       toolName: string;
       input: Record<string, unknown>;
       mutating: boolean;
+      /**
+       * The organization's write approval as the server last read it for this
+       * session. Anything but 'allow_auto' switches Auto-apply off in the pane.
+       */
+      writeApproval?: WriteApproval;
     }
   | {
       type: 'tool_completed';
@@ -95,7 +122,11 @@ export const CLIENT_HOSTS = ['excel', 'word', 'powerpoint', 'outlook'] as const;
 export type ClientHost = (typeof CLIENT_HOSTS)[number];
 
 export type WriteMode = 'readwrite' | 'readonly';
-/** Org gate for pane auto-apply (server-authoritative). 'ask' = no auto-apply. */
+/**
+ * Org gate for pane auto-apply. The server owns the setting and tells the pane
+ * (session create, history, each turn's start, each tool request); the pane
+ * enforces it. 'ask' = no auto-apply.
+ */
 export type WriteApproval = 'ask' | 'allow_auto';
 
 /** POST /client-ai/sessions response — carries the effective write governance. */
@@ -106,6 +137,12 @@ export type SessionCreated = {
 };
 
 export type SendMessageBody = { content: string; workbookContext?: WorkbookContext };
+
+/**
+ * POST /client-ai/sessions/:id/messages 202 body. `writeApproval` is the org's
+ * current write policy at the start of the turn (absent from older servers).
+ */
+export type SendMessageAccepted = { accepted: true; writeApproval?: WriteApproval };
 
 export type ToolResultBody = { toolUseId: string; status: ToolResultStatus; output?: unknown };
 
@@ -161,4 +198,13 @@ export type SessionMessage = {
   createdAt: string;
 };
 
-export type SessionHistory = { session: SessionSummary; messages: SessionMessage[] };
+/**
+ * GET /client-ai/sessions/:id. `writeApproval` is the org's CURRENT write
+ * policy, read when the history is fetched; anything but 'allow_auto'
+ * (including an absent field) is treated as 'ask'.
+ */
+export type SessionHistory = {
+  session: SessionSummary;
+  messages: SessionMessage[];
+  writeApproval?: WriteApproval;
+};

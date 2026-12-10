@@ -14,6 +14,7 @@ import {
   buildAgentAuthContext,
 } from '../aiAgents/agentAuthContext';
 import { IntentScopeLostError, resolveIntentTargetDevice, resolveIntentTargetTicket } from './intentTargetScope';
+import { releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 import { getUserPermissions, canAccessOrg as permsCanAccessOrg } from '../permissions';
 import { buildOrgAccessClosures, siteAccessCheck, type AuthContext } from '../../middleware/auth';
 import type { TokenPayload } from '../jwt';
@@ -87,30 +88,10 @@ export function releaseCarriesSessionEpochs(
   return action !== undefined && intent.arguments.action === action && principal.kind === 'user_session';
 }
 
-/**
- * Full-control W16 (#6786, Decision 8; #11135): the tool/actions whose handler needs the requester's PARTNER axis at a
- * durable release. A release otherwise rebuilds the requester on the organization axis, so these would fail closed at
- * a worker release while the same approved intent succeeds inline, and a four-eyes approval can easily outlive the
- * session that filed it.
- *
- *  - `manage_ai_agent_schedules`: a baseline is partner-wide, and `assertAgentWriteAllowed` needs
- *    `canManagePartnerWidePolicies`.
- *  - `manage_org_portal_settings:set_sensitive_access`: the tool is partner or system scope, as its route is.
- *
- * Only a `user_session` origin whose CURRENT permissions resolve on the intent's own partner takes the axis, and
- * `partnerOrgAccess` is that live membership, so a member since narrowed to `selected` fails the partner-wide gate at
- * release. Everyone else keeps the organization axis and fails closed. It carries no session epochs. Org reach stays
- * `[intent.orgId]`: the axis adds partner authority, not org reach.
- */
-export const PARTNER_AXIS_RELEASE_ACTIONS: ReadonlyMap<string, readonly string[]> = new Map([
-  ['manage_ai_agent_schedules', ['create', 'update', 'delete']],
-  ['manage_org_portal_settings', ['set_sensitive_access']],
-]);
+export { PARTNER_AXIS_RELEASE_ACTIONS, releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 
 function releaseNamesPartnerAxis(intent: Pick<ActionIntent, 'actionName' | 'arguments' | 'originPrincipalKind'>): boolean {
-  const actions = PARTNER_AXIS_RELEASE_ACTIONS.get(intent.actionName);
-  const action = intent.arguments.action;
-  return actions !== undefined && typeof action === 'string' && actions.includes(action)
+  return releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
     && intent.originPrincipalKind === 'user_session';
 }
 
@@ -389,10 +370,14 @@ async function buildUserOwnedAuthContext(
     // access. intent.partnerId is the denormalized value createActionIntent
     // persists from the requester's auth at creation time (see
     // intentService.ts).
-    const perms = await getUserPermissions(userId, {
-      partnerId: intent.partnerId ?? undefined,
-      orgId: intent.orgId,
-    });
+    //
+    // A release that takes the partner axis by name hands the handler `partnerOrgAccess` from this read, and the
+    // handler's partner-wide gate trusts it. It is read past the per-process permission cache, so a requester narrowed
+    // in the last few minutes is not released on a stale grant when the cross-process invalidation did not land.
+    const permsContext = { partnerId: intent.partnerId ?? undefined, orgId: intent.orgId };
+    const perms = releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
+      ? await getUserPermissions(userId, permsContext, { bypassCache: true })
+      : await getUserPermissions(userId, permsContext);
     if (!perms) {
       return null;
     }

@@ -2,6 +2,7 @@ import { isIP } from 'net';
 import { parseCimdAllowedHosts } from '../oauth/cimdHosts';
 import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES, OEM_LANES, parsePreviewFeatures } from '@breeze/shared';
 import { parseUnattendedPrincipals } from '../services/mcpUnattendedPrincipals';
+import { parseSharedCallbackCutoff } from '../services/ssoCallbackAddress';
 import { knownVendorPairs, VENDOR_CANARY_MAX_PARTNERS } from '../services/vendorCanary';
 import { TICKET_IMPORT_LIMIT_ENV_VARS } from '../services/ticketImport/importLimits';
 import { z } from 'zod';
@@ -20,6 +21,12 @@ import {
 import { EVENT_SUBSCRIBER_IDS, isSubscriberId } from '../services/eventSubscriberIds';
 import { parsePlayIntegrityServiceAccount } from '../services/attestation/playIntegrity';
 import { parseTunnelOriginConfig } from './tunnelOrigin';
+import {
+  TUNNEL_REWRITE_MAX_BYTES_DEFAULT,
+  TUNNEL_REWRITE_MAX_BYTES_MAX,
+  TUNNEL_REWRITE_MAX_BYTES_MIN,
+  TUNNEL_REWRITE_OVERSIZE_MODES,
+} from './tunnelRewriteLimits';
 import { isPrivateServiceRange, normalizeInternalApiHost } from '../services/requestTransport';
 import {
   canonicalCfAccessTeamDomain,
@@ -570,6 +577,20 @@ const envObjectSchema = z
       )
       .describe('Optional dedicated connection for the breeze_audit_admin role (audit retention worker, issue #915). If unset, retention uses the legacy breeze_app + SET ROLE path.'),
 
+    // Optional. When set, the shared SSO callback address stops completing
+    // sign-ins from this moment on, for providers that have not switched to
+    // their own address (services/ssoCallbackAddress.ts). Unset = never.
+    SSO_SHARED_CALLBACK_CUTOFF: z
+      .string()
+      .optional()
+      .refine(
+        (v) => !v || !v.trim() || parseSharedCallbackCutoff(v) !== null,
+        {
+          message:
+            'SSO_SHARED_CALLBACK_CUTOFF must be an ISO 8601 date (YYYY-MM-DD, read as 00:00 UTC) or a date-time with a time zone',
+        },
+      ),
+
     JWT_SECRET: z
       .string({ error: 'JWT_SECRET is required' })
       .min(1, 'JWT_SECRET must not be empty'),
@@ -616,6 +637,16 @@ const envObjectSchema = z
     // Validated in the superRefine below (shape + registrable-domain separation).
     TUNNEL_ORIGIN_TEMPLATE: z.string().optional(),
     TUNNEL_FRAME_ANCESTOR: z.string().optional(),
+    // Network Proxy rewrite size bound (routes/tunnelHttpRewriteBody.ts).
+    // Checked in the boot warnings below; a bad value falls back, never fails boot.
+    TUNNEL_REWRITE_MAX_BYTES: z
+      .string()
+      .optional()
+      .describe('Largest decoded device HTML/CSS body the Network Proxy rewrites, in bytes. Default 2097152 (2 MiB), between 65536 and 33554432.'),
+    TUNNEL_REWRITE_OVERSIZE: z
+      .string()
+      .optional()
+      .describe('What happens to a larger body: passthrough (default; sent unrewritten) or refuse (502).'),
     // Read by the tunnel-origin validator to derive the frame ancestor and to
     // compare registrable domains; used unvalidated elsewhere.
     PUBLIC_APP_URL: z.string().optional(),
@@ -2955,6 +2986,15 @@ const envSchema = envObjectSchema
     // shape as the M365 pairing rule above. 'all' (default) is unaffected: it
     // never takes the relay branch for a locally-connected agent.
     const breezeRoleRaw = (data.BREEZE_ROLE ?? '').trim().toLowerCase();
+    // An unrecognised role used to boot as 'all' with a warning, so a typo in
+    // a split deployment's role silently started a second all-in-one process.
+    if (!['', 'all', 'api', 'worker'].includes(breezeRoleRaw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_ROLE'],
+        message: `BREEZE_ROLE must be one of all, api or worker (got "${breezeRoleRaw}"). In Docker Compose it is set from BREEZE_API_ROLE.`,
+      });
+    }
     if (
       (breezeRoleRaw === 'api' || breezeRoleRaw === 'worker')
       && !data.APP_ENCRYPTION_KEY_ID?.trim()
@@ -3402,6 +3442,39 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       message:
         `"${importBytesRaw}" is not a plain positive integer number of bytes; ` +
         'the default of 2147483648 (2 GiB) per window per hour applies.',
+    });
+  }
+
+  // Network Proxy rewrite size bound (routes/tunnelHttpRewriteBody.ts). The
+  // reader falls back to the default on a value that is not a plain positive
+  // integer, clamps to the range, and treats anything but `refuse` as
+  // passthrough; say so once at boot.
+  const rewriteMaxRaw = (env.TUNNEL_REWRITE_MAX_BYTES ?? '').trim();
+  if (rewriteMaxRaw !== '') {
+    const parsed = /^\d+$/.test(rewriteMaxRaw) ? Number.parseInt(rewriteMaxRaw, 10) : 0;
+    if (!(parsed > 0)) {
+      warnings.push({
+        key: 'TUNNEL_REWRITE_MAX_BYTES',
+        message: `"${rewriteMaxRaw}" is not a plain positive integer number of bytes; the default of ${TUNNEL_REWRITE_MAX_BYTES_DEFAULT} applies.`,
+      });
+    } else if (parsed < TUNNEL_REWRITE_MAX_BYTES_MIN) {
+      warnings.push({
+        key: 'TUNNEL_REWRITE_MAX_BYTES',
+        message: `${parsed} is below the minimum of ${TUNNEL_REWRITE_MAX_BYTES_MIN}; ${TUNNEL_REWRITE_MAX_BYTES_MIN} applies.`,
+      });
+    } else if (parsed > TUNNEL_REWRITE_MAX_BYTES_MAX) {
+      warnings.push({
+        key: 'TUNNEL_REWRITE_MAX_BYTES',
+        message: `${parsed} is above the maximum of ${TUNNEL_REWRITE_MAX_BYTES_MAX} (the decoded body limit); ${TUNNEL_REWRITE_MAX_BYTES_MAX} applies.`,
+      });
+    }
+  }
+  const rewriteOversizeRaw = (env.TUNNEL_REWRITE_OVERSIZE ?? '').trim();
+  if (rewriteOversizeRaw !== ''
+    && !(TUNNEL_REWRITE_OVERSIZE_MODES as readonly string[]).includes(rewriteOversizeRaw.toLowerCase())) {
+    warnings.push({
+      key: 'TUNNEL_REWRITE_OVERSIZE',
+      message: `"${rewriteOversizeRaw}" is not passthrough or refuse; passthrough applies (larger bodies are sent unrewritten).`,
     });
   }
 

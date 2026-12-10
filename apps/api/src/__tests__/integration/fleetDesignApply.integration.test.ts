@@ -1155,4 +1155,31 @@ describe('Fleet Design apply / rollback / ledger against live Postgres (Fleet De
     expect(after.find((r) => r.id === roleRow.id)?.status).toBe('applied');
     expect(after.find((r) => r.itemRef === 'policy:file_server')?.status).toBe('rolled_back');
   });
+
+  runDb('19. rollback keeps a created group that another policy (with Privileged Access settings) was assigned to since apply', async () => {
+    const f = await seedFixture();
+    const runId = await seedReportRun(f.envA.orgId, buildOutcome({
+      functionKey: 'file_server', deviceIds: f.deviceIds, roleCorrectionDeviceId: f.deviceIds[1], retiredPolicyId: f.baselinePolicyId, rule: GOOD_RULE,
+    }));
+    await withDbAccessContext(f.dbCtxA, () => applyFleetDesign(f.authA, runId, fullApproval(f.deviceIds, [f.baselinePolicyId])));
+    const ledger = await readLedger(runId);
+    const designPolicyId = ledger.find((r) => r.itemRef === 'policy:file_server')!.createdRefs!.policyId as string;
+    const groupId = ledger.find((r) => r.itemRef === 'functions:file_server')!.createdRefs!.groupId as string;
+
+    const otherPolicyId = await withDbAccessContext(f.dbCtxA, async () => {
+      const [policy] = await db.insert(configurationPolicies).values({ orgId: f.envA.orgId, name: 'Elevation off', status: 'active' }).returning();
+      await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'pam', inlineSettings: { uacInterceptionEnabled: false } });
+      await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'device_group', targetId: groupId, priority: 0 });
+      return policy!.id;
+    });
+
+    const result = await withDbAccessContext(f.dbCtxA, () => rollbackFleetDesign(f.authA, runId));
+
+    expect(result.refused).toEqual([{ itemRef: 'functions:file_server', reason: 'modified_since_apply' }]);
+    expect(result.rolledBack).toContain('policy:file_server');
+    expect((await readPolicy(designPolicyId))?.status).toBe('archived');
+    expect(await getTestDb().select({ id: deviceGroups.id }).from(deviceGroups).where(eq(deviceGroups.id, groupId))).toHaveLength(1);
+    expect(await readAssignments(otherPolicyId)).toEqual([expect.objectContaining({ level: 'device_group', targetId: groupId })]);
+    expect((await readLedger(runId)).find((r) => r.itemRef === 'functions:file_server')?.status).toBe('applied');
+  });
 });

@@ -98,6 +98,12 @@ import { authMiddleware } from '../middleware/auth';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 
+// A policy lookup result that can be awaited directly or through the PATCH
+// handler's `.for('update')` row lock.
+function lockableRows<T>(rows: T[]) {
+  return Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) });
+}
+
 function makeOrgAuth(orgId: string): AuthContext {
   return {
     scope: 'organization',
@@ -822,9 +828,9 @@ describe('partner-wide software policies (#2126)', () => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([
+          limit: vi.fn().mockReturnValue(lockableRows([
             { id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, mode: 'blocklist', name: 'Partner template' },
-          ]),
+          ])),
         }),
       }),
     } as any);
@@ -1004,11 +1010,11 @@ describe('software policies generated from a security_agents link are read-only 
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
+            limit: vi.fn().mockReturnValue(lockableRows([{
               id: POLICY_ID, orgId: ORG_ID, partnerId: null, mode: 'allowlist', name: 'Security agents',
               enforceMode: true, remediationOptions: { autoInstall: true, autoUninstall: false },
               rules: { software: [], allowUnknown: true }, isActive: true, managedByLinkId: LINK_ID,
-            }]),
+            }])),
           }),
         }),
       } as any)

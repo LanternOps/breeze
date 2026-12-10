@@ -48,6 +48,8 @@ vi.mock('../services/cisBaselineScheduleAuthority', () => ({
 }));
 
 import { __testOnly } from './cisJobs';
+import { captureException } from '../services/sentry';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 
 function chain(rows: unknown): any {
   const result: any = Promise.resolve(rows);
@@ -171,6 +173,38 @@ describe('CIS scheduled scans require a valid stored authority', () => {
       expect.objectContaining({ baselineId: APPROVED.id, orgId: 'org-1' }),
       'approver-1',
     );
+  });
+
+  it('a device of a tenant that is not active is skipped quietly, and the next device is still queued', async () => {
+    selectMock
+      .mockReturnValueOnce(chain([APPROVED]))
+      .mockReturnValueOnce(chain([{ id: 'device-off', orgId: 'org-1' }, { id: 'device-1', orgId: 'org-1' }]));
+    queueCommandMock
+      .mockRejectedValueOnce(new TenantInactiveCommandRefusedError('device-off', 'cis_benchmark'))
+      .mockResolvedValueOnce({ id: 'cmd-1' });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      const result = await __testOnly.processRunBaselineScan({
+        type: 'run-baseline-scan',
+        baselineId: APPROVED.id,
+        origin: 'scheduled',
+        authorityGeneration: 'gen-1',
+      });
+
+      expect(result.commandsQueued).toBe(1);
+      expect(queueCommandMock).toHaveBeenCalledTimes(2);
+      expect(queueCommandMock).toHaveBeenLastCalledWith('device-1', 'cis_benchmark', expect.anything(), 'approver-1');
+      expect(captureException).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalledWith(expect.stringContaining('device-off'));
+    } finally {
+      error.mockRestore();
+      info.mockRestore();
+      debug.mockRestore();
+    }
   });
 
   it('a manual run is unaffected by the schedule authority', async () => {

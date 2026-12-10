@@ -1,0 +1,133 @@
+{
+  "comment": "Shared by the Rust tests (src-tauri/src/known_servers.rs) and the TypeScript tests (src/lib/protocol.test.ts) so both sides read an api= value the same way. origin null means the value is refused.",
+  "cases": [
+    {
+      "api": "https://breeze.example.com",
+      "origin": "https://breeze.example.com"
+    },
+    {
+      "api": "https://breeze.example.com/",
+      "origin": "https://breeze.example.com"
+    },
+    {
+      "api": "https://breeze.example.com/api/v1",
+      "origin": "https://breeze.example.com"
+    },
+    {
+      "api": "HTTPS://Breeze.Example.COM",
+      "origin": "https://breeze.example.com"
+    },
+    {
+      "api": "https://breeze.example.com:443",
+      "origin": "https://breeze.example.com"
+    },
+    {
+      "api": "https://breeze.example.com:8443",
+      "origin": "https://breeze.example.com:8443"
+    },
+    {
+      "api": "https://breeze.example.com.",
+      "origin": "https://breeze.example.com."
+    },
+    {
+      "api": "https://example.com.evil.test",
+      "origin": "https://example.com.evil.test"
+    },
+    {
+      "api": "https://bücher.example",
+      "origin": "https://xn--bcher-kva.example"
+    },
+    {
+      "api": "https://xn--bcher-kva.example",
+      "origin": "https://xn--bcher-kva.example"
+    },
+    {
+      "api": "https://203.0.113.7",
+      "origin": "https://203.0.113.7"
+    },
+    {
+      "api": "https://[2001:db8::1]:8443",
+      "origin": "https://[2001:db8::1]:8443"
+    },
+    {
+      "api": "http://localhost:3001",
+      "origin": "http://localhost:3001"
+    },
+    {
+      "api": "http://LOCALHOST",
+      "origin": "http://localhost"
+    },
+    {
+      "api": "http://localhost:80",
+      "origin": "http://localhost"
+    },
+    {
+      "api": "http://127.0.0.1:3001",
+      "origin": "http://127.0.0.1:3001"
+    },
+    {
+      "api": "http://[::1]:3001",
+      "origin": "http://[::1]:3001"
+    },
+    {
+      "api": "http://breeze.example.com",
+      "origin": null
+    },
+    {
+      "api": "http://localhost.example.com",
+      "origin": null
+    },
+    {
+      "api": "http://10.0.0.5",
+      "origin": null
+    },
+    {
+      "api": "https://user@breeze.example.com",
+      "origin": null
+    },
+    {
+      "api": "https://user:pass@breeze.example.com",
+      "origin": null
+    },
+    {
+      "api": "https://:pass@breeze.example.com",
+      "origin": null
+    },
+    {
+      "api": "ftp://breeze.example.com",
+      "origin": null
+    },
+    {
+      "api": "javascript:alert(1)",
+      "origin": null
+    },
+    {
+      "api": "file:///etc/passwd",
+      "origin": null
+    },
+    {
+      "api": "breeze.example.com",
+      "origin": null
+    },
+    {
+      "api": "",
+      "origin": null
+    },
+    {
+      "api": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+      "origin": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+    },
+    {
+      "api": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+      "origin": null
+    },
+    {
+      "api": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example",
+      "origin": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example"
+    },
+    {
+      "api": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.examples.x",
+      "origin": null
+    }
+  ]
+}

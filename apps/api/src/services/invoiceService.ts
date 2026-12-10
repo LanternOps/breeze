@@ -115,6 +115,20 @@ export function requireInvoiceAccess(actor: InvoiceActor, inv: { orgId: string; 
   requireSiteAccess(actor, inv.siteId);
 }
 
+/**
+ * Org + site guard for an invoice row loaded under a SYSTEM context (no RLS),
+ * where the row is found whoever asks. An invoice in an organization the actor
+ * cannot reach answers 404 INVOICE_NOT_FOUND, exactly like a missing id, so the
+ * answer never tells an outsider which ids exist. The site leg is unchanged
+ * (403 SITE_DENIED): it only runs for an actor inside the invoice's org.
+ */
+export function requireInvoiceVisible(actor: InvoiceActor, inv: { orgId: string; siteId: string | null }): void {
+  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(inv.orgId)) {
+    throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+  }
+  requireSiteAccess(actor, inv.siteId);
+}
+
 /** Either the ambient `db` handle or a `db.transaction` callback handle. */
 type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1448,7 +1462,10 @@ export async function updateOrgBillingSettings(
 
       // Merged FIRST so the projection read below observes the re-projected
       // blob. The compat call takes the org row lock before touching contacts.
-      await mergeBillingContact(tx, orgId, contactPatch, 'staff', actor.userId ?? null);
+      await mergeBillingContact(
+        tx, orgId, contactPatch, 'staff', actor.userId ?? null,
+        ...(actor.reportRecipientAuthority ? [actor.reportRecipientAuthority] as const : [] as const),
+      );
     }
 
     // `set` is empty only when the patch carried ONLY contact fields, and
@@ -2659,7 +2676,7 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
     // 1. Invoice row first, FOR UPDATE — status is re-validated on the LOCKED row.
     const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1).for('update');
     if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
-    requireInvoiceAccess(actor, inv);
+    requireInvoiceVisible(actor, inv);
     if (inv.status === 'draft') throw new InvoiceServiceError('Delete drafts instead of voiding', 409, 'INVALID_STATE');
     if (inv.status === 'void') throw new InvoiceServiceError('Already void', 409, 'INVALID_STATE');
     // #3792: terminal. Its money was returned; voiding would rewrite the record.

@@ -13,7 +13,7 @@
  * db/schema with a partial mock can import this file.
  */
 import { createHash, timingSafeEqual } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { db } from '../../db';
 import { deviceHardware, deviceNetwork, devices } from '../../db/schema';
@@ -21,6 +21,7 @@ import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes'
 import { normalizeRebindProtocolVersion } from '../../services/deviceReattach/protocol';
 import { markTopologyIdentityDirty } from '../../services/topology/identityDirty';
 import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
+import { resolveAgentReportedDeviceRole, type StoredDeviceRole } from '../../services/agentReportedDeviceRole';
 import { generateAgentId, generateApiKey } from './helpers';
 import type { enrollSchema } from './schemas';
 
@@ -76,6 +77,10 @@ export function collidingDeviceColumns() {
     previousHelperTokenHash: devices.previousHelperTokenHash,
     pendingHelperTokenHash: devices.pendingHelperTokenHash,
     agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
+    // An in-place re-enrollment rewrites the role only as the agent-reported
+    // role rule allows (reenrollDeviceSet).
+    deviceRole: devices.deviceRole,
+    deviceRoleSource: devices.deviceRoleSource,
   };
 }
 
@@ -127,13 +132,42 @@ export function mintEnrollmentCredentials(): EnrollmentCredentials {
   return { agentId, apiKey, watchdogApiKey, helperApiKey, tokenIssuedAt, tokenHash, watchdogTokenHash, helperTokenHash };
 }
 
-/** The columns of an in-place re-enrollment (a full credential reset onto the matched row). */
+/**
+ * The role a re-enrolling install reports, against the matched row's stored
+ * role: the rule the heartbeat applies (services/agentReportedDeviceRole.ts).
+ * An install that reports no role reports `unknown`, as a new row would store.
+ */
+function reenrollmentRoleOutcome(existing: StoredDeviceRole, data: EnrollBody) {
+  return resolveAgentReportedDeviceRole(existing, data.deviceRole || 'unknown');
+}
+
+/**
+ * The role report a re-enrollment keeps off the row, for the caller to record
+ * once the re-enrollment has committed; null when there is none.
+ */
+export function withheldReenrollmentRole(
+  existing: StoredDeviceRole,
+  data: EnrollBody,
+): { from: string | null; reported: string } | null {
+  const outcome = reenrollmentRoleOutcome(existing, data);
+  return outcome.kind === 'withheld' ? { from: outcome.from, reported: outcome.reported } : null;
+}
+
+/**
+ * The columns of an in-place re-enrollment (a full credential reset onto the
+ * matched row). `existing` is the matched row's stored role: a re-enrollment
+ * does not move a device into or out of a privileged role on the new
+ * install's own report, and keeps a role an operator, discovery or Fleet
+ * Design set.
+ */
 export function reenrollDeviceSet(input: {
   data: EnrollBody;
   credentials: EnrollmentCredentials;
   enrollmentIp: string | null;
+  existing: StoredDeviceRole;
 }) {
   const { data, credentials: cr, enrollmentIp } = input;
+  const role = reenrollmentRoleOutcome(input.existing, data);
   return {
     // A full credential reset: every credential column starts from
     // "none" (the one shared set, so a future credential column cannot
@@ -153,8 +187,15 @@ export function reenrollDeviceSet(input: {
     tokenIssuedAt: cr.tokenIssuedAt,
     watchdogTokenIssuedAt: cr.tokenIssuedAt,
     helperTokenIssuedAt: cr.tokenIssuedAt,
-    deviceRole: data.deviceRole || 'unknown',
-    deviceRoleSource: 'auto' as const,
+    // `existing` was read before the device transaction, without a lock, so
+    // the role is written only while the row still holds the role it was
+    // decided from, set by the agent: a role an operator set in between is
+    // kept. The source is not written; it is 'auto' whenever the role is.
+    ...(role.kind === 'apply'
+      ? {
+          deviceRole: sql<string>`CASE WHEN ${devices.deviceRoleSource} = 'auto' AND ${devices.deviceRole} IS NOT DISTINCT FROM ${input.existing.deviceRole ?? null} THEN ${role.deviceRole} ELSE ${devices.deviceRole} END`,
+        }
+      : {}),
     isVirtual: data.isVirtual ?? false,
     virtualizationPlatform: data.virtualizationPlatform ?? null,
     // #8318 §6.2: re-enroll is a new install, so its declared rebind

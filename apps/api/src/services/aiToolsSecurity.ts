@@ -40,6 +40,8 @@ import { CommandTypes } from './commandTypes';
 import { approverReleaseMismatch } from './aiToolReleaseGuards';
 import { notInHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function getOrgId(auth: AuthContext): string | null {
   return auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
 }
@@ -185,6 +187,21 @@ export function registerSecurityTools(aiTools: Map<string, AiTool>): void {
 
       const secCommandType = actionMap[input.action as string];
       if (!secCommandType) return JSON.stringify({ error: `Unknown action: ${input.action}` });
+
+      // A threat action names a threat on this device, as the threats routes
+      // do (they load the threat and queue on its own device).
+      if (input.action === 'quarantine' || input.action === 'remove' || input.action === 'restore') {
+        const threatId = input.threatId;
+        if (typeof threatId !== 'string' || !UUID_PATTERN.test(threatId)) {
+          return JSON.stringify({ error: 'Threat not found on this device' });
+        }
+        const [threat] = await inToolDbPhase(auth, () => db
+          .select({ id: securityThreats.id })
+          .from(securityThreats)
+          .where(and(eq(securityThreats.id, threatId), eq(securityThreats.deviceId, deviceId)))
+          .limit(1));
+        if (!threat) return JSON.stringify({ error: 'Threat not found on this device' });
+      }
 
       const result = await aiExecuteCommand(auth, 'security_scan', deviceId, secCommandType, {
         threatId: input.threatId

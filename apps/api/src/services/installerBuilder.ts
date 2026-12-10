@@ -31,6 +31,7 @@ import {
 } from './installerFilenameHost';
 import { getObjectStream, isS3Configured } from './s3Storage';
 import { binaryS3Key, binaryStoreDir, RELEASE_MANIFEST_PAIR_DOCS_URL } from './binaryStores';
+import { SH_BUSY_GAVE_UP_MESSAGE, SH_FETCH_WITH_BUSY_RETRY } from './installScriptBusyRetry';
 
 // --- Enrollment key validation ---
 
@@ -201,8 +202,16 @@ trap 'rm -rf "$TMPPKG_DIR"; rm -f "$ENROLLMENT_JSON"' EXIT
 TMPPKG="$TMPPKG_DIR/breeze-agent.pkg"
 PKG_HEADERS="$TMPPKG_DIR/headers"
 
+# A 503 means the server is already serving its maximum number of downloads at
+# once; wait as asked and retry a few times.
+${SH_FETCH_WITH_BUSY_RETRY}
+
 echo "Downloading Breeze Agent installer (\${ARCH})..."
-HTTP_CODE="$(curl -fsSL -D "$PKG_HEADERS" -w '%{http_code}' -o "$TMPPKG" "$PKG_URL" 2>/dev/null)" || true
+HTTP_CODE="$(fetch_with_busy_retry "$PKG_URL" "$TMPPKG" "$PKG_HEADERS")" || true
+if [ "$HTTP_CODE" = "503" ]; then
+  echo "Error: ${SH_BUSY_GAVE_UP_MESSAGE}"
+  exit 1
+fi
 if [ "$HTTP_CODE" != "200" ]; then
   echo "Error: failed to download installer package (HTTP $HTTP_CODE) from $PKG_URL"
   exit 1
@@ -350,6 +359,28 @@ const verifiedMacosPkgCache = new Map<
 
 export function __resetVerifiedMacosPkgCache(): void {
   verifiedMacosPkgCache.clear();
+}
+
+/**
+ * A refetch of an unchanged release keeps the buffer already cached. Public
+ * downloads stream views of that buffer, so a fresh copy of identical bytes
+ * would leave the old one alive for as long as its slowest reader: one more
+ * full installer per refresh. Only a release whose signed digest changed
+ * brings a new buffer.
+ */
+async function keepCachedBufferIfUnchanged(
+  previous: Promise<VerifiedMacosPackage> | undefined,
+  fresh: VerifiedMacosPackage,
+): Promise<VerifiedMacosPackage> {
+  const prior = previous ? await previous.catch(() => null) : null;
+  if (
+    prior &&
+    prior.artifact.sha256 === fresh.artifact.sha256 &&
+    prior.buffer.length === fresh.buffer.length
+  ) {
+    return { buffer: prior.buffer, artifact: fresh.artifact };
+  }
+  return fresh;
 }
 
 export interface VerifiedMacosPackage {
@@ -576,7 +607,7 @@ async function refreshVerifiedMacosPkg(arch: 'amd64' | 'arm64'): Promise<void> {
       }
     }
   }
-  const value = await fetchVerifiedMacosPkgUncached(arch);
+  const value = await keepCachedBufferIfUnchanged(cached?.value, await fetchVerifiedMacosPkgUncached(arch));
   verifiedMacosPkgCache.set(arch, {
     expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
     value: Promise.resolve(value),
@@ -612,12 +643,14 @@ export async function fetchVerifiedMacosPkg(
 ): Promise<VerifiedMacosPackage> {
   const cached = verifiedMacosPkgCache.get(arch);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const value: Promise<VerifiedMacosPackage> = fetchVerifiedMacosPkgUncached(arch).catch((err) => {
-    // Only evict our own entry: the background warmer may have swapped in a
-    // good one while this request's fetch was in flight (#8333).
-    if (verifiedMacosPkgCache.get(arch)?.value === value) verifiedMacosPkgCache.delete(arch);
-    throw err;
-  });
+  const value: Promise<VerifiedMacosPackage> = fetchVerifiedMacosPkgUncached(arch)
+    .then((fresh) => keepCachedBufferIfUnchanged(cached?.value, fresh))
+    .catch((err) => {
+      // Only evict our own entry: the background warmer may have swapped in a
+      // good one while this request's fetch was in flight (#8333).
+      if (verifiedMacosPkgCache.get(arch)?.value === value) verifiedMacosPkgCache.delete(arch);
+      throw err;
+    });
   verifiedMacosPkgCache.set(arch, {
     expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
     value,
@@ -680,10 +713,12 @@ export function __resetVerifiedHelperInstallerCache(): void {
 export async function fetchVerifiedHelperInstaller(os: string): Promise<VerifiedMacosPackage> {
   const cached = verifiedHelperInstallerCache.get(os);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const value = fetchVerifiedHelperInstallerUncached(os).catch((err) => {
-    verifiedHelperInstallerCache.delete(os);
-    throw err;
-  });
+  const value = fetchVerifiedHelperInstallerUncached(os)
+    .then((fresh) => keepCachedBufferIfUnchanged(cached?.value, fresh))
+    .catch((err) => {
+      verifiedHelperInstallerCache.delete(os);
+      throw err;
+    });
   verifiedHelperInstallerCache.set(os, {
     expiresAt: Date.now() + VERIFIED_HELPER_INSTALLER_CACHE_MS,
     value,

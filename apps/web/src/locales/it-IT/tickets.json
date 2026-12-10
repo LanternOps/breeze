@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} h incluse nel contratto",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Ogni voce fattura i minuti arrotondati in ore (2 decimali) × la sua tariffa.",
+    "noTimeAccess": "Non hai il permesso di visualizzare le voci di tempo di questo ticket.",
     "missingRateCount_one": "1 voce non ha una tariffa oraria — non conteggiata nell'importo sopra",
     "missingRateCount_other": "{{count}} voci non hanno una tariffa oraria — non conteggiate nell'importo sopra",
     "deleteEntry": "Elimina la voce di tempo di {{duration}} di {{tech}}",

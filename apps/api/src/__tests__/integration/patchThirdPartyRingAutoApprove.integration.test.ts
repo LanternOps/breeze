@@ -85,6 +85,10 @@ async function seedPendingPatch(opts: {
     orgId: opts.orgId,
     patchId: patch.id,
     status: 'pending',
+    // The device's own classification, as every agent reports it; the shared
+    // row's is not read on OS rows (services/patchSeverityOverlay.ts).
+    reportedSeverity: opts.severity,
+    reportedCategory: opts.source === 'third_party' ? 'application' : 'security',
     lastCheckedAt: new Date(),
     ...(opts.firstSeenAt ? { createdAt: opts.firstSeenAt } : {}),
   });

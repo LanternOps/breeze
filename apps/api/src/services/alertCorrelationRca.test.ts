@@ -845,4 +845,120 @@ describe('alert correlation RCA evidence builder', () => {
       expect.objectContaining({ id: 'event_log:event-security-default' }),
     ]));
   });
+
+  it('each device keeps its share of the agent-log evidence when one device has 50 lines in the window', async () => {
+    const BUSY_DEVICE = '33333333-3333-4333-8333-333333333333';
+    const QUIET_A = DEVICE_ID;
+    const QUIET_B = '44444444-4444-4444-8444-444444444444';
+    state.devices.push(
+      { id: BUSY_DEVICE, orgId: ORG_ID, hostname: 'busy-server', osType: 'windows' },
+      { id: QUIET_B, orgId: ORG_ID, hostname: 'quiet-b', osType: 'windows' },
+    );
+    state.correlations = [];
+    state.linkedLogCorrelations = [];
+    state.context = [];
+    state.metricRollups = [];
+    state.changes = [];
+    state.eventLogs = [];
+
+    const windowEnd = new Date('2026-06-18T12:00:00Z').getTime();
+    const agentLog = (deviceId: string, id: string, secondsBeforeEnd: number) => ({
+      id, orgId: ORG_ID, deviceId, level: 'error', component: 'service', message: `line ${id}`,
+      timestamp: new Date(windowEnd - secondsBeforeEnd * 1000),
+    });
+    // Rows listed newest first per device (the harness ignores orderBy). The
+    // busy device's 50 lines all fall in the last minute of the window, newer
+    // than any sibling line.
+    state.agentLogs = [
+      ...Array.from({ length: 50 }, (_unused, index) => agentLog(BUSY_DEVICE, `busy-${index}`, 1 + index)),
+      ...Array.from({ length: 6 }, (_unused, index) => agentLog(QUIET_A, `quiet-a-${index}`, 3600 + index * 60)),
+      ...Array.from({ length: 6 }, (_unused, index) => agentLog(QUIET_B, `quiet-b-${index}`, 5400 + index * 60)),
+    ];
+
+    const alert = (id: string, deviceId: string) => ({
+      id, orgId: ORG_ID, deviceId, ruleId: null, configPolicyId: null, configItemName: null, status: 'active' as const,
+      severity: 'critical' as const, title: 'CPU high', message: 'CPU over 90%', context: {},
+      triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null,
+      acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null,
+      resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null,
+      monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null,
+      topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device' as const,
+      ownerRef: null, partnerFeedXid: '1',
+    });
+
+    const result = await buildAlertCorrelationRca({
+      orgId: ORG_ID,
+      groupId: 'group-agent-log-share',
+      windowHours: 4,
+      maxEvidenceItems: 100,
+      alerts: [
+        alert(ALERT_2, BUSY_DEVICE),
+        alert(ALERT_1, QUIET_A),
+        alert('cccccccc-cccc-4ccc-8ccc-cccccccccccc', QUIET_B),
+      ],
+    });
+
+    const agentRows = result.timeline.filter((item) => item.source === 'agent_log');
+    const perDevice = (deviceId: string) => agentRows.filter((item) => item.deviceId === deviceId).length;
+    // The overall cap of 10 splits 4 / 3 / 3 across the three devices,
+    // whichever device has the newest lines.
+    expect(agentRows).toHaveLength(10);
+    expect(perDevice(BUSY_DEVICE)).toBeLessThanOrEqual(4);
+    expect(perDevice(QUIET_A)).toBeGreaterThanOrEqual(3);
+    expect(perDevice(QUIET_B)).toBeGreaterThanOrEqual(3);
+    // Each device keeps its own newest lines.
+    expect(agentRows.filter((item) => item.deviceId === QUIET_A).map((item) => item.id).sort())
+      .toEqual(['agent_log:quiet-a-0', 'agent_log:quiet-a-1', 'agent_log:quiet-a-2']);
+  });
+
+  it('with more than ten devices, the ten devices whose alerts fired first get one agent-log line each', async () => {
+    const deviceId = (index: number) => `${(0xa0 + index).toString(16)}${'0'.repeat(6)}-0000-4000-8000-${String(index).padStart(12, '0')}`;
+    const devices = Array.from({ length: 12 }, (_unused, index) => deviceId(index));
+    state.devices.push(...devices.map((id, index) => ({ id, orgId: ORG_ID, hostname: `host-${index}`, osType: 'windows' })));
+    state.correlations = [];
+    state.linkedLogCorrelations = [];
+    state.context = [];
+    state.metricRollups = [];
+    state.changes = [];
+    state.eventLogs = [];
+
+    const firstAlertAt = new Date('2026-06-18T12:00:00Z').getTime();
+    // Device i's alert fires i minutes after the first; its lines are the
+    // newest of all for the LATER devices, so a cut by line time would keep
+    // the last devices instead of the first.
+    state.agentLogs = devices.flatMap((id, index) => Array.from({ length: 3 }, (_unused, line) => ({
+      id: `d${index}-l${line}`, orgId: ORG_ID, deviceId: id, level: 'error', component: 'service',
+      message: `device ${index} line ${line}`,
+      timestamp: new Date(firstAlertAt + index * 60_000 - line * 1000),
+    })));
+
+    const alert = (id: string, alertDevice: string, minutesAfterFirst: number) => ({
+      id, orgId: ORG_ID, deviceId: alertDevice, ruleId: null, configPolicyId: null, configItemName: null, status: 'active' as const,
+      severity: 'critical' as const, title: 'CPU high', message: 'CPU over 90%', context: {},
+      triggeredAt: new Date(firstAlertAt + minutesAfterFirst * 60_000), acknowledgedAt: null, acknowledgedBy: null,
+      acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null,
+      resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null,
+      monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null,
+      topologySourceKey: null, createdAt: new Date(firstAlertAt), ownerKind: 'device' as const,
+      ownerRef: null, partnerFeedXid: '1',
+    });
+    // Listed out of order: the device order comes from when each alert fired.
+    const alerts = devices.map((id, index) => alert(`${'b'.repeat(8)}-0000-4000-8000-${String(index).padStart(12, '0')}`, id, index)).reverse();
+
+    const result = await buildAlertCorrelationRca({
+      orgId: ORG_ID,
+      groupId: 'group-agent-log-many-devices',
+      windowHours: 4,
+      maxEvidenceItems: 100,
+      alerts,
+    });
+
+    const agentRows = result.timeline.filter((item) => item.source === 'agent_log');
+    expect(agentRows).toHaveLength(10);
+    expect(agentRows.map((item) => item.deviceId).sort()).toEqual(devices.slice(0, 10).sort());
+    // Each kept device contributes its own newest line.
+    expect(agentRows.map((item) => item.id).sort()).toEqual(
+      Array.from({ length: 10 }, (_unused, index) => `agent_log:d${index}-l0`).sort(),
+    );
+  });
 });

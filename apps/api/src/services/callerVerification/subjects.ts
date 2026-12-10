@@ -25,6 +25,7 @@ import { CallerVerificationRequiredError, CallerVerificationValidationError as I
 import { reachableContact } from './access';
 import { withSubjectLocks } from './locks';
 import { markRequestAuditWritten } from '../auditRequestTracking';
+import { sanitizeAuditPayload } from '../auditPayloadSanitizer';
 
 const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';
 
@@ -74,10 +75,24 @@ async function revokeGrantsForBindings(orgId: string, ids: string[]): Promise<vo
     AND (requester_binding_id IN (${idList(ids)}) OR target_binding_id IN (${idList(ids)}))`);
 }
 
-async function audit(orgId: string, action: string, resourceId: string, userId: string | null): Promise<void> {
-  await db.execute(sql`INSERT INTO audit_logs(org_id,actor_type,actor_id,action,resource_type,resource_id,result)
-    VALUES(${orgId}::uuid,${userId ? 'user' : 'system'}::actor_type,${userId ?? SYSTEM_ACTOR}::uuid,
-    ${action},'caller_verification',${resourceId}::uuid,'success')`);
+/** The device whose agent reported a login: recorded as the actor of the audit row it causes. */
+export interface ReportingDevice {
+  deviceId: string;
+  hostname: string | null;
+}
+
+async function audit(
+  orgId: string, action: string, resourceId: string, userId: string | null,
+  agent?: { device: ReportingDevice; details: Record<string, unknown> },
+): Promise<void> {
+  // Agent-origin rows name the device as the actor (as `agent.source.ip.changed` does) and
+  // pass their details through the same sanitizer every other audit write uses.
+  const actorType = userId ? 'user' : agent ? 'agent' : 'system';
+  const actorId = userId ?? agent?.device.deviceId ?? SYSTEM_ACTOR;
+  const details = agent ? JSON.stringify(sanitizeAuditPayload(agent.details)) : null;
+  await db.execute(sql`INSERT INTO audit_logs(org_id,actor_type,actor_id,action,resource_type,resource_id,details,result)
+    VALUES(${orgId}::uuid,${actorType}::actor_type,${actorId}::uuid,
+    ${action},'caller_verification',${resourceId}::uuid,${details}::jsonb,'success')`);
   markRequestAuditWritten();
 }
 
@@ -129,9 +144,14 @@ export async function attestBinding(actor: CallerVerificationActor, input: Bindi
  * An authenticated agent reported a console login whose UPN matches exactly
  * one directory-bound contact in the org. Records the OS principal on that
  * binding; an OS principal already bound to a different contact is a
- * collision and revokes both sides.
+ * collision and revokes both sides. The first principal put on file this
+ * way writes a `caller_verification.binding_observed` audit row naming the
+ * reporting device and the principal and username it bound.
  */
-export async function observeLogin(input: { orgId: string; contactId: string; osPrincipal: string; osUsername: string; upn: string | null }): Promise<void> {
+export async function observeLogin(input: {
+  orgId: string; contactId: string; osPrincipal: string; osUsername: string; upn: string | null;
+  reportedBy: ReportingDevice;
+}): Promise<void> {
   if (!input.upn) return;
   assertInTransaction('observeLogin');
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`caller-identity:${input.orgId}`}))`);
@@ -159,9 +179,20 @@ export async function observeLogin(input: { orgId: string; contactId: string; os
       await audit(input.orgId, 'caller_verification.binding_observation_quarantined', target.id, null);
       return;
     }
-    await db.update(b)
+    const [bound] = await db.update(b)
       .set({ osPrincipal: input.osPrincipal, osUsername: input.osUsername, source: 'observed_login', updatedAt: new Date() })
-      .where(and(eq(b.id, target.id), isNull(b.revokedAt)));
+      .where(and(eq(b.id, target.id), isNull(b.revokedAt)))
+      .returning({ id: b.id });
+    // The first principal put on file from a report is recorded; a repeat report of the same principal is not.
+    if (bound && target.osPrincipal === null) {
+      await audit(input.orgId, 'caller_verification.binding_observed', target.id, null, {
+        device: input.reportedBy,
+        details: {
+          deviceId: input.reportedBy.deviceId, hostname: input.reportedBy.hostname,
+          osPrincipal: input.osPrincipal, osUsername: input.osUsername,
+        },
+      });
+    }
   });
 }
 

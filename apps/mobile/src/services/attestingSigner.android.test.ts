@@ -139,11 +139,13 @@ function fakeSigner(overrides: Partial<HardwareSigner> = {}): HardwareSigner {
   };
 }
 
-/** No stored credential yet, but an auth token for authedFetch. */
+/** No stored credential yet, a signed-in user, and an auth token for authedFetch. */
 function noCredentialYet() {
-  secureStore.getItemAsync.mockImplementation(async (k: string) =>
-    k === 'breeze_approver_credential_id' ? null : 'test-token',
-  );
+  secureStore.getItemAsync.mockImplementation(async (k: string) => {
+    if (k === 'breeze_approver_credential_id') return null;
+    if (k === 'breeze_user') return JSON.stringify({ id: 'user-1', email: 'user-1@example.test' });
+    return 'test-token';
+  });
 }
 
 function challengeIssued() {

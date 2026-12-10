@@ -47,6 +47,8 @@ const { evaluateCapability, partnerIdForDevice, partnerTrustMode, unresolvedPart
 }));
 
 // --- DB mock ---
+const { afterCommitWork } = vi.hoisted(() => ({ afterCommitWork: [] as Array<() => unknown> }));
+
 vi.mock('../db', () => {
   const mockDb: Record<string, any> = {
     select: vi.fn(),
@@ -70,6 +72,10 @@ vi.mock('../db', () => {
     withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn()),
     // runTerminalWrite (#11839) opens a savepoint only when a context is held.
     withDbTransactionIfHeld: vi.fn(async (fn: () => any) => fn()),
+    // Work deferred until the request transaction commits; tests run it.
+    runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => {
+      afterCommitWork.push(work);
+    }),
   };
 });
 
@@ -164,6 +170,10 @@ vi.mock('./agentWs', () => ({
   isAgentConnected: vi.fn(() => true),
 }));
 
+vi.mock('./tunnelRelayState', () => ({
+  releaseTunnelRelayState: vi.fn(() => true),
+}));
+
 // --- Remote access policy ---
 const { resolveDesktopSessionPolicyMock } = vi.hoisted(() => ({
   resolveDesktopSessionPolicyMock: vi.fn(async (_deviceId: string): Promise<any> => ({
@@ -245,6 +255,7 @@ vi.mock('../services/viewerTokenRevocation', () => ({
 
 import { db, withSystemDbAccessContext } from '../db';
 import { sendCommandToAgent } from './agentWs';
+import { releaseTunnelRelayState } from './tunnelRelayState';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { createWsTicket, createVncConnectCode, consumeVncConnectCode } from '../services/remoteSessionAuth';
 import {
@@ -1360,6 +1371,7 @@ describe('DELETE /tunnels/:id — permission gates', () => {
   });
 
   it('closes the session for a permitted caller', async () => {
+    afterCommitWork.length = 0;
     vi.mocked(db.select)
       .mockReturnValueOnce(makeSelectChain([{ ...sessionRecord, status: 'active' }]) as any) // session lookup
       .mockReturnValueOnce(makeSelectChain([onlineDevice]) as any); // device lookup
@@ -1370,6 +1382,10 @@ describe('DELETE /tunnels/:id — permission gates', () => {
     expect(await res.json()).toEqual({ closed: true });
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(sendCommandToAgent).toHaveBeenCalledWith('agent-abc', expect.objectContaining({ type: 'tunnel_close' }));
+    // Released only once the session row update has committed.
+    expect(releaseTunnelRelayState).not.toHaveBeenCalled();
+    for (const work of afterCommitWork.splice(0)) work();
+    expect(releaseTunnelRelayState).toHaveBeenCalledWith(SESSION_ID);
   });
 
   it('closes an in-site session for a site-restricted caller', async () => {

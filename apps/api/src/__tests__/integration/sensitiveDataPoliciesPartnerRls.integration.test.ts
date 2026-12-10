@@ -24,7 +24,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import postgres from 'postgres';
 import { Hono } from 'hono';
-import { db, withDbAccessContext, type DbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   deviceCommands,
   devices,
@@ -38,12 +38,15 @@ import {
   users,
 } from '../../db/schema';
 import {
+  expireStaleQueuedSensitiveDataScans,
   getSensitiveDataQueue,
   processDispatchScan,
   schedulePolicyScans,
   shutdownSensitiveDataWorkers,
 } from '../../jobs/sensitiveDataJobs';
-import { createOrganization, createPartner, createSite, setupTestEnvironment } from './db-utils';
+import {
+  assignUserToOrganization, createOrganization, createPartner, createSite, createUser, setupTestEnvironment,
+} from './db-utils';
 import { getTestDb } from './setup';
 import {
   captureSensitiveDataAuthority,
@@ -497,7 +500,7 @@ describe('schedulePolicyScans — partner-wide scan fan-out (#2131)', () => {
       authorityGeneration: scans[0]!.authorityGeneration!,
     }));
     expect(dispatched).toEqual({ dispatched: true, commandId: expect.any(String) });
-    const [createdCommand] = await withDbAccessContext(SYSTEM_CTX, () => db
+    const readCommand = async () => (await withDbAccessContext(SYSTEM_CTX, () => db
       .select({
         id: deviceCommands.id,
         deviceId: deviceCommands.deviceId,
@@ -510,7 +513,15 @@ describe('schedulePolicyScans — partner-wide scan fan-out (#2131)', () => {
         result: deviceCommands.result,
       })
       .from(deviceCommands)
-      .where(eq(deviceCommands.id, dispatched.commandId!)));
+      .where(eq(deviceCommands.id, dispatched.commandId!))))[0];
+    // Delivery runs after the dispatch transaction commits: it claims the row
+    // (`sent`) and, with no agent socket in this process, releases it back to
+    // `pending`. Read once that push has settled.
+    let createdCommand = await readCommand();
+    for (let i = 0; i < 100 && createdCommand?.status === 'sent'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      createdCommand = await readCommand();
+    }
     expect(createdCommand).toEqual({
       id: dispatched.commandId,
       deviceId: insertedDevices[0]!.id,
@@ -941,5 +952,413 @@ describe('schedulePolicyScans — partner-wide scan fan-out (#2131)', () => {
       .set({ orgAccess: 'none', orgIds: null })
       .where(and(eq(partnerUsers.userId, partner.user.id), eq(partnerUsers.partnerId, partner.partner.id))));
     expect(await resolveSensitiveDataAuthority(partnerRow)).toBeNull();
+  });
+});
+
+describe('sensitive-data scan queueing against the real queue and database', () => {
+  async function seedOnlineDevice(orgId: string, siteId: string): Promise<string> {
+    const suffix = randomUUID().slice(0, 8);
+    const [device] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(devices).values({
+      orgId, siteId, agentId: `sd-q-${suffix}`, hostname: `sd-q-${suffix}`,
+      osType: 'windows', osVersion: '11', architecture: 'x64', agentVersion: '1.0.0', status: 'online',
+    }).returning({ id: devices.id }));
+    return device!.id;
+  }
+
+  async function scanStatus(scanId: string) {
+    const [row] = await getTestDb().select({ status: sensitiveDataScans.status, summary: sensitiveDataScans.summary })
+      .from(sensitiveDataScans).where(eq(sensitiveDataScans.id, scanId));
+    return row!;
+  }
+
+  async function commandsFor(scanId: string) {
+    return getTestDb().select({ id: deviceCommands.id }).from(deviceCommands)
+      .where(sql`${deviceCommands.payload}->>'scanId' = ${scanId}`);
+  }
+
+  it('a dispatch job never runs against a scheduled row it cannot see yet', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    await seedOnlineDevice(org.id, site.id);
+    const [policy] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(sensitiveDataPolicies).values({
+      ...BASE_POLICY, name: 'Commit-order scan', orgId: org.id, partnerId: null,
+      schedule: { enabled: true, type: 'interval', intervalMinutes: 60 },
+      ...systemAuthority({ orgId: org.id, partnerId: null }),
+    }).returning());
+    createdPolicies.push(policy!.id);
+
+    const queue = getSensitiveDataQueue();
+    let scanId: string | undefined;
+    const outcomes: Array<{ dispatched: boolean }> = [];
+    // Plays the queue worker: the moment the dispatch job exists in Redis,
+    // run it on a separate connection, exactly as a worker process would.
+    const workerPass = async (): Promise<boolean> => {
+      if (!scanId || outcomes.length > 0) return outcomes.length > 0;
+      const job = await queue.getJob(`sensitive-scan-${scanId}`);
+      if (!job) return false;
+      const data = job.data;
+      if (data.type !== 'dispatch-scan') throw new Error('unexpected job type');
+      outcomes.push(await runOutsideDbContext(() => withDbAccessContext(SYSTEM_CTX, () => processDispatchScan(data))));
+      await job.remove();
+      return true;
+    };
+
+    await withDbAccessContext(SYSTEM_CTX, async () => {
+      expect(await schedulePolicyScans(policy!, new Date())).toBe(1);
+      const [row] = await db.select({ id: sensitiveDataScans.id }).from(sensitiveDataScans)
+        .where(eq(sensitiveDataScans.policyId, policy!.id));
+      scanId = row!.id;
+      // A worker that polls while the scheduler's transaction is still open.
+      await workerPass();
+    });
+
+    const deadline = Date.now() + 10_000;
+    while (!(await workerPass()) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    expect(outcomes).toEqual([expect.objectContaining({ dispatched: true })]);
+    expect((await scanStatus(scanId!)).status).toBe('running');
+    expect(await commandsFor(scanId!)).toHaveLength(1);
+  });
+
+  it('the queue-expiry reaper fails a queued scan older than the expiry and leaves a fresh one alone (the tick wiring is covered in sensitiveDataJobs.test.ts)', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const deviceId = await seedOnlineDevice(org.id, site.id);
+    const [stale, fresh] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(sensitiveDataScans).values([
+      { orgId: org.id, deviceId, status: 'queued', summary: { source: 'manual' }, createdAt: new Date(Date.now() - 25 * 60 * 60_000) },
+      { orgId: org.id, deviceId, status: 'queued', summary: { source: 'manual' } },
+    ]).returning({ id: sensitiveDataScans.id }));
+
+    await withDbAccessContext(SYSTEM_CTX, () => expireStaleQueuedSensitiveDataScans(new Date()));
+
+    const staleRow = await scanStatus(stale!.id);
+    expect(staleRow.status).toBe('failed');
+    expect(staleRow.summary).toMatchObject({ source: 'manual', dispatch: { error: 'queue_expired' } });
+    expect((await scanStatus(fresh!.id)).status).toBe('queued');
+  });
+
+  it("a manual scan re-checks its requester at dispatch: narrowed site → failed, no command; in-site → dispatched", async () => {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: [{ resource: 'devices', action: 'execute' }],
+    });
+    const otherSite = await createSite({ orgId: env.organization.id, name: 'Other' });
+    const inSiteDevice = await seedOnlineDevice(env.organization.id, env.site.id);
+    const otherSiteDevice = await seedOnlineDevice(env.organization.id, otherSite.id);
+    const insertManual = async (deviceId: string) => {
+      const [row] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(sensitiveDataScans).values({
+        orgId: env.organization.id, deviceId, requestedBy: env.user.id, status: 'queued',
+        summary: { source: 'manual', request: { scope: {}, detectionClasses: ['credential'] } },
+      }).returning({ id: sensitiveDataScans.id }));
+      return row!.id;
+    };
+    const inSiteScan = await insertManual(inSiteDevice);
+    const otherSiteScan = await insertManual(otherSiteDevice);
+
+    // After queueing, the requester is narrowed to one site.
+    await withDbAccessContext(SYSTEM_CTX, () => db.update(organizationUsers)
+      .set({ siteIds: [env.site.id] })
+      .where(and(eq(organizationUsers.userId, env.user.id), eq(organizationUsers.orgId, env.organization.id))));
+    await clearPermissionCache(env.user.id);
+
+    const manual = (scanId: string) => ({ type: 'dispatch-scan' as const, scanId, origin: 'manual' as const });
+    expect(await withDbAccessContext(SYSTEM_CTX, () => processDispatchScan(manual(otherSiteScan))))
+      .toEqual({ dispatched: false, commandId: null });
+    expect(await scanStatus(otherSiteScan)).toMatchObject({
+      status: 'failed', summary: { dispatch: { error: 'requester_out_of_scope' } },
+    });
+    expect(await commandsFor(otherSiteScan)).toHaveLength(0);
+
+    const dispatched = await withDbAccessContext(SYSTEM_CTX, () => processDispatchScan(manual(inSiteScan)));
+    expect(dispatched.dispatched).toBe(true);
+    expect(await commandsFor(inSiteScan)).toHaveLength(1);
+
+    // Execute removed entirely: the next manual scan is refused.
+    const laterScan = await insertManual(inSiteDevice);
+    await withDbAccessContext(SYSTEM_CTX, () => db.update(sensitiveDataScans)
+      .set({ status: 'completed', completedAt: new Date() })
+      .where(eq(sensitiveDataScans.id, inSiteScan)));
+    await getTestDb().execute(sql`DELETE FROM role_permissions WHERE role_id = ${env.role.id}`);
+    await clearPermissionCache(env.user.id);
+    expect(await withDbAccessContext(SYSTEM_CTX, () => processDispatchScan(manual(laterScan))))
+      .toEqual({ dispatched: false, commandId: null });
+    expect(await scanStatus(laterScan)).toMatchObject({
+      status: 'failed', summary: { dispatch: { error: 'requester_authority_revoked' } },
+    });
+    expect(await commandsFor(laterScan)).toHaveLength(0);
+  });
+});
+
+describe('sensitive-data routes and the site ceiling (real auth, real database)', () => {
+  async function orgUser(env: Awaited<ReturnType<typeof setupTestEnvironment>>, siteIds: string[] | null) {
+    const user = await createUser({ partnerId: env.partner.id, orgId: env.organization.id, email: `sd-${randomUUID()}@example.com` });
+    await assignUserToOrganization(user.id, env.organization.id, env.role.id);
+    if (siteIds) {
+      await withDbAccessContext(SYSTEM_CTX, () => db.update(organizationUsers).set({ siteIds })
+        .where(and(eq(organizationUsers.userId, user.id), eq(organizationUsers.orgId, env.organization.id))));
+    }
+    await clearPermissionCache(user.id);
+    const token = await createAccessToken({
+      sub: user.id, email: user.email, roleId: env.role.id,
+      orgId: env.organization.id, partnerId: env.partner.id, scope: 'organization',
+      mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    } satisfies Omit<TokenPayload, 'type'>);
+    return { userId: user.id, token };
+  }
+
+  function routes() {
+    const app = new Hono();
+    app.route('/sensitive-data', sensitiveDataRoutes);
+    return app;
+  }
+
+  async function seedEnv() {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: [
+        { resource: 'devices', action: 'read' },
+        { resource: 'devices', action: 'write' },
+        { resource: 'devices', action: 'execute' },
+      ],
+    });
+    const otherSite = await createSite({ orgId: env.organization.id, name: 'Other' });
+    const suffix = randomUUID().slice(0, 8);
+    const [device] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(devices).values({
+      orgId: env.organization.id, siteId: env.site.id, agentId: `sd-r-${suffix}`, hostname: `sd-r-${suffix}`,
+      osType: 'windows', osVersion: '11', architecture: 'x64', agentVersion: '1.0.0', status: 'online',
+    }).returning({ id: devices.id }));
+    return { env, otherSite, deviceId: device!.id };
+  }
+
+  const scanRequest = (token: string, deviceId: string, key: string) => ({
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ deviceIds: [deviceId], detectionClasses: ['credential'] }),
+  });
+
+  it('a replay from a user without the device site gets 403; the requester replays; another user gets a new scan', async () => {
+    const { env, otherSite, deviceId } = await seedEnv();
+    const owner = await orgUser(env, null);
+    const outsider = await orgUser(env, [otherSite.id]);
+    const colleague = await orgUser(env, null);
+    const app = routes();
+    const key = `idem-${randomUUID()}`;
+
+    const first = await app.request('/sensitive-data/scan', scanRequest(owner.token, deviceId, key));
+    expect(first.status, await first.clone().text()).toBe(202);
+    const firstScanId = ((await first.json()) as { data: { scans: Array<{ id: string }> } }).data.scans[0]!.id;
+
+    const denied = await app.request('/sensitive-data/scan', scanRequest(outsider.token, deviceId, key));
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).not.toContain(firstScanId);
+
+    const replay = await app.request('/sensitive-data/scan', scanRequest(owner.token, deviceId, key));
+    expect(replay.status).toBe(200);
+    const replayBody = (await replay.json()) as { data: { idempotentReuse: boolean; scans: Array<{ id: string }> } };
+    expect(replayBody.data.idempotentReuse).toBe(true);
+    expect(replayBody.data.scans.map((s) => s.id)).toEqual([firstScanId]);
+
+    const other = await app.request('/sensitive-data/scan', scanRequest(colleague.token, deviceId, key));
+    expect(other.status).toBe(202);
+    const otherBody = (await other.json()) as { data: { idempotentReuse: boolean; scans: Array<{ id: string }> } };
+    expect(otherBody.data.idempotentReuse).toBe(false);
+    expect(otherBody.data.scans[0]!.id).not.toBe(firstScanId);
+  });
+
+  it('the requester who has since lost the device site gets 403 on their own replay, not their earlier scans', async () => {
+    const { env, otherSite, deviceId } = await seedEnv();
+    const requester = await orgUser(env, null);
+    const app = routes();
+    const key = `idem-${randomUUID()}`;
+
+    const first = await app.request('/sensitive-data/scan', scanRequest(requester.token, deviceId, key));
+    expect(first.status, await first.clone().text()).toBe(202);
+    const firstScanId = ((await first.json()) as { data: { scans: Array<{ id: string }> } }).data.scans[0]!.id;
+
+    await withDbAccessContext(SYSTEM_CTX, () => db.update(organizationUsers).set({ siteIds: [otherSite.id] })
+      .where(and(eq(organizationUsers.userId, requester.userId), eq(organizationUsers.orgId, env.organization.id))));
+    await clearPermissionCache(requester.userId);
+
+    const replay = await app.request('/sensitive-data/scan', scanRequest(requester.token, deviceId, key));
+    expect(replay.status).toBe(403);
+    expect(await replay.text()).not.toContain(firstScanId);
+  });
+
+  it('a site-restricted writer cannot change or delete an organization-wide policy; an unrestricted writer can', async () => {
+    const { env, otherSite } = await seedEnv();
+    const restricted = await orgUser(env, [otherSite.id]);
+    const unrestricted = await orgUser(env, null);
+    const [policy] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(sensitiveDataPolicies).values({
+      ...BASE_POLICY, name: 'Org-wide policy', orgId: env.organization.id, partnerId: null, schedule: null,
+    }).returning());
+    createdPolicies.push(policy!.id);
+    const app = routes();
+
+    const put = await app.request(`/sensitive-data/policies/${policy!.id}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${restricted.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed by a site-restricted writer' }),
+    });
+    expect(put.status).toBe(403);
+    const del = await app.request(`/sensitive-data/policies/${policy!.id}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${restricted.token}` },
+    });
+    expect(del.status).toBe(403);
+    const [still] = await getTestDb().select({ name: sensitiveDataPolicies.name }).from(sensitiveDataPolicies)
+      .where(eq(sensitiveDataPolicies.id, policy!.id));
+    expect(still?.name).toBe('Org-wide policy');
+
+    const okPut = await app.request(`/sensitive-data/policies/${policy!.id}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${unrestricted.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed' }),
+    });
+    expect(okPut.status, await okPut.clone().text()).toBe(200);
+    const okDel = await app.request(`/sensitive-data/policies/${policy!.id}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${unrestricted.token}` },
+    });
+    expect(okDel.status).toBe(200);
+  });
+
+  describe('who may create, change and delete a policy, by how far it reaches', () => {
+    const json = (token: string, method: string, body: unknown) => ({
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const recurring = (deviceIds?: string[]) => ({
+      enabled: true, type: 'interval', intervalMinutes: 60, ...(deviceIds ? { deviceIds } : {}),
+    });
+
+    async function seedMatrix() {
+      const { env, otherSite, deviceId } = await seedEnv();
+      const suffix = randomUUID().slice(0, 8);
+      const [otherDevice] = await withDbAccessContext(SYSTEM_CTX, () => db.insert(devices).values({
+        orgId: env.organization.id, siteId: otherSite.id, agentId: `sd-o-${suffix}`, hostname: `sd-o-${suffix}`,
+        osType: 'windows', osVersion: '11', architecture: 'x64', agentVersion: '1.0.0', status: 'online',
+      }).returning({ id: devices.id }));
+      const restricted = await orgUser(env, [env.site.id]);
+      const twoSites = await orgUser(env, [env.site.id, otherSite.id]);
+      const orgWide = await orgUser(env, null);
+      const otherEnv = await setupTestEnvironment({
+        scope: 'organization',
+        rolePermissions: [
+          { resource: 'devices', action: 'read' },
+          { resource: 'devices', action: 'write' },
+          { resource: 'devices', action: 'execute' },
+        ],
+      });
+      const outsider = await orgUser(otherEnv, null);
+      return { env, otherEnv, deviceId, otherDeviceId: otherDevice!.id, restricted, twoSites, orgWide, outsider };
+    }
+
+    async function create(app: Hono, token: string, body: Record<string, unknown>) {
+      const res = await app.request('/sensitive-data/policies', json(token, 'POST', {
+        name: `p-${randomUUID().slice(0, 8)}`, detectionClasses: ['credential'], ...body,
+      }));
+      const text = await res.clone().text();
+      if (res.status === 201) createdPolicies.push(((await res.json()) as { data: { id: string } }).data.id);
+      return { status: res.status, text, id: res.status === 201 ? createdPolicies[createdPolicies.length - 1]! : null };
+    }
+
+    async function stored(id: string) {
+      const [row] = await getTestDb().select().from(sensitiveDataPolicies).where(eq(sensitiveDataPolicies.id, id));
+      return row;
+    }
+
+    it('create: a site-restricted member only within their sites; an org-wide member org-wide; another org not at all', async () => {
+      const m = await seedMatrix();
+      const app = routes();
+
+      const own = await create(app, m.restricted.token, { schedule: recurring([m.deviceId]) });
+      expect(own.status, own.text).toBe(201);
+      expect(await stored(own.id!)).toMatchObject({
+        executionAuthorityKind: 'organization_restricted', executionAuthoritySiteIds: [m.env.site.id],
+      });
+      const noTargets = await create(app, m.restricted.token, { schedule: recurring() });
+      expect(noTargets.status, noTargets.text).toBe(201);
+      expect((await stored(noTargets.id!))?.executionAuthoritySiteIds).toEqual([m.env.site.id]);
+      expect((await create(app, m.restricted.token, { schedule: recurring([m.otherDeviceId]) })).status).toBe(403);
+
+      const wide = await create(app, m.orgWide.token, { schedule: recurring([m.otherDeviceId]) });
+      expect(wide.status, wide.text).toBe(201);
+      expect((await stored(wide.id!))?.executionAuthorityKind).toBe('organization_unrestricted');
+
+      // Another org's member is refused either way the org is named: in the body
+      // (it does not resolve for them, 400) or as the header switcher's ?orgId= (403).
+      expect((await create(app, m.outsider.token, { orgId: m.env.organization.id, schedule: recurring() })).status).toBe(400);
+      const viaQuery = await app.request(`/sensitive-data/policies?orgId=${m.env.organization.id}`, json(m.outsider.token, 'POST', {
+        name: 'cross-org', detectionClasses: ['credential'], schedule: recurring(),
+      }));
+      expect(viaQuery.status).toBe(403);
+      expect(await getTestDb().select({ id: sensitiveDataPolicies.id }).from(sensitiveDataPolicies)
+        .where(and(eq(sensitiveDataPolicies.orgId, m.env.organization.id), eq(sensitiveDataPolicies.createdBy, m.outsider.userId))))
+        .toHaveLength(0);
+      const theirs = await create(app, m.outsider.token, { schedule: recurring() });
+      expect(theirs.status, theirs.text).toBe(201);
+      expect((await stored(theirs.id!))?.orgId).toBe(m.otherEnv.organization.id);
+    });
+
+    it('update: a site-restricted member may change a policy that stays within their sites, never one that reaches further', async () => {
+      const m = await seedMatrix();
+      const app = routes();
+      const own = (await create(app, m.restricted.token, { schedule: recurring([m.deviceId]) })).id!;
+      const ownTemplate = (await create(app, m.restricted.token, {})).id!;
+      const wide = (await create(app, m.orgWide.token, { schedule: recurring() })).id!;
+      const wideTemplate = (await create(app, m.orgWide.token, {})).id!;
+      const twoSite = (await create(app, m.twoSites.token, { schedule: recurring() })).id!;
+      const rename = (token: string, id: string, extra: Record<string, unknown> = {}) =>
+        app.request(`/sensitive-data/policies/${id}`, json(token, 'PUT', { name: `renamed-${randomUUID().slice(0, 6)}`, ...extra }));
+
+      const ownPut = await rename(m.restricted.token, own);
+      expect(ownPut.status, await ownPut.clone().text()).toBe(200);
+      expect(await stored(own)).toMatchObject({ executionAuthorityKind: 'organization_restricted', executionAuthoritySiteIds: [m.env.site.id] });
+      expect((await rename(m.restricted.token, own, { isActive: false })).status).toBe(200);
+      expect((await rename(m.restricted.token, ownTemplate)).status).toBe(200);
+      // Re-targeting their own policy outside their sites is still refused.
+      expect((await rename(m.restricted.token, own, { isActive: true, schedule: recurring([m.otherDeviceId]) })).status).toBe(403);
+
+      for (const id of [wide, wideTemplate, twoSite]) {
+        const before = (await stored(id))!.name;
+        expect((await rename(m.restricted.token, id)).status).toBe(403);
+        expect((await stored(id))!.name).toBe(before);
+      }
+
+      expect((await rename(m.orgWide.token, own)).status).toBe(200);
+      expect((await rename(m.orgWide.token, wide)).status).toBe(200);
+      expect((await rename(m.outsider.token, own)).status).toBe(404);
+      expect((await rename(m.outsider.token, wide)).status).toBe(404);
+    });
+
+    it('delete: a site-restricted member may delete a policy that stays within their sites, never one that reaches further', async () => {
+      const m = await seedMatrix();
+      const app = routes();
+      const own = (await create(app, m.restricted.token, { schedule: recurring([m.deviceId]) })).id!;
+      const ownTemplate = (await create(app, m.restricted.token, {})).id!;
+      const wide = (await create(app, m.orgWide.token, { schedule: recurring() })).id!;
+      const wideTemplate = (await create(app, m.orgWide.token, {})).id!;
+      const twoSite = (await create(app, m.twoSites.token, { schedule: recurring() })).id!;
+      const another = (await create(app, m.restricted.token, { schedule: recurring() })).id!;
+      const del = (token: string, id: string) =>
+        app.request(`/sensitive-data/policies/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+
+      for (const id of [wide, wideTemplate, twoSite]) {
+        expect((await del(m.restricted.token, id)).status).toBe(403);
+        expect(await stored(id)).toBeDefined();
+      }
+      expect((await del(m.outsider.token, another)).status).toBe(404);
+      expect(await stored(another)).toBeDefined();
+
+      const ownDel = await del(m.restricted.token, own);
+      expect(ownDel.status, await ownDel.clone().text()).toBe(200);
+      expect(await stored(own)).toBeUndefined();
+      expect((await del(m.restricted.token, ownTemplate)).status).toBe(200);
+      expect((await del(m.orgWide.token, another)).status).toBe(200);
+      expect((await del(m.orgWide.token, wide)).status).toBe(200);
+    });
   });
 });

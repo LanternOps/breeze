@@ -2499,7 +2499,8 @@
         "errors": {
           "requestFailed": "Richiesta non riuscita ({{status}})",
           "submissionFailed": "Invio non riuscito ({{status}})",
-          "network": "Errore di rete"
+          "network": "Errore di rete",
+          "notThisBrowser": "Questa richiesta di autorizzazione non può essere completata in questo browser. È stata avviata in un altro browser, è stata sostituita da una richiesta più recente avviata in questo browser, oppure la sessione in cui è stata avviata è terminata o è cambiata. Avvia di nuovo la connessione da questo browser."
         },
         "loading": "Caricamento richiesta di autorizzazione…",
         "signInTitle": "Accedi per continuare",
@@ -2523,6 +2524,8 @@
         "approving": "Approvazione...",
         "approve": "Approva",
         "deny": "Nega",
+        "mfaNextStep": "Per approvare, accedi di nuovo con il secondo fattore oppure configurane prima uno:",
+        "mfaSetupAction": "Configura un secondo fattore",
         "revokeHint": "Puoi revocare questo accesso in qualsiasi momento da Impostazioni → App connesse.",
         "scopeIntro": "Ciò consentirà all'app di:",
         "scopes": {

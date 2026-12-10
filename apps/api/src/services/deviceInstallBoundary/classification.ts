@@ -36,6 +36,7 @@ export type InstallBoundaryClass =
 export const FK_LESS_DEVICE_REFERENCES: ReadonlyArray<{ table: string; column: string }> = [
   { table: 'ai_agent_fix_watches', column: 'device_id' },
   { table: 'ai_unattended_exposure', column: 'device_id' },
+  { table: 'automation_runs', column: 'target_device_ids' },
   { table: 'backup_snapshot_origins', column: 'origin_device_id' },
   { table: 'caller_verifications', column: 'workstation_device_ref' },
   { table: 'device_ownership_epoch_closures', column: 'device_id' },
@@ -126,6 +127,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   automation_action_results: handled('commands', 'settled through the cancelled commands'),
   automation_policy_compliance: history('derived compliance, re-evaluated'),
   automation_run_device_results: history('rolled up from the action results'),
+  automation_runs: history('run record; its effects in flight are commands, and a live run sends nothing to a device reinstalled after it was created (automationRuntime)'),
   backup_chains: handled('backup_recovery', 'the active chain is closed'),
   backup_jobs: handled('backup_recovery', 'pending/running jobs are cancelled'),
   backup_provider_devices: configuration('external backup vendor link'),

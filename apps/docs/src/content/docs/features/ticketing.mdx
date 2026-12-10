@@ -298,7 +298,7 @@ How rules are applied:
 
 Use **Test a ticket** on the Routing tab to see which rule a ticket would match, and what it would set, without creating anything.
 
-Partner-wide rules can be created and changed only by staff with access to all of your organizations. Staff with access to some organizations manage those organizations' own rules. Organization users can see the rules that apply to them but can't change them.
+Partner-wide rules can be created and changed only by staff with access to all of your organizations. Staff with access to some organizations manage those organizations' own rules. A partner-wide rule's organization list shows only the organizations you can access, and you can only add those; an organization you can't access keeps its place in the list when you save. While the list includes such an organization, you can't clear it to make the rule apply to every organization. Staff with access to all of your organizations can still clear a list that includes a suspended or churned organization; clearing removes that organization too. Organization users can see the rules that apply to them but can't change them.
 
 ## Email-to-Ticket
 
@@ -527,6 +527,10 @@ In an organization's settings, open the **Ticketing** tab to set per-priority SL
 ## Time Tracking & Parts
 
 Breeze lets technicians log time and record parts against any ticket. These records feed the billing summary on the ticket's properties rail and the weekly Timesheet view -- but are **never shown in the customer portal**.
+
+A ticket's time entries and billing summary need the time-entry read permission (`time_entries:read`), as the Timesheet and the billables export do. The billing summary carries the ticket's parts totals too, so those need the same permission; the parts list itself needs only ticket read. A role that can read tickets but not time entries sees the ticket and its parts list, and the **Time & Billing** section tells the user they don't have permission to view time entries. The ticket's customer-approval bar is separate: it shows the budget and the time consumed and held against it to partner staff who can read the ticket.
+
+The built-in **Partner Viewer** role does not include `time_entries:read` on new installations. To let read-only staff see time on tickets, give them a custom role that adds it.
 
 ### Work types
 

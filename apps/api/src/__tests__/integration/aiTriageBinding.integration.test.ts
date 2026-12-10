@@ -214,15 +214,19 @@ async function seedFixture(): Promise<Fixture> {
   });
 }
 
-async function seedAlert(orgId: string, deviceId: string) {
+async function seedAlert(
+  orgId: string,
+  deviceId: string,
+  overrides: { severity?: 'critical' | 'high' | 'medium' | 'low' | 'info'; status?: 'active' | 'resolved' } = {},
+) {
   return withSystemDbAccessContext(async () => {
     const [alert] = await db
       .insert(alerts)
       .values({
         orgId,
         deviceId,
-        severity: 'critical',
-        status: 'active',
+        severity: overrides.severity ?? 'critical',
+        status: overrides.status ?? 'active',
         title: 'Critical integration-test alert',
         message: 'A single alert must create a single AI triage run',
       })
@@ -336,7 +340,8 @@ describe('managed AI-triage event binding against real Postgres', () => {
       alertId: alert.alertId,
       eventId,
       severity: 'critical',
-      ruleId: alert.ruleId,
+      // From the alert row (which has no rule), not from the event payload.
+      ruleId: null,
     });
 
     await withSystemDbAccessContext(() => __testOnly.processExecuteRun(jobData));
@@ -362,13 +367,104 @@ describe('managed AI-triage event binding against real Postgres', () => {
     expect(rows[0]?.triggerRef).toEqual({
       automationId: fixture.managedAutomation.id,
       automationRunId: runId,
-      alertRuleId: alert.ruleId,
+      alertRuleId: null,
       managedByAgentId: fixture.agent.id,
       // AI patch agent W04 (#5750): a rule-less alert resolves to no template
       // category, so the classifier fails closed and triage keeps it — with
       // the reason recorded on the run.
       patchWorkFallbackReason: 'not_patch_work',
     });
+  });
+
+  it('the trigger context comes from the run row the trigger wrote, not from the execute job', async () => {
+    const fixture = await seedFixture();
+    const alert = await seedAlert(fixture.orgA.id, fixture.deviceA1.id);
+    const { result, eventId } = await triggerEvent(fixture.managedAutomation.id, {
+      alertId: alert.alertId,
+      ruleId: alert.ruleId,
+      deviceId: fixture.deviceA1.id,
+      severity: 'critical',
+      title: 'Critical integration-test alert',
+      message: 'Trigger context is read from the run row',
+    });
+    const runId = requireRunId(result);
+
+    const [runRow] = await withSystemDbAccessContext(() =>
+      db.select({ triggerContext: automationRuns.triggerContext }).from(automationRuns).where(eq(automationRuns.id, runId)).limit(1));
+    // The alert row has no rule, so none is recorded whatever the event says.
+    expect(runRow?.triggerContext).toEqual({ alertId: alert.alertId, eventId, severity: 'critical', ruleId: null });
+
+    // A job naming the same run with a different context changes nothing.
+    const jobData = await queuedExecuteRun(runId);
+    const otherEventId = randomUUID();
+    await withSystemDbAccessContext(() => __testOnly.processExecuteRun({
+      ...jobData,
+      triggerContext: { alertId: randomUUID(), eventId: otherEventId, severity: 'info', ruleId: randomUUID() },
+    }));
+
+    const rows = await allAgentRuns();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ alertId: alert.alertId, triggerEventId: eventId });
+  });
+
+  it('the recorded severity is the alert row\'s, not the severity the trigger event names', async () => {
+    const fixture = await seedFixture();
+    const alert = await seedAlert(fixture.orgA.id, fixture.deviceA1.id, { severity: 'low' });
+    const { result, eventId } = await triggerEvent(fixture.managedAutomation.id, {
+      alertId: alert.alertId,
+      ruleId: alert.ruleId,
+      deviceId: fixture.deviceA1.id,
+      severity: 'critical',
+    });
+    const runId = requireRunId(result);
+
+    const [runRow] = await withSystemDbAccessContext(() =>
+      db.select({ triggerContext: automationRuns.triggerContext }).from(automationRuns).where(eq(automationRuns.id, runId)).limit(1));
+    expect(runRow?.triggerContext).toEqual({ alertId: alert.alertId, eventId, severity: 'low', ruleId: null });
+
+    // The agent admits critical and high only (policyFields), so the real
+    // low-severity alert starts no agent run.
+    await executeQueuedRun(runId);
+    expect(await allAgentRuns()).toHaveLength(0);
+  });
+
+  it('an alert of another organization is refused: no automation run', async () => {
+    const fixture = await seedFixture();
+    // Same device id, but the alert row belongs to org B.
+    const alert = await seedAlert(fixture.orgB.id, fixture.deviceA1.id);
+    const { result } = await triggerEvent(fixture.managedAutomation.id, {
+      alertId: alert.alertId,
+      deviceId: fixture.deviceA1.id,
+      severity: 'critical',
+    });
+
+    expect(result).toEqual({ skipped: 'managed_automation_alert_not_open' });
+    expect(await allAutomationRuns()).toHaveLength(0);
+  });
+
+  it('a closed alert is refused: no automation run', async () => {
+    const fixture = await seedFixture();
+    const alert = await seedAlert(fixture.orgA.id, fixture.deviceA1.id, { status: 'resolved' });
+    const { result } = await triggerEvent(fixture.managedAutomation.id, {
+      alertId: alert.alertId,
+      deviceId: fixture.deviceA1.id,
+      severity: 'critical',
+    });
+
+    expect(result).toEqual({ skipped: 'managed_automation_alert_not_open' });
+    expect(await allAutomationRuns()).toHaveLength(0);
+  });
+
+  it('a trigger event naming an alert that does not exist is refused: no automation run', async () => {
+    const fixture = await seedFixture();
+    const { result } = await triggerEvent(fixture.managedAutomation.id, {
+      alertId: randomUUID(),
+      deviceId: fixture.deviceA1.id,
+      severity: 'critical',
+    });
+
+    expect(result).toEqual({ skipped: 'managed_automation_alert_not_open' });
+    expect(await allAutomationRuns()).toHaveLength(0);
   });
 
   it('the automation run targeted exactly the alert device', async () => {

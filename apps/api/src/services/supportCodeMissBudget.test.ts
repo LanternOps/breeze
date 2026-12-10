@@ -4,11 +4,23 @@ import {
   MISS_BUDGET_PER_SOURCE_PER_WINDOW,
   MISS_BUDGET_GLOBAL_PER_WINDOW,
   MISS_BUDGET_WINDOW_SECONDS,
-  isSupportCodeMissBudgetExhausted,
-  recordSupportCodeMiss,
+  reserveSupportCodeMissSlot,
   setSupportCodeMetricsRecorder,
   _resetSupportCodeMissBudgetStateForTests,
+  type MissBudgetNamespace,
 } from './supportCodeMissBudget';
+
+/** One lookup that matched nothing: reserve, then keep the slot as a miss. */
+async function recordSupportCodeMiss(redis: Redis | null, ip: string, namespace?: MissBudgetNamespace) {
+  (await reserveSupportCodeMissSlot(redis, ip, namespace)).keepAsMiss();
+}
+
+/** Would a lookup be refused now? Reserves and gives the slot straight back. */
+async function isSupportCodeMissBudgetExhausted(redis: Redis | null, ip: string, namespace?: MissBudgetNamespace) {
+  const slot = await reserveSupportCodeMissSlot(redis, ip, namespace);
+  await slot.release();
+  return slot.refused;
+}
 
 /**
  * In-memory stand-in for the Redis sorted sets the two-tier budget uses (one
@@ -41,6 +53,10 @@ function fakeRedis(seed: Record<string, Array<{ score: number; member: string }>
           return chain;
         },
         zcard(key: string) { ops.push(() => get(key).length); return chain; },
+        zrem(key: string, member: string) {
+          ops.push(() => { const n = get(key).length; store.set(key, get(key).filter((e) => e.member !== member)); return n - get(key).length; });
+          return chain;
+        },
         expire() { ops.push(() => 1); return chain; },
         exec: () => Promise.resolve(ops.map((op) => [null, op()] as [null, unknown])),
       };
@@ -67,6 +83,7 @@ function brokenRedis() {
     zremrangebyscore: () => chain,
     zadd: () => chain,
     zcard: () => chain,
+    zrem: () => chain,
     expire: () => chain,
     exec: () => Promise.reject(new Error('CONNRESET')),
   };
@@ -104,10 +121,43 @@ describe('caller-verification namespace (#6354 W03)', () => {
     expect(redis.countGlobal()).toBe(0);
   });
 
-  it('keeps its own global backstop', async () => {
-    const redis = fakeRedis({ 'caller-verification:miss-budget': fresh(MISS_BUDGET_GLOBAL_PER_WINDOW) });
-    expect(await isSupportCodeMissBudgetExhausted(redis, IP_A, 'caller-verification')).toBe(true);
-    expect(await isSupportCodeMissBudgetExhausted(redis, IP_A)).toBe(false);
+  it('has no deployment-wide tier: many sources missing cannot refuse a source that has spent nothing', async () => {
+    const redis = fakeRedis({ 'caller-verification:miss-budget': fresh(MISS_BUDGET_GLOBAL_PER_WINDOW * 2) });
+    for (let i = 0; i < 40; i++) await recordSupportCodeMiss(redis, `10.7.${i}.1`, 'caller-verification');
+    expect(await isSupportCodeMissBudgetExhausted(redis, IP_A, 'caller-verification')).toBe(false);
+    const slot = await reserveSupportCodeMissSlot(redis, IP_A, 'caller-verification');
+    expect(slot.refused).toBe(false);
+    slot.keepAsMiss();
+    expect(redis.countSource(IP_A)).toBe(0); // the support namespace is untouched
+  });
+
+  it('a refused link lookup is logged and counted', async () => {
+    const onCallerVerificationRefusal = vi.fn();
+    setSupportCodeMetricsRecorder({ onCallerVerificationRefusal } as never);
+    const redis = fakeRedis({ [cvSource(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW) });
+    expect((await reserveSupportCodeMissSlot(redis, IP_A, 'caller-verification')).refused).toBe(true);
+    expect(onCallerVerificationRefusal).toHaveBeenCalledTimes(1);
+    const lines = warn.mock.calls.filter((a: unknown[]) => String(a[0]).includes('[caller-verification-budget]'));
+    expect(lines).toHaveLength(1);
+    expect(String(lines[0]?.[0])).toContain(IP_A);
+  });
+
+  it('logs refused link lookups at most once per window, with the count since the last line', async () => {
+    const onCallerVerificationRefusal = vi.fn();
+    setSupportCodeMetricsRecorder({ onCallerVerificationRefusal } as never);
+    const redis = fakeRedis({ [cvSource(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW) });
+    for (let i = 0; i < 5; i++) await reserveSupportCodeMissSlot(redis, IP_A, 'caller-verification');
+    expect(onCallerVerificationRefusal).toHaveBeenCalledTimes(5);
+    const lines = () => warn.mock.calls.filter((a: unknown[]) => String(a[0]).includes('[caller-verification-budget]'));
+    expect(lines()).toHaveLength(1);
+
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + (MISS_BUDGET_WINDOW_SECONDS + 1) * 1000);
+    const later = fakeRedis({ [cvSource(IP_B)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW) });
+    await reserveSupportCodeMissSlot(later, IP_B, 'caller-verification');
+    vi.useRealTimers();
+    expect(lines()).toHaveLength(2);
+    expect(String(lines()[1]?.[0])).toContain('5');
   });
 
   it('never touches Quick Support metrics or its once-per-window warn', async () => {
@@ -123,13 +173,109 @@ describe('caller-verification namespace (#6354 W03)', () => {
     expect(onSourceBudgetTrip).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     // The support latch is still armed: a real support trip still warns.
-    const support = fakeRedis({ [GLOBAL_KEY]: fresh(MISS_BUDGET_GLOBAL_PER_WINDOW) });
+    const support = fakeRedis({ [GLOBAL_KEY]: fresh(MISS_BUDGET_GLOBAL_PER_WINDOW - 1) });
     await recordSupportCodeMiss(support, IP_A);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('isSupportCodeMissBudgetExhausted', () => {
+describe('reserveSupportCodeMissSlot', () => {
+  /** A lookup whose answer the test decides later, so reservations can interleave. */
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('concurrent reservations that all start before any lookup ends cannot overshoot the per-source budget', async () => {
+    const redis = fakeRedis({ [sourceKey(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 2) });
+    const lookup = deferred();
+    const outcomes = Promise.all(Array.from({ length: 6 }, async () => {
+      const slot = await reserveSupportCodeMissSlot(redis, IP_A);
+      if (slot.refused) return 'refused';
+      await lookup.promise;
+      slot.keepAsMiss();
+      return 'looked-up';
+    }));
+    lookup.resolve();
+    const result = await outcomes;
+    expect(result.filter((r) => r === 'looked-up')).toHaveLength(2);
+    expect(result.filter((r) => r === 'refused')).toHaveLength(4);
+    expect(redis.countSource(IP_A)).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW);
+  });
+
+  it('reservations that each finish their lookup before the next starts stop at the same limit', async () => {
+    const redis = fakeRedis({ [sourceKey(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 2) });
+    const result: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const slot = await reserveSupportCodeMissSlot(redis, IP_A);
+      if (slot.refused) { result.push('refused'); continue; }
+      slot.keepAsMiss();
+      result.push('looked-up');
+    }
+    expect(result).toEqual(['looked-up', 'looked-up', 'refused', 'refused', 'refused', 'refused']);
+    expect(redis.countSource(IP_A)).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW);
+  });
+
+  it('concurrent reservations from many sources cannot overshoot the global backstop', async () => {
+    const redis = fakeRedis({ [GLOBAL_KEY]: fresh(MISS_BUDGET_GLOBAL_PER_WINDOW - 3) });
+    const lookup = deferred();
+    const outcomes = Promise.all(Array.from({ length: 10 }, async (_, i) => {
+      const slot = await reserveSupportCodeMissSlot(redis, `10.9.${i}.1`);
+      if (slot.refused) return 'refused';
+      await lookup.promise;
+      slot.keepAsMiss();
+      return 'looked-up';
+    }));
+    lookup.resolve();
+    const result = await outcomes;
+    expect(result.filter((r) => r === 'looked-up')).toHaveLength(3);
+    expect(redis.countGlobal()).toBe(MISS_BUDGET_GLOBAL_PER_WINDOW);
+  });
+
+  it('a released slot (a real code) leaves nothing on either counter', async () => {
+    const redis = fakeRedis({ [sourceKey(IP_A)]: fresh(1), [GLOBAL_KEY]: fresh(1) });
+    const slot = await reserveSupportCodeMissSlot(redis, IP_A);
+    expect(slot.refused).toBe(false);
+    expect(redis.countSource(IP_A)).toBe(2); // held while the lookup runs
+    await slot.release();
+    expect(redis.countSource(IP_A)).toBe(1);
+    expect(redis.countGlobal()).toBe(1);
+  });
+
+  it('concurrent real-code lookups with budget to spare are all admitted and spend nothing', async () => {
+    const redis = fakeRedis({ [sourceKey(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 5) });
+    const lookup = deferred();
+    const outcomes = Promise.all(Array.from({ length: 4 }, async () => {
+      const slot = await reserveSupportCodeMissSlot(redis, IP_A);
+      if (slot.refused) return 'refused';
+      await lookup.promise;
+      await slot.release();
+      return 'answered';
+    }));
+    lookup.resolve();
+    expect(await outcomes).toEqual(['answered', 'answered', 'answered', 'answered']);
+    expect(redis.countSource(IP_A)).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 5);
+  });
+
+  it('a refused reservation leaves nothing behind', async () => {
+    const redis = fakeRedis({ [sourceKey(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW) });
+    const slot = await reserveSupportCodeMissSlot(redis, IP_A);
+    expect(slot.refused).toBe(true);
+    expect(redis.countSource(IP_A)).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW);
+    expect(redis.countGlobal()).toBe(0);
+  });
+
+  it('keep and release are settled once: release after keep gives nothing back', async () => {
+    const redis = fakeRedis();
+    const slot = await reserveSupportCodeMissSlot(redis, IP_A);
+    slot.keepAsMiss();
+    await slot.release();
+    expect(redis.countSource(IP_A)).toBe(1);
+  });
+});
+
+describe('budget check (reserve and give back)', () => {
   it('is exhausted when the caller /64 sub-budget is at its limit', async () => {
     const under = fakeRedis({ [sourceKey(IP_A)]: fresh(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 1) });
     expect(await isSupportCodeMissBudgetExhausted(under, IP_A)).toBe(false);
@@ -153,7 +299,7 @@ describe('isSupportCodeMissBudgetExhausted', () => {
     expect(await isSupportCodeMissBudgetExhausted(redis, IP_B)).toBe(true);
   });
 
-  it('never consumes budget — checking is free', async () => {
+  it('a reservation given back consumes no budget', async () => {
     const redis = fakeRedis({ [sourceKey(IP_A)]: fresh(1), [GLOBAL_KEY]: fresh(1) });
     await isSupportCodeMissBudgetExhausted(redis, IP_A);
     await isSupportCodeMissBudgetExhausted(redis, IP_A);
@@ -200,7 +346,7 @@ describe('isSupportCodeMissBudgetExhausted', () => {
   });
 });
 
-describe('recordSupportCodeMiss', () => {
+describe('kept misses', () => {
   it('charges BOTH the caller sub-budget and the global backstop', async () => {
     const redis = fakeRedis();
     await recordSupportCodeMiss(redis, IP_A);
@@ -268,13 +414,13 @@ describe('recordSupportCodeMiss', () => {
     vi.useRealTimers();
   });
 
-  it('counts the miss metric on every miss regardless of tier state', async () => {
+  it('counts the miss metric on every kept miss; a refused reservation never looked anything up', async () => {
     const onMiss = vi.fn();
     setSupportCodeMetricsRecorder({ onMiss });
 
     const redis = fakeRedis();
     for (let i = 0; i < MISS_BUDGET_PER_SOURCE_PER_WINDOW + 3; i++) await recordSupportCodeMiss(redis, IP_A);
-    expect(onMiss).toHaveBeenCalledTimes(MISS_BUDGET_PER_SOURCE_PER_WINDOW + 3);
+    expect(onMiss).toHaveBeenCalledTimes(MISS_BUDGET_PER_SOURCE_PER_WINDOW);
   });
 
   it('still counts the metric with Redis unavailable, and does not throw', async () => {

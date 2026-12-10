@@ -101,7 +101,7 @@ import { decommissionDeviceInTransaction } from '../../services/deviceDecommissi
 import { NetworkIsolationUnresolvedError } from '../../services/networkIsolation/lifecycle';
 import { getDeviceUninstallStatus } from '../../services/deviceUninstallState';
 import { getGlobalEnrollmentSecret } from '../agents/enrollment';
-import { assertTtlWithinCap } from '../../services/enrollmentDefaults';
+import { assertTtlWithinCap, clampTtlToCap } from '../../services/enrollmentDefaults';
 import {
   withExtensionDeviceOrgDenormalized,
   withExtensionDeviceOrgMoveDelete,
@@ -120,6 +120,7 @@ import {
 
 
 import { notParkedDeviceCondition } from '../../services/unassignedPool/selectorPredicate';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 import { deriveLogShipping } from '../../services/logShippingHealth';
 import { logsNotArriving as checkLogsNotArriving } from '../../services/logsNotArriving';
 import { deriveWatchdogInstallBanner } from '../../services/watchdogInstallHealth';
@@ -711,6 +712,10 @@ coreRoutes.post(
     if (!orgId) {
       return c.json({ error: 'Organization ID required. Provide orgId query parameter.' }, 400);
     }
+    // No key in an org Breeze manages (a partner member's only reachable org
+    // can be the partner's Quick Support org): it would enroll devices there.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // This convenience route chooses a site on the caller's behalf. An empty
     // allowlist is therefore an explicit denial, not permission to fall back
@@ -794,8 +799,10 @@ coreRoutes.post(
       siteId = site.id;
     }
 
+    // An omitted TTL takes the shared default, bounded by the partner cap (the
+    // same clamp the console key-create route applies to its default).
     const ttlMinutes = explicitTtlMinutes
-      ?? envInt('ENROLLMENT_KEY_DEFAULT_TTL_MINUTES', 60 * 24 * 30);
+      ?? await clampTtlToCap(orgId, envInt('ENROLLMENT_KEY_DEFAULT_TTL_MINUTES', 60 * 24 * 30));
 
     const key = `enroll_${randomBytes(24).toString('hex')}`;
     const keyHash = hashEnrollmentKey(key);

@@ -67,6 +67,17 @@ import { readSecurityAgentCoverage } from '../../services/securityAgents/coverag
 import type { EdrReadScope } from '../../services/edrProviders/read';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 
+// Every producer (the slot sweep, scheduleSoftwareComplianceCheck) stamps the
+// policy's current approval generation on the job, and the check requires it.
+async function checkPolicyAtCurrentGeneration(policyId: string) {
+  const [row] = await db
+    .select({ approvalGeneration: softwarePolicies.approvalGeneration })
+    .from(softwarePolicies)
+    .where(eq(softwarePolicies.id, policyId))
+    .limit(1);
+  return processCheckPolicy({ type: 'check-policy', policyId, generation: row?.approvalGeneration });
+}
+
 const ACCT_KEY = 'ACCTKEY-TEST-0001';
 const ORG_KEY_A = 'ORGKEY-A-TEST-0001';
 const ENABLED = { version: 1, agents: [{ vendor: 'huntress', enabled: true }] };
@@ -148,7 +159,7 @@ async function rowFor(deviceId: string) {
 }
 
 const compliancePass = (f: Fixture) =>
-  withSystemDbAccessContext(() => processCheckPolicy({ type: 'check-policy', policyId: f.policyId }));
+  withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policyId));
 
 async function addAgent(f: Fixture, values: { orgId: string; deviceId?: string | null; hostname?: string | null; status?: string }) {
   const [row] = await withSystemDbAccessContext(() =>
@@ -647,7 +658,7 @@ async function s1RowFor(deviceId: string) {
 }
 
 const s1CompliancePass = (f: S1Fixture) =>
-  withSystemDbAccessContext(() => processCheckPolicy({ type: 'check-policy', policyId: f.policy.id }));
+  withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policy.id));
 
 async function setS1Installed(f: S1Fixture, deviceId: string) {
   await withSystemDbAccessContext(() =>

@@ -56,7 +56,50 @@ export type AppliedChange = {
   before?: CellValue[][];
   /** Post-change grid (revertible writes only) — informational. */
   after?: CellValue[][];
+  /** The preview's targetInput, so a revert lands on the same captured target. */
+  targetInput?: Record<string, unknown>;
+  /** Why the last undo did not run (the executor refused it), for the panel to show. */
+  revertError?: string;
 };
+
+/**
+ * Run a preview's target check. A check that throws counts as "moved": when
+ * the pane cannot confirm the target, it does not write.
+ */
+async function checkTarget(preview: WritePreview): Promise<string | null> {
+  if (!preview.targetCheck) return null;
+  try {
+    return await preview.targetCheck();
+  } catch {
+    return 'The target of this change could not be confirmed.';
+  }
+}
+
+/** The input actually executed: the request's input pinned to the captured target. */
+function pinnedInput(input: Record<string, unknown>, preview: WritePreview): Record<string, unknown> {
+  return preview.targetInput ? { ...input, ...preview.targetInput } : input;
+}
+
+function autoSwitchedOffResult(toolUseId: string): ToolResultBody {
+  return {
+    toolUseId,
+    status: 'error',
+    output: {
+      error:
+        'Not applied: changes now need the user\'s approval before they are made, and Auto-apply was switched off before this one ran. Nothing was changed. If the change is still wanted, propose it again so the user can review it.',
+    },
+  };
+}
+
+function movedResult(toolUseId: string, reason: string): ToolResultBody {
+  return {
+    toolUseId,
+    status: 'error',
+    output: {
+      error: `${reason} Nothing was changed. If the change is still wanted, propose it again for the current target so the user can review it.`,
+    },
+  };
+}
 
 let changeSeq = 0;
 function nextChangeId(): string {
@@ -86,6 +129,12 @@ export type ApprovalDeps = {
    * hangs until the 300s bridge timeout.
    */
   reportPostError?: (err: unknown) => void;
+  /**
+   * Told when a change is refused because its target moved since it was
+   * proposed (see WritePreview.targetCheck), with the host's reason, so the
+   * pane can tell the user and not only the model. OPTIONAL.
+   */
+  onTargetMoved?: (reason: string) => void;
 };
 
 export class ApprovalStore {
@@ -94,12 +143,25 @@ export class ApprovalStore {
   /**
    * Pane-local Auto/Ask toggle. Auto means a mutating tool applies the instant
    * it arrives, with NO preview card. Defaults to Ask (false) — and the pane
-   * only ever flips this on when the ORG policy is writeApproval='allow_auto'
-   * (the server is the real gate; this is the convenience switch).
+   * only ever flips this on when the ORG policy is writeApproval='allow_auto'.
+   * The approval is a control in the pane: the server tells the pane the
+   * policy (session create, history, each turn's start, each tool request)
+   * and the controller switches this off whenever it sees anything else.
    */
   private autoApply = false;
+  /**
+   * Bumped whenever Auto-apply is switched off. A write accepted under Auto
+   * that has not run yet compares its captured value and is not run.
+   */
+  private autoEpoch = 0;
   /** Client-facing "Changes applied" log (newest-first). */
   private applied: readonly AppliedChange[] = [];
+  /**
+   * Bumped by discardPending(). A request whose preview was still being built,
+   * or an Apply still running, when the conversation changed compares its
+   * captured value against this and stops instead of landing in the new one.
+   */
+  private conversation = 0;
 
   constructor(private deps: ApprovalDeps) {}
 
@@ -153,6 +215,7 @@ export class ApprovalStore {
       revertible: grid !== null,
       reverted: false,
       ...(grid ? { before: grid.before, after: grid.after } : {}),
+      ...(preview.targetInput ? { targetInput: preview.targetInput } : {}),
     };
     this.applied = [entry, ...this.applied];
     this.notify();
@@ -165,15 +228,36 @@ export class ApprovalStore {
   setAutoApply(value: boolean): void {
     if (this.autoApply === value) return;
     this.autoApply = value;
+    if (!value) this.autoEpoch += 1;
+    this.notify();
+  }
+
+  /**
+   * The conversation changed (New chat or Resume): drop every pending card, and
+   * any card still being prepared, without executing or reporting anything. A
+   * card belongs to the session that proposed it and can no longer be applied
+   * once the pane has moved on. The change log is kept.
+   */
+  discardPending(): void {
+    this.conversation += 1;
+    if (this.queue.length === 0) return;
+    this.queue = [];
     this.notify();
   }
 
   async enqueue(request: ToolRequest): Promise<void> {
     let preview: WritePreview;
     const buildPreview = this.deps.buildPreview;
+    const conversation = this.conversation;
+    // Whether this write may apply without a card is decided when it arrives:
+    // turning Auto on while its preview builds does not grant it afterwards,
+    // and turning Auto off (or off and on again) meanwhile revokes it.
+    const autoAtReceipt = this.autoApply;
+    const autoEpochAtReceipt = this.autoEpoch;
     try {
       preview = await buildPreview(request.toolName, request.input);
     } catch (err) {
+      if (conversation !== this.conversation) return;
       // Malformed input (bad address etc.): tell the model now instead of
       // rendering a broken card the user can't reason about. (Same in Auto
       // mode — a write we can't preview is one we won't silently execute.)
@@ -184,13 +268,31 @@ export class ApprovalStore {
       });
       return;
     }
+    // The pane moved to another conversation while the preview was built.
+    if (conversation !== this.conversation) return;
     // Auto mode: apply straight through, skipping the queue/card. The write is
     // still executed via Office.js AND reported to the server (recorded/audited
     // exactly like a user-approved Apply) — it's just not gated on a click.
-    if (this.autoApply) {
+    if (autoAtReceipt && this.autoApply && autoEpochAtReceipt === this.autoEpoch) {
+      const autoEpoch = this.autoEpoch;
+      const moved = await checkTarget(preview);
+      if (conversation !== this.conversation) return;
+      // Auto-apply was switched off (for example the organization changed
+      // the policy to Ask) before this write ran: do not run it.
+      if (autoEpoch !== this.autoEpoch) {
+        await this.postResult(autoSwitchedOffResult(request.toolUseId));
+        return;
+      }
+      if (moved) {
+        this.deps.onTargetMoved?.(moved);
+        await this.postResult(movedResult(request.toolUseId, moved));
+        return;
+      }
       const run = this.deps.execute;
-      const { status, output } = await run(request.toolName, request.input);
+      const { status, output } = await run(request.toolName, pinnedInput(request.input, preview));
       if (status === 'success') this.recordApplied(request.toolUseId, preview);
+      // Same rule as Apply: never post into a conversation the pane moved to.
+      if (conversation !== this.conversation) return;
       await this.postResult({ toolUseId: request.toolUseId, status, output });
       return;
     }
@@ -220,9 +322,23 @@ export class ApprovalStore {
   async apply(toolUseId: string): Promise<void> {
     const pending = this.take(toolUseId);
     if (!pending) return;
+    const conversation = this.conversation;
+    // Refuse a write whose implicit target (selection, open email) is no
+    // longer the one the card was proposed for; the model is asked to
+    // propose the change again for the current target.
+    const moved = await checkTarget(pending.preview);
+    if (conversation !== this.conversation) return;
+    if (moved) {
+      this.deps.onTargetMoved?.(moved);
+      await this.postResult(movedResult(toolUseId, moved));
+      return;
+    }
     const run = this.deps.execute;
-    const { status, output } = await run(pending.toolName, pending.input);
+    const { status, output } = await run(pending.toolName, pinnedInput(pending.input, pending.preview));
     if (status === 'success') this.recordApplied(toolUseId, pending.preview);
+    // The result belongs to the session that proposed the change; never post
+    // it under a conversation the pane switched to while the write ran.
+    if (conversation !== this.conversation) return;
     await this.postResult({ toolUseId, status, output });
   }
 
@@ -244,9 +360,22 @@ export class ApprovalStore {
     const entry = this.applied.find((c) => c.id === id) ?? null;
     if (!entry || !entry.revertible || entry.reverted || !entry.before) return;
     const run = this.deps.execute;
-    const { status } = await run('write_range', { address: entry.target, cells: entry.before });
-    if (status !== 'success') return;
-    this.applied = this.applied.map((c) => (c.id === id ? { ...c, reverted: true } : c));
+    const { status, output } = await run('write_range', {
+      address: entry.target,
+      cells: entry.before,
+      ...entry.targetInput,
+    });
+    if (status !== 'success') {
+      // A refused undo (the sheet was renamed or replaced since) is shown on
+      // the entry rather than dropped silently.
+      const reason = output && typeof output === 'object' && typeof (output as { error?: unknown }).error === 'string'
+        ? (output as { error: string }).error
+        : 'This change could not be undone.';
+      this.applied = this.applied.map((c) => (c.id === id ? { ...c, revertError: reason } : c));
+      this.notify();
+      return;
+    }
+    this.applied = this.applied.map((c) => (c.id === id ? { ...c, reverted: true, revertError: undefined } : c));
     this.notify();
   }
 }

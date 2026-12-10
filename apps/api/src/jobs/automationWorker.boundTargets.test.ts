@@ -56,6 +56,8 @@ vi.mock('../services/eventBus', () => ({
 
 vi.mock('../services/automationRuntime', () => ({
   automationTargetIncludesDevice: targetIncludesMock,
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: executeAutomationRunMock,
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -90,6 +92,14 @@ const { getUserPermissionsMock, canAccessSiteMock } = vi.hoisted(() => ({
 vi.mock('../services/permissions', () => ({
   getUserPermissions: getUserPermissionsMock,
   canAccessSite: canAccessSiteMock,
+}));
+
+const { loadOpenTriggerAlertMock } = vi.hoisted(() => ({
+  loadOpenTriggerAlertMock: vi.fn(),
+}));
+
+vi.mock('../services/automationTriggerAlert', () => ({
+  loadOpenTriggerAlert: loadOpenTriggerAlertMock,
 }));
 
 import { automationQueueJobDataSchema } from './queueSchemas';
@@ -150,6 +160,9 @@ describe('managed automation event-target binding (#3824)', () => {
       devicesSucceeded: 1,
       devicesFailed: 0,
     });
+    loadOpenTriggerAlertMock.mockImplementation(async (alertId: unknown) => (
+      typeof alertId === 'string' ? { id: alertId, severity: 'high', ruleId: 'rule-1' } : null
+    ));
     await shutdownAutomationWorker();
   });
 
@@ -324,22 +337,64 @@ describe('managed automation event-target binding (#3824)', () => {
     expect('triggerContext' in addMock.mock.calls[0]?.[1]).toBe(false);
   });
 
-  it('an unrecognised severity is coerced to null rather than dead-lettering the run', async () => {
+  it('an alert event takes severity and rule from the alert row, not the event payload', async () => {
     mockAutomation(BASE_AUTOMATION);
+    loadOpenTriggerAlertMock.mockResolvedValue({ id: 'alert-1', severity: 'low', ruleId: 'rule-real' });
 
     await __testOnly.processTriggerEvent({
       ...BASE_EVENT,
-      eventPayload: {
-        alertId: 'alert-1',
-        ruleId: 'rule-1',
-        deviceId: 'dev-1',
-        severity: 'bogus',
-      },
+      eventPayload: { alertId: 'alert-1', ruleId: 'rule-claimed', deviceId: 'dev-1', severity: 'critical' },
     });
 
+    expect(loadOpenTriggerAlertMock).toHaveBeenCalledWith('alert-1', 'dev-1');
+    expect(createAutomationRunRecordMock).toHaveBeenCalledWith(expect.objectContaining({
+      triggerContext: { alertId: 'alert-1', eventId: 'evt-1', severity: 'low', ruleId: 'rule-real' },
+    }));
     const jobData = addMock.mock.calls[0]?.[1];
-    expect(jobData.triggerContext.severity).toBeNull();
+    expect(jobData.triggerContext).toEqual({ alertId: 'alert-1', eventId: 'evt-1', severity: 'low', ruleId: 'rule-real' });
     expect(automationQueueJobDataSchema.parse(jobData)).toEqual(jobData);
+  });
+
+  it('an alert event whose alert is not an open alert of that device and organization creates no run', async () => {
+    mockAutomation(BASE_AUTOMATION);
+    loadOpenTriggerAlertMock.mockResolvedValue(null);
+
+    const result = await __testOnly.processTriggerEvent({
+      ...BASE_EVENT,
+      eventPayload: { alertId: 'alert-gone', ruleId: 'rule-1', deviceId: 'dev-1', severity: 'critical' },
+    });
+
+    expect(result).toEqual({ skipped: 'managed_automation_alert_not_open' });
+    expect(createAutomationRunRecordMock).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('an alert event that names no alert creates no run', async () => {
+    mockAutomation(BASE_AUTOMATION);
+
+    const result = await __testOnly.processTriggerEvent({
+      ...BASE_EVENT,
+      eventPayload: { deviceId: 'dev-1', severity: 'critical' },
+    });
+
+    expect(result).toEqual({ skipped: 'managed_automation_alert_not_open' });
+    expect(createAutomationRunRecordMock).not.toHaveBeenCalled();
+  });
+
+  it('a non-alert event records no alert, severity or rule from its payload', async () => {
+    const automation = { ...BASE_AUTOMATION, trigger: { type: 'event', eventType: 'device.offline' } };
+    mockAutomation(automation);
+
+    await __testOnly.processTriggerEvent({
+      ...BASE_EVENT,
+      eventType: 'device.offline',
+      eventPayload: { alertId: 'alert-1', ruleId: 'rule-1', deviceId: 'dev-1', severity: 'critical' },
+    });
+
+    expect(loadOpenTriggerAlertMock).not.toHaveBeenCalled();
+    expect(createAutomationRunRecordMock).toHaveBeenCalledWith(expect.objectContaining({
+      triggerContext: { alertId: null, eventId: 'evt-1', severity: null, ruleId: null },
+    }));
   });
 
   it('processExecuteRun forwards triggerContext to executeAutomationRun', async () => {

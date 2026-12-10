@@ -364,13 +364,10 @@ if [ ! -d "$IPC_DIR" ]; then
     exit 1
 fi
 
-# Add all logged-in users to the breeze group
-for user in $(who | awk '{print $1}' | sort -u); do
-    if ! id -nG "$user" 2>/dev/null | grep -qw breeze; then
-        usermod -aG breeze "$user" 2>/dev/null || true
-        echo "  Added $user to breeze group"
-    fi
-done
+# Membership of the breeze group is left to the agent: it adds an account
+# only while systemd-logind reports that the account owns a graphical login
+# session, and removes accounts it added once they no longer have one. SSH
+# and text-console logins never qualify, so the installer adds nobody.
 
 echo "Breeze Agent installed."
 echo ""

@@ -25,10 +25,15 @@
  *     waitUntilFinished — blocking commands on the shared connection stall
  *     every enqueue, #3299; no repo precedent for QueueEvents)
  */
-import { randomUUID } from 'crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import type { Queue } from 'bullmq';
 import { getRedis } from './redis';
-import { decryptSecret, encryptSecret, getActiveSecretEncryptionKeyId } from './secretCrypto';
+import {
+  decryptSecret,
+  encryptSecret,
+  getActiveSecretEncryptionKeyId,
+  getSecretDerivedKeyMaterials,
+} from './secretCrypto';
 import { breezeRole } from '../config/env';
 import { hasDbAccessContext } from '../db';
 import { createInstrumentedQueue } from './bullmqQueue';
@@ -400,25 +405,99 @@ export async function releaseRelaySendClaim(agentId: string, commandId: string):
   }
 }
 
+// Sealed acks live under a versioned key. The previous release wrote and read
+// a plain JSON ack under the unversioned key, so a sealed body there would read
+// as no ack to a producer of that release (and a plain body as no ack to this
+// one) while both run during a rolling deploy.
 function ackKey(relayId: string): string {
+  return `agent-relay-ack:v1:${relayId}`;
+}
+
+/**
+ * The previous release's ack key. For one release the consumer also writes a
+ * plain ack here so a producer of that release still reads its answer; this
+ * build never reads it. Drop the write in the release after.
+ */
+function legacyAckKey(relayId: string): string {
   return `agent-relay-ack:${relayId}`;
+}
+
+/*
+ * Relay acks are sealed by the server that writes them. The producer decides
+ * from an ack whether a command reached the agent (and so whether to keep or
+ * release its send claim), so it reads only an ack that carries a keyed MAC
+ * over this relay id and the exact body. Anything else (a plain JSON body, a
+ * body sealed for another relay id, an altered one) reads as no ack, which the
+ * callers already treat as an unknown outcome.
+ *
+ * Format: `v1.<base64url HMAC-SHA256>.<json>`. The key is the server secret
+ * helper's derived key for its own domain: the same key names, keyring and
+ * production rule as every other sealed value, and independent of them. Acks
+ * are sealed with the active key and opened with any retained key, so a key
+ * change does not strand an ack written just before it.
+ */
+const ACK_SEAL_VERSION = 'v1';
+const ACK_SEAL_KEY_DOMAIN = 'agent-relay-ack:v1';
+
+function ackMac(key: Buffer, relayId: string, json: string): Buffer {
+  return createHmac('sha256', key).update(`${ackKey(relayId)}\n${json}`).digest();
+}
+
+/** The stored form of an ack body for `relayId`. Exported for tests that stand in for a relay consumer. */
+export function sealRelayAck(relayId: string, payload: unknown): string {
+  const json = JSON.stringify(payload);
+  const { key } = getSecretDerivedKeyMaterials(ACK_SEAL_KEY_DOMAIN).active;
+  return `${ACK_SEAL_VERSION}.${ackMac(key, relayId, json).toString('base64url')}.${json}`;
+}
+
+/**
+ * The ack body sealed in `raw` for `relayId`, or `undefined` when `raw` is not
+ * an ack this server sealed for that relay id. Never throws on bad input.
+ */
+export function openRelayAck(relayId: string, raw: string): unknown {
+  const first = raw.indexOf('.');
+  const second = first < 0 ? -1 : raw.indexOf('.', first + 1);
+  if (second < 0 || raw.slice(0, first) !== ACK_SEAL_VERSION) return undefined;
+  const given = Buffer.from(raw.slice(first + 1, second), 'base64url');
+  const json = raw.slice(second + 1);
+  const opens = getSecretDerivedKeyMaterials(ACK_SEAL_KEY_DOMAIN).retained.some(({ key }) => {
+    const expected = ackMac(key, relayId, json);
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  if (!opens) return undefined;
+  try {
+    return JSON.parse(json) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function writeRelayAck(relayId: string, outcome: DispatchOutcome): Promise<void> {
   await writeRelayAckPayload(relayId, outcome);
 }
 
-/** Write any ack body (a send's outcome, or an eviction's per-entry map) under `relayId`. */
+/**
+ * Write any ack body (a send's outcome, or an eviction's per-entry map) under
+ * `relayId`, sealed. The plain copy under the previous release's key is best
+ * effort: only a producer of that release reads it, and failing to write it
+ * leaves that producer exactly where it was without it (an unknown outcome).
+ */
 export async function writeRelayAckPayload(relayId: string, payload: unknown): Promise<void> {
   const redis = getRedis();
   if (!redis) return;
-  await redis.set(ackKey(relayId), JSON.stringify(payload), 'PX', ACK_TTL_MS);
+  await redis.set(ackKey(relayId), sealRelayAck(relayId, payload), 'PX', ACK_TTL_MS);
+  try {
+    await redis.set(legacyAckKey(relayId), JSON.stringify(payload), 'PX', ACK_TTL_MS);
+  } catch (err) {
+    logRelayRedisFailure('relay ack write (previous-release key)', err);
+  }
 }
 
 /**
  * Poll for the ack under `relayId` until `deadlineMs` passes. Answers the
- * parsed ack body, or `undefined` when none arrived in time (or there is no
- * Redis). An unparsable body is treated like a transient read failure.
+ * opened ack body, or `undefined` when none arrived in time (or there is no
+ * Redis). A body that does not open as an ack sealed for `relayId` counts as
+ * no ack: polling continues, and at the deadline the outcome is unknown.
  *
  * Plain GET polling on the shared connection — deliberately NOT BRPOP /
  * QueueEvents / waitUntilFinished (blocking commands on the shared connection
@@ -431,11 +510,14 @@ export async function pollRelayAck(relayId: string, deadlineMs: number): Promise
   for (;;) {
     try {
       const raw = await redis.get(ackKey(relayId));
-      if (raw) return JSON.parse(raw) as unknown;
+      if (raw) {
+        const opened = openRelayAck(relayId, raw);
+        if (opened !== undefined) return opened;
+      }
     } catch (err) {
-      // Transient read failure or an unparsable body: keep polling until the
-      // deadline. Logged (rate-limited), or a Redis outage reads as a
-      // consumer that never answered.
+      // Transient read failure: keep polling until the deadline. Logged
+      // (rate-limited), or a Redis outage reads as a consumer that never
+      // answered.
       logRelayRedisFailure('relay ack read', err);
     }
     if (Date.now() >= deadline) return undefined;

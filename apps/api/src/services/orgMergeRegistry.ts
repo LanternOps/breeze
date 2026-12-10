@@ -837,9 +837,11 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // still hold. These two repoint AND revoke through each table's ESTABLISHED
   // mechanism — api_keys.status='revoked' (mirroring
   // tenantLifecycle.revokeApiKeysForOrgIds) and enrollment_keys.expires_at=now()
-  // (mirroring tenantLifecycle.expireEnrollmentKeysForOrgIds). No new columns.
+  // (through enrollmentCredentialExpiry.expireEnrollmentCredentialsForOrgIds,
+  // which every suspension path also uses). No new columns.
   api_keys: { kind: 'custom', note: "revoke the loser's keys (status='revoked') BEFORE repointing so the survivor's own keys are never touched; counts surfaced as a merge warning" },
-  enrollment_keys: { kind: 'custom', note: "expire the loser's keys (expires_at=now()) BEFORE repointing so the survivor's own keys are never touched; counts surfaced as a merge warning" },
+  enrollment_keys: { kind: 'custom', note: "expire the loser's installer tokens and then its keys (expires_at=now(), under the parent-key row lock an installer redemption holds) BEFORE repointing so the survivor's own keys are never touched and no in-flight redemption leaves a live child key; counts surfaced as a merge warning" },
+  installer_bootstrap_tokens: { kind: 'custom', note: "backstop after enrollment_keys: expire the loser's unexpired tokens (exhausted ones too: a cancelled install refunds a slot) BEFORE repointing (redemption ignores the parent key's expiry and would mint a child key in the survivor); counts surfaced as a merge warning" },
 };
 
 // Every remaining cascade table: a plain org_id repoint, no dedup needed.
@@ -1176,7 +1178,6 @@ const REPOINT_TABLES: readonly string[] = [
   "hyperv_vms",
   "incident_actions",
   "incident_evidence",
-  "installer_bootstrap_tokens",
   "invoice_documents",
   "invoice_line_devices",
   "invoice_lines",

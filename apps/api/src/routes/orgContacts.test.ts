@@ -24,6 +24,7 @@ const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState, confirm
   confirmMocks: { confirmContactsAsRequester: vi.fn(), loadContactSites: vi.fn() },
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     if (!authRef.current) return c.json({ error: 'Not authenticated' }, 401);
@@ -97,8 +98,14 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 import { authMiddleware } from '../middleware/auth';
+import { ContactReceivesScheduledReportsError } from '../services/contacts/reportRecipientAddress';
 import { registerOrgContactsRoutes } from './orgContacts';
 import { ContactValidationError } from '../services/contacts/crud';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '1e1e1e1e-1111-4111-8111-111111111111';
@@ -433,11 +440,31 @@ describe('POST /organizations/:id/contacts', () => {
     expect(crudMocks.createContact.mock.calls[0]![1]).toMatchObject({
       orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', isPrimary: true,
     });
-    expect(crudMocks.createContact.mock.calls[0]![2]).toEqual({ userId: 'u-1', destinationSource: 'technician' });
+    expect(crudMocks.createContact.mock.calls[0]![2]).toMatchObject({ userId: 'u-1', destinationSource: 'technician' });
     expect(auditSpy).toHaveBeenCalledTimes(1);
     expect(auditSpy.mock.calls[0]![1]).toMatchObject({
       orgId: ORG, action: 'contact.create', resourceType: 'contact', resourceId: CONTACT,
     });
+  });
+
+  it('passes the creator as the authority for the scheduled-report recipient rule', async () => {
+    crudMocks.createContact.mockResolvedValue(CONTACT_ROW);
+    const res = await makeApp().request(
+      `/organizations/${ORG}/contacts`, json({ name: 'Jane Ops', email: 'jane@acme.example', isPrimary: true }),
+    );
+    expect(res.status).toBe(201);
+    const actor = crudMocks.createContact.mock.calls[0]![2] as { reportRecipientAuthority?: { auth: unknown } };
+    expect(actor.reportRecipientAuthority?.auth).toBe(authRef.current);
+  });
+
+  it('answers 403, and audits nothing, when the new contact would receive a scheduled report the caller may not add it to', async () => {
+    crudMocks.createContact.mockRejectedValue(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const res = await makeApp().request(
+      `/organizations/${ORG}/contacts`, json({ name: 'Jane Ops', email: 'jane@acme.example', isPrimary: true }),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('contact_receives_scheduled_reports');
+    expect(auditSpy).not.toHaveBeenCalled();
   });
 
   it('400s a body with no identifying field', async () => {
@@ -524,6 +551,28 @@ describe('PATCH /contacts/:contactId', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: message, code });
     // A refused patch changed nothing, so it must leave no audit trail either.
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+
+  it('passes the editor as the authority for the scheduled-report recipient rule', async () => {
+    crudMocks.findContactScope.mockResolvedValue({ orgId: ORG, siteId: null });
+    crudMocks.updateContact.mockResolvedValue({ ...CONTACT_ROW, email: 'new@example.test' });
+
+    const res = await makeApp().request(`/contacts/${CONTACT}`, json({ email: 'new@example.test' }, 'PATCH'));
+    expect(res.status).toBe(200);
+    const actor = crudMocks.updateContact.mock.calls[0]![4] as { reportRecipientAuthority?: { auth: unknown } };
+    expect(actor.reportRecipientAuthority?.auth).toBe(authRef.current);
+  });
+
+  it('answers 403 with the cause and what to do when the contact receives scheduled reports', async () => {
+    crudMocks.findContactScope.mockResolvedValue({ orgId: ORG, siteId: null });
+    crudMocks.updateContact.mockRejectedValue(new ContactReceivesScheduledReportsError());
+
+    const res = await makeApp().request(`/contacts/${CONTACT}`, json({ email: 'elsewhere@example.test' }, 'PATCH'));
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe('contact_receives_scheduled_reports');
+    expect(body.error).toMatch(/receives scheduled reports/);
     expect(auditSpy).not.toHaveBeenCalled();
   });
 
@@ -675,7 +724,10 @@ describe('POST /contacts/import', () => {
     expect(importMocks.commitContactImport.mock.calls[0]![1]).toEqual({
       partnerId: PARTNER, accessibleOrgIds: [ORG], allowedSiteIds: null,
     });
-    expect(importMocks.commitContactImport.mock.calls[0]![2]).toEqual({ userId: 'u-1', destinationSource: 'technician' });
+    expect(importMocks.commitContactImport.mock.calls[0]![2]).toMatchObject({ userId: 'u-1', destinationSource: 'technician' });
+    // The importing user, for the scheduled-report recipient rule.
+    const actor = importMocks.commitContactImport.mock.calls[0]![2] as { reportRecipientAuthority?: { auth: unknown } };
+    expect(actor.reportRecipientAuthority?.auth).toBe(authRef.current);
   });
 
   it.each([
@@ -839,5 +891,15 @@ describe('W03 confirm a contact as a requester (#4176)', () => {
     expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: ['x'] }))).status).toBe(400);
     expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [CONTACT], extra: 1 }))).status).toBe(400);
     expect(confirmMocks.confirmContactsAsRequester).not.toHaveBeenCalled();
+  });
+});
+
+describe('the partner\'s Quick Support org', () => {
+  it('refuses to create a contact in it', async () => {
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+    const res = await makeApp().request(`/organizations/${ORG}/contacts`, json({ name: 'Jane Ops' }));
+    expect(res.status).toBe(409);
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG);
+    expect(crudMocks.createContact).not.toHaveBeenCalled();
   });
 });

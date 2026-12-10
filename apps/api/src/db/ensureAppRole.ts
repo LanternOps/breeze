@@ -257,6 +257,11 @@ export async function ensureAppRole(): Promise<boolean> {
         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='backup_erasure_fence_refs') THEN
           REVOKE DELETE, TRUNCATE ON TABLE backup_erasure_fence_refs FROM breeze_app;
         END IF;
+        -- Erasure / merge request records: claimed and completed by UPDATE,
+        -- never removed by the app (services/orgJobRequests.ts).
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='org_job_requests') THEN
+          REVOKE DELETE, TRUNCATE ON TABLE org_job_requests FROM breeze_app;
+        END IF;
         -- #4371 — WRITER-PATH MATRIX for the six tables re-revoked below.
         --
         -- The original bug: pam_actuation_results shipped a migration REVOKE

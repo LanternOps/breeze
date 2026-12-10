@@ -14,8 +14,10 @@ const {
   resolveTargetOwnerMock,
   readablePolicyIdsMock,
   filterLegibleMock,
+  groupWarningsMock,
   mfaState,
 } = vi.hoisted(() => ({
+  groupWarningsMock: vi.fn(),
   readablePolicyIdsMock: vi.fn(),
   filterLegibleMock: vi.fn(),
   resolveTargetOwnerMock: vi.fn(),
@@ -53,6 +55,10 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
 
 vi.mock('../../services/configPolicyLegibleAssignments', () => ({ filterLegibleAssignments: filterLegibleMock }));
 
+vi.mock('../../services/configPolicyGroupGating', () => ({
+  selfReportedGroupAssignmentWarnings: groupWarningsMock,
+}));
+
 vi.mock('./assignmentTargetOwner', () => ({ resolveAssignmentTargetOwner: resolveTargetOwnerMock }));
 
 vi.mock('../../services/auditEvents', () => ({
@@ -75,9 +81,11 @@ vi.mock('../../middleware/auth', () => ({
     if (!mfaState.satisfied) return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
     await next();
   }),
+  hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
 
 import { assignmentRoutes } from './assignments';
+import { ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';
@@ -125,6 +133,7 @@ describe('configurationPolicies assignment routes', () => {
     filterLegibleMock.mockImplementation(async (_auth: unknown, _policy: unknown, rows: unknown[]) => [...rows]);
     // getAssignment backs the DELETE re-check; default to a partner-level row.
     getAssignmentMock.mockResolvedValue({ id: 'aid', level: 'partner', targetId: PARTNER_ID });
+    groupWarningsMock.mockResolvedValue([]);
     app = new Hono();
     app.use('*', async (c, next) => {
       c.set('auth', makeAuth());
@@ -263,8 +272,90 @@ describe('configurationPolicies assignment routes', () => {
       0,
       'user-1',
       undefined,
-      undefined
+      undefined,
+      undefined,
+      { codeAuthority: expect.objectContaining({ scriptsExecute: false }) },
     );
+  });
+
+  describe('a policy that runs code', () => {
+    function appWith(permissions: Array<{ resource: string; action: string }>) {
+      const withPerms = new Hono();
+      withPerms.use('*', async (c, next) => {
+        c.set('auth', makeAuth());
+        c.set('permissions', makePermissions({ permissions }));
+        await next();
+      });
+      withPerms.route('/', assignmentRoutes);
+      return withPerms;
+    }
+    const post = (app: Hono) => app.request(`/${POLICY_ID}/assignments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: 'device', targetId: DEVICE_ID }),
+    });
+
+    beforeEach(() => {
+      getConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Policy 1' });
+      validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+      assignPolicyMock.mockResolvedValue({ id: 'new' });
+    });
+
+    it('is assigned with the caller\'s code authority', async () => {
+      const res = await post(appWith([{ resource: 'devices', action: 'write' }, { resource: 'scripts', action: 'execute' }]));
+      expect(res.status).toBe(201);
+      expect(assignPolicyMock).toHaveBeenCalledWith(
+        POLICY_ID, 'device', DEVICE_ID, 0, 'user-1', undefined, undefined, undefined,
+        { codeAuthority: expect.objectContaining({ scriptsExecute: true, devicesExecute: false, mfaSatisfied: true }) },
+      );
+    });
+
+    it('is refused with the shared answer when the caller may not author its code', async () => {
+      assignPolicyMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      const res = await post(appWith([{ resource: 'devices', action: 'write' }]));
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    });
+  });
+
+  it('returns the self-reported-field group warnings with the created assignment', async () => {
+    const GROUP_ID = '77777777-7777-7777-7777-777777777777';
+    getConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Policy 1' });
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'asg-1', configPolicyId: POLICY_ID, level: 'device_group', targetId: GROUP_ID });
+    const detail = {
+      code: 'self_reported_group', groupId: GROUP_ID, groupName: 'Kiosks', refusedFields: ['hostname'],
+      restrictOnly: ['remote_access'], helperCeiling: false, notApplied: [], message: 'remote access can only restrict here',
+    };
+    groupWarningsMock.mockResolvedValue([detail]);
+
+    const res = await app.request(`/${POLICY_ID}/assignments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: 'device_group', targetId: GROUP_ID }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    // Worked out before the write, so it can never undo a written assignment.
+    expect(groupWarningsMock.mock.invocationCallOrder[0]).toBeLessThan(assignPolicyMock.mock.invocationCallOrder[0]!);
+    const body = await res.json();
+    expect(body).toMatchObject({ id: 'asg-1', warnings: ['remote access can only restrict here'], warningDetails: [detail] });
+  });
+
+  it('adds no warnings key when there is nothing to warn about', async () => {
+    getConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Policy 1' });
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'asg-2', configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID });
+
+    const res = await app.request(`/${POLICY_ID}/assignments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: 'device', targetId: DEVICE_ID }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).not.toHaveProperty('warnings');
   });
 
   it('returns 409 (not 500) when the policy is already assigned to this target at this level', async () => {
@@ -378,7 +469,9 @@ describe('configurationPolicies assignment routes', () => {
       0,
       'user-1',
       undefined,
-      undefined
+      undefined,
+      undefined,
+      { codeAuthority: expect.anything() },
     );
   });
 
@@ -468,7 +561,9 @@ describe('configurationPolicies assignment routes', () => {
       0,
       'user-1',
       undefined,
-      undefined
+      undefined,
+      undefined,
+      { codeAuthority: expect.anything() },
     );
   });
 
@@ -543,7 +638,7 @@ describe('configurationPolicies assignment routes', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(unassignPolicyMock).toHaveBeenCalledWith(AID, POLICY_ID);
+    expect(unassignPolicyMock).toHaveBeenCalledWith(AID, POLICY_ID, { codeAuthority: expect.any(Object) });
   });
 
   // ============================================================

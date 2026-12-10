@@ -29,6 +29,7 @@ import { incidentActions, incidents } from '../db/schema';
 import type { IncidentTimelineEntry } from '../db/schema/incidentResponse';
 import { ALLOWED_STATUS_TRANSITIONS } from '../routes/incidents.validation';
 import { PG_UUID_REGEX } from '../utils/uuid';
+import { resultKeepingPlacement } from './incidentActionPlacement';
 import type { CommandResultHandler } from './commandResultHandlers';
 import { captureException } from './sentry';
 
@@ -114,7 +115,8 @@ export async function finalizeContainmentAction(params: {
 
   const [action] = await executor
     .update(incidentActions)
-    .set({ status, result })
+    // The device and site stored on the action stay with it (who may see it).
+    .set({ status, result: resultKeepingPlacement(result) })
     .where(and(
       eq(incidentActions.incidentId, incidentId),
       sql`${incidentActions.result}->>'commandId' = ${commandId}`,

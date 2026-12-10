@@ -12,8 +12,10 @@
  * If neither path is present, it returns a clear `{ error }` rather than throwing
  * (e.g. a read item with the reply forms stripped).
  *
- * It re-reads `mailbox.item` at call time (via getMailboxItem) so a pinned-pane
- * item switch binds the NEW item.
+ * It re-reads `mailbox.item` at call time (via getMailboxItem). The approval
+ * card binds the item open when the reply was proposed (buildOutlookPreview's
+ * targetCheck), so after a pinned-pane item switch Apply is refused before this
+ * executor runs rather than drafting on the newly opened message.
  */
 import { getMailboxItem } from './mailbox';
 import { requireString } from './helpers';

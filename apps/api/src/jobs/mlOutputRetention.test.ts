@@ -106,7 +106,7 @@ describe('ML output retention worker', () => {
     createMlOutputRetentionWorker();
 
     const result = await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 4, maxBatches: 3 },
+      data: { retentionDays: 400, batchSize: 4, maxBatches: 3 },
     });
 
     expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(1);
@@ -119,7 +119,7 @@ describe('ML output retention worker', () => {
     expect(JSON.stringify(dbExecuteMock.mock.calls)).toContain('detected_at <');
     expect(JSON.stringify(dbExecuteMock.mock.calls)).toContain('LIMIT');
     expect(result).toMatchObject({
-      retentionDays: 30,
+      retentionDays: 400,
       deleted: 5,
       batchSize: 4,
       maxBatches: 3,
@@ -142,7 +142,7 @@ describe('ML output retention worker', () => {
     createMlOutputRetentionWorker();
 
     const result = await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 4, maxBatches: 2 },
+      data: { retentionDays: 400, batchSize: 4, maxBatches: 2 },
     });
 
     expect(dbExecuteMock).toHaveBeenCalledTimes(5);
@@ -171,7 +171,7 @@ describe('ML output retention worker', () => {
     createMlOutputRetentionWorker();
 
     await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 4, maxBatches: 2 },
+      data: { retentionDays: 400, batchSize: 4, maxBatches: 2 },
     });
 
     expect(warn).toHaveBeenCalledTimes(1);
@@ -183,7 +183,7 @@ describe('ML output retention worker', () => {
     createMlOutputRetentionWorker();
 
     const result = (await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 4, maxBatches: 3 },
+      data: { retentionDays: 400, batchSize: 4, maxBatches: 3 },
     })) as { tables: Array<{ table: string }> };
 
     const statements = dbExecuteMock.mock.calls.map((call) => JSON.stringify(call));
@@ -197,5 +197,18 @@ describe('ML output retention worker', () => {
       'metric_anomaly_episodes',
       'metric_anomaly_candidates',
     ]);
+  });
+  // A longer window is always kept as asked: no cap shortens it. Only a value
+  // past any date a row could carry is held at the representable bound, which
+  // deletes exactly the same rows (none older than that bound exist).
+  it('keeps a job\'s window above ten years as asked, and a window past any real date without failing', async () => {
+    dbExecuteMock.mockResolvedValue({ rowCount: 0 });
+    createMlOutputRetentionWorker();
+
+    const long = await capturedWorkerProcessor.current!({ data: { retentionDays: 5000, batchSize: 4, maxBatches: 1 } });
+    expect(long).toMatchObject({ retentionDays: 5000 });
+
+    const huge = await capturedWorkerProcessor.current!({ data: { retentionDays: 1e12, batchSize: 4, maxBatches: 1 } });
+    expect((huge as { retentionDays: number }).retentionDays).toBeGreaterThanOrEqual(365_000);
   });
 });

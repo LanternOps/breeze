@@ -40,6 +40,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { ensurePartnerCutover } from '../services/aiModels/registryCutover';
 import { listPlatformModels } from '../services/aiModels/platformModels';
+import { DEVICE_CLASSIFIED_PATCH_SOURCES } from '../services/patchSeverityOverlay';
 import { ensurePlatformOffering, setOfferingEnabled } from '../services/aiModels/offeringWrites';
 
 // Stable device IDs so e2e `.env` vars (E2E_MACOS_DEVICE_ID /
@@ -481,7 +482,18 @@ interface PatchSeed {
   requiresReboot: boolean;
 }
 
+// What each seeded device reports for a patch: readers use the device's own
+// severity and category on Windows Update, Apple, Linux and custom rows
+// (services/patchSeverityOverlay.ts), never the shared row's.
+const reportedClassification = new Map<string, { severity: PatchSeed['severity']; category: string }>();
+
 async function upsertPatch(p: PatchSeed): Promise<string> {
+  const id = await upsertPatchRow(p);
+  reportedClassification.set(id, { severity: p.severity, category: 'security' });
+  return id;
+}
+
+async function upsertPatchRow(p: PatchSeed): Promise<string> {
   const [existing] = await db
     .select({ id: patches.id })
     .from(patches)
@@ -496,7 +508,9 @@ async function upsertPatch(p: PatchSeed): Promise<string> {
       source: p.source,
       externalId: p.externalId,
       title: p.title,
-      severity: p.severity,
+      // Each device's own report carries the severity of these sources
+      // (linkDevicePatch); the shared row keeps none.
+      severity: (DEVICE_CLASSIFIED_PATCH_SOURCES as readonly string[]).includes(p.source) ? 'unknown' : p.severity,
       osTypes: p.osTypes,
       kbArticleUrl: p.kbArticleUrl,
       requiresReboot: p.requiresReboot,
@@ -525,6 +539,8 @@ async function linkDevicePatch(
     deviceId,
     patchId,
     status,
+    reportedSeverity: reportedClassification.get(patchId)?.severity ?? null,
+    reportedCategory: reportedClassification.get(patchId)?.category ?? null,
     installedAt: installed ? new Date(Date.now() - 24 * 60 * 60 * 1000) : undefined,
     lastCheckedAt: new Date(),
   });

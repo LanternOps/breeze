@@ -56,6 +56,13 @@ vi.mock('../../services', () => ({
   rateLimiter: vi.fn(async () => ({ allowed: true, remaining: 9, resetAt: new Date(Date.now() + 60_000) })),
 }));
 
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
+
 vi.mock('../../services/auditService', () => ({
   createAuditLogAsync: vi.fn(async () => undefined),
 }));
@@ -213,6 +220,21 @@ describe('GET /agents/:id/winget-bootstrap/manifest', () => {
     });
 
     expect(res.status).toBe(401);
+    expect(signManifest).not.toHaveBeenCalled();
+  });
+
+  it('refuses the watchdog credential with 403', async () => {
+    const watchdogToken = 'brz_winget_bootstrap_watchdog_token';
+    buildSelectMock([makeDevice({
+      watchdogTokenHash: createHash('sha256').update(watchdogToken).digest('hex'),
+    })]);
+    const app = buildApp();
+
+    const res = await app.request(`/${AGENT_ID}/winget-bootstrap/manifest`, {
+      headers: authHeaders(watchdogToken),
+    });
+
+    expect(res.status).toBe(403);
     expect(signManifest).not.toHaveBeenCalled();
   });
 });

@@ -8,9 +8,9 @@
  *     partner-wide via canManagePartnerWidePolicies) → 403;
  *  3. `validateIocBatch` / `generateIocRules` → 400 IOC_INVALID — the server
  *     re-generates the rules from structured IOCs, never accepting rule text;
- *  4. one savepoint: the set row locked `FOR UPDATE`, then (AI path only) the
- *     auto-quarantine refusal, the existing-name 409s, the 500-rule cap, the
- *     inserts;
+ *  4. one savepoint: the set row locked `FOR UPDATE`, then the auto-quarantine
+ *     refusal (AI path always; REST path without `devices:execute`), the
+ *     existing-name 409s, the 500-rule cap, the inserts;
  *  5. publish, in the caller's transaction.
  *
  * `devices:write` is the route's middleware and the tool's TOOL_PERMISSIONS
@@ -37,7 +37,14 @@ import { yaraRuleSets, yaraRules } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import { publishRuleSet } from './yaraRuleSetPublisher';
-import { auditOwner, loadVisibleSet, publishAudit, publishBody, writeDenial } from './yaraRuleSetAccess';
+import {
+  auditOwner,
+  autoQuarantineRuleWriteDenial,
+  loadVisibleSet,
+  publishAudit,
+  publishBody,
+  writeDenial,
+} from './yaraRuleSetAccess';
 
 export const AI_IMPORT_AUTO_QUARANTINE_SET = 'AI_IMPORT_AUTO_QUARANTINE_SET';
 
@@ -49,12 +56,17 @@ export interface IocImportInput {
 
 export interface IocImportOptions {
   /**
-   * Required, no default: every caller states it. `'refuse'` (#6268 Gate B 8,
-   * the AI path) refuses a set whose `auto_quarantine` is on, checked under the
-   * import's set lock so a concurrent flip cannot slip an AI import into a set
-   * that moves files fleet-wide. `'allow'` is the W04 route's behaviour.
+   * Required, no default: every caller states it. Checked under the import's
+   * set lock, so a concurrent flip cannot slip an import into a set that moves
+   * files fleet-wide.
+   *  - `'refuse'` (#6268 Gate B 8, the AI path) refuses a set whose
+   *    `auto_quarantine` is on.
+   *  - `'execute_required'`: the REST caller lacks `devices:execute`; a set
+   *    with auto-quarantine on is refused with a 403
+   *    (`autoQuarantineRuleWriteDenial`).
+   *  - `'allow'`: the REST caller holds `devices:execute`.
    */
-  autoQuarantine: 'allow' | 'refuse';
+  autoQuarantine: 'allow' | 'refuse' | 'execute_required';
 }
 
 export type IocImportOutcome =
@@ -69,6 +81,7 @@ export type IocImportOutcome =
 type LockedOutcome =
   | { kind: 'not_found' }
   | { kind: 'auto_quarantine' }
+  | { kind: 'execute_required' }
   | { kind: 'collision'; code: 'IOC_BATCH_ALREADY_IMPORTED' | 'IOC_RULE_NAME_TAKEN'; names: string[] }
   | { kind: 'cap'; existing: number }
   | { kind: 'ok'; rows: Array<{ id: string; name: string }> };
@@ -113,6 +126,7 @@ export async function importIocsIntoSet(
         .for('update');
       if (!locked) return { kind: 'not_found' };
       if (opts.autoQuarantine === 'refuse' && locked.autoQuarantine) return { kind: 'auto_quarantine' };
+      if (opts.autoQuarantine === 'execute_required' && locked.autoQuarantine) return { kind: 'execute_required' };
 
       const existing = await db
         .select({ name: yaraRules.name, source: yaraRules.source })
@@ -171,6 +185,9 @@ export async function importIocsIntoSet(
         code: AI_IMPORT_AUTO_QUARANTINE_SET,
       },
     };
+  }
+  if (outcome.kind === 'execute_required') {
+    return { ok: false, status: 403, body: autoQuarantineRuleWriteDenial({ autoQuarantine: true }, false)! };
   }
   if (outcome.kind === 'collision') {
     return {

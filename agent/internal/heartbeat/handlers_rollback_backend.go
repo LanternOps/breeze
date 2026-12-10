@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -102,7 +103,12 @@ func (b *agentRollbackBackend) Swap(_ context.Context, d rollbackstate.Directive
 		b.releaseMutationLease()
 		return fmt.Errorf("rollback staged set mismatch")
 	}
-	set := updater.RollbackSwapSet{DirectiveID: d.RollbackID, JournalPath: b.journalPath}
+	digest, err := rollbackstate.DirectiveDigest(d)
+	if err != nil {
+		b.releaseMutationLease()
+		return err
+	}
+	set := updater.RollbackSwapSet{DirectiveID: d.RollbackID, DirectiveDigest: digest, JournalPath: b.journalPath}
 	for _, artifact := range b.staged.Artifacts {
 		live := b.componentPaths[rollbackstate.Component(artifact.Component)]
 		if live == "" {
@@ -120,8 +126,51 @@ func (b *agentRollbackBackend) Swap(_ context.Context, d rollbackstate.Directive
 	return nil
 }
 
-func (b *agentRollbackBackend) Restart(context.Context, rollbackstate.Directive) error {
-	return updater.RestartAfterRollback(b.journalPath)
+// journalBinding is what the swap journal must match before it is acted on:
+// the verified directive (its ID and the digest of its signed bytes), its
+// components in signed order (the order Swap writes them), and the agent's
+// own live path for each, taken from the same map Swap installs to and never
+// from the journal.
+func (b *agentRollbackBackend) journalBinding(d rollbackstate.Directive) (updater.RollbackJournalBinding, error) {
+	digest, err := rollbackstate.DirectiveDigest(d)
+	if err != nil {
+		return updater.RollbackJournalBinding{}, err
+	}
+	paths := make(map[updater.RollbackComponent]string, len(d.Artifacts))
+	order := make([]updater.RollbackComponent, 0, len(d.Artifacts))
+	for _, artifact := range d.Artifacts {
+		live := b.componentPaths[artifact.Component]
+		if live == "" {
+			return updater.RollbackJournalBinding{}, fmt.Errorf("no live path for rollback component %s", artifact.Component)
+		}
+		paths[updater.RollbackComponent(artifact.Component)] = live
+		order = append(order, updater.RollbackComponent(artifact.Component))
+	}
+	return updater.RollbackJournalBinding{DirectiveID: d.RollbackID, DirectiveDigest: digest, ComponentPaths: paths, Components: order}, nil
+}
+
+// rejectedJournal marks a journal refusal for the rollback engine.
+func rejectedJournal(err error) error {
+	if errors.Is(err, updater.ErrRollbackJournalRejected) {
+		return fmt.Errorf("%w: %w", rollbackstate.ErrRecoveryMaterialRejected, err)
+	}
+	return err
+}
+
+func (b *agentRollbackBackend) Restart(_ context.Context, d rollbackstate.Directive) error {
+	binding, err := b.journalBinding(d)
+	if err != nil {
+		return err
+	}
+	return rejectedJournal(updater.RestartAfterRollback(b.journalPath, binding))
+}
+
+// SetAside moves the swap journal aside unread: the state record it belongs
+// to did not verify.
+func (b *agentRollbackBackend) SetAside(context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return updater.SetAsideRollbackJournal(b.journalPath)
 }
 func (b *agentRollbackBackend) Healthy(_ context.Context, d rollbackstate.Directive) (bool, error) {
 	versions := b.currentVersions()
@@ -132,25 +181,33 @@ func (b *agentRollbackBackend) Healthy(_ context.Context, d rollbackstate.Direct
 	}
 	return true, nil
 }
-func (b *agentRollbackBackend) Finalize(context.Context, rollbackstate.Directive) error {
+func (b *agentRollbackBackend) Finalize(_ context.Context, d rollbackstate.Directive) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := updater.CommitRollbackSwap(b.journalPath); err != nil {
+	binding, err := b.journalBinding(d)
+	if err != nil {
 		return err
+	}
+	if err := updater.CommitRollbackSwap(b.journalPath, binding); err != nil {
+		return rejectedJournal(err)
 	}
 	b.releaseMutationLease()
 	return nil
 }
-func (b *agentRollbackBackend) Recover(context.Context, rollbackstate.Directive) error {
+func (b *agentRollbackBackend) Recover(_ context.Context, d rollbackstate.Directive) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	defer b.releaseMutationLease()
 	b.staged.Cleanup()
 	b.staged = updater.StagedRollbackSet{}
-	if _, err := os.Stat(b.journalPath); os.IsNotExist(err) {
+	if _, err := os.Lstat(b.journalPath); os.IsNotExist(err) {
 		return nil
 	}
-	return updater.RecoverRollbackSwap(b.journalPath)
+	binding, err := b.journalBinding(d)
+	if err != nil {
+		return err
+	}
+	return rejectedJournal(updater.RecoverRollbackSwap(b.journalPath, binding))
 }
 
 func (h *Heartbeat) initializeRollbackController() {
@@ -190,9 +247,21 @@ func (h *Heartbeat) initializeRollbackController() {
 		}
 		return versions
 	}}
-	engine := rollbackstate.NewEngine(rollbackstate.NewStore(filepath.Join(config.GetDataDir(), "agent-rollback-state.json")), rollbackstate.Environment{DeviceID: h.config.DeviceID, OrgID: h.config.OrgID, CurrentVersion: h.agentVersion, Backend: backend, VerifySignature: u.VerifySignedPayload})
+	engine := rollbackstate.NewEngine(rollbackstate.NewStore(filepath.Join(config.GetDataDir(), "agent-rollback-state.json")), rollbackstate.Environment{DeviceID: h.config.DeviceID, OrgID: h.config.OrgID, CurrentVersion: h.agentVersion, Backend: backend, VerifySignature: u.VerifySignedPayload, FolderRepaired: rollbackDataFolderRepaired()})
 	h.rollbackController = engine
 	if err := engine.Reconcile(context.Background()); err != nil {
 		log.Error("rollback startup reconciliation failed", "error", err.Error())
 	}
+}
+
+// rollbackDataFolderRepaired returns, on Windows, whether this start's repair
+// of the agent data folder (config.EnforceProgramDataTreePermissions, run
+// before the heartbeat starts) completed for that folder. Elsewhere it
+// returns nil: a take-back of the data folder that fails stops the agent
+// before this runs.
+func rollbackDataFolderRepaired() func() bool {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return func() bool { return config.ProgramDataDirTrusted(config.GetDataDir()) }
 }

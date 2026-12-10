@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { Readable } from 'node:stream';
 import { backupSnapshots } from '../db/schema';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 // ── Chainable Drizzle mock ────────────────────────────────────────────────
 //
@@ -52,6 +53,9 @@ const mockDb = {
   // selectDistinct call site in backupRetention.ts.
   selectDistinct: vi.fn(() => chainable(selectQueue.shift() ?? [])),
   delete: vi.fn(() => chainable([])),
+  // Raw statements: the device row's key-share lock each retirement takes
+  // first (same order as device purge). Returns no rows.
+  execute: vi.fn(async () => []),
   update: vi.fn((table: unknown) => ({
     set: (payload: Record<string, unknown>) => {
       updateCalls.push({ table, payload });
@@ -200,6 +204,15 @@ vi.mock('../services/backupErasureFence', () => ({
   recordFenceRefsUnreadable: vi.fn(async () => 1),
 }));
 
+// The legal hold in effect now for a device (backup policy or configuration
+// policy) is resolved against real Postgres in
+// backupRetentionRestorable.integration.test.ts; here no policy hold applies
+// unless a test says so.
+const findPolicyBackupLegalHoldMock = vi.fn<(orgId: string, opts?: { deviceId?: string; lockForShare?: boolean }) => Promise<string | null>>(async () => null);
+vi.mock('../services/erasureBackupLegalHold', () => ({
+  findPolicyBackupLegalHoldInContext: findPolicyBackupLegalHoldMock,
+}));
+
 // `fs.realpath` fault injection for coarseStorageSignatureFromKey (review
 // round 2 HOLD item): when `realpathFailWith` is set, the module under test's
 // realpath rejects with that errno for EVERY path; otherwise the real
@@ -240,6 +253,9 @@ const {
   BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP,
   fingerprintLiveKeysBySnapshotId,
   listedKeysProvablyAllLive,
+  retentionKeeperId,
+  snapshotsKeptPastExpiry,
+  versionPassCandidates,
 } = await import('./backupRetention');
 const { BackupObjectTooLargeError, MANIFEST_FETCH_MAX_BYTES, MANIFEST_STREAM_MAX_BYTES } = await import('../services/backupSnapshotStorage');
 
@@ -260,6 +276,27 @@ const EVEN_FURTHER_PAST_MANIFESTLESS_THRESHOLD = () =>
 function manifestJson(files: { backupPath: string }[]): string {
   return JSON.stringify({ formatVersion: 2, files });
 }
+
+// Row-retention fixtures. Every retirement first reads the retention groups
+// (every snapshot row of the org, newest first per device and configuration)
+// and, under the candidate's lock, re-reads the group's newest restorable
+// snapshot. `groupWith` puts a newer restorable snapshot in front of the
+// given rows so the scenario under test is not the group's last restorable
+// one; `RESTORABLE_READ` is that snapshot as the lock-time read sees it.
+function groupWith(...rows: { id: string; deviceId: string; configId: string | null }[]) {
+  const keepers = new Map<string, { id: string; deviceId: string; configId: string | null; snapshotId: string; keyLayout: string }>();
+  for (const row of rows) {
+    const key = `${row.deviceId}:${row.configId}`;
+    if (!keepers.has(key)) {
+      keepers.set(key, { id: `newer-${key}`, deviceId: row.deviceId, configId: row.configId, snapshotId: `newer-${key}`, keyLayout: 'legacy_flat' });
+    }
+  }
+  return [...keepers.values(), ...rows];
+}
+const RESTORABLE_READ = [{
+  deviceId: 'device-1', jobId: 'job-newer', snapshotId: 'newer', storageIdentity: 's3::e::b',
+  keyLayout: 'legacy_flat', integrityStatus: 'unattested_legacy', attestation: null,
+}];
 describe('backup retention', () => {
   it('uses retentionDays when no GFS tiers are configured', () => {
     const expiresAt = computeExpiresAt(
@@ -324,7 +361,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
         storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file',
       },
     ]); // expired query (enumeration pass)
+    selectQueue.push(groupWith({ id: 'snap-expired-1', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-expired-1', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push(RESTORABLE_READ); // the group's newest restorable snapshot, re-read under the lock
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
     selectQueue.push([]); // recovery pin -- none
@@ -347,7 +386,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([
       { id: 'snap-pinned', snapshotId: 'snap-pinned-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
+    selectQueue.push(groupWith({ id: 'snap-pinned', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-pinned', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([{ id: 'job-1' }]); // backup pin -- found, short-circuits
     selectQueue.push([]); // versionBoundSnapshots query
 
@@ -366,7 +407,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([
       { id: 'snap-chain-base', snapshotId: 'snap-chain-base-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'application' },
     ]); // expired query
+    selectQueue.push(groupWith({ id: 'snap-chain-base', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-chain-base', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
     selectQueue.push([]); // recovery pin -- none
@@ -386,7 +429,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([
       { id: 'snap-dead-chain', snapshotId: 'snap-dead-chain-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'application' },
     ]); // expired query
+    selectQueue.push(groupWith({ id: 'snap-dead-chain', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-dead-chain', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
     selectQueue.push([]); // recovery pin -- none
@@ -406,6 +451,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([
       { id: 'snap-hold', snapshotId: 'snap-hold-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
+    selectQueue.push(groupWith({ id: 'snap-hold', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-hold', legalHold: true, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock -- held
     selectQueue.push([]); // versionBoundSnapshots query
 
@@ -420,7 +466,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([
       { id: 'snap-unresolved', snapshotId: 'snap-unresolved-provider', deviceId: 'device-1', configId: null, storageIdentity: null, keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
+    selectQueue.push(groupWith({ id: 'snap-unresolved', deviceId: 'device-1', configId: null })); // retention groups
     selectQueue.push([{ id: 'snap-unresolved', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // versionBoundSnapshots query
 
     const result = await cleanupExpiredSnapshots('org-1');
@@ -457,6 +505,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([{ id: 's3', legalHold: true, isImmutable: false, immutableUntil: null }]); // s3 lock -- held
     selectQueue.push([{ id: 's4', legalHold: false, isImmutable: true, immutableUntil: future }]); // s4 lock -- immutable
     selectQueue.push([{ id: 's5', legalHold: false, isImmutable: false, immutableUntil: null }]); // s5 lock -- clean
+    selectQueue.push(RESTORABLE_READ); // s5: the group's newest restorable snapshot (s1) still restorable
     selectQueue.push([]); // s5 backup pin -- none
     selectQueue.push([]); // s5 restore pin -- none
     selectQueue.push([]); // s5 recovery pin -- none
@@ -490,6 +539,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { ...base, id: 'mv2', snapshotId: 'snap-mv-2', timestamp: new Date('2026-05-04') }, // over cap, chain base
     ]); // versionBoundSnapshots query
     selectQueue.push([{ id: 'mv2', legalHold: false, isImmutable: false, immutableUntil: null }]); // mv2 lock
+    selectQueue.push(RESTORABLE_READ); // mv2: newest restorable snapshot (mv1)
     selectQueue.push([]); // mv2 backup pin -- none
     selectQueue.push([]); // mv2 restore pin -- none
     selectQueue.push([]); // mv2 recovery pin -- none
@@ -517,15 +567,22 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-fk-blocked', snapshotId: 'snap-blocked', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
       { id: 'snap-ok', snapshotId: 'snap-2', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
-    // Row 1 (snap-fk-blocked): lock + 4 pin checks, all clear, then the
-    // delete itself throws.
+    selectQueue.push(groupWith(
+      { id: 'snap-fk-blocked', deviceId: 'device-1', configId: 'config-1' },
+      { id: 'snap-ok', deviceId: 'device-1', configId: 'config-1' },
+    )); // retention groups
+    // Row 1 (snap-fk-blocked): lock + newest restorable re-read + 4 pin
+    // checks, all clear, then the delete itself throws.
     selectQueue.push([{ id: 'snap-fk-blocked', legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
     selectQueue.push([]); // recovery pin
     selectQueue.push([]); // active chain base pin (#5421)
-    // Row 2 (snap-ok): lock + 4 pin checks, all clear, delete succeeds.
+    // Row 2 (snap-ok): lock + newest restorable re-read + 4 pin checks, all
+    // clear, delete succeeds.
     selectQueue.push([{ id: 'snap-ok', legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
     selectQueue.push([]); // recovery pin
@@ -598,7 +655,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
         storageIdentity: 's3::e::b', keyLayout: 'prefixed_flat', keyPrefix: 'msp/acme', backupType: 'file',
       },
     ]); // expired query
+    selectQueue.push(groupWith({ id: 'snap-prefixed', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-prefixed', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
     selectQueue.push([]); // recovery pin
@@ -620,8 +679,10 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([
       { id: 'snap-l', snapshotId: 'snap-l-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', keyPrefix: null, backupType: 'file' },
     ]);
+    selectQueue.push(groupWith({ id: 'snap-l', deviceId: 'device-1', configId: 'config-1' })); // retention groups
     selectQueue.push([{ id: 'snap-l', legalHold: false, isImmutable: false, immutableUntil: null }]);
-    selectQueue.push([], [], [], [], []); // pins, then versionBoundSnapshots
+    selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
+    selectQueue.push([], [], [], [], []); // pins, then the version-pass retention groups
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await cleanupExpiredSnapshots('org-1');
@@ -665,6 +726,119 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     expect(result.skippedUnsupportedLayout).toBe(1);
     expect(result.prunedByMaxVersions).toBe(0);
     expect(mockDb.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in effect now', () => {
+  const expiredRow = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, snapshotId: `${id}-provider`, deviceId: 'device-1', configId: 'config-1',
+    storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' as const, ...extra,
+  });
+  const unlocked = (id: string) => [{ id, legalHold: false, isImmutable: false, immutableUntil: null }];
+  const readAs = (integrityStatus: string) => [{ ...RESTORABLE_READ[0], integrityStatus }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    findPolicyBackupLegalHoldMock.mockResolvedValue(null);
+    selectQueue.length = 0;
+    insertedRows.length = 0;
+  });
+
+  it('keeps an expired row whose own hold flag is clear while a policy hold is in effect for its device', async () => {
+    findPolicyBackupLegalHoldMock.mockResolvedValueOnce('configuration_policy');
+    selectQueue.push([expiredRow('old')]); // expired query
+    selectQueue.push(groupWith({ id: 'old', deviceId: 'device-1', configId: 'config-1' })); // retention groups
+    selectQueue.push(unlocked('old')); // FOR UPDATE lock -- row flag clear
+    selectQueue.push([]); // version-pass retention groups
+
+    const result = await cleanupExpiredSnapshots('org-1');
+
+    expect(result.skippedLegalHold).toBe(1);
+    expect(result.deleted).toBe(0);
+    expect(mockDb.delete).not.toHaveBeenCalled();
+    expect(insertedRows).toEqual([]);
+    // Resolved for the row's own device, with the hold-carrying rows locked.
+    expect(findPolicyBackupLegalHoldMock).toHaveBeenCalledWith('org-1', { deviceId: 'device-1', lockForShare: true });
+  });
+
+  it('never nominates the newest restorable snapshot of a group, even once it has expired', async () => {
+    selectQueue.push([expiredRow('only')]); // expired query
+    selectQueue.push([{ id: 'only', deviceId: 'device-1', configId: 'config-1', snapshotId: 'only-provider', keyLayout: 'legacy_flat' }]); // retention groups
+    selectQueue.push([]); // version-pass retention groups
+
+    const result = await cleanupExpiredSnapshots('org-1');
+
+    expect(result.skippedLastRestorable).toBe(1);
+    expect(result.deleted).toBe(0);
+    expect(mockDb.delete).not.toHaveBeenCalled();
+    expect(selectQueue).toEqual([]); // no lock was taken for it
+  });
+
+  it.each([
+    ['is gone', [] as unknown[]],
+    ['did not match its attestation', readAs('attestation_failed')],
+  ])('keeps the row when, under its lock, the group\'s newest restorable snapshot %s', async (_name, keeperRead) => {
+    selectQueue.push([expiredRow('old')]); // expired query
+    selectQueue.push(groupWith({ id: 'old', deviceId: 'device-1', configId: 'config-1' })); // retention groups
+    selectQueue.push(unlocked('old')); // FOR UPDATE lock
+    selectQueue.push(keeperRead); // newest restorable snapshot, re-read under the lock
+    selectQueue.push([]); // version-pass retention groups
+
+    const result = await cleanupExpiredSnapshots('org-1');
+
+    expect(result.skippedLastRestorable).toBe(1);
+    expect(result.deleted).toBe(0);
+    expect(mockDb.delete).not.toHaveBeenCalled();
+  });
+
+  it('with nothing restorable in the group, retires a refused row only while it is still refused under its lock', async () => {
+    const refused = { id: 'bad', deviceId: 'device-1', configId: 'config-1', snapshotId: 'bad-provider', keyLayout: 'legacy_flat', integrityStatus: 'attestation_failed' };
+    selectQueue.push([expiredRow('bad')]); // expired query
+    selectQueue.push([refused]); // retention groups -- no restorable row
+    selectQueue.push(unlocked('bad')); // FOR UPDATE lock
+    selectQueue.push(readAs('attestation_failed')); // the row itself, still refused
+    selectQueue.push([], [], [], []); // pins
+    selectQueue.push([]); // version-pass retention groups
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const first = await cleanupExpiredSnapshots('org-1');
+    expect(first.deleted).toBe(1);
+
+    selectQueue.length = 0;
+    selectQueue.push([expiredRow('bad')]);
+    selectQueue.push([refused]);
+    selectQueue.push(unlocked('bad'));
+    selectQueue.push(readAs('unattested_legacy')); // restorable again by the time its turn came
+    selectQueue.push([]);
+    const second = await cleanupExpiredSnapshots('org-1');
+    log.mockRestore();
+
+    expect(second.skippedLastRestorable).toBe(1);
+    expect(second.deleted).toBe(0);
+  });
+
+  it('version pass: refused rows take no slot, and rows newer than the last counted one stay', async () => {
+    selectQueue.push([]); // expired query -- nothing expired
+    const base = { deviceId: 'd1', configId: 'c1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' as const, retention: { maxVersions: 1 } };
+    selectQueue.push([
+      { ...base, id: 'f1', snapshotId: 'snap-f1', integrityStatus: 'attestation_failed' }, // refused, newer than the window end: kept
+      { ...base, id: 'g2', snapshotId: 'snap-g2' }, // the one counted version: kept
+      { ...base, id: 'f3', snapshotId: 'snap-f3', integrityStatus: 'attestation_failed' }, // behind the window: retired
+      { ...base, id: 'g4', snapshotId: 'snap-g4' }, // behind the window: retired
+    ]); // version-pass retention groups
+    for (const id of ['f3', 'g4']) {
+      selectQueue.push(unlocked(id), RESTORABLE_READ, [], [], [], []); // lock, newest restorable (g2), 4 pins
+    }
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const result = await cleanupExpiredSnapshots('org-1');
+    log.mockRestore();
+
+    expect(result.prunedByMaxVersions).toBe(2);
+    expect(insertedRows).toEqual([
+      expect.objectContaining({ snapshotId: 'snap-f3', reason: 'max_versions' }),
+      expect.objectContaining({ snapshotId: 'snap-g4', reason: 'max_versions' }),
+    ]);
   });
 });
 
@@ -4223,5 +4397,243 @@ describe('resolveBackupGcMaxDeletesPerRun', () => {
   it('falls back to the default for a negative/NaN override', () => {
     process.env.BACKUP_GC_MAX_DELETES_PER_RUN = 'not-a-number';
     expect(resolveBackupGcMaxDeletesPerRun()).toBe(2000);
+  });
+});
+
+describe('retention plan: the kept restore point and the version pass', () => {
+  type Row = { id: string; expired: boolean; refused: boolean; readable: boolean };
+
+  function seededRandom(seed: number): () => number {
+    let x = seed >>> 0;
+    return () => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return x / 4294967296;
+    };
+  }
+
+  /** The earlier job: retire every expired row, then keep the newest maxVersions of the rest. */
+  function referenceRetired(rows: Row[], maxVersions: number): Set<string> {
+    const retired = new Set(rows.filter((r) => r.expired).map((r) => r.id));
+    const left = rows.filter((r) => !r.expired);
+    if (maxVersions >= 1 && left.length > maxVersions) for (const r of left.slice(maxVersions)) retired.add(r.id);
+    return retired;
+  }
+
+  /**
+   * Both passes as cleanupExpiredSnapshots plans them, with no hold, pin or
+   * concurrent change: the age pass retires every expired row but the keeper;
+   * the version pass runs over what is left, without a keeper the age pass
+   * kept; a nominated keeper is refused by the per-row check.
+   */
+  function plannedRetired(rows: Row[], maxVersions: number): Set<string> {
+    const keeper = retentionKeeperId(rows);
+    const retired = new Set<string>();
+    const keptAsLast = new Set<string>();
+    for (const r of rows) {
+      if (!r.expired || !r.readable) continue;
+      if (r.id === keeper) keptAsLast.add(r.id);
+      else retired.add(r.id);
+    }
+    const left = rows.filter((r) => !retired.has(r.id) && !keptAsLast.has(r.id));
+    if (maxVersions >= 1 && left.length > maxVersions) {
+      for (const r of versionPassCandidates(left, maxVersions)) {
+        if (r.id !== keeper && r.readable) retired.add(r.id);
+      }
+    }
+    return retired;
+  }
+
+  function generate(rand: () => number, opts: { refusedShare: number; unreadableShare: number }): { rows: Row[]; maxVersions: number } {
+    const count = 1 + Math.floor(rand() * 10);
+    const rows: Row[] = [];
+    for (let i = 0; i < count; i++) {
+      rows.push({
+        id: `r${i}`,
+        expired: rand() < 0.45,
+        refused: rand() < opts.refusedShare,
+        readable: rand() >= opts.unreadableShare,
+      });
+    }
+    return { rows, maxVersions: Math.floor(rand() * 6) };
+  }
+
+  it('every row restorable: retires exactly what the earlier job retired, except an all-expired group keeps its newest row', () => {
+    const rand = seededRandom(7);
+    let allExpired = 0;
+    let newestExpiredOlderLive = 0;
+    for (let n = 0; n < 20_000; n++) {
+      const { rows, maxVersions } = generate(rand, { refusedShare: 0, unreadableShare: 0 });
+      const expected = referenceRetired(rows, maxVersions);
+      if (rows.every((r) => r.expired)) {
+        expected.delete(rows[0]!.id);
+        allExpired++;
+      } else if (rows[0]!.expired) {
+        newestExpiredOlderLive++;
+      }
+      const actual = plannedRetired(rows, maxVersions);
+      expect([...actual].sort(), JSON.stringify({ rows, maxVersions })).toEqual([...expected].sort());
+    }
+    expect(allExpired).toBeGreaterThan(100);
+    expect(newestExpiredOlderLive).toBeGreaterThan(1000);
+  });
+
+  it('with failed and unreadable rows: a group that had a restorable row keeps one, and refused rows stay bounded', () => {
+    const rand = seededRandom(11);
+    for (let n = 0; n < 20_000; n++) {
+      const { rows, maxVersions } = generate(rand, { refusedShare: 0.4, unreadableShare: 0.1 });
+      const retired = plannedRetired(rows, maxVersions);
+      const left = rows.filter((r) => !retired.has(r.id));
+      const context = JSON.stringify({ rows, maxVersions });
+      if (rows.some((r) => !r.refused && r.readable)) {
+        expect(left.some((r) => !r.refused && r.readable), context).toBe(true);
+      }
+      // Readable refused rows left: at most maxVersions when a cap is set
+      // (expired ones go with the age pass, the rest by position).
+      if (maxVersions >= 1) {
+        expect(left.filter((r) => r.refused && r.readable).length, context).toBeLessThanOrEqual(maxVersions);
+      }
+      // Unreadable rows are never retired.
+      for (const r of rows) if (!r.readable) expect(retired.has(r.id), context).toBe(false);
+    }
+  });
+
+  it('retentionKeeperId prefers the newest live restorable row, then the newest expired one, never a refused or unreadable row', () => {
+    const row = (id: string, o: Partial<Row> = {}): Row => ({ id, expired: false, refused: false, readable: true, ...o });
+    expect(retentionKeeperId([row('a', { expired: true }), row('b'), row('c')])).toBe('b');
+    expect(retentionKeeperId([row('a', { expired: true }), row('b', { expired: true })])).toBe('a');
+    expect(retentionKeeperId([row('a', { refused: true }), row('b', { readable: false }), row('c', { expired: true })])).toBe('c');
+    expect(retentionKeeperId([row('a', { refused: true }), row('b', { readable: false })])).toBeNull();
+    expect(retentionKeeperId([])).toBeNull();
+  });
+
+  it('versionPassCandidates: refused rows take no slot and are kept only inside the newest maxVersions rows', () => {
+    const r = (id: string, refused = false) => ({ id, refused });
+    const ids = (rows: { id: string }[]) => rows.map((x) => x.id);
+    expect(ids(versionPassCandidates([r('a'), r('b'), r('c')], 2))).toEqual(['c']);
+    expect(ids(versionPassCandidates([r('f1', true), r('f2', true), r('g3'), r('g4'), r('g5')], 2))).toEqual(['g5']);
+    expect(ids(versionPassCandidates([r('g1'), r('f2', true), r('f3', true), r('f4', true)], 2))).toEqual(['f3', 'f4']);
+    expect(ids(versionPassCandidates([r('f1', true), r('f2', true), r('f3', true), r('g4'), r('g5')], 2))).toEqual(['f3']);
+  });
+});
+
+describe('snapshotsKeptPastExpiry for listed snapshots', () => {
+  const dialect = new PgDialect();
+  const ORG = 'org-1';
+  const DAY = 24 * 60 * 60 * 1000;
+
+  type Read = { innerJoined: boolean; where: unknown };
+  let reads: Read[];
+  let answers: unknown[][];
+
+  beforeEach(() => {
+    reads = [];
+    answers = [];
+    mockDb.select.mockImplementation(() => {
+      const read: Read = { innerJoined: false, where: undefined };
+      reads.push(read);
+      const rows = answers.shift() ?? [];
+      const obj: Record<string, unknown> = {
+        from: () => obj,
+        innerJoin: () => { read.innerJoined = true; return obj; },
+        leftJoin: () => obj,
+        where: (w: unknown) => { read.where = w; return obj; },
+        orderBy: () => obj,
+        limit: () => obj,
+        then: (resolve: (v: unknown[]) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject),
+      };
+      return obj;
+    });
+  });
+
+  afterEach(() => {
+    mockDb.select.mockImplementation(() => chainable(selectQueue.shift() ?? []));
+  });
+
+  function historyRow(id: string, timestamp: Date, expiresAt: Date | null) {
+    return {
+      id, snapshotId: `${id}-provider`, timestamp, deviceId: 'd1', jobId: 'job-1', configId: 'c1',
+      storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', keyPrefix: null, backupType: 'file',
+      integrityStatus: 'unattested_legacy', expiresAt, retention: null, attestation: null,
+    };
+  }
+
+  function listedRow(id: string, timestamp: Date, expiresAt: Date | null) {
+    return { id, deviceId: 'd1', configId: 'c1', timestamp, expiresAt };
+  }
+
+  it('reads no snapshot history when none of the listed snapshots has expired', async () => {
+    const now = Date.now();
+
+    const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-live', new Date(now - DAY), new Date(now + DAY))]);
+
+    expect(kept.size).toBe(0);
+    expect(reads.some((r) => r.innerJoined)).toBe(false);
+  });
+
+  it('reads only the expired snapshot\'s device and configuration, and only rows that can decide its keeper', async () => {
+    const now = Date.now();
+    const listedAt = new Date(now - 40 * DAY);
+    answers.push([historyRow('s-old', listedAt, new Date(now - DAY))]);
+
+    const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-old', listedAt, new Date(now - DAY))]);
+
+    expect([...kept]).toEqual(['s-old']);
+    const history = reads.find((r) => r.innerJoined)!;
+    const query = dialect.sqlToQuery(history.where as never);
+    expect(query.sql).toContain('"config_id"');
+    expect(query.sql).toContain('"timestamp" >=');
+    expect(query.params).toEqual(expect.arrayContaining(['c1']));
+  });
+
+  it('reports only a listed snapshot as kept', async () => {
+    const now = Date.now();
+    const listedAt = new Date(now - 40 * DAY);
+    // A newer restorable snapshot that has also expired is the group's keeper.
+    answers.push([
+      historyRow('s-newer', new Date(now - 30 * DAY), new Date(now - DAY)),
+      historyRow('s-old', listedAt, new Date(now - DAY)),
+    ]);
+
+    const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-old', listedAt, new Date(now - DAY))]);
+
+    expect(kept.size).toBe(0);
+  });
+
+  it('keeps every statement within the parameter limit for an organization with very many expired groups, and reports keepers from all of them', async () => {
+    const now = Date.now();
+    const GROUPS = 14_500;
+    const listedAt = new Date(now - 40 * DAY);
+    const expiredAt = new Date(now - DAY);
+    const listed = Array.from({ length: GROUPS }, (_, i) => ({
+      id: `s-${i}`, deviceId: `d-${i}`, configId: `c-${i}`, timestamp: listedAt, expiresAt: expiredAt,
+    }));
+    const deviceIds = listed.map((row) => row.deviceId);
+    // Each statement answers with the history of the groups it names: the listed row, its keeper.
+    mockDb.select.mockImplementation(() => {
+      const read: Read = { innerJoined: false, where: undefined };
+      reads.push(read);
+      const obj: Record<string, unknown> = {
+        from: () => obj,
+        innerJoin: () => { read.innerJoined = true; return obj; },
+        leftJoin: () => obj,
+        where: (w: unknown) => { read.where = w; return obj; },
+        orderBy: () => obj,
+        limit: () => obj,
+        then: (resolve: (v: unknown[]) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve().then(() => {
+          const params = new Set(dialect.sqlToQuery(read.where as never).params);
+          return listed.filter((row) => params.has(row.configId)).map((row) => ({
+            ...historyRow(row.id, listedAt, expiredAt), deviceId: row.deviceId, configId: row.configId,
+          }));
+        }).then(resolve, reject),
+      };
+      return obj;
+    });
+
+    const kept = await snapshotsKeptPastExpiry(ORG, deviceIds, listed);
+
+    const statements = reads.filter((r) => r.innerJoined).map((r) => dialect.sqlToQuery(r.where as never));
+    expect(statements.length).toBeGreaterThan(0);
+    for (const statement of statements) expect(statement.params.length).toBeLessThanOrEqual(65_535);
+    expect(kept.size).toBe(GROUPS);
   });
 });
