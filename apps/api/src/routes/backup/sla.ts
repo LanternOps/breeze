@@ -11,6 +11,7 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { groupSiteAllowed } from '../../services/groupSiteAccess';
 import { resolveScopedOrgId } from './helpers';
+import { attachDeviceNames } from './deviceNames';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
@@ -346,7 +347,7 @@ slaRoutes.get(
       .orderBy(desc(backupSlaEvents.detectedAt))
       .limit(limit);
 
-    return c.json({ data: rows });
+    return c.json({ data: await attachDeviceNames(orgId, rows) });
   }
 );
 
