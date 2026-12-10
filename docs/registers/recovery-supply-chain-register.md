@@ -4,7 +4,7 @@ This register documents the trust inputs used by recovery bundle generation and 
 
 | input | source | pinning | verification | current state |
 | --- | --- | --- | --- | --- |
-| Recovery helper binary | [recovery-binary-manifest.json](/Users/toddhebebrand/breeze/apps/api/src/services/recovery-binary-manifest.json) plus local file or pinned GitHub release tag | repo-checked manifest entry by platform, arch, source type, source ref, version | SHA-256 digest match required before bundle build | verified for manifest-covered entries |
+| Recovery helper binary | [recovery-binary-manifest.json](../../apps/api/src/services/recovery-binary-manifest.json) plus local file or pinned GitHub release tag | repo-checked manifest entry by platform, arch, source type, source ref, version | SHA-256 digest match required before bundle build | verified for manifest-covered entries |
 | Recovery bundle signature key | `RECOVERY_SIGNING_KEYS_JSON` or current signing env vars | config-backed key ids | artifact detail resolves public key by stored `signingKeyId` | verified |
 | Current public signing key | `/api/v1/backup/bmr/signing-key` | current key only | direct API exposure | verified |
 | Historical signing keys | `RECOVERY_SIGNING_KEYS_JSON` | config-backed array | resolved by `signingKeyId` in artifact detail | supported |
