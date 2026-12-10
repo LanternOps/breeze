@@ -4,6 +4,7 @@ import {
   MAX_NEVER_CONNECTED_ICE_FAILURES,
   classifyIceFailure,
   decideNeverConnectedIceFailure,
+  iceFailureDocsUrl,
   iceFailureMessage,
   neverConnectedStopStep,
   shouldStopAfterIceFailure,
@@ -21,8 +22,10 @@ function fakePc(opts: {
   statsThrows?: boolean;
   localSdp?: string;
   remoteSdp?: string;
+  iceServers?: RTCIceServer[];
 }): RTCPeerConnection {
   return {
+    ...(opts.iceServers ? { getConfiguration: () => ({ iceServers: opts.iceServers }) } : {}),
     getStats: async () => {
       if (opts.statsThrows) throw new Error('closed');
       return statsOf(opts.stats ?? []);
@@ -35,6 +38,7 @@ function fakePc(opts: {
 const summary = (local: Partial<IcePathSummary['local']>, remote: Partial<IcePathSummary['remote']>): IcePathSummary => ({
   local: { host: 0, srflx: 0, prflx: 0, relay: 0, ...local },
   remote: { host: 0, srflx: 0, prflx: 0, relay: 0, ...remote },
+  turnOffered: null,
 });
 
 describe('summarizeIcePath', () => {
@@ -80,6 +84,27 @@ describe('summarizeIcePath', () => {
   });
 });
 
+describe('summarizeIcePath reads whether this viewer was given a TURN relay', () => {
+  it('is false for a STUN-only configuration', async () => {
+    const pc = fakePc({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    expect((await summarizeIcePath(pc)).turnOffered).toBe(false);
+  });
+
+  it('is true when any server carries a turn: or turns: URL', async () => {
+    for (const urls of [
+      ['turn:203.0.113.9:3478?transport=udp', 'turn:203.0.113.9:3478?transport=tcp'],
+      'turns:turn.example.com:5349?transport=tcp',
+    ]) {
+      const pc = fakePc({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls, username: 'u', credential: 'c' }] });
+      expect((await summarizeIcePath(pc)).turnOffered).toBe(true);
+    }
+  });
+
+  it('is null when the configuration cannot be read', async () => {
+    expect((await summarizeIcePath(fakePc({}))).turnOffered).toBeNull();
+  });
+});
+
 describe('classifyIceFailure', () => {
   it('blames the device network when the agent offered only local addresses', () => {
     expect(classifyIceFailure(summary({ host: 1, srflx: 1, relay: 1 }, { host: 3 }))).toBe('device_network');
@@ -110,6 +135,41 @@ describe('classifyIceFailure', () => {
   it('treats a peer-reflexive remote candidate as the agent getting out', () => {
     expect(classifyIceFailure(summary({ host: 1, relay: 1 }, { host: 1, prflx: 1 }))).toBe('no_path');
   });
+
+  it('names a missing TURN relay when this viewer was given none and both sides got only STUN addresses', () => {
+    const s = { ...summary({ host: 1, srflx: 1 }, { host: 1, srflx: 1 }), turnOffered: false };
+    expect(classifyIceFailure(s)).toBe('no_turn');
+  });
+
+  it('names an unreachable TURN relay when one was offered but neither side got a relay address', () => {
+    const s = { ...summary({ host: 1, srflx: 1 }, { host: 1, srflx: 1 }), turnOffered: true };
+    expect(classifyIceFailure(s)).toBe('no_relay');
+    // Unknown configuration: the missing relay candidates are still observed.
+    expect(classifyIceFailure({ ...s, turnOffered: null })).toBe('no_relay');
+  });
+
+  it('keeps no_path once either side has a relay address', () => {
+    expect(classifyIceFailure({ ...summary({ srflx: 1, relay: 1 }, { srflx: 1 }), turnOffered: true })).toBe('no_path');
+    expect(classifyIceFailure({ ...summary({ srflx: 1 }, { srflx: 1, relay: 1 }), turnOffered: true })).toBe('no_path');
+  });
+
+  it('leaves the one-sided network causes alone when TURN is missing', () => {
+    expect(classifyIceFailure({ ...summary({ srflx: 1 }, { host: 2 }), turnOffered: false })).toBe('device_network');
+    expect(classifyIceFailure({ ...summary({ host: 2 }, { srflx: 1 }), turnOffered: false })).toBe('viewer_network');
+  });
+});
+
+describe('iceFailureDocsUrl', () => {
+  it('points the TURN causes at the TURN setup guide', () => {
+    expect(iceFailureDocsUrl('no_turn')).toBe('https://docs.breezermm.com/deploy/turn-server/');
+    expect(iceFailureDocsUrl('no_relay')).toBe('https://docs.breezermm.com/deploy/turn-server/');
+  });
+
+  it('points the other causes at remote access troubleshooting', () => {
+    for (const cause of ['device_network', 'viewer_network', 'no_path', 'unknown'] as const) {
+      expect(iceFailureDocsUrl(cause), cause).toBe('https://docs.breezermm.com/features/remote-access/#troubleshooting');
+    }
+  });
 });
 
 describe('iceFailureMessage', () => {
@@ -130,8 +190,23 @@ describe('iceFailureMessage', () => {
       iceFailureMessage('viewer_network'),
       iceFailureMessage('no_path'),
       iceFailureMessage('unknown'),
+      iceFailureMessage('no_turn'),
+      iceFailureMessage('no_relay'),
     ]);
-    expect(msgs.size).toBe(4);
+    expect(msgs.size).toBe(6);
+  });
+
+  it('says this viewer was given no TURN relay and that the server needs one', () => {
+    const msg = iceFailureMessage('no_turn');
+    expect(msg).toMatch(/no TURN relay/i);
+    expect(msg).toMatch(/Breeze server/i);
+  });
+
+  it('names the TURN ports when a relay was offered but not reached', () => {
+    const msg = iceFailureMessage('no_relay');
+    expect(msg).toMatch(/TURN relay/);
+    expect(msg).toMatch(/3478/);
+    expect(msg).toMatch(/UDP/);
   });
 });
 
@@ -177,12 +252,26 @@ describe('decideNeverConnectedIceFailure', () => {
     expect(second.stop).toBe(true);
     expect(second.message).toBe(iceFailureMessage('no_path'));
   });
+
+  it('carries the docs link for its cause', async () => {
+    const stunOnly = fakePc({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      stats: [
+        { id: 'l1', type: 'local-candidate', candidateType: 'srflx' },
+        { id: 'r1', type: 'remote-candidate', candidateType: 'srflx' },
+      ],
+    });
+    const d = await decideNeverConnectedIceFailure(stunOnly, 2);
+    expect(d.cause).toBe('no_turn');
+    expect(d.message).toBe(iceFailureMessage('no_turn'));
+    expect(d.docsUrl).toBe(iceFailureDocsUrl('no_turn'));
+  });
 });
 
 describe('shouldStopAfterIceFailure', () => {
   it('retries every never-connected failure once, then stops', () => {
     expect(MAX_NEVER_CONNECTED_ICE_FAILURES).toBe(2);
-    for (const cause of ['device_network', 'viewer_network', 'no_path', 'unknown'] as const) {
+    for (const cause of ['device_network', 'viewer_network', 'no_path', 'unknown', 'no_turn', 'no_relay'] as const) {
       expect(shouldStopAfterIceFailure(cause, 1)).toBe(false);
       expect(shouldStopAfterIceFailure(cause, 2)).toBe(true);
       expect(shouldStopAfterIceFailure(cause, 3)).toBe(true);
@@ -191,7 +280,7 @@ describe('shouldStopAfterIceFailure', () => {
 });
 
 describe('iceFailureMessage states only what was observed (#11838 review)', () => {
-  const causes = ['device_network', 'viewer_network', 'no_path', 'unknown'] as const;
+  const causes = ['device_network', 'viewer_network', 'no_path', 'unknown', 'no_turn', 'no_relay'] as const;
 
   it('says the device addresses were received, not that the device sent only those', () => {
     const msg = iceFailureMessage('device_network');
