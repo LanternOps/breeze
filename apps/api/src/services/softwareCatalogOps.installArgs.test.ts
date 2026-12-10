@@ -348,3 +348,23 @@ describe('prepareSoftwareVersionUpdate: the supported OS list decides which devi
     expect(result.updates).not.toHaveProperty('supportedOs');
   });
 });
+
+describe('prepareSoftwareVersionUpdate: architecture is stored trimmed, as on create', () => {
+  beforeEach(() => {
+    h.existingVersion = { id: 'ver-1', catalogId: 'cat-custom', fileType: 'msi', s3Key: 'k', architecture: 'x86', supportedOs: ['windows'] };
+  });
+  const update = (architecture: string) => prepareSoftwareVersionUpdate({
+    auth: partnerAdmin,
+    catalogItem: catalogRow({ id: 'cat-custom', integrationProvider: null }),
+    requestedOrgId: undefined,
+    versionId: 'ver-1',
+    payload: { architecture },
+    denyUnlessDevicesExecute: noExecuteGate,
+  });
+
+  it.each([['x64 ', 'x64'], ['  ', null]])('%j is stored as %j', async (sent, stored) => {
+    const result = await update(sent);
+    if (!result.ok || !('updates' in result)) throw new Error('expected updates');
+    expect(result.updates.architecture).toBe(stored);
+  });
+});
