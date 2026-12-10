@@ -15,11 +15,14 @@
 export const API_KEEP_ALIVE_TIMEOUT_MS = 130_000;
 
 /**
- * Applies the API's connection timeouts to the server `serve()` returned.
- * An HTTP/2 server has no keep-alive timeout and is left as it is.
+ * Applies the connection timeouts to a server the API or the worker starts.
+ * An HTTP/2 server has no keep-alive timeout: it is left as it is, with a
+ * warning, so a listener that lost this setting does not go unnoticed.
  */
 export function applyHttpServerTimeouts(server: object): void {
   if ('keepAliveTimeout' in server) {
     (server as { keepAliveTimeout: number }).keepAliveTimeout = API_KEEP_ALIVE_TIMEOUT_MS;
+    return;
   }
+  console.warn('[http] keep-alive timeout not set: this server type has none (#13765)');
 }

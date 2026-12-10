@@ -3,7 +3,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { serve } from '@hono/node-server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_KEEP_ALIVE_TIMEOUT_MS, applyHttpServerTimeouts } from './httpServerTimeouts';
 
 /**
@@ -18,6 +19,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const caddyfile = readFileSync(path.join(REPO_ROOT, 'docker/Caddyfile.prod'), 'utf8')
   .replace(/#[^\n]*/g, '');
 const indexSource = readFileSync(path.join(REPO_ROOT, 'apps/api/src/index.ts'), 'utf8');
+const workerSource = readFileSync(path.join(REPO_ROOT, 'apps/api/src/worker.ts'), 'utf8');
 
 /** Caddy's default for `reverse_proxy` → `transport http` → `keepalive`. */
 const CADDY_DEFAULT_UPSTREAM_IDLE_MS = 2 * 60_000;
@@ -40,8 +42,9 @@ function proxyUpstreamIdleMs(config: string): number[] {
   return [CADDY_DEFAULT_UPSTREAM_IDLE_MS, ...explicit];
 }
 
-const servers: http.Server[] = [];
+const servers: Array<{ close(done: () => void): unknown }> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(servers.splice(0).map((s) => new Promise((done) => s.close(done))));
 });
 
@@ -71,18 +74,32 @@ describe('API HTTP keep-alive vs the proxy upstream idle timeout (#13765)', () =
     expect(server.keepAliveTimeout).toBe(API_KEEP_ALIVE_TIMEOUT_MS);
   });
 
-  it('leaves a server with no keep-alive timeout (HTTP/2) untouched', () => {
+  it('says so when the server has no keep-alive timeout to set (HTTP/2)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const server = {};
     applyHttpServerTimeouts(server);
     expect(server).toEqual({});
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('keep-alive timeout not set');
   });
 
-  it('a running server advertises the longer timeout to its client', async () => {
-    const server = http.createServer((_req, res) => res.end('ok'));
-    servers.push(server);
-    applyHttpServerTimeouts(server);
-    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
-    const { port } = server.address() as AddressInfo;
+  it('does not warn for a server it can configure', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    applyHttpServerTimeouts(http.createServer());
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  // Through serve(), the call the API makes: a server from another factory
+  // would not prove the timeout reaches the listener the API really starts.
+  it('a server started with serve() advertises the longer timeout to its client', async () => {
+    const port = await new Promise<number>((ready) => {
+      const server = serve(
+        { fetch: () => new Response('ok'), port: 0, hostname: '127.0.0.1' },
+        (info: AddressInfo) => ready(info.port)
+      );
+      servers.push(server);
+      applyHttpServerTimeouts(server);
+    });
 
     const agent = new http.Agent({ keepAlive: true });
     const header = await new Promise<string | undefined>((resolve, reject) => {
@@ -105,5 +122,14 @@ describe('API HTTP keep-alive vs the proxy upstream idle timeout (#13765)', () =
     const after = indexSource.slice(start, start + 400);
     expect(after).toMatch(/\n\s*applyHttpServerTimeouts\(server\);/);
     expect(indexSource).toMatch(/import \{ applyHttpServerTimeouts \} from '\.\/config\/httpServerTimeouts';/);
+  });
+
+  // The worker has its own listener, and the proxy reaches it at /metrics/worker.
+  it('the worker applies it to its health server', () => {
+    const start = workerSource.indexOf('function startHealthServer(');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = workerSource.indexOf('\n}\n', start);
+    expect(workerSource.slice(start, end)).toMatch(/\n\s*applyHttpServerTimeouts\(server\);/);
+    expect(workerSource).toMatch(/import \{ applyHttpServerTimeouts \} from '\.\/config\/httpServerTimeouts';/);
   });
 });
