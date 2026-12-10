@@ -155,6 +155,20 @@ export function catalogEffectivePatchSeveritySql(deviceScope: SQL[] | null): SQL
 }
 
 /**
+ * The category the caller's device rows report for one catalog row, as one
+ * aggregate over those rows: any `feature` report wins, otherwise the most
+ * recently checked report (ties broken by `device_patches.id`). Rows that
+ * report no category are ignored (`bool_or` skips their NULL; the FILTER keeps
+ * them out of the pick). Shared by the correlated and the grouped catalog-row
+ * forms below, so they cannot disagree.
+ */
+const REPORTED_CATEGORY_PICK_SQL = sql<string | null>`CASE
+      WHEN bool_or(lower(${devicePatches.reportedCategory}) ~ '^[[:space:]]*feature[[:space:]]*$') THEN 'feature'
+      ELSE (array_agg(${devicePatches.reportedCategory} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC)
+            FILTER (WHERE ${devicePatches.reportedCategory} IS NOT NULL))[1]
+    END`;
+
+/**
  * Catalog-row form of the effective category, for GET /patches (#13576): the
  * shared `patches.category` when set (as `EFFECTIVE_PATCH_CATEGORY_SQL` and
  * the approval evaluator read it), otherwise a category reported by a device
@@ -175,10 +189,7 @@ export function catalogEffectivePatchCategorySql(deviceScope: SQL[] | null): SQL
   // feature-wins rule from #13576.
   if (!deviceScope) return sql<string | null>`${SHARED_PATCH_CATEGORY_SQL}`;
   const resolved = sql<string | null>`COALESCE(${SHARED_PATCH_CATEGORY_SQL}, (
-    SELECT CASE
-      WHEN bool_or(lower(${devicePatches.reportedCategory}) ~ '^[[:space:]]*feature[[:space:]]*$') THEN 'feature'
-      ELSE (array_agg(${devicePatches.reportedCategory} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC))[1]
-    END
+    SELECT ${REPORTED_CATEGORY_PICK_SQL}
     FROM ${devicePatches}
     INNER JOIN ${devices} ON ${devices.id} = ${devicePatches.deviceId}
     WHERE ${and(
@@ -191,6 +202,24 @@ export function catalogEffectivePatchCategorySql(deviceScope: SQL[] | null): SQL
   // severity variant above.
   return sql<string | null>`${resolved}`;
 }
+
+/**
+ * Grouped forms of `catalogEffectivePatchSeveritySql` and
+ * `catalogEffectivePatchCategorySql`, for a query that joins `patches` to the
+ * device rows in the caller's device scope and groups by `patches.id`
+ * (GET /patches, `groupedCatalogEffectiveValuesSql` in
+ * patchReportedAttributes.ts). The aggregates read the group's rows, which are
+ * exactly the rows the correlated subquery reads for that scope, so the value
+ * is the same; the scoping is the grouped query's join and WHERE, and these
+ * fragments have none of their own.
+ *
+ * The severity aggregate also sees the group's rows that report no severity;
+ * each ranks as 'unknown' (the shared value, when there is one, already wins
+ * the outer COALESCE), which is also what the correlated form yields when no
+ * row reports one, so the worst-case pick is unchanged.
+ */
+export const GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL: SQL<string> = sql<string>`${sql`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, (${AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL})::text, 'unknown')::patch_severity`}`;
+export const GROUPED_CATALOG_EFFECTIVE_PATCH_CATEGORY_SQL: SQL<string | null> = sql<string | null>`${sql`COALESCE(${SHARED_PATCH_CATEGORY_SQL}, ${REPORTED_CATEGORY_PICK_SQL})`}`;
 
 /** Aggregate form of `EFFECTIVE_PATCH_CATEGORY_SQL` — see the severity variant above. */
 export const AGGREGATED_EFFECTIVE_PATCH_CATEGORY_SQL: SQL<string | null> = sql<string | null>`

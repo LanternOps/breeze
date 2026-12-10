@@ -48,7 +48,10 @@ const reportAuthorityState = vi.hoisted(() => ({
 }));
 
 vi.mock('drizzle-orm', () => {
-  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values })) as unknown;
+  const sql = Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
+    { param: (value: unknown) => ({ param: value }) },
+  ) as unknown;
 
   return {
     and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
@@ -328,54 +331,53 @@ function selectLeftJoinWhereResult(rows: unknown[]) {
   };
 }
 
-function selectPatchListResult(rows: unknown[]) {
-  return {
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        orderBy: vi.fn().mockReturnValue({
-          limit: vi.fn().mockReturnValue({
-            offset: vi.fn().mockResolvedValue(rows)
-          })
-        })
-      })
-    })
-  };
-}
-
-// Like selectPatchListResult but records the orderBy/limit/offset args so a test
-// can assert how sort + pagination params were translated into the query.
-function selectPatchListCapture(rows: unknown[], capture: {
+// A mocked Drizzle select chain: every builder method records its arguments
+// in `capture` (by method name) and returns the chain; awaiting it yields
+// `rows`.
+type ChainCapture = Record<string, unknown[]> & {
   where?: unknown;
   orderBy?: unknown;
   orderByAll?: unknown[];
-  limit?: unknown;
-  offset?: unknown;
-}) {
-  return {
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockImplementation((where: unknown) => {
-        capture.where = where;
-        return {
-        orderBy: vi.fn().mockImplementation((...args: unknown[]) => {
-          const [arg] = args;
-          capture.orderBy = arg;
-          capture.orderByAll = args;
-          return {
-            limit: vi.fn().mockImplementation((lim: unknown) => {
-              capture.limit = lim;
-              return {
-                offset: vi.fn().mockImplementation((off: unknown) => {
-                  capture.offset = off;
-                  return Promise.resolve(rows);
-                })
-              };
-            })
-          };
-        })
-        };
-      })
-    })
-  };
+};
+function selectChain(rows: unknown[], capture: ChainCapture = {}) {
+  const chain: Record<string, unknown> = {};
+  for (const method of ['from', 'innerJoin', 'leftJoin', 'where', 'groupBy', 'having', 'orderBy', 'limit', 'offset']) {
+    chain[method] = vi.fn((...args: unknown[]) => {
+      capture[method] = args;
+      if (method === 'where') capture.where = args[0];
+      if (method === 'orderBy') {
+        capture.orderBy = args[0];
+        capture.orderByAll = args;
+      }
+      return chain;
+    });
+  }
+  chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+    Promise.resolve(rows).then(resolve, reject);
+  return chain;
+}
+
+// GET /patches for an organization- or partner-scope caller issues two
+// selects: the visible rows in list order (id + source), then the page's
+// values. `visibleCatalogRows(rows)` mocks the first; `catalogPageValues()`
+// the second, answering with the rows last given to `visibleCatalogRows`.
+// With no visible rows the second select is never issued.
+let pendingCatalogRows: unknown[] = [];
+function visibleCatalogRows(rows: Array<Record<string, unknown>>, capture?: ChainCapture) {
+  pendingCatalogRows = rows;
+  return selectChain(rows.map((row) => ({ id: row.id, source: row.source })), capture);
+}
+function catalogPageValues(capture?: ChainCapture) {
+  return selectChain(pendingCatalogRows, capture);
+}
+
+// A system-scope caller keeps the whole catalog: the list, the count and the
+// per-source counts are three selects.
+function mockSystemCatalogList(rows: unknown[], capture?: ChainCapture) {
+  vi.mocked(db.select)
+    .mockReturnValueOnce(selectChain(rows, capture) as any)
+    .mockReturnValueOnce(selectChain([{ count: rows.length }]) as any)
+    .mockReturnValueOnce(selectChain([]) as any);
 }
 
 // True when `target` appears anywhere inside a mocked drizzle expression tree
@@ -385,16 +387,6 @@ function exprContains(expr: unknown, target: unknown, seen = new Set<unknown>())
   if (expr === null || typeof expr !== 'object' || seen.has(expr)) return false;
   seen.add(expr);
   return Object.values(expr as Record<string, unknown>).some((v) => exprContains(v, target, seen));
-}
-
-function selectSourceCountsResult(rows: Array<{ source: string; count: number }> = []) {
-  return {
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        groupBy: vi.fn().mockResolvedValue(rows)
-      })
-    })
-  };
 }
 
 describe('patch routes', () => {
@@ -477,7 +469,7 @@ describe('patch routes', () => {
 
   it('infers patch os from source when osTypes is missing', async () => {
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([
+      .mockReturnValueOnce(visibleCatalogRows([
         {
           id: PATCH_ID,
           title: 'Safari Update',
@@ -493,8 +485,7 @@ describe('patch routes', () => {
           createdAt: new Date('2026-02-07T00:00:00.000Z')
         }
       ]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(catalogPageValues() as any);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -539,9 +530,7 @@ describe('patch routes', () => {
   it('allows the patch list with devices:read', async () => {
     mockAuthState.permissions = [{ resource: 'devices', action: 'read' }];
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(visibleCatalogRows([]) as any);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -553,7 +542,7 @@ describe('patch routes', () => {
 
   it('includes cveIds and version in the patch list response', async () => {
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([
+      .mockReturnValueOnce(visibleCatalogRows([
         {
           id: PATCH_ID,
           title: 'Mozilla Firefox',
@@ -571,8 +560,7 @@ describe('patch routes', () => {
           createdAt: new Date('2026-02-07T00:00:00.000Z')
         }
       ]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(catalogPageValues() as any);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -597,7 +585,7 @@ describe('patch routes', () => {
     };
     vi.mocked(loadPatchInstallFailures).mockResolvedValueOnce(new Map([[PATCH_ID, failure]]));
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([
+      .mockReturnValueOnce(visibleCatalogRows([
         {
           id: PATCH_ID,
           title: 'KB5041585',
@@ -615,8 +603,7 @@ describe('patch routes', () => {
           createdAt: new Date('2026-08-01T00:00:00.000Z')
         }
       ]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(catalogPageValues() as any);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -650,9 +637,8 @@ describe('patch routes', () => {
 
     function mockListPage() {
       vi.mocked(db.select)
-        .mockReturnValueOnce(selectPatchListResult([listRow(PATCH_ID), listRow(OTHER_PATCH_ID)]) as any)
-        .mockReturnValueOnce(selectWhereResult([{ count: 2 }]) as any)
-        .mockReturnValueOnce(selectSourceCountsResult() as any);
+        .mockReturnValueOnce(visibleCatalogRows([listRow(PATCH_ID), listRow(OTHER_PATCH_ID)]) as any)
+        .mockReturnValueOnce(catalogPageValues() as any);
     }
 
     it('overlays one integer per row from a single per-page load, 0 when absent', async () => {
@@ -679,8 +665,10 @@ describe('patch routes', () => {
     });
 
     it('reports 0 for every row without querying when the caller can see no devices', async () => {
+      // System scope still lists the whole catalog with no device scope.
+      mockAuthState.scope = 'system';
       vi.mocked(resolveOutstandingDeviceScope).mockReturnValueOnce(null);
-      mockListPage();
+      mockSystemCatalogList([listRow(PATCH_ID), listRow(OTHER_PATCH_ID)]);
 
       const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
 
@@ -718,9 +706,8 @@ describe('patch routes', () => {
         [OTHER_PATCH_ID, { severity: 'important', source: 'derived' as const }],
       ]));
       vi.mocked(db.select)
-        .mockReturnValueOnce(selectPatchListResult([listRow(PATCH_ID, 'important'), listRow(OTHER_PATCH_ID, 'unknown')]) as any)
-        .mockReturnValueOnce(selectWhereResult([{ count: 2 }]) as any)
-        .mockReturnValueOnce(selectSourceCountsResult() as any);
+        .mockReturnValueOnce(visibleCatalogRows([listRow(PATCH_ID, 'important'), listRow(OTHER_PATCH_ID, 'unknown')]) as any)
+        .mockReturnValueOnce(catalogPageValues() as any);
 
       const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
 
@@ -735,11 +722,9 @@ describe('patch routes', () => {
     });
 
     it('returns null provenance without querying when the caller can see no devices', async () => {
+      mockAuthState.scope = 'system';
       vi.mocked(resolveOutstandingDeviceScope).mockReturnValueOnce(null);
-      vi.mocked(db.select)
-        .mockReturnValueOnce(selectPatchListResult([listRow(PATCH_ID, 'important')]) as any)
-        .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-        .mockReturnValueOnce(selectSourceCountsResult() as any);
+      mockSystemCatalogList([listRow(PATCH_ID, 'important')]);
 
       const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
 
@@ -838,12 +823,37 @@ describe('patch routes', () => {
     });
   });
 
+  // An organization/partner-scope list resolves the caller's visible rows once
+  // (select 1: id + source, filtered, sorted, grouped per catalog row) and then
+  // reads one page of values (select 2). The real SQL is covered against
+  // Postgres in __tests__/integration/patchListScopedPage.integration.test.ts.
+  const sortRow = (id: string, source = 'microsoft') => ({
+    id,
+    title: `Patch ${id.slice(0, 4)}`,
+    description: null,
+    source,
+    severity: 'important',
+    category: 'security',
+    version: null,
+    osTypes: ['windows'],
+    inferredOs: null,
+    cveIds: [],
+    releaseDate: null,
+    requiresReboot: false,
+    downloadSizeMb: null,
+    createdAt: new Date('2026-08-01T00:00:00.000Z')
+  });
+  function mockScopedList(rows: Array<Record<string, unknown>>, visible: ChainCapture = {}, values: ChainCapture = {}) {
+    vi.mocked(db.select).mockReturnValueOnce(visibleCatalogRows(rows, visible) as any);
+    if (rows.length > 0) vi.mocked(db.select).mockReturnValueOnce(catalogPageValues(values) as any);
+  }
+  /** The value select's projection (select 2). */
+  const projected = (key: string) =>
+    (vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown>)[key];
+
   it('defaults to newest-first (desc createdAt) when no sort params are supplied', async () => {
-    const capture: { orderBy?: unknown; limit?: unknown; offset?: unknown } = {};
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+    const capture: ChainCapture = {};
+    mockScopedList([], capture);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -861,11 +871,8 @@ describe('patch routes', () => {
   // defined order between pages, and a walk would get some rows twice and miss
   // others. The unique `id` tiebreaker is what makes the walk an enumeration.
   it('appends a unique id tiebreaker to the sort so paging is stable', async () => {
-    const capture: { orderBy?: unknown; orderByAll?: unknown[] } = {};
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+    const capture: ChainCapture = {};
+    mockScopedList([], capture);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -880,11 +887,8 @@ describe('patch routes', () => {
   });
 
   it('keeps the id tiebreaker aligned with an ascending explicit sort', async () => {
-    const capture: { orderBy?: unknown; orderByAll?: unknown[] } = {};
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+    const capture: ChainCapture = {};
+    mockScopedList([sortRow(PATCH_ID)], capture);
 
     const res = await app.request('/patches?sortBy=severity&sortDir=asc', {
       method: 'GET',
@@ -892,19 +896,15 @@ describe('patch routes', () => {
     });
 
     expect(res.status).toBe(200);
-    const projectedSeverity = (vi.mocked(db.select).mock.calls[0]?.[0] as { severity: unknown }).severity;
     expect(capture.orderByAll).toEqual([
-      { op: 'asc', value: projectedSeverity },
+      { op: 'asc', value: projected('severity') },
       { op: 'asc', value: 'patches.id' },
     ]);
   });
 
   it('maps a whitelisted sortBy/sortDir to the matching column and direction', async () => {
-    const capture: { orderBy?: unknown; limit?: unknown; offset?: unknown } = {};
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+    const capture: ChainCapture = {};
+    mockScopedList([], capture);
 
     const res = await app.request('/patches?sortBy=source&sortDir=desc', {
       method: 'GET',
@@ -916,11 +916,8 @@ describe('patch routes', () => {
   });
 
   it('sorts sortBy=title on the same resolved title the list returns', async () => {
-    const capture: { orderBy?: unknown } = {};
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+    const capture: ChainCapture = {};
+    mockScopedList([sortRow(PATCH_ID)], capture);
 
     const res = await app.request('/patches?sortBy=title&sortDir=asc', {
       method: 'GET',
@@ -928,17 +925,17 @@ describe('patch routes', () => {
     });
 
     expect(res.status).toBe(200);
-    const projectedTitle = (vi.mocked(db.select).mock.calls[0]?.[0] as { title: unknown }).title;
+    const projectedTitle = projected('title');
     expect(projectedTitle).not.toBe('patches.title');
+    // The latest report of the caller's grouped device rows (schema mock: the
+    // ordering column is mocked, the reported title is not).
+    expect(exprContains(projectedTitle, 'devicePatches.lastCheckedAt')).toBe(true);
     expect(capture.orderBy).toEqual({ op: 'asc', value: projectedTitle });
   });
 
   it('defaults sort direction to asc when sortBy is given without sortDir', async () => {
-    const capture: { orderBy?: unknown; limit?: unknown; offset?: unknown } = {};
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+    const capture: ChainCapture = {};
+    mockScopedList([sortRow(PATCH_ID)], capture);
 
     const res = await app.request('/patches?sortBy=severity', {
       method: 'GET',
@@ -946,8 +943,121 @@ describe('patch routes', () => {
     });
 
     expect(res.status).toBe(200);
-    const projectedSeverity = (vi.mocked(db.select).mock.calls[0]?.[0] as { severity: unknown }).severity;
-    expect(capture.orderBy).toEqual({ op: 'asc', value: projectedSeverity });
+    expect(capture.orderBy).toEqual({ op: 'asc', value: projected('severity') });
+  });
+
+  describe('visible set resolved once per request', () => {
+    const IDS = ['a1', 'a2', 'a3', 'a4', 'a5'].map((p) => `${p}aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`) as [string, string, string, string, string];
+
+    it('reads the visible rows once, inside the caller\'s device scope, and the values for the page only', async () => {
+      const visible: ChainCapture = {};
+      const values: ChainCapture = {};
+      mockScopedList(IDS.map((id) => sortRow(id)), visible, values);
+
+      const res = await app.request('/patches?limit=2&page=2', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      // Two selects only: no separate count or per-source count statement.
+      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(2);
+      // Both statements join the caller's device rows and carry the scope.
+      expect(visible.innerJoin).toBeDefined();
+      expect(exprContains(visible.where, OUTSTANDING_SCOPE[0])).toBe(true);
+      expect(visible.groupBy).toEqual(['patches.id']);
+      expect(visible.limit).toBeUndefined();
+      expect(exprContains(values.where, OUTSTANDING_SCOPE[0])).toBe(true);
+      expect(values.groupBy).toEqual(['patches.id']);
+      // The value read is pinned to the page's ids (offset 2, limit 2).
+      expect(exprContains(values.where, IDS[2])).toBe(true);
+      expect(exprContains(values.where, IDS[3])).toBe(true);
+      expect(exprContains(values.where, IDS[1])).toBe(false);
+      expect(exprContains(values.where, IDS[4])).toBe(false);
+      expect(body.data.map((row: { id: string }) => row.id)).toEqual([IDS[2], IDS[3]]);
+      expect(body.pagination).toEqual({ page: 2, limit: 2, total: 5 });
+      expect(body.counts).toEqual({ microsoft: 5, apple: 0, linux: 0, third_party: 0, custom: 0 });
+    });
+
+    it('keeps the visible rows\' order whatever order the value read returns', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectChain(IDS.slice(0, 3).map((id) => ({ id, source: 'microsoft' }))) as any)
+        .mockReturnValueOnce(selectChain([IDS[2], IDS[0], IDS[1]].map((id) => sortRow(id))) as any);
+
+      const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
+
+      expect((await res.json()).data.map((row: { id: string }) => row.id)).toEqual(IDS.slice(0, 3));
+    });
+
+    it('counts every source but totals and pages only ?source= rows', async () => {
+      const rows = [
+        sortRow(IDS[0], 'apple'),
+        sortRow(IDS[1], 'microsoft'),
+        sortRow(IDS[2], 'apple'),
+        sortRow(IDS[3], 'linux'),
+        sortRow(IDS[4], 'apple'),
+      ];
+      const visible: ChainCapture = {};
+      const values: ChainCapture = {};
+      vi.mocked(db.select)
+        .mockReturnValueOnce(visibleCatalogRows(rows, visible) as any)
+        .mockReturnValueOnce(selectChain([rows[2], rows[4]], values) as any);
+
+      const res = await app.request('/patches?source=apple&limit=2&page=2', { headers: { Authorization: 'Bearer token' } });
+
+      const body = await res.json();
+      // The visible read is not narrowed by ?source= (the chips count all).
+      expect(exprContains(visible.where, 'patches.source')).toBe(false);
+      expect(body.counts).toEqual({ microsoft: 1, apple: 3, linux: 1, third_party: 0, custom: 0 });
+      expect(body.pagination.total).toBe(3);
+      // Apple rows in list order: IDS[0], IDS[2], IDS[4]; page 2 of size 2 = IDS[4].
+      expect(exprContains(values.where, IDS[4])).toBe(true);
+      expect(exprContains(values.where, IDS[2])).toBe(false);
+      expect(body.data.map((row: { id: string }) => row.id)).toEqual([IDS[4]]);
+    });
+
+    it('binds the DB context\'s own org list into inferredOs, and nothing when the list is not a clean UUID list', async () => {
+      const CTX_ORG = '12121212-1212-4212-8212-121212121212';
+      const context = (ids: string[]) => ({
+        scope: 'partner', orgId: null, accessibleOrgIds: ids, accessiblePartnerIds: [PARTNER_ID], userId: USER_ID, currentPartnerId: PARTNER_ID,
+      } as any);
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue(context([CTX_ORG]));
+      mockScopedList([sortRow(PATCH_ID)]);
+      await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
+      expect(exprContains(projected('inferredOs'), CTX_ORG)).toBe(true);
+
+      vi.mocked(db.select).mockClear();
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue(context([CTX_ORG, 'not-a-uuid']));
+      mockScopedList([sortRow(PATCH_ID)]);
+      await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
+      expect(exprContains(projected('inferredOs'), CTX_ORG)).toBe(false);
+    });
+
+    it('lists nothing and issues no query when the caller can see no devices', async () => {
+      vi.mocked(resolveOutstandingDeviceScope).mockReturnValueOnce(null);
+
+      const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toEqual([]);
+      expect(body.pagination.total).toBe(0);
+      expect(body.counts).toEqual({ microsoft: 0, apple: 0, linux: 0, third_party: 0, custom: 0 });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('a system-scope caller keeps the whole-catalog list, count and source counts', async () => {
+      mockAuthState.scope = 'system';
+      const listCapture: ChainCapture = {};
+      mockSystemCatalogList([sortRow(PATCH_ID)], listCapture);
+
+      const res = await app.request('/patches?limit=50&page=3', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(3);
+      expect(listCapture.innerJoin).toBeUndefined();
+      expect(listCapture.limit).toEqual([50]);
+      expect(listCapture.offset).toEqual([100]);
+      expect((await res.json()).pagination.total).toBe(1);
+    });
   });
 
   // #9387 gap 1: `patches.severity` stays 'unknown' for microsoft/apple/linux
@@ -955,69 +1065,63 @@ describe('patch routes', () => {
   // real SQL (highest report wins, tenant isolation, filter/sort agreement) is
   // covered against Postgres in
   // __tests__/integration/patchCatalogSeverity.integration.test.ts; these pin
-  // the wiring — one expression, scoped by the caller's device scope, used for
+  // the wiring — one expression, read over the caller's device scope, used for
   // the column, the filter and the sort.
   describe('resolved severity (#9387)', () => {
-    function mockCapturedList(capture: { where?: unknown; orderBy?: unknown }) {
-      vi.mocked(db.select)
-        .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-        .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-        .mockReturnValueOnce(selectSourceCountsResult() as any);
-    }
-    const projectedSeverity = () =>
-      (vi.mocked(db.select).mock.calls[0]?.[0] as { severity: unknown }).severity;
-
-    it('projects a severity scoped by the caller\'s device scope, not the raw column', async () => {
-      mockCapturedList({});
+    it('projects a severity read from the caller\'s device rows, not the raw column', async () => {
+      const values: ChainCapture = {};
+      mockScopedList([sortRow(PATCH_ID)], {}, values);
 
       const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
 
       expect(res.status).toBe(200);
-      const severity = projectedSeverity();
+      const severity = projected('severity');
       expect(severity).not.toBe('patches.severity');
       expect(exprContains(severity, 'patches.severity')).toBe(true);
       expect(exprContains(severity, 'devicePatches.reportedSeverity')).toBe(true);
-      expect(exprContains(severity, OUTSTANDING_SCOPE[0])).toBe(true);
+      // The rows it aggregates are the caller's: the value read carries the scope.
+      expect(exprContains(values.where, OUTSTANDING_SCOPE[0])).toBe(true);
     });
 
     it('filters ?severity= on the same resolved expression the column shows', async () => {
-      const capture: { where?: unknown } = {};
-      mockCapturedList(capture);
+      const visible: ChainCapture = {};
+      mockScopedList([sortRow(PATCH_ID)], visible);
 
       const res = await app.request('/patches?severity=critical', {
         headers: { Authorization: 'Bearer token' }
       });
 
       expect(res.status).toBe(200);
-      const severity = projectedSeverity();
-      expect(exprContains(capture.where, severity)).toBe(true);
-      expect(exprContains(capture.where, 'critical')).toBe(true);
-      expect(exprContains(capture.where, 'devicePatches.reportedSeverity')).toBe(true);
-      expect(exprContains(capture.where, OUTSTANDING_SCOPE[0])).toBe(true);
+      const severity = projected('severity');
+      expect(exprContains(visible.having, severity)).toBe(true);
+      expect(exprContains(visible.having, 'critical')).toBe(true);
+      expect(exprContains(visible.having, 'devicePatches.reportedSeverity')).toBe(true);
+      expect(exprContains(visible.where, OUTSTANDING_SCOPE[0])).toBe(true);
     });
 
-    it('sorts sortBy=severity on the same scoped resolved expression', async () => {
-      const capture: { orderBy?: unknown } = {};
-      mockCapturedList(capture);
+    it('sorts sortBy=severity on the same resolved expression', async () => {
+      const visible: ChainCapture = {};
+      mockScopedList([sortRow(PATCH_ID)], visible);
 
       const res = await app.request('/patches?sortBy=severity&sortDir=desc', {
         headers: { Authorization: 'Bearer token' }
       });
 
       expect(res.status).toBe(200);
-      expect(capture.orderBy).toEqual({ op: 'desc', value: projectedSeverity() });
-      expect(exprContains(capture.orderBy, 'devicePatches.reportedSeverity')).toBe(true);
-      expect(exprContains(capture.orderBy, OUTSTANDING_SCOPE[0])).toBe(true);
+      expect(visible.orderBy).toEqual({ op: 'desc', value: projected('severity') });
+      expect(exprContains(visible.orderBy, 'devicePatches.reportedSeverity')).toBe(true);
+      expect(exprContains(visible.where, OUTSTANDING_SCOPE[0])).toBe(true);
     });
 
-    it('falls back to the trusted column only when the caller can see no devices', async () => {
+    it('falls back to the trusted column only when the caller can see no devices (system scope)', async () => {
+      mockAuthState.scope = 'system';
       vi.mocked(resolveOutstandingDeviceScope).mockReturnValueOnce(null);
-      mockCapturedList({});
+      mockSystemCatalogList([]);
 
       const res = await app.request('/patches', { headers: { Authorization: 'Bearer token' } });
 
       expect(res.status).toBe(200);
-      const severity = projectedSeverity();
+      const severity = (vi.mocked(db.select).mock.calls[0]?.[0] as { severity: unknown }).severity;
       expect(exprContains(severity, 'patches.severity')).toBe(true);
       expect(exprContains(severity, 'devicePatches.reportedSeverity')).toBe(false);
     });
@@ -1041,12 +1145,15 @@ describe('patch routes', () => {
     expect(res.status).toBe(400);
   });
 
+  const manyRows = (n: number) => Array.from({ length: n }, (_, i) =>
+    sortRow(`${String(i).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`));
+
   it('honors a page size up to the raised 200 cap', async () => {
-    const capture: { orderBy?: unknown; limit?: unknown; offset?: unknown } = {};
+    const rows = manyRows(250);
+    const values: ChainCapture = {};
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(visibleCatalogRows(rows) as any)
+      .mockReturnValueOnce(selectChain(rows.slice(0, 200), values) as any);
 
     const res = await app.request('/patches?limit=200', {
       method: 'GET',
@@ -1054,15 +1161,19 @@ describe('patch routes', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(capture.limit).toBe(200);
+    const body = await res.json();
+    expect(body.data).toHaveLength(200);
+    expect(body.pagination).toEqual({ page: 1, limit: 200, total: 250 });
+    expect(exprContains(values.where, rows[199]!.id)).toBe(true);
+    expect(exprContains(values.where, rows[200]!.id)).toBe(false);
   });
 
   it('clamps a limit above the 200 cap down to 200', async () => {
-    const capture: { orderBy?: unknown; limit?: unknown; offset?: unknown } = {};
+    const rows = manyRows(250);
+    const values: ChainCapture = {};
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(visibleCatalogRows(rows) as any)
+      .mockReturnValueOnce(selectChain(rows.slice(0, 200), values) as any);
 
     const res = await app.request('/patches?limit=5000', {
       method: 'GET',
@@ -1070,12 +1181,15 @@ describe('patch routes', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(capture.limit).toBe(200);
+    const body = await res.json();
+    expect(body.pagination.limit).toBe(200);
+    expect(body.data).toHaveLength(200);
+    expect(exprContains(values.where, rows[200]!.id)).toBe(false);
   });
 
   it('infers patch os from associated device when source is third_party', async () => {
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([
+      .mockReturnValueOnce(visibleCatalogRows([
         {
           id: PATCH_ID,
           title: 'Google Chrome',
@@ -1091,8 +1205,7 @@ describe('patch routes', () => {
           createdAt: new Date('2026-02-07T00:00:00.000Z')
         }
       ]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(catalogPageValues() as any);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -2116,7 +2229,7 @@ describe('patch routes', () => {
 
     let approvalWhere: unknown;
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([
+      .mockReturnValueOnce(visibleCatalogRows([
         {
           id: PATCH_ID,
           title: 'Windows Cumulative Update',
@@ -2132,8 +2245,7 @@ describe('patch routes', () => {
           createdAt: new Date('2026-02-07T00:00:00.000Z')
         }
       ]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any)
+      .mockReturnValueOnce(catalogPageValues() as any)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockImplementation((cond: unknown) => {
@@ -2176,7 +2288,7 @@ describe('patch routes', () => {
     mockAuthState.accessibleOrgIds = [ACCESSIBLE_ORG_ID];
 
     vi.mocked(db.select)
-      .mockReturnValueOnce(selectPatchListResult([
+      .mockReturnValueOnce(visibleCatalogRows([
         {
           id: PATCH_ID,
           title: 'Windows Cumulative Update',
@@ -2192,8 +2304,7 @@ describe('patch routes', () => {
           createdAt: new Date('2026-02-07T00:00:00.000Z')
         }
       ]) as any)
-      .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectSourceCountsResult() as any);
+      .mockReturnValueOnce(catalogPageValues() as any);
 
     const res = await app.request('/patches', {
       method: 'GET',
@@ -2233,9 +2344,8 @@ describe('patch routes', () => {
     function mockPatchListWithApprovals(approvals: unknown[]) {
       let approvalWhere: unknown;
       vi.mocked(db.select)
-        .mockReturnValueOnce(selectPatchListResult([PATCH_ROW]) as any)
-        .mockReturnValueOnce(selectWhereResult([{ count: 1 }]) as any)
-        .mockReturnValueOnce(selectSourceCountsResult() as any)
+        .mockReturnValueOnce(visibleCatalogRows([PATCH_ROW]) as any)
+        .mockReturnValueOnce(catalogPageValues() as any)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockImplementation((cond: unknown) => {
