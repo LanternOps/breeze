@@ -676,7 +676,6 @@
   "layout": {
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
-    "redirectingToLogin": "Redirection vers la connexion...",
     "scope": {
       "catalogLine": "Catalogue — identique pour toutes les organisations",
       "fleetLine": "Toutes les organisations · {{count}}",

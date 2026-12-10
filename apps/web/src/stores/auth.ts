@@ -911,7 +911,7 @@ let tokenRefreshInFlight: Promise<RefreshOutcome> | null = null;
 //
 // When the page loads with `#ssoCode=` in the fragment, an SSO token exchange
 // is about to run — but it only starts once AuthOverlay mounts and its 50ms
-// rehydrate timer fires. Sibling islands (Header, AuthGuard, DashboardWrapper)
+// rehydrate timer fires. Sibling islands (such as Header)
 // race ahead of that: with a stale persisted `isAuthenticated: true` and a
 // DEAD refresh cookie (exactly the state an enforce-SSO-locked-out user is
 // in), their first fetchWithAuth/restore call fails the cookie refresh and
@@ -1723,7 +1723,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   //
   // This is the ONLY token-recovery point for pages rendered outside the
   // dashboard shell — most importantly the forced-MFA enrollment page
-  // (`/auth/mfa/setup`, AuthLayout), which has no AuthGuard/DashboardWrapper to
+  // (`/auth/mfa/setup`, AuthLayout), which has no dashboard shell to
   // proactively call restoreAccessTokenFromCookie() on mount. That page is
   // always reached via a full-page navigation (`window.location.href`), so the
   // in-memory access token is always gone and enrollment depends entirely on
