@@ -242,8 +242,9 @@ export const AUTOMATION_SOFTWARE_DEPLOY_REQUIRED_MESSAGE =
  * or turning one on, therefore needs the caller's own `devices:execute` and
  * MFA, the rule above. Turning one off (or deleting it) stops installs and
  * starts none, so it needs nothing more. Every door that writes an automation's
- * actions or turns it on or off calls this: the REST create and update routes
- * and the AI/MCP `manage_automations` enable and disable.
+ * actions or turns it on or off calls this: the REST create and update routes,
+ * the AI/MCP `manage_automations` enable and disable, and the revert of a
+ * Job's switch to a flow (flows/conversion/revert.ts).
  */
 export async function assertAutomationSoftwareDeployAuthority(
   resolveAuthority: () => ConfigPolicyCodeAuthority | null | undefined | Promise<ConfigPolicyCodeAuthority | null | undefined>,
@@ -270,8 +271,9 @@ export const AUTOMATION_SCRIPTS_EXECUTE_REQUIRED_MESSAGE =
  * every script named, the rule configuration-policy automation links follow.
  * Turning one off (or deleting it) starts nothing, so it needs nothing more.
  * Called beside {@link assertAutomationSoftwareDeployAuthority} by the REST
- * create and update routes (including their row-locked re-check) and the
- * AI/MCP `manage_automations` enable and disable. Named scripts are read
+ * create and update routes (including their row-locked re-check), the
+ * AI/MCP `manage_automations` enable and disable, and the revert of a Job's
+ * switch to a flow. Named scripts are read
  * through `executor`, under the caller's database context.
  */
 export async function assertAutomationScriptAuthority(
