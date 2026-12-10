@@ -50,12 +50,13 @@ export default function DeliveryPreview({ orgId, severity, kind, siteId, monitor
     const channel = answer.description.channels.find(c => c.id === id);
     return channel ? (channel.enabled ? channel.name : t('editor.deliveryPreview.disabled', { name: channel.name })) : t('editor.deliveryPreview.unavailable');
   });
-  const channels = channelNames.length ? new Intl.ListFormat(i18n.language, { style: 'long', type: 'conjunction' }).format(channelNames) : t('editor.deliveryModes.none');
+  const channels = channelNames.length ? new Intl.ListFormat(i18n.language, { style: 'long', type: 'conjunction' }).format(channelNames)
+    : answer.source === 'monitor_none' ? t('editor.deliveryModes.none') : t('editor.deliveryPreview.inboxOnly');
   const sourceKey = answer.source === 'routing_rule'
     ? (answer.description.owner === 'partner' ? 'partnerRule' : 'orgRule')
     : answer.source === 'default_row'
       ? (answer.description.owner === 'partner' ? 'partnerDefault' : 'orgDefault')
-      : answer.source === 'none' ? 'noRow' : 'monitorOverride';
+      : answer.source === 'none' ? 'everythingElse' : 'monitorOverride';
   const escalation = escalationOverride ?? answer.description.escalationPolicy;
   return <div className="space-y-1 rounded-md border bg-muted/20 p-3 text-sm" data-testid="delivery-preview-result" aria-live="polite">
     <p>{t('editor.deliveryPreview.destination', { severity: t(/* i18n-dynamic */ `severities.${severity}`), channels })}</p>
