@@ -1,0 +1,57 @@
+name: Hide Lure Comments
+
+# Hides a comment that tells readers to download and run something (a PowerShell
+# or shell one-liner, a script-host URL, a password-protected archive) when the
+# author has no tie to the repository, then posts a short warning that pings the
+# maintainers. The text that opens an issue or discussion cannot be hidden by
+# the API, so it gets the warning only.
+#
+# The comment text is read from the event file and pattern-matched. It is never
+# passed through an expression, a shell or the notice. Logic + tests:
+# .github/scripts/hide-lure-comments.mjs.
+#
+# These events always run the workflow and the script from the default branch,
+# so a pull request cannot change what runs here.
+
+on:
+  issue_comment:
+    types: [created, edited]
+  issues:
+    types: [opened, edited]
+  discussion_comment:
+    types: [created, edited]
+  discussion:
+    types: [created, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for a download-and-run lure
+    # Skip the notice this workflow posts, and other bots.
+    if: github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      discussions: write
+    steps:
+      - name: Checkout script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          sparse-checkout: .github/scripts/hide-lure-comments.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Hide and flag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LURE_NOTIFY: ToddHebebrand
+        run: node .github/scripts/hide-lure-comments.mjs
