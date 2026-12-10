@@ -1856,6 +1856,10 @@ func detectDisplayEnv() string {
 // process registers one. A variable so tests can stand in for it.
 var linuxSessionBackendRegistered = desktop.SessionBackendRegistered
 
+// linuxSessionBackendProbe is the registered backend's Probe. A variable so
+// tests can stand in for a portal check that must not show UI.
+var linuxSessionBackendProbe = desktop.ProbeRegisteredSessionBackend
+
 func detectCapabilities(binaryKind, desktopContext string) ipc.Capabilities {
 	return detectCapabilitiesForOS(runtime.GOOS, binaryKind, desktopContext, detectDisplayEnv())
 }
@@ -1877,10 +1881,12 @@ func detectCapabilitiesForOS(goos, binaryKind, desktopContext, display string) i
 		caps.CanNotify = false
 		caps.CanTray = false
 		caps.CanClipboard = false
-		if goos == "linux" && !linuxSessionBackendRegistered() {
-			// The Linux desktop helper captures only through a registered
-			// session backend; without one it must not offer capture.
-			caps.CanCapture = false
+		if goos == "linux" {
+			// Capture is offered only when a backend is registered and its
+			// probe succeeds. The probe runs in this process and shows no UI.
+			if !linuxSessionBackendCanCapture() {
+				caps.CanCapture = false
+			}
 		}
 		if goos == "darwin" {
 			// A permission check: it never captures (#8390) and never calls
@@ -1897,6 +1903,18 @@ func detectCapabilitiesForOS(goos, binaryKind, desktopContext, display string) i
 	}
 
 	return caps
+}
+
+// linuxSessionBackendCanCapture reports whether the registered Wayland
+// backend can capture in this process. A missing backend does not call the
+// probe.
+func linuxSessionBackendCanCapture() bool {
+	if !linuxSessionBackendRegistered() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return linuxSessionBackendProbe(ctx) == nil
 }
 
 func isTimeout(err error) bool {
