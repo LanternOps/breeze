@@ -408,6 +408,7 @@ import { dbSaturationResponse } from './middleware/dbSaturationResponse';
 import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
+import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -2149,6 +2150,9 @@ async function bootstrap(): Promise<void> {
     fetch: app.fetch,
     port
   });
+  // #13765: outlast the proxy's idle timeout, or it reuses connections the
+  // API has just closed and answers the request with 502.
+  applyHttpServerTimeouts(server);
 
   // #9372: one non-blocking TURN preflight (never rejects, never delays boot).
   startTurnPreflight(process.env).catch(() => {

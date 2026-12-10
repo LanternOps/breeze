@@ -146,6 +146,7 @@ import {
   workerReadinessRegistry,
 } from './services/workerReadinessRegistry';
 import { envInt } from './utils/envInt';
+import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
 
@@ -366,6 +367,8 @@ function startHealthServer(port: number): Server {
     }
     writeJson(res, 404, { error: 'not found' });
   });
+  // #13765: the proxy reaches this listener too (/metrics/worker).
+  applyHttpServerTimeouts(server);
   // Covers EADDRINUSE (and other listen-time failures) before the global
   // uncaughtException/unhandledRejection handlers are installed later in
   // bootWorker() — without this, a port conflict throws asynchronously with
