@@ -118,6 +118,7 @@ Until a model is verified it has no tool calling and cannot be used for chat, th
 | **egress_blocked** | The address is not allowed for this deployment: a private address on hosted Breeze, a private address on a self-hosted install without `IS_HOSTED=false`, `http` to a public address, or a loopback/link-local address. Use a public `https` URL, or fix the deployment setting. |
 | **Re-verify: endpoint changed** | The connection's base URL changed after the model was verified. Click **Verify** again. |
 | **Verification record unreadable: verify again** | A verification record is stored for the model, but Breeze cannot read it, for example because it was edited by hand. The model has no tool calling until it is verified again. Click **Verify** again. The API log names the model's offering and the fields that could not be read. |
+| **LM Studio: HTTP 400 "The number of tokens to keep from the initial prompt is greater than the context length"** | LM Studio's `/v1/models` listing states no context window, so **Auto** keeps every tool and the first chat request is larger than the loaded context. Use `/api/v0` as the base URL, for example `http://<host>:1234/api/v0`: that listing includes the loaded context length, and **Auto** picks a profile that fits. Or set **Context window override (tokens)** on the model. |
 
 ## Default model and the offered model list
 
