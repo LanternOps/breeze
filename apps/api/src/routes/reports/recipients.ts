@@ -19,6 +19,7 @@ import { resolveSeriesRuleContactIds } from '../../services/reportSeries/recipie
 import { parseSeriesRecipientRule, seriesManagedRefusal } from '../../services/reportSeries/types';
 import { callerMaySetEmailRecipients, RECIPIENTS_NEED_EXPORT_AND_MFA } from './recipientGate';
 import {
+  callerCoversReportScope,
   lockReportForRecipientChange,
   restampAfterRecipientChange,
   restampForRecipientChange,
@@ -276,6 +277,13 @@ export async function addReportRecipient(
 
       if (typeof locked.seriesId === 'string') {
         const overrideMode = mode ?? 'add';
+        // A series child keeps its series owner's stamp, but an 'add' still
+        // needs the caller's live scope to cover what the child reports on,
+        // judged on the row under this lock as the standalone branch's
+        // re-stamp is. A 'remove' only narrows delivery.
+        if (overrideMode === 'add' && !(await callerCoversReportScope(tx, { id: report.id, orgId }, auth))) {
+          return refuse(404, REPORT_NOT_FOUND);
+        }
         const [override] = await tx.insert(reportScheduleRecipients).values({
           reportId: report.id,
           orgId,

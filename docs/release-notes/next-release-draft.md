@@ -130,6 +130,8 @@ Lab checks owed before the next tag:
 
 - **Behaviour change: adding a contact as a report recipient (or converting a recipient to a contact) needs `reports:export` and a session verified with MFA**; otherwise `403`.
 
+- **Behaviour change: adding a contact recipient to a report that belongs to a report series is judged on the report as it stands when the recipient is written.** If the caller's sites no longer cover what the report covers at that moment, the add answers `404` and writes nothing, as it already does for a report outside a series.
+
 - **Behaviour change: reading partner payment settings (`GET /partner/billing/payment-settings`) needs `invoices:read` or `billing:manage`.**
 
 - **Portal: the reply lock after support answers holds in every case.** A customer edit or reply that lands after a support reply, including one arriving mid-edit or after several customer replies, now answers `409` as intended.

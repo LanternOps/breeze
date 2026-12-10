@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
   insertReturning: null as unknown[] | null,
   restamp: vi.fn(),
   lock: vi.fn(),
+  covers: vi.fn(),
 }));
 
 function selectChain(result: unknown[]) {
@@ -203,6 +204,7 @@ vi.mock('./helpers', () => ({
 }));
 
 vi.mock('./recipientRestamp', () => ({
+  callerCoversReportScope: (...args: unknown[]) => state.covers(...args),
   lockReportForRecipientChange: (...args: unknown[]) => state.lock(...args),
   restampAfterRecipientChange: state.restamp,
   restampForRecipientChange: state.restamp,
@@ -258,6 +260,8 @@ describe('report recipient routes', () => {
     state.insertReturning = null;
     state.restamp.mockReset();
     state.restamp.mockResolvedValue(true);
+    state.covers.mockReset();
+    state.covers.mockResolvedValue(true);
     // By default the locked row agrees with the unlocked load.
     state.lock.mockReset();
     state.lock.mockImplementation(async () => {
@@ -808,6 +812,47 @@ describe('report recipient routes', () => {
       expect(res.status).toBe(201);
       expect(state.inserted[0]?.value).toMatchObject({ reportId: REPORT_ID, orgId: ORG_ID, contactId: CONTACT_ID, mode: 'remove' });
       expect(state.conflictUpdates[0]).toMatchObject({ set: { mode: 'remove' } });
+    });
+
+    it("an 'add' override on a child the caller no longer covers under the lock is not found and writes nothing", async () => {
+      state.getReport.mockResolvedValue(child());
+      state.results.push([{ id: CONTACT_ID }]);
+      state.covers.mockResolvedValueOnce(false);
+      const res = await app().request(`/${REPORT_ID}/recipients`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId: CONTACT_ID }),
+      });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Report not found' });
+      expect(state.inserted).toHaveLength(0);
+      // Judged on the report as it stands under its lock, in the write's transaction.
+      expect(state.covers).toHaveBeenCalledTimes(1);
+      expect(state.covers.mock.calls[0]?.[1]).toEqual({ id: REPORT_ID, orgId: ORG_ID });
+      expect(state.lock.mock.invocationCallOrder[0]).toBeLessThan(state.covers.mock.invocationCallOrder[0]!);
+    });
+
+    it("an 'add' override on a child the caller covers under the lock is written", async () => {
+      state.getReport.mockResolvedValue(child());
+      state.results.push([{ id: CONTACT_ID }]);
+      const res = await app().request(`/${REPORT_ID}/recipients`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId: CONTACT_ID }),
+      });
+      expect(res.status).toBe(201);
+      expect(state.covers).toHaveBeenCalledTimes(1);
+      expect(state.inserted[0]?.value).toMatchObject({ reportId: REPORT_ID, contactId: CONTACT_ID, mode: 'add' });
+    });
+
+    it("a 'remove' override on a child narrows delivery and is not judged on the caller's scope", async () => {
+      state.getReport.mockResolvedValue(child());
+      state.results.push([{ id: CONTACT_ID }]);
+      state.covers.mockResolvedValue(false);
+      const res = await app().request(`/${REPORT_ID}/recipients`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId: CONTACT_ID, mode: 'remove' }),
+      });
+      expect(res.status).toBe(201);
+      expect(state.covers).not.toHaveBeenCalled();
     });
 
     it("an 'add' override on a child is a new delivery: export + MFA required", async () => {
