@@ -68,31 +68,36 @@ type RedisWithGetDel = NonNullable<ReturnType<typeof getRedis>> & {
 };
 
 /**
- * Atomically supersede any prior pending registration for the same email and
- * park the new one, in ONE round trip: read the current email-index pointer,
- * delete the token it points at (if any), then write the new token record
- * and repoint the index — all inside a single Lua script so no other caller
- * can observe or act on an intermediate state. A non-atomic GET → DEL →
- * SETEX → SETEX sequence (four separate round trips) lets two concurrent
- * calls for the same email each read "no previous token" before either
- * writes the index, so neither ever deletes the other's record and both
- * stay independently live — exactly the two-confirmable-records shape this
- * supersession exists to prevent.
+ * Supersede any prior pending registration for the same email and park the
+ * new one. A non-atomic GET → DEL → SETEX → SETEX sequence lets two concurrent
+ * calls for the same email each read "no previous token", leaving two
+ * confirmable records — exactly what supersession exists to prevent.
  *
- * KEYS[1] = email index key, KEYS[2] = new token's pending key.
- * ARGV[1] = pending-key prefix (to rebuild the OLD token's key from the
- *   index's bare hash), ARGV[2] = TTL seconds, ARGV[3] = new record JSON,
- * ARGV[4] = new token hash.
+ * The caller reads the index first, then this script checks the index still
+ * holds that value before it deletes the old token and writes the new one
+ * (compare-and-set). Every key the script touches comes from KEYS, as Redis
+ * requires; the old token's key is passed in rather than built inside the
+ * script. (The keys still hash to different Cluster slots.)
+ *
+ * KEYS[1] = email index key, KEYS[2] = new token's pending key,
+ * KEYS[3] = the old token's pending key (absent when the index was empty).
+ * ARGV[1] = TTL seconds, ARGV[2] = new record JSON, ARGV[3] = new token hash,
+ * ARGV[4] = the index value the caller read ('' when absent).
+ * Returns 1 when stored, 0 when the index moved and the caller must retry.
  */
-const SUPERSEDE_AND_STORE_SCRIPT = `
-local prevHash = redis.call('GET', KEYS[1])
-if prevHash then
-  redis.call('DEL', ARGV[1] .. prevHash)
-end
-redis.call('SETEX', KEYS[2], ARGV[2], ARGV[3])
-redis.call('SETEX', KEYS[1], ARGV[2], ARGV[4])
-return prevHash
+export const SUPERSEDE_AND_STORE_SCRIPT = `
+local current = redis.call('GET', KEYS[1]) or ''
+if current ~= ARGV[4] then return 0 end
+if KEYS[3] then redis.call('DEL', KEYS[3]) end
+redis.call('SETEX', KEYS[2], ARGV[1], ARGV[2])
+redis.call('SETEX', KEYS[1], ARGV[1], ARGV[3])
+return 1
 `;
+
+// Each conflicting round lets at least one caller through, so up to this many
+// concurrent step-1 calls for one email all finish. A caller beyond that fails
+// closed (the route answers 503) rather than leaving two records.
+const SUPERSEDE_MAX_ATTEMPTS = 5;
 
 /**
  * Atomic GET+DEL — copies the same capability dance `routes/auth/password.ts`
@@ -154,11 +159,10 @@ export async function createPendingRegistration(
   // Supersede any older pending registration for this SAME normalized email.
   // Each new step-1 call invalidates every prior one: only the LATEST requester's password
   // hash can ever be confirmed by a click — an earlier record can no longer
-  // be confirmed by a different, later clicker. Done as ONE atomic Lua script
-  // (see SUPERSEDE_AND_STORE_SCRIPT) so two concurrent calls for the same
-  // email can never both observe "no previous token" and leave two live
-  // records — if the previous token was already consumed or expired, the
-  // delete inside the script is a no-op.
+  // be confirmed by a different, later clicker. The script compares and sets the
+  // email index (see SUPERSEDE_AND_STORE_SCRIPT), so two concurrent calls for
+  // the same email can never both observe "no previous token" and leave two
+  // live records; the loser retries against the winner's token.
   const emailIndexKey = pendingEmailIndexKey(normalizedEmail);
   const redisWithEval = redis as RedisWithGetDel;
   if (typeof redisWithEval.eval !== 'function') {
@@ -166,18 +170,23 @@ export async function createPendingRegistration(
       '[pending-registration] Redis client does not support atomic pending-registration supersession',
     );
   }
-  await redisWithEval.eval(
-    SUPERSEDE_AND_STORE_SCRIPT,
-    2,
-    emailIndexKey,
-    pendingKey(tokenHash),
-    PENDING_REG_PREFIX,
-    String(PENDING_REG_TTL_SECONDS),
-    JSON.stringify(stored),
-    tokenHash,
-  );
-
-  return { rawToken, tokenHash };
+  for (let attempt = 0; attempt < SUPERSEDE_MAX_ATTEMPTS; attempt++) {
+    const prevHash = (await redis.get(emailIndexKey)) ?? '';
+    const keys = prevHash
+      ? [emailIndexKey, pendingKey(tokenHash), pendingKey(prevHash)]
+      : [emailIndexKey, pendingKey(tokenHash)];
+    const result = await redisWithEval.eval(
+      SUPERSEDE_AND_STORE_SCRIPT,
+      keys.length,
+      ...keys,
+      String(PENDING_REG_TTL_SECONDS),
+      JSON.stringify(stored),
+      tokenHash,
+      prevHash,
+    );
+    if (Number(result) === 1) return { rawToken, tokenHash };
+  }
+  throw new Error('[pending-registration] could not supersede the pending registration; the email index kept changing');
 }
 
 /**
