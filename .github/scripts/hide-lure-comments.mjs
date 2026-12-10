@@ -11,26 +11,16 @@ import { pathToFileURL } from 'node:url';
 // FIRST_TIME_CONTRIBUTOR, MANNEQUIN, or a value we do not know) is checked.
 const ASSOCIATED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']);
 
-// The one download-and-run command that is normal to paste into a support
-// thread: Docker's own installer, in exactly this form. It is removed from the
-// text before matching, so anything else on the same line is still checked. A
-// URL is never trusted by its host or path alone: a comment, a second command
-// or userinfo can sit next to an allowed URL, and GitHub serves any fork's
-// commits under the parent repository's path.
-const ALLOWED_COMMANDS = [
-  /\b(?:sudo\s+)?curl\s+(?:-[A-Za-z]+\s+)*https:\/\/get\.docker\.com\/?\s*\|\s*(?:sudo\s+)?(?:ba)?sh\b(?![\w.-])/gu,
-];
-
-function withoutAllowedCommands(text) {
-  return ALLOWED_COMMANDS.reduce((out, re) => out.replace(re, ' '), text);
-}
+// No command is exempt. An exemption for a "known good" installer has to parse
+// the line the way a shell would, and every gap between the two hides a second
+// command. Hiding is reversible, so a maintainer restores a false match.
 
 const PS_RUN = /\b(?:iex|invoke-expression)\b/iu;
 const PS_FETCH = /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile|start-bitstransfer)\b/iu;
 const PIPE_TO_SHELL = /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/iu;
 const SHELL_SUBSTITUTION = /\b(?:ba|z|da|k)?sh\b\s+(?:-c\s+["']?\$\(|<\()\s*(?:curl|wget)\b/iu;
 
-// Checked per line, after the allowed commands are removed.
+// Checked per line.
 const LINE_RULES = [
   { rule: 'powershell-download-and-run', test: (line) => PS_RUN.test(line) && PS_FETCH.test(line) },
   { rule: 'pipe-to-shell', test: (line) => PIPE_TO_SHELL.test(line) || SHELL_SUBSTITUTION.test(line) },
@@ -59,14 +49,13 @@ function powershellPairAcrossLines(text) {
 
 export function findLure(text) {
   if (typeof text !== 'string' || text.length === 0) return null;
-  const checked = withoutAllowedCommands(text);
-  for (const line of checked.split(/\r?\n/u)) {
+  for (const line of text.split(/\r?\n/u)) {
     for (const { rule, test } of LINE_RULES) {
       if (test(line)) return { rule };
     }
   }
-  if (powershellPairAcrossLines(checked)) return { rule: 'powershell-download-and-run' };
-  if (ARCHIVE_LINK.test(checked) && ARCHIVE_PASSWORD.test(checked)) return { rule: 'password-archive' };
+  if (powershellPairAcrossLines(text)) return { rule: 'powershell-download-and-run' };
+  if (ARCHIVE_LINK.test(text) && ARCHIVE_PASSWORD.test(text)) return { rule: 'password-archive' };
   return null;
 }
 
