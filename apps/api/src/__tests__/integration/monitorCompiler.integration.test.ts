@@ -39,15 +39,7 @@ import {
 } from '../../db/schema';
 import { compileMonitorInTx, verifyCompiled } from '../../services/monitors/monitorCompiler';
 import { createMonitorDefinition } from '../../services/monitors/monitorService';
-import {
-  assignUserToOrganization,
-  createOrganization,
-  createPartner,
-  createRole,
-  createSite,
-  createUser,
-  grantRolePermissions,
-} from './db-utils';
+import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 
 const SYSTEM_CTX: DbAccessContext = {
   scope: 'system',
@@ -88,11 +80,6 @@ async function fixture() {
   const user = await createUser({ partnerId: partner.id, orgId: org.id });
   createdPartnerIds.push(partner.id);
   createdOrgIds.push(org.id);
-  // A monitor whose responses run a script needs its saver's scripts:execute
-  // (monitorService.ts assertMonitorCodeAuthority), read from live role rows.
-  const role = await createRole({ scope: 'organization', orgId: org.id, partnerId: partner.id });
-  await grantRolePermissions(role.id, [{ resource: 'alerts', action: 'write' }, { resource: 'scripts', action: 'execute' }]);
-  await assignUserToOrganization(user.id, org.id, role.id);
 
   // Owned by the SAME org as the monitor (org-scope automation-reference
   // resolution looks up the org's partner and requires the script to carry

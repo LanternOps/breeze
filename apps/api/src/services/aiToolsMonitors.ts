@@ -33,7 +33,6 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
 import { toolErrorResult } from './aiToolErrors';
-import { ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
 import { describeFirstZodIssue } from '../lib/zodIssues';
 import {
   addFeatureLink,
@@ -192,7 +191,6 @@ function safeHandler(toolName: string, fn: Handler): Handler {
       if (err instanceof MonitorOwnershipError) return JSON.stringify({ error: err.message });
       if (err instanceof MonitorNotFoundError) return JSON.stringify({ error: 'Monitor not found' });
       if (err instanceof MonitorValidationError) return JSON.stringify({ error: err.message });
-      if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
       return toolErrorResult(`monitors:${toolName}`, err, { action: (input as { action?: unknown }).action });
     }
   };

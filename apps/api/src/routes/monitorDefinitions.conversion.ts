@@ -20,7 +20,6 @@ import {
 } from '../services/monitors/conversion/networkChecks';
 import { NetworkHistoryError } from '../services/monitors/conversion/networkHistory';
 import { conversionRefusalResponse } from './monitorConversionErrors';
-import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 
 type Env = { Variables: { auth: AuthContext; permissions?: UserPermissions } };
 export const monitorConversionRoutes = new Hono<Env>();
@@ -54,9 +53,6 @@ monitorConversionRoutes.onError((error, c) => {
   if (error instanceof ConversionPrerequisiteMissingError) {
     return c.json({ error: 'CONVERSION_PREREQUISITE_MISSING', missing: error.missing }, 409);
   }
-  // A converted monitor's responses run a script, a command or an install the
-  // caller may not author (services/configPolicyCodeAuthoring.ts).
-  if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
   if (!(error instanceof ConversionError)) throw error;
   const mapped = conversionRefusalResponse(error);
   return c.json(mapped.body, mapped.status);

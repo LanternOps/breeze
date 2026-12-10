@@ -51,13 +51,6 @@ vi.mock('./monitors/monitorAttachability', () => ({
   isMonitorAttachableToPolicy: isMonitorAttachableToPolicyMock,
 }));
 
-// Live role rows behind the code-running rule (codeAuthorityForToolCaller).
-const { permsMock } = vi.hoisted(() => ({ permsMock: vi.fn() }));
-vi.mock('./permissions', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./permissions')>()),
-  getUserPermissions: permsMock,
-}));
-
 import { db } from '../db';
 import { registerMonitorTools } from './aiToolsMonitors';
 import type { AuthContext } from '../middleware/auth';
@@ -342,21 +335,6 @@ describe('manage_monitor_definitions create', () => {
     expect(result.error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
     // resolveOwnerForCreate throws before the transaction — the mocked
     // db.transaction (which throws if invoked) proves this never got that far.
-  });
-
-  it('a response that runs a command, for a caller without scripts:execute, answers the rule with its code', async () => {
-    permsMock.mockResolvedValue({
-      permissions: [{ resource: 'alerts', action: 'write' }],
-      partnerId: PARTNER, orgId: ORG, roleId: 'r', scope: 'organization',
-    });
-    const result = await call('manage_monitor_definitions', {
-      action: 'create',
-      definition: validDefinition({ responses: [{ type: 'execute_command', command: 'whoami' }] }),
-    });
-    expect(result).toEqual({
-      error: 'Running a script or a command from an automation requires the scripts:execute permission.',
-      code: 'SCRIPTS_EXECUTE_REQUIRED',
-    });
   });
 
   it('requires a definition', async () => {

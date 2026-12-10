@@ -21,11 +21,6 @@ import { isPgForeignKeyViolation, pgErrorConstraint } from '../../utils/pgErrors
 import { validateConditions } from '../alertConditions';
 import { assertChannelsWritable, DeliveryWriteError } from '../delivery/routingRuleWrites';
 import {
-  assertAutomationScriptAuthority,
-  assertAutomationSoftwareDeployAuthority,
-  codeAuthorityForToolCaller,
-} from '../configPolicyCodeAuthoring';
-import {
   isLegacyRecoveryCondition,
   isValidRearmPair,
   REARM_PAIR_MESSAGE,
@@ -235,48 +230,6 @@ async function assertDeliveryChannelsWritable(
     if (error instanceof DeliveryWriteError) throw new MonitorValidationError(error.message);
     throw error;
   }
-}
-
-/**
- * A monitor's responses and recurrence actions compile into a managed
- * automation that runs them on the devices of every policy the monitor is
- * attached to, and a `script` monitor runs its diagnostic script on an
- * interval: the references the compiler binds (monitorCompiler.ts). Saving
- * one that keeps a script or a command, or turning it on, therefore needs the
- * saver's own `scripts:execute` and access to every script named, and one
- * that deploys software their `devices:execute` and MFA: the rule automations
- * follow (configPolicyCodeAuthoring.ts). Judged on what the save keeps; a save
- * that only turns the monitor off, or keeps none of these, needs nothing more.
- * Every writer goes through create or update here: the REST routes, the AI
- * and MCP monitor tools, the conversions and Fleet Design. Throws
- * `ConfigPolicyCodeAuthoringError`; named scripts are read through `executor`.
- *
- * An internal system principal is not judged: the boot-time legacy alerting
- * retirement sweep and the platform administrator's partner conversion
- * (routes/admin/monitorConversion.ts) move actions already stored on legacy
- * rows into monitors, and no person's role stands behind them. A platform
- * administrator's own session is a user session and is judged as any other.
- */
-async function assertMonitorCodeAuthority(
-  executor: DbExecutor,
-  auth: AuthContext,
-  def: { kind: MonitorKind; condition: Record<string, unknown>; responses: unknown[]; recurrenceActions: unknown[] },
-  turnsOffOnly: boolean,
-): Promise<void> {
-  if (auth.principal?.kind === 'system') return;
-  const diagnosticScriptId = def.kind === 'script' ? def.condition.scriptId : undefined;
-  const actions = [
-    ...def.responses,
-    ...def.recurrenceActions,
-    ...(typeof diagnosticScriptId === 'string' && diagnosticScriptId.length > 0
-      ? [{ type: 'run_script', scriptId: diagnosticScriptId }]
-      : []),
-  ];
-  let authority: ReturnType<typeof codeAuthorityForToolCaller> | undefined;
-  const resolveAuthority = () => (authority ??= codeAuthorityForToolCaller(auth));
-  const change = { actions, turnsOffOnly };
-  await assertAutomationSoftwareDeployAuthority(resolveAuthority, change);
-  await assertAutomationScriptAuthority(executor as Parameters<typeof assertAutomationScriptAuthority>[0], resolveAuthority, change);
 }
 
 async function assertEscalationPolicyCompatible(
@@ -505,7 +458,6 @@ export async function createMonitorDefinition(
     if (error instanceof NetworkCheckAssetError) throw new MonitorValidationError(error.message);
     throw error;
   }
-  await assertMonitorCodeAuthority(executor, auth, { kind: input.kind, ...shape }, false);
 
   return createValidatedMonitorInTx(input, auth, owner, shape, options, executor);
 }
@@ -596,11 +548,6 @@ export async function updateMonitorDefinition(
     if (error instanceof NetworkCheckAssetError) throw new MonitorValidationError(error.message);
     throw error;
   }
-  // Judged on what this save keeps; a save whose only change is turning the
-  // monitor off starts nothing.
-  const turnsOffOnly = input.enabled === false
-    && Object.entries(input).every(([key, value]) => key === 'enabled' || value === undefined);
-  await assertMonitorCodeAuthority(executor, auth, { kind: merged.kind, ...shape }, turnsOffOnly);
 
   const effectiveEscalationPolicyId =
     input.escalationPolicyId !== undefined
