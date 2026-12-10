@@ -11,26 +11,18 @@ import { pathToFileURL } from 'node:url';
 // FIRST_TIME_CONTRIBUTOR, MANNEQUIN, or a value we do not know) is checked.
 const ASSOCIATED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']);
 
-// A literal URL on these hosts (and, where given, under this path) is a normal
-// thing to paste into a support thread. The match is on the parsed host, so a
-// look-alike such as get.docker.com.evil.example does not pass.
-const ALLOWED_SOURCES = [
-  { host: 'get.docker.com' },
-  { host: 'raw.githubusercontent.com', pathPrefix: '/LanternOps/' },
-  { host: 'github.com', pathPrefix: '/LanternOps/' },
+// The one download-and-run command that is normal to paste into a support
+// thread: Docker's own installer, in exactly this form. It is removed from the
+// text before matching, so anything else on the same line is still checked. A
+// URL is never trusted by its host or path alone: a comment, a second command
+// or userinfo can sit next to an allowed URL, and GitHub serves any fork's
+// commits under the parent repository's path.
+const ALLOWED_COMMANDS = [
+  /\b(?:sudo\s+)?curl\s+(?:-[A-Za-z]+\s+)*https:\/\/get\.docker\.com\/?\s*\|\s*(?:sudo\s+)?(?:ba)?sh\b(?![\w.-])/gu,
 ];
 
-const URL_RE = /https?:\/\/[^\s"'`<>)\]]+/giu;
-
-function lineUsesOnlyAllowedSources(line) {
-  const urls = line.match(URL_RE) ?? [];
-  if (urls.length === 0) return false;
-  return urls.every((raw) => {
-    let url;
-    try { url = new URL(raw); } catch { return false; }
-    return ALLOWED_SOURCES.some(({ host, pathPrefix }) =>
-      url.hostname.toLowerCase() === host && (!pathPrefix || url.pathname.startsWith(pathPrefix)));
-  });
+function withoutAllowedCommands(text) {
+  return ALLOWED_COMMANDS.reduce((out, re) => out.replace(re, ' '), text);
 }
 
 const PS_RUN = /\b(?:iex|invoke-expression)\b/iu;
@@ -38,10 +30,10 @@ const PS_FETCH = /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|downloadstrin
 const PIPE_TO_SHELL = /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/iu;
 const SHELL_SUBSTITUTION = /\b(?:ba|z|da|k)?sh\b\s+(?:-c\s+["']?\$\(|<\()\s*(?:curl|wget)\b/iu;
 
-// Checked per line. A line that only names an allowed source is skipped.
+// Checked per line, after the allowed commands are removed.
 const LINE_RULES = [
-  { rule: 'powershell-download-and-run', test: (line) => PS_RUN.test(line) && PS_FETCH.test(line), allowSources: true },
-  { rule: 'pipe-to-shell', test: (line) => PIPE_TO_SHELL.test(line) || SHELL_SUBSTITUTION.test(line), allowSources: true },
+  { rule: 'powershell-download-and-run', test: (line) => PS_RUN.test(line) && PS_FETCH.test(line) },
+  { rule: 'pipe-to-shell', test: (line) => PIPE_TO_SHELL.test(line) || SHELL_SUBSTITUTION.test(line) },
   { rule: 'script-host-url', test: (line) => /\b(?:mshta|regsvr32|rundll32)(?:\.exe)?\b[^\n]*(?:https?:|javascript:|vbscript:)/iu.test(line) },
   { rule: 'encoded-powershell', test: (line) => /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-e(?:nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{40,}/iu.test(line) },
   { rule: 'lolbin-download', test: (line) => /\bcertutil(?:\.exe)?\b[^\n]*-urlcache\b|\bbitsadmin(?:\.exe)?\b[^\n]*\/transfer\b/iu.test(line) },
@@ -52,16 +44,29 @@ const LINE_RULES = [
 const ARCHIVE_LINK = /https?:\/\/[^\s"'`<>)\]]+\.(?:zip|rar|7z)\b/iu;
 const ARCHIVE_PASSWORD = /\bpass(?:word|code)?\b\s*(?:is\b|[:=])/iu;
 
+// A fetch and a run within this many characters of each other count as one
+// command, so splitting them across lines or a variable does not hide them.
+const PS_PAIR_WINDOW = 400;
+
+function powershellPairAcrossLines(text) {
+  const fetches = [...text.matchAll(new RegExp(PS_FETCH.source, 'giu'))].map((m) => m.index);
+  if (fetches.length === 0) return false;
+  for (const run of text.matchAll(new RegExp(PS_RUN.source, 'giu'))) {
+    if (fetches.some((at) => Math.abs(at - run.index) <= PS_PAIR_WINDOW)) return true;
+  }
+  return false;
+}
+
 export function findLure(text) {
   if (typeof text !== 'string' || text.length === 0) return null;
-  for (const line of text.split(/\r?\n/u)) {
-    for (const { rule, test, allowSources } of LINE_RULES) {
-      if (!test(line)) continue;
-      if (allowSources && lineUsesOnlyAllowedSources(line)) continue;
-      return { rule };
+  const checked = withoutAllowedCommands(text);
+  for (const line of checked.split(/\r?\n/u)) {
+    for (const { rule, test } of LINE_RULES) {
+      if (test(line)) return { rule };
     }
   }
-  if (ARCHIVE_LINK.test(text) && ARCHIVE_PASSWORD.test(text)) return { rule: 'password-archive' };
+  if (powershellPairAcrossLines(checked)) return { rule: 'powershell-download-and-run' };
+  if (ARCHIVE_LINK.test(checked) && ARCHIVE_PASSWORD.test(checked)) return { rule: 'password-archive' };
   return null;
 }
 
