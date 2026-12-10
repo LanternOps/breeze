@@ -28,10 +28,11 @@
  *    are on that savepoint; the resolver reads the ambient `db`, so it gets its
  *    own (`withDbTransaction`) or a SQL fault in it would fail the heartbeat.
  *
- * Out of scope, delivered exactly as before: installs with no `patchJobId` (a
- * technician's install on the device, vulnerability remediation) and installs
- * from a job without `patches.patchIds` (scheduled, ring-driven and
- * config-policy jobs, which are not tied to an approved set).
+ * Not re-judged for eligibility (only the requester check below applies):
+ * installs with no `patchJobId` (a technician's install on the device,
+ * vulnerability remediation) and installs from a job without
+ * `patches.patchIds` (scheduled, ring-driven and config-policy jobs, which are
+ * not tied to an approved set).
  *
  * A `patchJobId` whose job row cannot be read is held, not delivered: on the
  * claim connection a deleted job and an invisible one look the same, and
@@ -52,6 +53,18 @@
  * device partner's policies, rings and approvals as absent and could cancel a
  * valid install or deliver a blocked one, so it is held instead.
  *
+ * REQUESTER. Before eligibility, the install's requester must still hold
+ * `devices:execute` for the device's org and site, the rule the other device
+ * actions follow (deviceActionCommandRevalidation.ts). The requester is the
+ * user the row names (an install from the device's Patches tab or a
+ * vulnerability remediation), or else the creator of the patch job the row
+ * belongs to (a job started from a configuration policy's Patch tab or by the
+ * AI assistant): the executor writes job rows without one. A row with neither
+ * (a job the configuration-policy scheduler created) is not re-checked for a
+ * requester. A requester who no longer qualifies cancels the command
+ * (`scope_changed`, written on the job's result rows); every claim cancel of
+ * this type is audited.
+ *
  * COST. The re-check runs before the maintenance-window hold (a terminal
  * verdict must not be deferrable), so a listed install held by a window pays
  * one `patch_jobs` read plus the resolver's reads on each heartbeat until it
@@ -63,12 +76,15 @@ import { getCurrentDbAccessContext, hasDbAccessContext, withDbTransaction } from
 import { organizations, patchJobs } from '../db/schema';
 import { requestedPatchIdsSchema } from './patchJobRequestedPatchIds';
 import {
+  auditClaimCancels,
   registerCommandRevalidation,
   type ClaimCancelReason,
   type CommandRevalidationReader,
   type CommandRevalidationResult,
   type CommandRevalidationRow,
 } from './commandClaimEligibility';
+import { PERMISSIONS } from './permissions';
+import { revalidateRequesterPermission } from './scriptCommandRevalidation';
 
 export const REQUESTED_PATCHES_NO_LONGER_ELIGIBLE = 'requested_patches_no_longer_eligible' satisfies ClaimCancelReason;
 
@@ -129,12 +145,25 @@ function allWith(ids: readonly string[], reason: string): Map<string, string> {
   return new Map(ids.map((id) => [id, reason]));
 }
 
+/** The requester's `devices:execute` for the device's org and site, re-derived live; null = still holds it, or no requester. */
+async function requesterRefusal(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+  requester: string | null,
+): Promise<ClaimCancelReason | null> {
+  if (!requester) return null;
+  return revalidateRequesterPermission(reader, { ...row, createdBy: requester }, PERMISSIONS.DEVICES_EXECUTE);
+}
+
 export async function revalidateInstallPatchesForDelivery(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
 ): Promise<CommandRevalidationResult> {
   const payload = payloadRecord(row.payload) ?? {};
-  if (payload.patchJobId === undefined || payload.patchJobId === null) return null;
+  if (payload.patchJobId === undefined || payload.patchJobId === null) {
+    // Not from a job: only the requester the row names, if any, is re-checked.
+    return requesterRefusal(reader, row, row.createdBy ?? null);
+  }
   // The executor writes the job's uuid. Anything else is not a row it wrote;
   // held rather than looked up (a cast error would hold it anyway, louder).
   const patchJobId = GUID.safeParse(payload.patchJobId);
@@ -151,7 +180,7 @@ export async function revalidateInstallPatchesForDelivery(
   const { resolvePatchInstallEligibility } = await import('./patchEligibility');
 
   const [job] = await reader
-    .select({ orgId: patchJobs.orgId, patches: patchJobs.patches })
+    .select({ orgId: patchJobs.orgId, patches: patchJobs.patches, createdBy: patchJobs.createdBy })
     .from(patchJobs)
     .where(eq(patchJobs.id, patchJobId.data))
     .limit(1);
@@ -159,6 +188,10 @@ export async function revalidateInstallPatchesForDelivery(
     // Held through the caller's savepoint catch; see the module comment.
     throw new Error(`install_patches ${row.id}: patch job ${patchJobId.data} is not readable on the claim connection`);
   }
+
+  // The requester first (module comment): the row's own, else the job's creator.
+  const refused = await requesterRefusal(reader, row, row.createdBy ?? job.createdBy ?? null);
+  if (refused) return { cancel: refused, detail: {}, recordReasonOnOwner: true };
 
   const jobPatches = payloadRecord(job.patches);
   if (!jobPatches) {
@@ -227,3 +260,5 @@ export async function revalidateInstallPatchesForDelivery(
 }
 
 registerCommandRevalidation('install_patches', revalidateInstallPatchesForDelivery);
+// A refused install names its reason on the audit log, like the other device actions.
+auditClaimCancels(['install_patches']);
