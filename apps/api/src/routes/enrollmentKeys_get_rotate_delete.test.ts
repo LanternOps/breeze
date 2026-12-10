@@ -32,6 +32,13 @@ const dbMock = vi.hoisted(() => {
   return m;
 });
 
+// Key minting refuses an org Breeze manages; these tests target ordinary
+// orgs unless a test says otherwise.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -609,6 +616,28 @@ describe('enrollment key routes — get, rotate, delete', () => {
       expect(createAuditLogAsync).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'enrollment_key.rotate' })
       );
+    });
+
+    it('refuses a key in an org Breeze manages with 409 before minting anything', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'managed', code: 'ORG_PROTECTED' } as any);
+      mockSelectFromWhereLimit([makeEnrollmentKey()]);
+      const { hashEnrollmentKey } = await import('../services/enrollmentKeySecurity');
+
+      const res = await app.request(`/enrollment-keys/${KEY_ID}/rotate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() }),
+      });
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(hashEnrollmentKey).not.toHaveBeenCalled();
+      expect(assertTtlWithinCapMock).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+      expect(createAuditLogAsync).not.toHaveBeenCalled();
     });
 
     it('allows updating maxUsage during rotation', async () => {

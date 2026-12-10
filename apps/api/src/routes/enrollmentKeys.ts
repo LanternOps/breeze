@@ -1854,6 +1854,10 @@ enrollmentKeyRoutes.post(
     if (!existingKey) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    // Rotation mints new key material, so it takes the refusal key creation
+    // takes: no key in an org Breeze manages. Deleting one stays allowed.
+    const managedOrg = await managedOrgRefusal(existingKey.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // Reject (never clamp) a caller-supplied expiresAt above the partner cap
     // (fix round 2, #2776 task 3.4). rotateEnrollmentKeySchema has no

@@ -57,4 +57,35 @@ describe('enrollment keys on the partner\'s Quick Support org', () => {
     const ordinary = await post('/enrollment-keys', { orgId: env.organization.id, siteId: env.site.id, name: 'customer key' });
     expect(ordinary.status, await ordinary.clone().text()).toBe(201);
   });
+
+  runDb('refuses rotating a key already there, and leaves the key unchanged', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const token = await createAccessToken({
+      sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: null, partnerId: env.partner.id,
+      scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    const qs = (await createOrganization({ partnerId: env.partner.id, type: 'quick_support', name: 'Quick Support' }))!;
+    const qsSite = await createSite({ orgId: qs.id, name: 'Quick Support' });
+    // A key written before key creation was refused there.
+    const [stored] = await getTestDb().insert(enrollmentKeys).values({
+      orgId: qs.id, siteId: qsSite.id, name: 'legacy qs key',
+      key: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+      maxUsage: 5, usageCount: 5, expiresAt: new Date(Date.now() + 86_400_000), createdBy: env.user.id,
+    }).returning();
+    const app = new Hono();
+    app.route('/enrollment-keys', enrollmentKeyRoutes);
+
+    const rotated = await app.request(`/enrollment-keys/${stored!.id}/rotate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(rotated.status, await rotated.clone().text()).toBe(409);
+    expect(await rotated.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+
+    const [after] = await getTestDb().select().from(enrollmentKeys).where(eq(enrollmentKeys.id, stored!.id));
+    expect(after).toMatchObject({
+      key: stored!.key, usageCount: 5, credentialGeneration: stored!.credentialGeneration,
+    });
+  });
 });
