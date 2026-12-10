@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} h incluídas no contrato",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Cada lançamento fatura seus minutos arredondados para horas (2 casas decimais) × sua tarifa.",
+    "noTimeAccess": "Você não tem permissão para visualizar os lançamentos de tempo deste chamado.",
     "missingRateCount_one": "1 lançamento não tem tarifa por hora — não incluído no valor acima",
     "missingRateCount_other": "{{count}} lançamentos não têm tarifa por hora — não incluídos no valor acima",
     "deleteEntry": "Excluir a entrada de tempo de {{duration}} de {{tech}}",
@@ -657,6 +658,7 @@
       "stepUpHint": "Confirme no seu dispositivo aprovador para enviar.",
       "stepUpNeedsDevice": "Configure um dispositivo aprovador para enviar como assistente de IA, ou use Enviar como eu.",
       "pendingSent": "Aprovado. A resposta vai aparecer em instantes.",
+      "sentAsAi": "Enviada como o assistente de IA.",
       "hold": {
         "reply_requester_unverified": "A identidade do solicitante não foi verificada, então um técnico deve responder.",
         "reply_sensitive_topic": "O chamado menciona um assunto sensível, então um técnico deve responder.",

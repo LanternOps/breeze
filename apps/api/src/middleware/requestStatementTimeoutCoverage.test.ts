@@ -241,6 +241,9 @@ const DETACHED: Readonly<Record<string, string>> = {
   'services/wisp/turnEnd.ts': 'post-turn work after the turn has ended',
   'routes/officeAddin/tickets.ts': 'late settlement of a draft the response already gave up on',
   'routes/portal/agreements.ts': 'post-commit notification and signed-copy delivery',
+  // Not awaited so a slow mail provider cannot lengthen the forgot-password
+  // answer for the addresses that get a mail; the send opens its own access.
+  'routes/portal/auth.ts': 'password-reset mail send that may outlive the answer',
   'services/trustPage/servingSet.ts': 'serving-set self-heal rebuild',
 };
 
@@ -420,6 +423,7 @@ describe('request statement limit coverage', () => {
       ['services/wisp/turnEnd.ts', 'scheduleWispTurnEndAfterDone', 'scheduleDetached', 'post-turn work'],
       ['routes/officeAddin/tickets.ts', null, 'draftPromise.then', 'late draft settlement'],
       ['routes/portal/agreements.ts', 'fireAndForget', 'work', 'agreement notification and signed-copy delivery'],
+      ['routes/portal/auth.ts', null, 'emailService.sendPasswordReset', 'the password-reset mail send'],
       ['services/trustPage/servingSet.ts', 'scheduleServingSetRebuild', 'rebuildServingSetFromDb', 'the serving-set self-heal rebuild'],
     ];
 

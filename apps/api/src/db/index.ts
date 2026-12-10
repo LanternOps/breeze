@@ -42,6 +42,7 @@ import {
 } from './poolAdmission';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
+import { countDbContext } from './dbContextCounts';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
 import { getRequestStatementBudgetMs, runDetachedFromRequest } from './requestStatementBudget';
 
@@ -1006,6 +1007,9 @@ export async function withDbAccessContext<T>(
       // held too long is a different fault, already reported by the #1105
       // tripwire underneath.
       deadline.disarm();
+      // #13611: a new top-level transaction is open (a joined context returned
+      // earlier). Synchronous and non-throwing.
+      countDbContext(context.label, context.scope);
 
       // Timed from HERE, not from function entry: the hold being measured is the
       // one on a pooled connection, which only starts once the transaction owns
@@ -1301,6 +1305,7 @@ export async function withArchivedOrgReadContext<T>(
       await executor.execute(sql`SET TRANSACTION READ ONLY`);
       await applyAccessContextGucs(executor, context, deadline, statementTimeoutMs);
       deadline.disarm();
+      countDbContext(context.label, context.scope); // #13611
 
       const startedAt = warnMs > 0 ? Date.now() : 0;
       try {

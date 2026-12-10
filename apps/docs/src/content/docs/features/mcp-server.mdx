@@ -175,6 +175,17 @@ OAuth is enabled with the `MCP_OAUTH_ENABLED=true` server setting. Once enabled,
 
 Registered redirect URIs must be **HTTPS**, with one exception: native/CLI clients that bind a local callback server may register plain-HTTP **loopback** redirect URIs — `http://127.0.0.1:<port>`, `http://[::1]:<port>`, or `http://localhost:<port>` (any port, any path). This is what lets **Claude Code** (the CLI) complete its OAuth handshake; hostname matching is exact, so lookalike hosts such as `localhost.example.com` are still rejected.
 
+Complete the consent screen in the browser that opened the authorization link. When a connection starts, Breeze sets a signed cookie in that browser, and it accepts an approve or deny decision, or shows the consent details, only to the browser holding the cookie for that request. A consent link opened in another browser, a private window or on another device shows "This authorization request can't be completed in this browser" and records nothing; start the connection again from the browser you want to use. Signing in to Breeze partway through, in the same browser, is fine. While `ENABLE_2FA` is on (the default), approving or denying also needs a Breeze session that completed multi-factor authentication, the same as creating an API key; a session without it is refused with `403` and code `MFA_REQUIRED`, and nothing is granted.
+
+A browser holds one connection request at a time. Starting a second connection in the same browser (clicking **Connect** again, or a client that retries) replaces the first, and the first tab then shows the same message. Finish one connection before starting the next, or continue from the newest tab. The message also appears when the session the request was started in has ended or changed account.
+
+**Deployment requirement.** The cookie is set by the `OAUTH_ISSUER` host and is host-only (it carries no `Domain` attribute), so the browser sends it back only to that exact host. Ports do not count, so `localhost:4321` and `localhost:3001` are the same host.
+
+- The consent page's API calls (`/api/v1/oauth/interaction/…`) must go to exactly the `OAUTH_ISSUER` host. When the web app's `PUBLIC_API_URL` is empty they go to the host that serves the consent page; when it is set, its host must equal the `OAUTH_ISSUER` host. Another host on the same domain does not receive the cookie: with the issuer at `breeze.example.com` and API calls to `api.example.com`, every consent is refused.
+- A consent page on a separate origin (`OAUTH_CONSENT_URL_BASE`) must be on the same site as the `OAUTH_ISSUER` host (the same registrable domain, for example both under `example.com`), and `CORS_ALLOWED_ORIGINS` must allow it, as for a dashboard on its own origin.
+
+The default setup, with the dashboard, `/api/*` and `/oauth/*` behind one hostname, meets both. To check a deployment, compare the host in `OAUTH_ISSUER` with the host in the web app's `PUBLIC_API_URL` (or, when that is empty, the host in `OAUTH_CONSENT_URL_BASE`, which serves the consent page). Then start a connection, open the browser's developer tools on the consent page, and confirm that the request to `/api/v1/oauth/interaction/<id>` sends a `Cookie` header containing `_interaction=`. A `403` response with code `interaction_not_in_this_browser` in the browser that started the connection means the cookie did not arrive.
+
 OAuth sessions use the `mcp:read`, `mcp:write`, and `mcp:execute` scopes (plus `openid` and `offline_access`), which map to the same Tier 1 / 2 / 3 model as the `ai:*` API-key scopes. Access tokens are short-lived (30 minutes) and signed with EdDSA; refresh tokens last 14 days and **rotate on every use**. Revoking a grant invalidates all of its sibling access and refresh tokens immediately.
 
 #### Refresh-token rotation
@@ -465,7 +476,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 | `manage_groups` | 1/3 | Device group lifecycle: list, get, preview dynamic filters, membership log, create, update, delete, add/remove devices. The approval for a create or update shows the whole rule; a rule over the size limits, or a rule on a static group create, is refused before approval. When an approved update runs, it is refused, and nothing is written, if it sends `filterConditions` (`null` included) for a static group, or leaves it out for a dynamic group that has no rule. See [AI tools: Device groups](/features/ai-tools/#device-groups). |
 | `manage_maintenance_windows` | 1/2/3 | Maintenance windows: list, get, check active, create, update, delete. |
 | `manage_automations` | 1/2/3 | Automation lifecycle: list, get, history, create, update, delete, enable, disable, manual run. |
-| `generate_report` | 1/2 | Reports: list, generate, get report data, create/update/delete definitions, view history. |
+| `generate_report` | 1/2 | Reports: list, generate, get report data, create/update/delete definitions, view history. Does not change a report's email recipients (see `manage_report_recipients`). |
 | `list_org_contacts` | 1 | List an organization's contacts by site or role, respecting organization and site access. |
 | `list_sites` | 1 | List accessible sites with device counts, optionally filtered by organization or name. |
 | `get_site` | 1 | Retrieve one accessible site's details by site ID. |
@@ -557,7 +568,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 | `manage_security_policies` | 1/3 | `list` is Tier 1 (`devices:read`); `create` and `update` are Tier 3 (`devices:write`). A partner-wide create (`ownerScope: partner`) needs a second approver. |
 | `manage_recovery_keys` | 1/3 | `list` is Tier 1 (`devices:read`; key metadata only). `rotate` (Windows) and `collect` are Tier 3, supervised (`devices:execute`). Revealing a key is not available over MCP. |
 | `manage_pam_rules` | 1/3 | Reads (`list_rules`, `get_config`, `list_signer_groups`) are Tier 1 (`devices:read`). Writes are Tier 3, supervised (`pam:manage_policy`, MFA) and can never create auto-approval. Not offered to AI agents. |
-| `manage_software_catalog` | 1/2/3 | `list` and `get` are Tier 1 (`devices:read`); `create`, `update` and `import_package` Tier 2; version, install-method and `archive` changes Tier 3, supervised (`devices:write`, MFA). A partner-wide `create` is supervised; existing partner-wide packages are changed in the web app. |
+| `manage_software_catalog` | 1/2/3 | `list` and `get` are Tier 1 (`devices:read`); `create`, `update` and `import_package` Tier 2; version, install-method and `archive` changes Tier 3, supervised (`devices:write`, MFA; a version change that alters what runs, such as a new download URL or silent arguments, a promote, or adding, changing or removing an install method, also needs `devices:execute`). A partner-wide `create` is supervised; existing partner-wide packages are changed in the web app. |
 | `search_packages` | 1 | winget (`platform: windows`) or Homebrew (`platform: macos`) package search (`query`). Requires `devices:read`. |
 | `manage_software_deployments` | 1/2/3 | `list`, `get`, `summary`, `results` are Tier 1 (`devices:read`); `cancel` Tier 2; `create` (up to 100 `deviceIds`) and `retry` Tier 3, supervised (`devices:execute`, MFA). |
 | `get_device_software` | 1 | Installed software on one device (`deviceId`, `search`). Requires `devices:read`. |
@@ -1196,7 +1207,7 @@ These apply only when OAuth is enabled. When `MCP_OAUTH_ENABLED=true` in product
 | Variable | Default | Description |
 |---|---|---|
 | `MCP_OAUTH_ENABLED` | `false` | Master switch for OAuth 2.1. When `true`, the `/oauth/*` and `/.well-known/oauth-*` routes mount and MCP endpoints accept `Authorization: Bearer` tokens. |
-| `OAUTH_ISSUER` | (empty) | Public issuer base URL (e.g. `https://api.example.com`). Used to build every advertised OAuth endpoint URL. |
+| `OAUTH_ISSUER` | (empty) | Public issuer base URL (e.g. `https://api.example.com`). Used to build every advertised OAuth endpoint URL. The consent page's API calls must reach this exact host (see the deployment requirement under [OAuth 2.1](#oauth-21)). |
 | `OAUTH_RESOURCE_URL` | (empty) | Protected-resource identifier advertised in `/.well-known/oauth-protected-resource` (RFC 9728). |
 | `OAUTH_JWKS_PRIVATE_JWK` | (empty) | EdDSA private signing key (JWK JSON) for access tokens. Required in production when OAuth is enabled. |
 | `OAUTH_JWKS_PUBLIC_JWK` | (empty) | Matching public key, advertised at `/.well-known/jwks.json`. Derived from the private key if unset. |
@@ -1206,7 +1217,7 @@ These apply only when OAuth is enabled. When `MCP_OAUTH_ENABLED=true` in product
 | `OAUTH_DCR_ALLOW_ANONYMOUS` | `false` | Deliberately permit anonymous DCR. **This is the required posture for connecting Claude.ai / ChatGPT** (see above). Spam risk is bounded by the controls on `/oauth/reg`: per-IP rate limit, forced public clients, mandatory PKCE S256, `software_id` rejection, and a daily stale-client GC. |
 | `OAUTH_CIMD_ENABLED` | `false` | Accept Client ID Metadata Documents (CIMD): a client may use an https URL as its `client_id`. Off by default. The API refuses to boot on a non-boolean value. See [Client ID Metadata Documents](#client-id-metadata-documents-cimd). |
 | `OAUTH_CIMD_ALLOWED_HOSTS` | (empty) | Optional comma-separated hostnames, or `.suffix` entries meaning any subdomain of the suffix (for example `client.example.com,.example.org`). Unset means any public https host. The API refuses to boot on a malformed entry (scheme, path, port, wildcard or empty item). |
-| `OAUTH_CONSENT_URL_BASE` | (empty) | Optional origin for the consent UI redirect (e.g. `http://localhost:4321` for split API/web dev). Defaults to a relative path, which works when the API and web app share an origin behind a reverse proxy. |
+| `OAUTH_CONSENT_URL_BASE` | (empty) | Optional origin for the consent UI redirect (e.g. `http://localhost:4321` for split API/web dev). Defaults to a relative path, which works when the API and web app share an origin behind a reverse proxy. A separate origin must be on the same site as the `OAUTH_ISSUER` host (see [OAuth 2.1](#oauth-21)). |
 
 ---
 

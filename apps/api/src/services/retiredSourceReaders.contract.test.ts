@@ -20,12 +20,15 @@ const body = (file: string, fn: string) => {
 describe('retired legacy rows are filtered by every reader', () => {
   it.each([
     ['services/featureConfigResolver.ts', 'export async function resolveAutomationsForDeviceWithPolicy', 'automation.retiredAt'],
-    ['services/featureConfigResolver.ts', 'export async function resolveAutomationAssignmentForDevice', 'monitorConversions.sourceState'],
+    ['services/featureConfigResolver.ts', 'export async function resolveAutomationAssignmentForDevice', 'automationRowInEffect()'],
+    ['services/configPolicyAutomationRows.ts', 'export function automationRowInEffect', 'configPolicyAutomations.retiredAt'],
+    ['services/configPolicyAutomationRows.ts', 'export function automationRowInEffect', 'monitorConversions.sourceState'],
     ['services/featureConfigResolver.ts', 'export async function scanScheduledAutomations', 'configPolicyAutomations.retiredAt'],
     ['services/policyEvaluationService.ts', 'export async function resolvePolicyRemediationAutomationIdForOrg', 'isNull(automations.retiredAt)'],
     ['services/policyEvaluationService.ts', 'async function triggerRemediationAutomation', 'isNull(automations.retiredAt)'],
     ['services/policyEvaluationService.ts', 'async function triggerConfigPolicyRemediation', 'isNull(automations.retiredAt)'],
     ['services/alertService.ts', 'export async function getApplicableRules', 'alertRules.retiredAt'],
+    ['services/alertSweepScope.ts', 'export function liveAlertRuleConditions', 'alertRules.retiredAt'],
     ['services/notificationDispatcher.ts', 'export async function processAlertNotifications', 'alertRules.retiredAt'],
     ['services/offlineAlertEffects.ts', 'export async function expandOfflineAlertPlan', 'alertRules.retiredAt'],
     ['jobs/automationWorker.ts', 'async function admitTriggerEvent', 'automations.retiredAt'],

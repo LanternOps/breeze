@@ -108,6 +108,7 @@
     "securityScans": "Escaneos de IOC",
     "system": "Sistema",
     "monitorConversion": "Conversión de monitores",
+    "previewFeatures": "Funciones en vista previa",
     "timeSync": "Sincronización de hora",
     "aiModels": "Modelos de IA",
     "autopay": "Autopay",
@@ -2498,7 +2499,8 @@
         "errors": {
           "requestFailed": "Solicitud fallida ({{status}})",
           "submissionFailed": "El envío falló ({{status}})",
-          "network": "error de red"
+          "network": "error de red",
+          "notThisBrowser": "Esta solicitud de autorización no se puede completar en este navegador. Se inició en otro navegador, fue reemplazada por una solicitud más reciente iniciada en este navegador, o la sesión en la que se inició finalizó o cambió. Vuelve a iniciar la conexión desde este navegador."
         },
         "loading": "Cargando solicitud de autorización…",
         "signInTitle": "Inicie sesión para continuar",
@@ -2522,6 +2524,8 @@
         "approving": "Aprobando…",
         "approve": "Aprobar",
         "deny": "Denegar",
+        "mfaNextStep": "Para aprobar, vuelva a iniciar sesión con su segundo factor o configure uno primero:",
+        "mfaSetupAction": "Configurar un segundo factor",
         "revokeHint": "Puede revocar este acceso en cualquier momento desde Configuración → Aplicaciones conectadas.",
         "scopeIntro": "Esto permitirá que la aplicación:",
         "scopes": {

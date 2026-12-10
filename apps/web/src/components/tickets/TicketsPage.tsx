@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import { loginPathWithNext } from '../../lib/authScope';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import TicketQueueList, { queueOptionId } from './TicketQueueList';
 import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
@@ -182,6 +183,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Inbound review queue: only admins can read it, so the tab is hidden unless a
   // probe of the queue endpoint returns 200 (non-admins / org-scoped users 403).
   // `reviewTotal` drives the tab's pending-count badge.
+  const orgScope = useIsOrganizationScope();
   const [reviewAvailable, setReviewAvailable] = useState(false);
   const [reviewTotal, setReviewTotal] = useState(0);
   // After a resolve in focus: the next ticket, offered (never opened for you).
@@ -388,18 +390,24 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Fetch ticket config once (module-cached). Failure leaves config null, so
   // chips and the bulk-status menu keep using the static core labels.
   useEffect(() => {
+    // /ticket-config is partner-only on the API: an organization-scope token
+    // keeps the null/core-status fallback without a guaranteed 403 (#13578).
+    if (orgScope) return;
     let cancelled = false;
     void fetchTicketConfig().then((c) => {
       if (!cancelled && c) setConfig(c);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [orgScope]);
 
   // Probe the inbound review queue once: a 200 means the caller is an admin who
   // can act on it, so we reveal the tab + seed its badge count. A 403 (non-admin
   // / org-scoped) or any error leaves the tab hidden. This is UX-only gating —
   // the endpoint re-enforces admin access server-side.
   const refreshReviewBadge = useCallback(async () => {
+    // The review queue is partner-only on the API; an organization-scope token
+    // never sees the tab, so do not probe it (#13578).
+    if (orgScope) return;
     try {
       const res = await fetchWithAuth('/ticket-config/email-inbound?page=1&limit=1');
       if (!res.ok) return;
@@ -409,7 +417,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     } catch {
       // Network error — leave the tab hidden rather than risk a broken surface.
     }
-  }, []);
+  }, [orgScope]);
   useEffect(() => { void refreshReviewBadge(); }, [refreshReviewBadge]);
 
   // Selection survives tab switches (POST /tickets/bulk takes raw ids; the bar's

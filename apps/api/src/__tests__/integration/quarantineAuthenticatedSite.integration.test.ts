@@ -50,15 +50,18 @@ describe('quarantine HTTP through real bearer, site, MFA and request PostgreSQL 
         const app = new Hono().route('/api/v1/agents', mtlsRoutes);
         const selected = await f.actor([f.allowedSite.id], grants);
         const unrestricted = await f.actor(null, grants);
-        expect((await request(app, selected.token, 'POST', `/api/v1/agents/${f.allowed.id}/approve`)).status).toBe(200);
-        expect(effects.issue).toHaveBeenCalledExactlyOnceWith(f.allowed.id, f.org.id);
+        const approved = await request(app, selected.token, 'POST', `/api/v1/agents/${f.allowed.id}/approve`);
+        expect(approved.status).toBe(200);
+        // Approval mints no certificate: the device is asked to renew its own.
+        expect(await approved.json()).toEqual({ success: true, certificateRenewalRequested: true });
+        expect(effects.issue).not.toHaveBeenCalled();
         expect(effects.teardown).not.toHaveBeenCalled();
         expect(effects.audit.mock.calls[0]?.[1]).toMatchObject({ action: 'admin.device.approve', resourceId: f.allowed.id, actorId: selected.user.id });
         const rows = await f.scoped(() => db.select().from(devices).where(eq(devices.id, f.allowed.id)));
         expect(rows[0]?.status).toBe('online');
         expect((await request(app, unrestricted.token, 'POST', `/api/v1/agents/${f.hidden.id}/deny`)).status).toBe(200);
         expect(effects.teardown).toHaveBeenCalledExactlyOnceWith(f.hidden.id);
-        expect(effects.issue).toHaveBeenCalledTimes(1);
+        expect(effects.issue).not.toHaveBeenCalled();
         expect(effects.audit.mock.calls[1]?.[1]).toMatchObject({ action: 'admin.device.deny', resourceId: f.hidden.id });
         const denied = await f.scoped(() => db.select().from(devices).where(eq(devices.id, f.hidden.id)));
         expect(denied[0]?.status).toBe('decommissioned');

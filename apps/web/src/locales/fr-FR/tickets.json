@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} h incluses au contrat",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Chaque saisie facture ses minutes arrondies en heures (2 décimales) × son taux.",
+    "noTimeAccess": "Vous n’avez pas l’autorisation de consulter les saisies de temps de ce ticket.",
     "missingRateCount_one": "1 entrée n'a pas de taux horaire — non comptée dans le montant ci-dessus",
     "missingRateCount_other": "{{count}} entrées n'ont pas de taux horaire — non comptées dans le montant ci-dessus",
     "deleteEntry": "Supprimer l’entrée de temps de {{duration}} de {{tech}}",
@@ -657,6 +658,7 @@
       "stepUpHint": "Confirmez sur votre appareil d'approbation pour envoyer.",
       "stepUpNeedsDevice": "Configurez un appareil d'approbation pour envoyer en tant qu'assistant IA, ou utilisez Envoyer en mon nom.",
       "pendingSent": "Approuvé. La réponse apparaîtra dans un instant.",
+      "sentAsAi": "Envoyée en tant qu'assistant IA.",
       "hold": {
         "reply_requester_unverified": "L'identité du demandeur n'est pas vérifiée, un technicien doit donc répondre.",
         "reply_sensitive_topic": "Le ticket mentionne un sujet sensible, un technicien doit donc répondre.",

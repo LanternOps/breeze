@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} Std. im Vertrag enthalten",
     "laborBreakdown": "{{hours}} Std. × {{rate}} = {{amount}}",
     "laborRule": "Jeder Eintrag wird mit seinen auf Stunden gerundeten Minuten (2 Dezimalstellen) × Satz abgerechnet.",
+    "noTimeAccess": "Sie haben keine Berechtigung, Zeiteinträge zu diesem Ticket anzuzeigen.",
     "missingRateCount_one": "1 Eintrag hat keinen Stundensatz – nicht im obigen Betrag enthalten",
     "missingRateCount_other": "{{count}} Einträge haben keinen Stundensatz – nicht im obigen Betrag enthalten",
     "deleteEntry": "Zeiteintrag über {{duration}} von {{tech}} löschen",
@@ -657,6 +658,7 @@
       "stepUpHint": "Bestätige auf deinem Freigabegerät, um zu senden.",
       "stepUpNeedsDevice": "Richte ein Freigabegerät ein, um als KI-Assistent zu senden, oder nutze „Als ich senden“.",
       "pendingSent": "Freigegeben. Die Antwort erscheint gleich.",
+      "sentAsAi": "Als KI-Assistent gesendet.",
       "hold": {
         "reply_requester_unverified": "Die Identität des Anfragenden ist nicht bestätigt, daher sollte ein Techniker antworten.",
         "reply_sensitive_topic": "Das Ticket erwähnt ein sensibles Thema, daher sollte ein Techniker antworten.",

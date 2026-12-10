@@ -237,6 +237,7 @@ import { runEnvOpenAiBootstrapAtBoot } from './services/aiModels/envOpenAiBootst
 import { registerGatewayConnectionCheck } from './services/aiModels/gatewayConnectionState';
 import { sealUnsealedBackupProviderConfigs } from './services/backupProviderConfigBackfill';
 import { hashLegacyInstallerBootstrapTokens } from './services/installerBootstrapTokenHashBackfill';
+import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
@@ -363,7 +364,8 @@ import { auditChainVerifyEnabled } from './config/auditChainVerify';
 import { getEventBus } from './services/eventBus';
 import { writeAuditEvent } from './services/auditEvents';
 import { drainAuditRetryQueue, runWithAuditRequestTracking } from './services/auditService';
-import { runShutdownPhases } from './services/shutdownPhases';
+import { drainAuditWritesForShutdown } from './services/refusalAuditAggregator';
+import { runShutdownPhases, workersShutdownPhase } from './services/shutdownPhases';
 import { drainLlmEgressQueue } from './services/llm/llmEgressRecorder';
 import { closeModelGateway } from './services/aiModels/gateway/server';
 import { CORS_MIDDLEWARE_OPTIONS } from './services/corsPolicy';
@@ -376,9 +378,8 @@ import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorag
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
-import { mountExtensionGateway } from './extensions/gateway';
 import { createExtensionStateStore } from './extensions/stateStore';
-import { createEnabledGate } from './extensions/enabledGate';
+import { mountExtensionGatewayWithEnabledGate } from './extensions/enabledGate';
 import {
   attributeExtensionError,
   extensionRootsSnapshot,
@@ -1257,13 +1258,10 @@ api.route('/circuits', circuitRoutes);
 // One system-scoped state store, shared by the per-request enabled gate and the
 // built-in extension loader. The gate checks installed_extensions.enabled on
 // EVERY dispatched extension request (no cache) so an admin disabling an
-// extension takes effect fleet-wide on the next request.
+// extension takes effect fleet-wide on the next request. Agent requests read the
+// flag inside agent auth's device lookup transaction instead (#13615).
 const extensionStateStore = createExtensionStateStore();
-mountExtensionGateway(
-  app,
-  extensionContributionRegistry,
-  createEnabledGate(extensionStateStore),
-);
+mountExtensionGatewayWithEnabledGate(app, extensionContributionRegistry, extensionStateStore);
 
 app.route('/api/v1', api);
 
@@ -1557,12 +1555,9 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   // Best-effort final drain of pending audit retries. Bounded by a hard
   // 5s timeout so a stuck DB doesn't block the rest of shutdown.
-  const boundedAuditDrainTask = async () => {
-    await Promise.race([
-      drainAuditRetryQueue().then(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
-    ]);
-  };
+  // Pending aggregated refusal counts are written first, so their rows join
+  // the drain (services/refusalAuditAggregator.ts).
+  const boundedAuditDrainTask = () => drainAuditWritesForShutdown(5_000);
 
   // #3922: the LLM egress audit queue is in-process and fire-and-forget, so
   // anything still pending at SIGTERM is simply lost unless we wait for it.
@@ -1628,7 +1623,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
     { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask] },
     // 2. Every worker/consumer close — concurrent, as today, but now
     //    guaranteed to fully settle before shared infrastructure goes away.
-    { name: 'workers', tasks: workerShutdownTasks },
+    workersShutdownPhase(workerShutdownTasks),
     // 3. Producer queues + dispatchers (they enqueue INTO Redis; workers are gone).
     {
       name: 'queues',
@@ -2228,6 +2223,35 @@ async function bootstrap(): Promise<void> {
     .catch((err) => {
       console.error('[startup] Sealing stored settings secrets failed:', err);
       captureException(err, undefined, { area: 'settings_secret_backfill' });
+    });
+
+  // Staff and portal invites are sealed by the API on issue; this seals, once,
+  // the invites an earlier release stored (they live 7 days), then records
+  // completion in the database. Readers honour an unsealed invite only until
+  // that record exists or a fixed time after this version first started,
+  // whichever is first. Detached like the sweeps around it; retries in process
+  // with backoff; safe on several replicas at once and a no-op once recorded.
+  void runCachedInviteSealing()
+    .then((outcome) => {
+      const s = 'stats' in outcome ? outcome.stats : undefined;
+      const counts = s
+        ? `; ${s.sealed} sealed, ${s.alreadySealed} already sealed, ${s.skipped} left unsealed, `
+          + `${s.unreadable} of another type, ${s.contended} changed concurrently`
+        : '';
+      if (outcome.status === 'already_complete') return;
+      if (outcome.status === 'done' || outcome.status === 'superseded') {
+        console.log(`[startup] Cached invites: ${outcome.status}${counts}`);
+      } else if (outcome.status === 'expired' && !outcome.firstReport) {
+        // Reported by the first boot that saw it.
+        console.log('[startup] Cached invites: time limit passed earlier; unsealed invites are refused');
+      } else {
+        console.error(`[startup] Cached invites: ${outcome.status}${counts}; unsealed invites are refused once the time limit has passed`);
+        captureException(new Error(`cached invite sealing ended: ${outcome.status}`), undefined, { area: 'cached_invite_sealing' });
+      }
+    })
+    .catch((err) => {
+      console.error('[startup] Sealing cached invites failed:', err);
+      captureException(err, undefined, { area: 'cached_invite_sealing' });
     });
 
   // Backup destination credentials (backup_configs.provider_config) are sealed

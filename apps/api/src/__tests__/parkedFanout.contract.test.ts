@@ -82,12 +82,15 @@ const DEVICE_READ = new RegExp([
   String.raw`\bFROM\s+(?:public\.)?"?devices"?(?!\w)`,
   String.raw`\$\{\s*(?:schema\.)?devices\s*\}`,
 ].join('|'), 'i');
-const EXCLUSION_MARKERS = /eq\(\s*devices\.isEphemeral,\s*false\s*\)|'quick_support'|excludeQuickSupportOrgs\(|excludeEphemeralDevices\(|isQuickSupportOrgType\(|isQuickSupportOrg\(|notHiddenOrgType\(|notInHiddenOrgCondition\(|isHiddenOrgType\(/;
+const EXCLUSION_MARKERS = /eq\(\s*devices\.isEphemeral,\s*false\s*\)|'quick_support'|(?:alertEligibleOrgCondition|alertEligibleDeviceCondition|isAlertEligibleOrg|isAlertEligibleDeviceRow)\(|excludeQuickSupportOrgs\(|excludeEphemeralDevices\(|isQuickSupportOrgType\(|isQuickSupportOrg\(|notHiddenOrgType\(|notInHiddenOrgCondition\(|isHiddenOrgType\(/;
 /**
  * One guard site: a call of a parked-device predicate or helper, or a use of
- * the org-type constant. Import lines are removed before counting.
+ * the org-type constant. Import lines are removed before counting. The alert
+ * evaluation eligibility helpers (services/alertSweepEligibility.ts, itself a
+ * pinned FANOUT module) carry the holding-org predicate, so a call of one
+ * counts as a guard site, and a module that calls one is discovered.
  */
-const GUARD_SITE = /\b(?:notParkedDeviceCondition|notInHoldingOrgCondition|notHoldingOrgCondition|isParkedDevice|isUnassignedPoolOrgType)\(|\bUNASSIGNED_POOL_ORG_TYPE\b/g;
+const GUARD_SITE = /\b(?:notParkedDeviceCondition|notInHoldingOrgCondition|notHoldingOrgCondition|isParkedDevice|isUnassignedPoolOrgType|alertEligibleOrgCondition|alertEligibleDeviceCondition|isAlertEligibleOrg|isAlertEligibleDeviceRow)\(|\bUNASSIGNED_POOL_ORG_TYPE\b/g;
 
 function guardSites(file: string): number {
   const code = read(file).replace(/^import[\s\S]*?;\s*$/gm, '');
@@ -134,6 +137,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/mappableOrgs.ts': 'listing: orgs an external tenant/customer may be mapped onto (EDR, backup and Pax8 mapping and name suggestions); excludes hidden and unassigned-pool orgs, never reads devices',
   'services/partnerVisibleOrgs.ts': 'listing: the partner org-list population, shared with the partner settings inheritance counts (#9170); excludes hidden orgs, never reads devices',
   'services/aiToolsBackupRecoveryReads.ts': 'caller read: joins devices only to apply the site ceiling to a recovery row',
+  'services/incidentAccess.ts': 'read model: which incidents, device ids, timeline lines and action rows a site- or device-restricted caller may see (REST incident routes, the incident feed and the AI incident tools), and a create-time check that the named alert, device and assignee ids belong to the incident org; reads only, selects no device targets and dispatches nothing',
   'services/wakeStatusPanel.ts': 'read model + one scoped write (#10838): lists the devices a policy governs from the policy\'s own assignments (capped scan, caller RLS + site allowlist) and clears one device\'s timeout block; dispatches nothing and selects no wake targets',
   'services/wakeAvailability.ts': 'read model (#10838): whether the Wake button shows for the device ids a listing or detail page already holds; selects no targets and dispatches nothing',
   'services/backupHealthReadModel.ts': 'read model: backup health',
@@ -199,6 +203,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/partnerTrustEvidenceCard.ts': 'review card for one partner, emailed to human admins; not an action selector',
   'services/patchInstallFailures.ts': 'per-patch failure counts for patch dashboards; RLS-scoped read, no action selection',
   'services/patchSeverityOverlay.ts': 'effective per-device severity/category SQL fragments + aggregate for the patch catalog list (#9387 gap 1); read model only, applied inside a device_patches query the caller already scoped via resolveOutstandingDeviceScope, selects no targets',
+  'services/patchReportedAttributes.ts': 'per-device reboot flag/description SQL fragments and catalog-row visibility for patch read paths; read model only, scoped by the caller\'s device_patches row or resolveOutstandingDeviceScope (which already leaves parked devices out), selects no targets',
   'services/patchSeveritySource.ts': 'provenance (vendor/derived) of device-reported severities for the patch catalog read path (#9387 gap 2); RLS + resolveOutstandingDeviceScope-scoped read, selects no targets',
   'services/scriptProposals/queries.ts': 'Proposal detail read model for the UI; device ids derived from an org-scoped proposal row',
   'services/scriptProposals/reviewOverride.ts': 'A person signing one proposal (#10954): reads only its own targetDeviceIds, pinned to its org, each re-checked as parked by dispatchScriptToDevice',
@@ -231,7 +236,13 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
+  'services/alertSweepScope.ts': 'alert sweep chunk read (#13616): narrows the device ids processEvaluateAll already selected with notParkedDeviceCondition; selects no targets of its own',
   'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',
+  'services/contacts/import.ts': 'contact import: leaves Breeze-managed orgs out of its org snapshot (notHiddenOrgType); reads no devices',
+  'services/pax8CompanyMapping.ts': 'Pax8 company mapping pre-check: refuses a Breeze-managed target org (isHiddenOrgType); reads no devices',
+  'services/portalDomainVerification/service.ts': 'customer domain verification: a domain on a Breeze-managed org resolves to no org (notInHiddenOrgCondition); reads no devices',
+  'services/unassignedPool/protectedOrg.ts': 'defines the managed-org refusal (the quick_support type check); reads no devices',
+  'services/logForwarding.ts': "event log forwarding: reads the org of the ONE device a forwarding job names and forwards only when it equals the job's org; selects no targets and sends nothing to a device",
   'services/ticketDeviceConfirm.ts': 'reads one device by id for the confirm feed line, after the ticket row (and so its org) is locked; selects no targets',
   'services/ticketReply/replyLimits.ts': "AI reply screen (W07 #4176): single-ticket read keyed by the merge set's own device ids, pinned to the ticket org; selects no fleet",
   'services/aiAgents/ticketWorkAdmission.ts': "reads the one device a ticket names (or its requester's single checkout) and compares its org with the ticket org, refusing any other; a parked device sits in the holding org and cannot match; selects no targets",
@@ -241,12 +252,14 @@ const EXEMPT: Record<string, string> = {
   'services/oemUpdates/revalidation.ts': 'vendor update claim recheck (#11065): reads the partner of the one device being claimed; selects no targets. A parked device is cancelled by partitionClaimable first',
   'services/oemUpdates/alerts.ts': 'vendor update alerts (#11065): reads the hostname of one device the monitor, a sweep or a result already named; selects no targets',
   'services/oemUpdates/results.ts': 'vendor update results (#11065): applies an agent report to the one device that sent it; selects no targets',
+  'services/tenantStatus.ts': 'reads the organization and partner status of the one device a command is being created for; selects no targets',
   'services/remoteToolAlerts/alerts.ts': 'new remote tool alerts (#11306): reads the hostname of the one device whose posture submit found the tool; selects no targets. The posture route denies parked devices (parkedRouteClassification.test.ts)',
   'services/networkIsolation/lifecycle.ts': 'lifecycle: locks explicitly scoped devices to block destructive operations while isolation is unresolved; no background target selection',
   'jobs/networkIsolationSweeper.ts': 'lifecycle: recovery and expiry warnings for existing isolation episodes must survive parked/disabled devices; device lookup only resolves the episode notification site, never selects new isolation targets',
   'services/networkIsolation/service.ts': 'Single-device service under caller RLS and site access; selects no fan-out targets. dispatchDeviceCommand refuses parked devices; heartbeat tombstones retain recovery intent.',
   'services/actionIntents/pax8OrderDigest.ts': 'W15 (#6785): one Pax8 order approval digest; billing evidence with no device access or fan-out',
   'services/pax8OrderPreview.ts': 'W15 (#6785): read-only Pax8 order billing evidence; no device access or fan-out',
+  'services/configPolicyCodeAuthoring.ts': 'write gate: reads an assignment target\'s member devices only to find the other assignments that would take over when it stops applying; selects no fan-out targets and runs nothing on a device',
   'services/configPolicyCopy.ts': 'W05b (#12309): copies one policy and its own feature links into a new inactive policy with no assignments; no device access or fan-out',
   'services/webhookPayload/alertEnrichment.ts': 'enriches the webhook payload of one already-raised alert by that alert\'s own device_id; selects no targets',
   'services/manualAssetOps.ts': 'manual (non-networked) inventory CRUD (#4622, lifted from routes/devices/manual.ts): reads agent devices only to resolve the ONE device id a link request names (same-org + same-site check); selects no fan-out targets and runs nothing',
@@ -293,11 +306,14 @@ const EXEMPT: Record<string, string> = {
   'services/deviceReattach/rebindDirective.ts': 'reinstall reattach (#8318 §6.2): reads the ONE target device of the open intent whose source is the beating agent itself; selects no targets',
   'services/ticketImport/sourceStore.ts': 'ticket import mappings (#8313 W4): validates the orgs an admin maps source orgs to (notHiddenOrgType: hidden orgs are refused); never reads devices or dispatches device work',
   'services/automationTargetValidation.ts': 'write-time validation of an automation target config: reads device_groups/devices ids only to check they sit in the owner org; selects no targets and dispatches nothing',
+  'services/automationRunTargetIncarnations.ts': "reads install_incarnation of the devices a run row already names, inside the statement that writes that row; selects no targets and dispatches nothing. The run's targets are chosen and admitted by services/automationRuntime.ts",
+  'services/automationTriggerAlert.ts': "reads the one alert a managed automation's trigger event names, joined to the device that event names, to check it is still open in that device's current org; selects no targets and dispatches nothing. Holding-org events are dropped at the event fan-out (jobs/automationWorker.ts), a device never enters a holding org after enrollment, and run admission leaves holding orgs out of every owner set (services/automationRuntime.ts)",
   'services/scriptRunTargets.ts': "request path: resolves a script run's saved device groups. Organization groups (the holding org has none) go through the shared resolver, which keeps eq(devices.orgId, groupOrgId) on every query; a partner user's own partner groups go through services/partnerGroupTargets.ts, a FANOUT_MODULES entry. The resulting run goes through executeScriptOnDevices admission, and command delivery refuses parked devices",
   'services/assetPlacement.ts': 'resolves placement authority by joining the ONE device already linked to a discovered asset (by id, within the asset org); selects no targets',
   'services/autopay/enrollmentLifecycle.ts': 'org payment lifecycle rejects hidden orgs; never reads devices or dispatches device work',
   'services/timeEntryService.ts': 'request path: rejects a hidden org a caller names on a time entry (#4186); never reads devices or dispatches device work',
   'jobs/alertCorrelation.ts': 'acts only on alerts that already exist; alert creation leaves parked devices out',
+  'jobs/partnerTrustJobs.ts': 'ip-classify reads the one device a queued classification names, by id, to compare its stored enrollment IP before writing the class; selects no targets and dispatches nothing to a device',
   'jobs/backupRetention.ts': 'retention of existing snapshots, not target selection',
   'jobs/wakeAttemptSweep.ts': 'ledger maintenance: reads heartbeat only to resolve an existing dispatched wake attempt; selects no targets and sends nothing',
   'jobs/backupSlaWorker.ts': 'evaluates org-owned SLA configurations; the holding org owns none',
@@ -398,7 +414,6 @@ const EXEMPT: Record<string, string> = {
   'services/aiToolsFleet.ts': 'request path: device/alert/rule queries gated by orgWhere/deviceScopeCondition from the chat auth context',
   'services/aiToolsFleetStatus.ts': 'request path: device rows fetched by id from a prior scoped query plus deviceScopeCondition',
   'services/aiToolsHyperv.ts': 'request path: device ids pass the central deviceArgs gate, which never resolves a parked device',
-  'services/aiToolsIncident.ts': 'request path: device reach scoped by incidents.orgId join plus site/device scope conditions',
   'services/aiToolsMssql.ts': 'request path: device ids pass the central deviceArgs gate, which never resolves a parked device',
   'services/aiToolsRestoreAuthorization.ts': 'org-pinned: target device must match the snapshot\'s org, always a real org',
   'services/aiToolsSLABackup.ts': 'org-pinned: writes require an explicit real org id; reads are org-scoped compliance views',
@@ -427,9 +442,12 @@ const EXEMPT: Record<string, string> = {
   'services/deviceConsentPromptCapability.ts': 'request path: reads one capability column of the one device a desktop start names, no enumeration',
   'services/deviceCoverage.ts': 'request path: single-device read enforcing actor.accessibleOrgIds from the request',
   'services/deviceDeletion.ts': 'lifecycle: removes one device and its referencing rows',
+  'services/deviceAssetLockOrder.ts': 'lock helpers: lock the one device, or the assets linking the one device, that the calling move, deletion or scan already holds; selects no targets',
   'services/deviceFunction.ts': 'org-pinned: membership check scoped to an explicit org and device pair',
   'services/deviceHierarchy.ts': 'single-device request read keyed on the authenticated device id (scoped.deviceId); loads raw facts only and decides nothing. Parked (pre-assignment) devices never reach its heartbeat caller: heartbeat.ts returns the minimal parked beat at the agent.isPreAssignment early return (routes/agents/heartbeat.ts:492) before any hierarchy consumer runs; resolvers that receive it apply exactly the org rules they applied to their own reads.',
-  'services/deviceLifecycle.ts': 'lifecycle: restore/purge of one locked removed device',
+  'services/deviceCredentialLookup.ts': 'request path: the one device whose bearer token hash a certificate-renewal or Helper request presents; selects no work, and both callers refuse a parked device (routes/agents/mtls.ts, middleware/helperAuth.ts)',
+  'services/deviceIdentityCollisionAlert.ts': 'detection: reads the devices of one org and site that share the hostname of the one device that enrolled, was assigned or renamed itself, to raise an alert on that device; dispatches no work, and the rename check leaves parked devices out (notParkedDeviceCondition)',
+  'services/deviceLifecycle.ts': 'lifecycle: restore/purge of one locked removed device, and the locked purge of one ephemeral Quick Support device',
   'services/devicePurgeUninstallGate.ts': 'derived: an SQL expression for the uninstall state of the device row its caller already selects or has locked; selects no work of its own',
   'services/deviceOwnershipEpoch.ts': 'derived: an SQL expression for the epoch of the one device its caller is inserting a row for; selects no work',
   'services/deviceLinkGroups.ts': 'request path: mutations scoped to a link group or caller-supplied devices from link routes and the deletion cascade',
@@ -499,6 +517,7 @@ const EXEMPT: Record<string, string> = {
   'services/scriptCancellation.ts': 'derived: deviceId/executionIds derived from scriptExecutions rows created by the guarded scriptDispatch path',
   'services/scriptCommandRevalidation.ts': 'derived: row.deviceId is from a queued device_commands row already created by guarded scriptDispatch',
   'services/scriptExecution.ts': 'request path: Route callers only; device gated by auth.canAccessOrg',
+  'services/remediationApprovalBinding.ts': 'request path: reads the one device a remediation suggestion targets, by id and pinned to the suggestion org, to resolve the parameter values an approval covers; selects no targets and runs nothing (dispatch refuses a parked device)',
   'services/scriptExitCodeAlerts.ts': 'derived: Acts on the single device tied to the execution row being ingested; no device-set selection',
   'services/scriptProposals/reviewer.ts': 'derived: Reads only proposal.targetDeviceIds, re-filtered by the proposal\'s own orgId',
   'services/securityScanQuarantineAuthority.ts': 'derived: reads the one device a queued security scan already targets, to check it against the stored auto-quarantine authority; selects nothing',

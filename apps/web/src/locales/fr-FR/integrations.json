@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "La session de consentement a expiré. Redémarrez le consentement.",
-      "consent_state_mismatch": "La session de consentement n’a pas pu être vérifiée. Redémarrez le consentement.",
+      "consent_state_mismatch": "La session de consentement n’a pas pu être vérifiée. Si la connexion Microsoft pour cette intégration est encore ouverte dans un autre onglet, terminez-la là-bas ; sinon, redémarrez le consentement.",
       "consent_cancelled": "Le consentement Microsoft a été annulé.",
       "conditional_access_blocked": "Microsoft a bloqué cette connexion : la stratégie d'accès conditionnel du locataire l'a interrompue (par exemple une vérification de l'appareil). Réessayez depuis un navigateur approuvé par le locataire ou adressez-vous à l'administrateur du locataire.",
       "consent_provider_error": "Microsoft a renvoyé une erreur lors de la connexion. Réessayez ; si l'erreur se reproduit, consultez les journaux de connexion du locataire.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "La session de consentement a expiré. Redémarrez le consentement.",
-      "consent_state_mismatch": "La session de consentement n’a pas pu être vérifiée. Redémarrez le consentement.",
+      "consent_state_mismatch": "La session de consentement n’a pas pu être vérifiée. Si la connexion Microsoft pour cette intégration est encore ouverte dans un autre onglet, terminez-la là-bas ; sinon, redémarrez le consentement.",
       "consent_cancelled": "Le consentement Microsoft a été annulé.",
       "conditional_access_blocked": "Microsoft a bloqué cette connexion : la stratégie d'accès conditionnel du locataire l'a interrompue (par exemple une vérification de l'appareil). Réessayez depuis un navigateur approuvé par le locataire ou adressez-vous à l'administrateur du locataire.",
       "consent_provider_error": "Microsoft a renvoyé une erreur lors de la connexion. Réessayez ; si l'erreur se reproduit, consultez les journaux de connexion du locataire.",
@@ -1031,6 +1031,9 @@
     "notMapped": "— Non cartographié —",
     "saveMappings": "Enregistrer les mappages",
     "mapEachDiscoveredUniFiSiteToABreeze": "Cartographiez chaque site UniFi découvert vers un site Breeze. Les appareils synchronisés à partir de celui-ci apparaissent dans les Actifs découverts du site choisi.",
+    "restrictedKeyNoticeTitle": "Utilisez une clé qui voit tous les sites",
+    "restrictedKeyNoticeBody": "Ne limitez pas une clé API Site Manager à une partie seulement des sites d'une console multi-sites. Utilisez une clé qui voit tous les sites de chaque console que vous associez. Les appareils des sites que la clé ne voit pas peuvent être rattachés à l'organisation du site associé.",
+    "restrictedKeyNoticeLink": "En savoir plus",
     "loadingUniFiSites": "Chargement des sites UniFi...",
     "noUniFiHostsOrSitesWereDiscoveredFor": "Aucun hébergeur UniFi ni site n’a encore été découvert pour ce compte.",
     "unifiHost": "Hôte UniFi",

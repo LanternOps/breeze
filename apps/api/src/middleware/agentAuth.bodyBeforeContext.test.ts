@@ -41,8 +41,16 @@ vi.mock('../services', async () => {
   return {
     getRedis: vi.fn(() => redisHolder.current),
     rateLimiter: actual.rateLimiter,
+    refundRateLimitEntries: actual.refundRateLimitEntries,
   };
 });
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn(async () => undefined) }));
 
@@ -115,18 +123,23 @@ const handled = vi.fn();
 function buildApp() {
   const app = new Hono();
   app.use('/api/v1/agents/:id/*', agentAuthMiddleware);
-  // A wrapped route shaped exactly like routes/agents/connections.ts.
-  app.put(
-    '/api/v1/agents/:id/connections',
-    bodyLimit({ maxSize: ROUTE_LIMIT, onError: (c) => c.json({ error: ROUTE_TOO_LARGE }, 413) }),
-    zValidator('json', connectionsSchema),
-    (c) => {
-      events.log.push('handler');
-      const data = c.req.valid('json');
-      handled(data);
-      return c.json({ received: data.connections.length });
-    },
-  );
+  // A route shaped exactly like routes/agents/connections.ts. Since #13612
+  // `connections` opens its own short org context (self-managed) but keeps
+  // the body buffer; `hardware` is the same shape on a route that still runs
+  // inside the request-long org wrap.
+  for (const action of ['connections', 'hardware']) {
+    app.put(
+      `/api/v1/agents/:id/${action}`,
+      bodyLimit({ maxSize: ROUTE_LIMIT, onError: (c) => c.json({ error: ROUTE_TOO_LARGE }, 413) }),
+      zValidator('json', connectionsSchema),
+      (c) => {
+        events.log.push('handler');
+        const data = c.req.valid('json');
+        handled(data);
+        return c.json({ received: data.connections.length });
+      },
+    );
+  }
   // A wrapped route that reads the raw bytes itself, like routes/agents/logs.ts.
   app.on(['POST', 'PATCH'], '/api/v1/agents/:id/logs', async (c) => {
     const raw = Buffer.from(await c.req.arrayBuffer());
@@ -264,7 +277,7 @@ describe('agentAuthMiddleware — request body is received before the org contex
 
   it('(b) a normal JSON body reaches the handler through bodyLimit + zValidator unchanged (Content-Length)', async () => {
     const payload = { connections: [{ port: 443 }, { port: 22 }] };
-    const res = await buildApp().request(`/api/v1/agents/${AGENT}/connections`, {
+    const res = await buildApp().request(`/api/v1/agents/${AGENT}/hardware`, {
       method: 'PUT',
       headers: { ...auth, 'content-type': 'application/json' },
       body: JSON.stringify(payload),
@@ -446,11 +459,26 @@ describe('agentAuthMiddleware — request body is received before the org contex
     process.env.AGENT_BODY_RECEIVE_TIMEOUT_MS = '2000';
     const res = await streamRequest(
       buildApp(),
-      'connections',
+      'hardware',
       delayedStream(['{"connections":', '[{"port":1}]}'], 20),
     );
     expect(res.status).toBe(200);
     expect(events.log).toEqual(['body-done', 'context-opened', 'handler']);
+  });
+
+  // #13612 — the report routes that open their own short org context keep
+  // the #8839 receive deadlines: their body is still read in full by the
+  // middleware, but the middleware opens no org context around the handler.
+  it('(f) a self-managed report route (connections) is still buffered, and the middleware opens no org context', async () => {
+    process.env.AGENT_BODY_RECEIVE_TIMEOUT_MS = '2000';
+    const res = await streamRequest(
+      buildApp(),
+      'connections',
+      delayedStream(['{"connections":', '[{"port":1}]}'], 20),
+    );
+    expect(res.status).toBe(200);
+    expect(events.log).toEqual(['body-done', 'handler']);
+    expect(withDbAccessContext).not.toHaveBeenCalled();
   });
 
   it('a client that aborts mid-body gets the decode error, is logged with heldMs=0, and opens no context', async () => {
@@ -533,7 +561,7 @@ describe('agentAuthMiddleware — stalled upload over a real node-server socket 
 
   function head(contentLength: number, extra: string[] = []): string {
     return [
-      `PUT /api/v1/agents/${AGENT}/connections HTTP/1.1`,
+      `PUT /api/v1/agents/${AGENT}/hardware HTTP/1.1`,
       'Host: localhost',
       `Authorization: Bearer ${TOKEN}`,
       'Content-Type: application/json',

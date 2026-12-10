@@ -60,6 +60,8 @@ const TEST_TOOLS = [
   { name: 'manage_access_reviews', tier: 1, schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'get'] } } } },
   { name: 'manage_patches', tier: 1, schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'approve'] } } } },
   { name: 'list_sites', tier: 1, schema: { type: 'object', properties: {} } },
+  // A tool a partner-scoped key may use; everyone else needs full partner access.
+  { name: 'delete_tenant', tier: 1, schema: { type: 'object', properties: {} } },
   // Tier 3 here (not in the registry) so the intent-filing path is exercised.
   { name: 'sync_edr_data', tier: 3, schema: { type: 'object', properties: {} } },
   { name: 'run_script', tier: 3, schema: { type: 'object', properties: {} } },
@@ -146,7 +148,9 @@ vi.mock('../services/toolSources/execute', () => ({ executeTenantTool: vi.fn(), 
 vi.mock('../modules/mcpInvites', () => ({ initMcpBootstrap: () => ({ unauthTools: [], authTools: [] }) }));
 
 import { __loadMcpBootstrapForTests, mcpServerRoutes } from './mcpServer';
-import { PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
+import {
+  PARTNER_KEY_OR_FULL_ACCESS_OVER_MCP_MESSAGE, PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE, PARTNER_WIDE_WRITE_DENIED_MESSAGE,
+} from '../services/partnerWideAccess';
 
 function setPartnerKey() {
   testState.apiKey = {
@@ -401,6 +405,33 @@ describe('#11287 execution-org refusals over MCP tools/call', () => {
     execOrg.resolve.mockRejectedValue(new McpExecutionOrgError('Device not found or access denied'));
     const { body } = await rpc('tools/call', { name: 'list_sites', arguments: {} });
     expect(body.error).toEqual({ code: -32602, message: 'Invalid params' });
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+});
+
+describe('a tool a partner-scoped key may use (delete_tenant) over MCP', () => {
+  it('a partner-scoped key is offered it and its call reaches the handler', async () => {
+    expect(await listNames()).toContain('delete_tenant');
+    const { result } = await callText('delete_tenant');
+    expect(result.isError).toBeUndefined();
+    expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+    expect(mocks.executeTool.mock.calls[0]?.[0]).toBe('delete_tenant');
+  });
+
+  it('an organization-scoped key is not offered it, and a direct call is refused before the handler naming the key it needs', async () => {
+    setOrgKey();
+    expect(await listNames()).not.toContain('delete_tenant');
+    const { result, parsed } = await callText('delete_tenant');
+    expect(result.isError).toBe(true);
+    expect(parsed.error).toBe(PARTNER_KEY_OR_FULL_ACCESS_OVER_MCP_MESSAGE);
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('an MCP sign-in at partner scope is refused before the handler', async () => {
+    testState.authPatch = { principal: { kind: 'oauth_grant', grantId: 'g-1' } };
+    expect(await listNames()).not.toContain('delete_tenant');
+    const { parsed } = await callText('delete_tenant');
+    expect(parsed.error).toBe(PARTNER_KEY_OR_FULL_ACCESS_OVER_MCP_MESSAGE);
     expect(mocks.executeTool).not.toHaveBeenCalled();
   });
 });

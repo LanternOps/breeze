@@ -110,7 +110,7 @@ vi.mock('../services/portalPasswordFallback', async (importOriginal) => ({
 }));
 
 vi.mock('../services/unassignedPool/protectedOrg', () => ({
-  isHoldingOrg: async () => h.holding.current,
+  managedOrgRefusal: async () => (h.holding.current ? { error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const } : null),
 }));
 
 vi.mock('../services/portalEntraTenantProof', () => {

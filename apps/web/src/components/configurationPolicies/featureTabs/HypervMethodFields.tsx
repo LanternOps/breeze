@@ -84,12 +84,19 @@ export default function HypervMethodFields({
           <option value="application">{i18n.t("policies:configurationPolicies.featureTabs.backupTab.applicationConsistentVSS")}</option>
           <option value="crash">{i18n.t("policies:configurationPolicies.featureTabs.backupTab.crashConsistent")}</option>
         </select>
-        {checkpointSelected && (
+        {checkpointSelected ? (
           <p
             data-testid="backup-hyperv-consistency-checkpoint-note"
             className="mt-1 chart-legend-xs text-muted-foreground"
           >
             {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervConsistencyCheckpointNote")}
+          </p>
+        ) : (
+          <p
+            data-testid="backup-hyperv-consistency-export-help"
+            className="mt-1 chart-legend-xs text-muted-foreground"
+          >
+            {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervConsistencyExportHelp")}
           </p>
         )}
       </div>

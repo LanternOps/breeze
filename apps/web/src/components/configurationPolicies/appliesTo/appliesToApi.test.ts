@@ -18,7 +18,9 @@ import {
   parseDelta,
   parseReach,
   parseStoredAssignments,
+  parseWarnings,
 } from './appliesToApi';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -48,6 +50,47 @@ const ROW = {
 beforeEach(() => {
   fetchWithAuth.mockReset();
   showToast.mockReset();
+});
+
+const DETAIL = {
+  code: 'self_reported_group',
+  groupId: '44444444-4444-4444-8444-444444444444',
+  groupName: 'Kiosks',
+  refusedFields: ['hostname'],
+  restrictOnly: ['containment', 'remote_access'],
+  helperCeiling: true,
+  notApplied: ['automation'],
+  message: 'English text from the API',
+};
+
+describe('assignment notice for a group keyed on device-reported fields', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+  });
+
+  it('is worded from its parts in the user language, naming the group and the features', () => {
+    const [text] = parseWarnings({ warnings: ['English text from the API'], warningDetails: [DETAIL] });
+    expect(text).toContain('Kiosks');
+    expect(text).not.toContain(DETAIL.groupId);
+    expect(text).toContain('Remote Access');
+    expect(text).toContain('Containment');
+    expect(text).toContain('hostname');
+    expect(text).not.toBe('English text from the API');
+  });
+
+  it('follows the language setting', async () => {
+    const [en] = parseWarnings({ warningDetails: [DETAIL] });
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    const [de] = parseWarnings({ warningDetails: [DETAIL] });
+    expect(de).toContain('Kiosks');
+    expect(de).not.toBe(en);
+  });
+
+  it('falls back to the group id, and to the English text from an older server', () => {
+    expect(parseWarnings({ warningDetails: [{ ...DETAIL, groupName: null }] })[0]).toContain(DETAIL.groupId);
+    expect(parseWarnings({ warnings: ['English only'] })).toEqual(['English only']);
+  });
 });
 
 describe('wire parsers', () => {
@@ -124,6 +167,19 @@ describe('client', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it('applyAssignments shows the warnings an Apply returns, even with the success toast off', async () => {
+    fetchWithAuth.mockResolvedValueOnce(
+      jsonResponse({ added: [ROW], updated: [], removed: [], warnings: ['Through this group, remote_access can only restrict a device.'] }, 201),
+    );
+    await expect(
+      applyAssignments(POLICY, { add: [{ level: 'organization', targetId: ORG, priority: 0 }], update: [], remove: [] }, { silentSuccess: true }),
+    ).resolves.toEqual({ added: 1, updated: 0, removed: 0 });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: expect.stringContaining('Through this group, remote_access can only restrict a device.'),
+    }));
+  });
+
   it('applyAssignments toasts a refusal and throws it with its body', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonResponse({ error: 'Vendor updates need execute', code: 'oem_updates_execute_required' }, 403));
     const err = await applyAssignments(POLICY, { add: [], update: [], remove: [A1] }).catch((e) => e);
@@ -139,6 +195,13 @@ describe('client', () => {
     expect(err).toBeInstanceOf(ActionError);
     expect((err as ActionError).body).toEqual(body);
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('dryRunAssignments passes on the warnings the API returns', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonResponse({ dryRun: true, delta: { added: 1, removed: 0 }, warnings: ['w1', 7, 'w2'] }));
+    await expect(dryRunAssignments(POLICY, { add: [], update: [], remove: [A1] })).resolves.toEqual({
+      ok: true, delta: { added: 1, removed: 0 }, warnings: ['w1', 'w2'],
+    });
   });
 
   it('dryRunAssignments carries the runaction-exempt marker and does not toast', async () => {

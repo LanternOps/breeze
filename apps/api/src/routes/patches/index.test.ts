@@ -219,6 +219,12 @@ vi.mock('../../services/siteScope', async (importOriginal) => {
   };
 });
 
+// Approve, decline and defer act only on catalog rows a device in the
+// caller's scope reported (catalogVisibility.ts); every id here is one.
+vi.mock('./catalogVisibility', () => ({
+  visibleCatalogIds: vi.fn(async (_auth: unknown, ids: string[]) => new Set(ids)),
+}));
+
 vi.mock('../../jobs/patchComplianceReportWorker', () => ({
   enqueuePatchComplianceReport: vi.fn(async () => ({ enqueued: true, jobId: 'patch-compliance-report:test' }))
 }));
@@ -900,13 +906,31 @@ describe('patch routes', () => {
       .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
       .mockReturnValueOnce(selectSourceCountsResult() as any);
 
-    const res = await app.request('/patches?sortBy=title&sortDir=desc', {
+    const res = await app.request('/patches?sortBy=source&sortDir=desc', {
       method: 'GET',
       headers: { Authorization: 'Bearer token' }
     });
 
     expect(res.status).toBe(200);
-    expect(capture.orderBy).toEqual({ op: 'desc', value: 'patches.title' });
+    expect(capture.orderBy).toEqual({ op: 'desc', value: 'patches.source' });
+  });
+
+  it('sorts sortBy=title on the same resolved title the list returns', async () => {
+    const capture: { orderBy?: unknown } = {};
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectPatchListCapture([], capture) as any)
+      .mockReturnValueOnce(selectWhereResult([{ count: 0 }]) as any)
+      .mockReturnValueOnce(selectSourceCountsResult() as any);
+
+    const res = await app.request('/patches?sortBy=title&sortDir=asc', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' }
+    });
+
+    expect(res.status).toBe(200);
+    const projectedTitle = (vi.mocked(db.select).mock.calls[0]?.[0] as { title: unknown }).title;
+    expect(projectedTitle).not.toBe('patches.title');
+    expect(capture.orderBy).toEqual({ op: 'asc', value: projectedTitle });
   });
 
   it('defaults sort direction to asc when sortBy is given without sortDir', async () => {
@@ -2054,8 +2078,6 @@ describe('patch routes', () => {
     mockAuthState.orgId = null;
     mockAuthState.partnerId = null;
     mockAuthState.accessibleOrgIds = null;
-
-    vi.mocked(db.select).mockReturnValueOnce(selectWhereLimitResult([{ id: PATCH_ID }]) as any);
 
     const res = await app.request(`/patches/${PATCH_ID}/approve`, {
       method: 'POST',

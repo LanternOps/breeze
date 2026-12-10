@@ -108,3 +108,32 @@ export function warrantyLinkEnablesCollection(
   const warranty = links.find((l) => l.featureType === 'warranty');
   return warrantyHpCmslCollectionEffective(warranty?.inlineSettings);
 }
+
+type WarrantyLinkLike = { featureType: string; inlineSettings?: unknown };
+type WarrantyPolicyLike = {
+  parentPolicyId?: string | null;
+  featureLinks?: ReadonlyArray<WarrantyLinkLike> | null;
+  parentPolicy?: { featureLinks?: ReadonlyArray<WarrantyLinkLike> | null } | null;
+};
+
+/**
+ * True when the warranty link in effect on a policy collects: its OWN warranty
+ * link decides, else the one it inherits (whole link, no merge). A parent that
+ * is set but could not be resolved fails CLOSED. The one reading for every door
+ * that brings the policy into force (assignment add, activation, AI tools).
+ */
+export function policyStartsHpCmslCollection(policy: WarrantyPolicyLike): boolean {
+  const ownsWarrantyLink = !!policy.featureLinks?.some((l) => l.featureType === 'warranty');
+  if (ownsWarrantyLink) return warrantyLinkEnablesCollection(policy.featureLinks);
+  return overrideDeleteStartsHpCmslCollection(policy);
+}
+
+/**
+ * True when deleting a policy's own warranty link starts collection: the
+ * policy then reverts to its parent's link, so it does when the parent
+ * collects or is set but could not be resolved (fails CLOSED).
+ */
+export function overrideDeleteStartsHpCmslCollection(policy: WarrantyPolicyLike): boolean {
+  if (policy.parentPolicy) return warrantyLinkEnablesCollection(policy.parentPolicy.featureLinks);
+  return !!policy.parentPolicyId;
+}

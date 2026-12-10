@@ -209,8 +209,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controles de proteção",
     "theseActionsApplyOnlyToTheSelectedRestore": "Estas ações se aplicam apenas ao ponto de restauração selecionado. A proteção da aplicação é aplicada pela limpeza de retenção do Breeze. Liberar a proteção pode tornar um snapshot expirado elegível para exclusão imediata.",
-    "retentionCleanupIsCurrentlyBlockedBy": "A limpeza de retenção está atualmente bloqueada por",
-    "forThisRestorePoint": "para este ponto de restauração.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo para aplicar ou liberar proteção",
     "immutableForDays": "Imutável por (dias)",
@@ -665,8 +663,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controles de proteção",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Estas ações se aplicam apenas ao snapshot selecionado. A proteção da aplicação é aplicada pela limpeza de retenção do Breeze. Liberar a proteção pode tornar um snapshot expirado elegível para exclusão imediata.",
-    "retentionCleanupIsCurrentlyBlockedBy": "A limpeza de retenção está atualmente bloqueada por",
-    "forThisSnapshot": "para este snapshot.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo para aplicar ou liberar proteção",
     "applicationImmutabilityDays": "Dias de imutabilidade da aplicação",
@@ -1052,6 +1048,7 @@
     "hypervMethodOffNote": "O método de ponto de verificação está definido, mas o servidor o desativou para esta organização. A configuração é mantida, e os backups do Hyper-V usam o método de exportação até que ele seja ativado.",
     "hypervMethodCheckFailedNote": "Não foi possível verificar se o método de ponto de verificação está disponível. A configuração salva é mantida; reabra esta página para verificar novamente.",
     "hypervConsistencyCheckpointNote": "O método de ponto de verificação sempre tenta primeiro um ponto de verificação consistente com os aplicativos.",
+    "hypervConsistencyExportHelp": "Consistente com aplicações coloca o convidado em repouso por meio do seu serviço de integração de backup (cópia de sombra de volume no Windows, hv_vss_daemon no Linux) e copia a VM sem a sua memória. Se o convidado não puder ser colocado em repouso, ou se a VM estiver salva ou pausada, o backup falha e informa o motivo em vez de recorrer a outro modo. Consistente com falhas salva uma VM em execução durante a cópia e depois a inicia novamente.",
     "hypervExcludeVmsLabel": "Excluir VMs",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Nenhuma VM excluída.",
@@ -1366,5 +1363,12 @@
     "explainer": "Somente arquivos novos ou alterados são enviados. Arquivos sem alterações são reutilizados de backups anteriores feitos por este dispositivo para o mesmo destino.",
     "learnMore": "Como funcionam os backups incrementais",
     "resumedAt": "Esta execução retomou um backup interrompido em {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "A limpeza de retenção está bloqueada pela retenção legal deste snapshot.",
+    "policyLegalHold": "A limpeza de retenção está bloqueada por uma retenção legal definida em uma política que se aplica a este dispositivo. Liberar a retenção apenas neste snapshot não a remove.",
+    "immutable": "A limpeza de retenção está bloqueada pela janela de imutabilidade deste snapshot.",
+    "lastRestorePoint": "A retenção mantém este snapshot após o vencimento porque ele é o último ponto de restauração deste dispositivo e configuração.",
+    "unknown": "A limpeza de retenção está bloqueada no momento para este snapshot."
   }
 }

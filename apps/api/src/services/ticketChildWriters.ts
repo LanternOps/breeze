@@ -238,10 +238,11 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/ticketImport/importAttachments.ts::markReservationStored': TF(['ticket_attachments']),
   'routes/tickets/attachments.ts::POST /:id/attachments': TF(['ticket_attachments']),
   'routes/tickets/attachments.ts::POST /:id/attachments/from-artifact': TF(['ticket_attachments']),
-  'routes/tickets/attachments.ts::DELETE /:id/attachments/:attachmentId': TF(['ticket_attachments'], {
+  // The row half of attachment delete, shared by DELETE /:id/attachments/:attachmentId and the AI tool's delete.
+  'services/ticketAttachmentRowDelete.ts::deleteTicketAttachmentRow': TF(['ticket_attachments'], {
     tombstoneGuard: false,
     tombstoneExempt:
-      'Refuses a tombstone BEFORE the object delete (unlocked read); after the bytes are gone the row must go too, '
+      'Both callers refuse a tombstone BEFORE the object delete (unlocked read); after the bytes are gone the row must go too, '
       + 'so the locked step cannot refuse. A merge moves attachments by row id, so the delete stays correct.',
   }),
   // W06 (#6776): the AI twin of the two routes above. attach_from_artifact locks the ticket and refuses a

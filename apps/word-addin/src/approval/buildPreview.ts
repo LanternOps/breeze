@@ -2,9 +2,14 @@
  * Word write-preview builder. Word edits are linear text, not a grid, so every
  * mutating tool collapses to the `summary` WritePreview variant (a one-line
  * description on the Apply/Reject card). No before/after grid read is possible.
+ *
+ * insert_text and format_text act on the current selection, so their cards
+ * carry a targetCheck captured here, at proposal time: Apply is refused if the
+ * selection has moved since (selectionCheck.ts). find_replace is document-wide.
  */
 import type { WritePreview } from '@breeze/office-addin-core';
 import { optionalString, requireString } from '../tools/helpers';
+import { captureSelectionCheck } from './selectionCheck';
 
 export async function buildWordPreview(
   toolName: string,
@@ -20,6 +25,8 @@ export async function buildWordPreview(
         toolName,
         target: location,
         description: `Insert "${snippet}" at ${location} of the selection`,
+        // Writes at the selection: bind the card to the one seen now.
+        targetCheck: await captureSelectionCheck(),
       };
     }
     case 'format_text': {
@@ -33,6 +40,7 @@ export async function buildWordPreview(
         toolName,
         target: 'selection',
         description: `Apply formatting (${keys || 'none'}) to the selection`,
+        targetCheck: await captureSelectionCheck(),
       };
     }
     case 'find_replace': {

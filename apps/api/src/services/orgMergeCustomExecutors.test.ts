@@ -893,3 +893,47 @@ describe('resolveFlows / mergeFlows', () => {
     expect(out).toEqual({ moved: 3, dropped: 0, notes: [] });
   });
 });
+
+describe('mergeInstallerBootstrapTokens — the loser\'s unredeemed installer tokens expire, never carry over', () => {
+  afterEach(() => {
+    executeMock.mockReset();
+  });
+
+  it('is a custom merge policy, not a plain repoint', () => {
+    expect(getOrgMergePolicies().get('installer_bootstrap_tokens')?.kind).toBe('custom');
+  });
+
+  it('expires the loser\'s unexpired tokens BEFORE repointing, keyed on the loser only', async () => {
+    const mergeTokens = CUSTOM_EXECUTORS.installer_bootstrap_tokens;
+    expect(mergeTokens).toBeTypeOf('function');
+    executeMock
+      .mockResolvedValueOnce({ rowCount: 2 }) // expire
+      .mockResolvedValueOnce({ rowCount: 5 }); // repoint
+
+    const outcome = await mergeTokens!(L, S);
+
+    expect(outcome).toMatchObject({ moved: 5, dropped: 0 });
+    expect(outcome.notes?.join(' ')).toMatch(/installer_bootstrap_tokens: expired 2/);
+    const expireQuery = dialect.sqlToQuery(executeMock.mock.calls[0]![0] as SQL);
+    const repointQuery = dialect.sqlToQuery(executeMock.mock.calls[1]![0] as SQL);
+    expect(expireQuery.sql).toMatch(/update\s+installer_bootstrap_tokens/i);
+    expect(expireQuery.sql).toMatch(/set\s+expires_at\s*=/i);
+    // Exhausted tokens too: a cancelled install refunds a slot.
+    expect(expireQuery.sql).not.toMatch(/consumed_count/i);
+    expect(expireQuery.sql).toMatch(/expires_at\s*>\s*now\(\)/i);
+    expect(expireQuery.params).toContain(L);
+    expect(expireQuery.params).not.toContain(S);
+    expect(repointQuery.sql).toMatch(/update\s+"?installer_bootstrap_tokens"?/i);
+  });
+
+  it('reports the expiry in the merge preview with the executor\'s predicate', async () => {
+    const { CUSTOM_WOULD_REVOKE_COUNTS } = await import('./orgMergeCustomExecutors');
+    const count = CUSTOM_WOULD_REVOKE_COUNTS.installer_bootstrap_tokens;
+    expect(count).toBeTypeOf('function');
+    const { sql: text, params } = dialect.sqlToQuery(count!(L));
+    expect(text).toMatch(/from\s+installer_bootstrap_tokens/i);
+    expect(text).not.toMatch(/consumed_count/i);
+    expect(text).toMatch(/expires_at\s*>\s*now\(\)/i);
+    expect(params).toContain(L);
+  });
+});

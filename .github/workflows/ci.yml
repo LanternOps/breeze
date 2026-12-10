@@ -387,6 +387,15 @@ jobs:
       - name: Restore pnpm cache
         uses: ./.github/actions/restore-pnpm-cache
 
+      - name: Test shared heavy slots
+        run: python3 scripts/dev/test_heavy.py
+
+      - name: Test pre-PR check selection
+        run: python3 scripts/dev/test_pre_pr.py
+
+      - name: Test pre-PR contract coverage
+        run: node --test --test-timeout=300000 .github/scripts/pre-pr.test.mjs
+
       - name: Test community README automation
         run: pnpm test:community-readme
 
@@ -556,8 +565,10 @@ jobs:
       # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
       # default heap. The old single api program needed ~9.9 GB and OOMed at
       # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also pass at 8 GB. 12 GB is headroom.
-      NODE_OPTIONS: --max-old-space-size=12288
+      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
+      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
+      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -995,6 +1006,12 @@ jobs:
 
       - name: Shipped-migration immutability guard
         run: bash scripts/check-migration-immutability.sh
+
+      # Migrations listed in scripts/migration-release-order.tsv must ship one
+      # release after another: while the later file is in the tree, a stable
+      # release tag reachable from HEAD must already carry the earlier one.
+      - name: Migration release-order guard
+        run: bash scripts/check-migration-release-order.sh
 
       # Non-bypassable backstop for the pre-commit hook of the same name
       # (`git commit --no-verify` skips that one).
@@ -2717,6 +2734,13 @@ jobs:
       # compiles _test.go), which is the exact gap this job was added to close.
       # When adding a package with //go:build windows tests, add it here.
       #
+      # ./internal/agentfile runs in full here: its folder-opened-as-a-file
+      # test discriminates only on Windows. ./internal/config stays on the -run
+      # filtered steps below (in full it has two tests a hosted runner cannot
+      # pass: a darwin path case built with Windows separators, and a reset that
+      # assigns a SYSTEM owner without SeRestorePrivilege); its Windows-only
+      # data-root tests have their own step.
+      #
       # ./internal/logging was the second instance of exactly that gap
       # (rotation_windows_test.go, added by the wave-06 log-rotation hardening,
       # executed on no platform for the same reason). Verified: with
@@ -2852,7 +2876,7 @@ jobs:
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -2876,6 +2900,30 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the absent-account tests SKIPPED - the runner could not reach the never-provisioned state they assert against, so the #4587 netapi32 fix has no live coverage here" }
+          if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # The MSI's EnrollAgent custom action is a VBScript
+      # (agent/installer/scripts/enroll-agent.vbs) that runs the agent as
+      # LocalSystem, and VBScript runs only on Windows. ./installer is not in
+      # the package list above (its other tests read the WiX sources and run in
+      # test-agent on Linux), so this step runs only the script tests: the real
+      # script under cscript.exe, with a stand-in MSI Session and a recording
+      # stand-in for the agent, checking which program it starts and with what.
+      # They fail rather than skip when cscript.exe is missing; the count guard
+      # keeps a renamed test from silently dropping out of the filter.
+      - name: Run Windows MSI enrollment script tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./installer -run '^TestEnrollAgentScript' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the enrollment script tests SKIPPED" }
           if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #12827: a restart the agent had scheduled survives an agent restart.
@@ -3101,6 +3149,25 @@ jobs:
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the reclaim tests SKIPPED - the runner token is not elevated" }
           if ($passes -ne 20) { throw "expected exactly 20 top-level PASS lines, got $passes - a reclaim test was renamed, removed, or added without updating this count" }
+
+      # The agent data folder's set-aside of rollback records: the data root
+      # keeps its destination after a clock step back, and the rollback records
+      # are set aside together. Both are Windows-only tests that no filtered
+      # step above selects. Assert each one PASSED.
+      - name: Run Windows data folder set-aside tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/config -run '^Test(DataRootAsideKeepsItsDestinationAfterAClockStepBack|ResetProgramDataTreeSetsAsideRollbackRecordsTogether)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the data folder set-aside tests SKIPPED" }
+          if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a data folder set-aside test was renamed or removed without updating this step" }
 
       # The helper-scoped token must never sit in a file a standard Windows user
       # can read: it reaches the console-session Breeze Assist over IPC only,
@@ -4179,18 +4246,13 @@ jobs:
   # RLS coverage regularly needs more than 15 minutes as the migration/test
   # surface grows.
   #
-  # Sharded 4 ways with vitest `--shard` (2026-07): the suite had grown to
-  # 212 files / ~1170 tests ≈ 21 min of strictly sequential wall clock
-  # (fileParallelism stays false — the shared TRUNCATE-based cleanup in
-  # setup.ts requires it). Each shard is a full job with its own fresh
-  # Postgres/Redis containers, so per-file isolation semantics are
-  # unchanged; only the file list is split. Branch protection requires the
-  # "CI Success" fan-in, and `needs.integration-test.result` there already
-  # aggregates across the matrix (success only if every shard passed).
+  # Each of the 16 jobs runs two of 32 Vitest shards. Each process owns a
+  # Postgres and Redis stack because setup.ts truncates tables between tests
+  # and some suites change cluster-wide roles or flush Redis.
   integration-test:
     name: Integration Tests (shard ${{ matrix.shard }}/16)
     runs-on: ubuntu-latest
-    # Sharded 16 ways (was 8). Deliberately does NOT `needs: [lint, typecheck]`
+    # Two Vitest shards per matrix job. Deliberately does NOT `needs: [lint, typecheck]`
     # — that dependency added ~8 min of pure wait to the critical path before
     # this job could even start, for no isolation benefit: a lint or
     # typecheck failure still fails `CI Success` on its own (ci-success
@@ -4211,17 +4273,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    # ~1/16 of the suite + env/container setup + one autoMigrate pass. A job
-    # timeout reports as `cancelled`, so every queue entry is silently
-    # dequeued with `failed_checks` (25→40 on 2026-09-14 after shard 3 hit
-    # exactly 25:00 three times running). Raised 40→55 for the whole-shard
-    # retry (W1, #10744): the "Run integration tests" step measured 17.6 min
-    # median / 24.3 max (whole job ≤ 26.7, setup + post steps ≤ 2.4) across
-    # six CI runs 2026-10-29..30 — the suite has grown well past the ~7
-    # min/shard measured when it went 16-way — so two attempts plus setup need
-    # ~54 min. retry-shard's --budget-minutes is this minus a 5-min setup
-    # allowance; a retry that would not fit is skipped, not started. When the
-    # slowest shard's step passes ~25 min, add shards rather than raise this.
+    # Keep the 55-minute limit used for whole-shard retries. Each child gets
+    # a 50-minute budget and checks whether its own second attempt will fit.
+    # Job 1's ee and role checks run on the default stack after the pair.
     timeout-minutes: 55
 
     # The flaky ledger is read from the BASE commit, never the PR head
@@ -4301,6 +4355,16 @@ jobs:
           timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test; do sleep 1; done'
           timeout 60 bash -c 'until docker exec breeze-redis-test redis-cli ping | grep -q PONG; do sleep 1; done'
 
+      - name: Start second test stack
+        env:
+          COMPOSE_PROJECT_NAME: breeze-test-b
+          BREEZE_TEST_PG_PORT: '5434'
+          BREEZE_TEST_REDIS_PORT: '6381'
+          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
+          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
+          BREEZE_TEST_NETWORK: breeze-test-network-b
+        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 60
+
       - name: Run integration tests
         env:
           # DATABASE_URL_APP is the unprivileged role the integration tests
@@ -4312,7 +4376,7 @@ jobs:
           DATABASE_URL_APP: postgresql://breeze_app:breeze_test@localhost:5433/breeze_test
           BREEZE_APP_DB_PASSWORD: breeze_test
           POSTGRES_PASSWORD: breeze_test
-          REDIS_URL: redis://localhost:6380
+          REDIS_URL: redis://:breeze_test@localhost:6380
           JWT_SECRET: ci-smoke-k7x9Qm4pR2vL8nW5jT3yF6hB0cA1dE4gI7
           APP_ENCRYPTION_KEY: ci-smoke-Xz9Lm3Kp7Wn2Qr5Tv8Yb0Hd4Fg6Jc1Ae3
           MFA_ENCRYPTION_KEY: ci-smoke-Nm4Rp8Ws2Kv6Tq0Yh3Bd7Fg1Jc5Le9Ax2
@@ -4334,22 +4398,33 @@ jobs:
         # the last test file seen and does not retry. The longest silence in a
         # healthy shard is under a minute; the slowest file runs ~3.5 min. It
         # also prints a memory/load heartbeat, so a lost runner leaves a trail.
-        run: node .github/scripts/retry-shard.mjs --runner vitest --label integration-${{ matrix.shard }} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze/api test:integration --shard=${{ matrix.shard }}/16
+        run: python3 .github/scripts/run-integration-pair.py ${{ matrix.shard }} node .github/scripts/retry-shard.mjs --runner vitest --label integration-${{ matrix.shard }} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze/api test:integration
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
-      - name: Upload flake report
+      - name: Upload flake report a
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flake-report-integration-${{ matrix.shard }}
-          path: flake-report-*.json
+          name: flake-report-integration-${{ matrix.shard }}-a
+          path: flake-report-integration-${{ matrix.shard }}-a.json
+          if-no-files-found: ignore
+          retention-days: 14
+          # A "re-run failed jobs" attempt uploads under the same name.
+          overwrite: true
+
+      - name: Upload flake report b
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flake-report-integration-${{ matrix.shard }}-b
+          path: flake-report-integration-${{ matrix.shard }}-b.json
           if-no-files-found: ignore
           retention-days: 14
           # A "re-run failed jobs" attempt uploads under the same name.
           overwrite: true
 
       # The timing sequencer's plan for this shard (W07a, #10751): its files and
-      # the digest of the whole 16-shard plan, which must match across shards.
+      # the digest of the whole 32-shard plan, which must match across shards.
       # Absent when the table was unusable and vitest's own sharding ran.
       - name: Upload shard plan
         if: always()
@@ -4382,7 +4457,7 @@ jobs:
           DATABASE_URL_APP: postgresql://breeze_app:breeze_test@localhost:5433/breeze_test
           BREEZE_APP_DB_PASSWORD: breeze_test
           POSTGRES_PASSWORD: breeze_test
-          REDIS_URL: redis://localhost:6380
+          REDIS_URL: redis://:breeze_test@localhost:6380
           JWT_SECRET: ci-smoke-k7x9Qm4pR2vL8nW5jT3yF6hB0cA1dE4gI7
           APP_ENCRYPTION_KEY: ci-smoke-Xz9Lm3Kp7Wn2Qr5Tv8Yb0Hd4Fg6Jc1Ae3
           MFA_ENCRYPTION_KEY: ci-smoke-Nm4Rp8Ws2Kv6Tq0Yh3Bd7Fg1Jc5Le9Ax2
@@ -4504,8 +4579,30 @@ jobs:
         if: failure()
         run: docker compose -f docker-compose.test.yml logs --tail=200 || true
 
+      - name: Show second stack logs on failure
+        if: failure()
+        env:
+          COMPOSE_PROJECT_NAME: breeze-test-b
+          BREEZE_TEST_PG_PORT: '5434'
+          BREEZE_TEST_REDIS_PORT: '6381'
+          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
+          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
+          BREEZE_TEST_NETWORK: breeze-test-network-b
+        run: docker compose -f docker-compose.test.yml logs --tail=200 || true
+
       - name: Teardown
         if: always()
+        run: docker compose -f docker-compose.test.yml down -v || true
+
+      - name: Teardown second stack
+        if: always()
+        env:
+          COMPOSE_PROJECT_NAME: breeze-test-b
+          BREEZE_TEST_PG_PORT: '5434'
+          BREEZE_TEST_REDIS_PORT: '6381'
+          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
+          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
+          BREEZE_TEST_NETWORK: breeze-test-network-b
         run: docker compose -f docker-compose.test.yml down -v || true
 
   # ─── Smoke Test ───────────────────────────────────────────────────────
@@ -4631,7 +4728,7 @@ jobs:
           # is exactly the shape .env.example ships.
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
           REDIS_IMAGE_REF=redis:8-alpine
-          COTURN_IMAGE_REF=coturn/coturn:latest
+          COTURN_IMAGE_REF=coturn/coturn:4-alpine
           # Required in production by config/validate.ts (#625) — without
           # this, agents would accept unsigned release manifests. CI uses
           # the well-known test pubkey from ci-smoke-binary-source-*.yml.
@@ -5371,7 +5468,7 @@ jobs:
           CADDY_IMAGE_REF=caddy:2-alpine
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
           REDIS_IMAGE_REF=redis:8-alpine
-          COTURN_IMAGE_REF=coturn/coturn:latest
+          COTURN_IMAGE_REF=coturn/coturn:4-alpine
           EOF
 
       # e2e-tests is deliberately OUTSIDE the pnpm workspace

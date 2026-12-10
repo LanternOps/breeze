@@ -69,6 +69,19 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: withSystemDbAccessContextMock,
 }));
 
+// Per-org jobs select only live tenants: the shared predicate is mocked to a
+// sentinel so each test can prove the org-selection WHERE carries it.
+const LIVE_TENANT = vi.hoisted(() => ({ marker: 'live-tenant-predicate' }));
+// A per-org child rechecks its tenant's liveness itself; tests choose the answer.
+const isLiveTenantOrgMock = vi.hoisted(() => vi.fn(async (_executor: unknown, _orgId: string) => true));
+vi.mock('../services/partnerFanoutOrgs', () => ({ orgIsLiveTenant: vi.fn(() => LIVE_TENANT), isLiveTenantOrg: isLiveTenantOrgMock }));
+function carriesLiveTenant(node: unknown, seen = new Set<unknown>()): boolean {
+  if (node === LIVE_TENANT) return true;
+  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+  seen.add(node);
+  return Object.values(node as Record<string, unknown>).some((value) => carriesLiveTenant(value, seen));
+}
+
 vi.mock('../db/schema', () => ({
   devices: { orgId: 'devices.orgId', status: 'devices.status', isEphemeral: 'devices.isEphemeral' },
   organizations: { id: 'organizations.id', settings: 'organizations.settings' },
@@ -185,6 +198,13 @@ describe('fleet findings queue helpers', () => {
       }),
     );
     expect('fleet-findings-scan').not.toContain(':');
+  });
+
+  it('selects only orgs that are live under a live partner', async () => {
+    await scheduleFleetFindingsJobs();
+    await workerProcessorMock({ data: { type: 'scan-orgs' } });
+    expect(whereMock).toHaveBeenCalled();
+    expect(whereMock.mock.calls.every(([where]) => carriesLiveTenant(where))).toBe(true);
   });
 
   it('fans out the scan into per-org jobs with jobId fleet-findings-org-<orgId>-<scanSlot>', async () => {
@@ -309,5 +329,28 @@ describe('fleet findings queue helpers', () => {
     expect(reconcileOrgFindingsMock).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('org-gone'));
     warn.mockRestore();
+  });
+
+  it('skips a tenant that is no longer live when its job runs, checked inside the job\'s system context', async () => {
+    let inContext = false;
+    withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => {
+      inContext = true;
+      try { return await fn(); } finally { inContext = false; }
+    });
+    let checkedInContext = false;
+    isLiveTenantOrgMock.mockImplementationOnce(async () => { checkedInContext = inContext; return false; });
+
+    await scheduleFleetFindingsJobs();
+    const result = await workerProcessorMock({
+      data: { type: 'process-org', orgId: 'org-1', queuedAt: '2026-08-07T12:00:00.000Z' },
+    });
+
+    expect(isLiveTenantOrgMock).toHaveBeenCalledWith(expect.anything(), 'org-1');
+    expect(checkedInContext).toBe(true);
+    expect(result).toEqual({ skipped: true, reason: 'tenant_inactive' });
+    expect(produceMetricAnomalyPatternsMock).not.toHaveBeenCalled();
+    expect(produceLogCorrelationFindingsMock).not.toHaveBeenCalled();
+    expect(produceReliabilityOffendersMock).not.toHaveBeenCalled();
+    expect(reconcileOrgFindingsMock).not.toHaveBeenCalled();
   });
 });

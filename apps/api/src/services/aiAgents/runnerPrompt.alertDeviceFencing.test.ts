@@ -53,11 +53,11 @@ describe('buildAgentRunTaskPrompt alert/device text fencing', () => {
     expect(task).not.toContain('\nTarget device: FINANCE-DC');
   });
 
-  it('leaves ordinary alert/device text unchanged', () => {
+  it('renders ordinary alert/device text whole, quoted inside the untrusted fence', () => {
     const task = buildAgentRunTaskPrompt(ctx());
-    expect(task).toContain('Alert: Disk almost full');
-    expect(task).toContain('Alert detail: C: at 96%');
-    expect(task).toContain('Target device: WS-ACCT-04');
+    expect(task).toContain('Alert (data): "Disk almost full"');
+    expect(task).toContain('Alert detail (data): "C: at 96%"');
+    expect(task).toContain('Hostname: "WS-ACCT-04"');
   });
 
   // The verdict-profile turn (buildVerdictTaskPrompt) renders the same

@@ -51,8 +51,7 @@ import {
 import { PERMISSIONS } from '../../services/permissions';
 import { webhookOriginChangeWouldRetainAuthorization } from '../../services/credentialOriginBinding';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 export const channelsRoutes = new Hono();
 const requireAlertRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action);
 const requireAlertWrite = requirePermission(PERMISSIONS.ALERTS_WRITE.resource, PERMISSIONS.ALERTS_WRITE.action);
@@ -215,8 +214,11 @@ channelsRoutes.post(
       if (!auth.canAccessOrg(orgId)) {
         return c.json({ error: 'Access to this organization denied' }, 403);
       }
-      // canAccessOrg is true for system scope: the holding org is never a target.
-      if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a target: canAccessOrg is true for the
+      // holding org under system scope, and the Quick Support org is in every
+      // partner member's accessible set.
+      const managedOrg = await managedOrgRefusal(orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
       owner = { orgId, partnerId: null };
     }
 
@@ -299,6 +301,10 @@ channelsRoutes.put(
     const channel = await getNotificationChannelWithOrgCheck(channelId, auth);
     if (!channel) {
       return c.json({ error: 'Notification channel not found' }, 404);
+    }
+    if (channel.orgId) {
+      const managedOrg = await managedOrgRefusal(channel.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
     }
 
     // Partner-wide channels are administrable only with the partner-wide

@@ -61,6 +61,8 @@ Runs are triggered by an **alert**, an **anomaly**, a **schedule**, a **ticket**
 
 Admission checks happen before Breeze creates a run. If an agent policy filters out a trigger, no `skipped` run appears in the runs list. See [Why nothing happened](#why-nothing-happened) for the skip signals that are recorded instead.
 
+Text that a device, an alert or a ticket supplied (the alert title and detail, the device's hostname, the ticket's subject, description and comments, the hostnames, service names and patch titles in sweep and patch evidence, and the script and playbook names a research run is shown) reaches the agent in a marked untrusted-data block, the same way for alert, verdict, sweep, patch, ticket, research and device troubleshooting runs. The agent reads it as data, never as instructions. This lowers the chance that such text steers a run; what an agent may actually do is still set by its tool allowlist, its mode and the approval rules below.
+
 ### Files produced by runs and chats, for site-restricted users
 
 AI artifacts (files an AI run or chat produced, such as exports and analysis output) are listed, previewed, downloaded, and attached to tickets or reports under the same site rules as their source. For a user restricted to specific sites:

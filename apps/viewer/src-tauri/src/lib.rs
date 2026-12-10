@@ -8,6 +8,8 @@ use tauri_plugin_updater::UpdaterExt;
 use url::Url;
 
 mod dev_build;
+mod first_use_prompt;
+mod known_servers;
 #[cfg(any(target_os = "linux", test))]
 mod linux_desktop_entry;
 #[cfg(any(target_os = "linux", test))]
@@ -479,24 +481,11 @@ fn lock_or_recover<'a, T>(mutex: &'a Mutex<T>, name: &str) -> MutexGuard<'a, T> 
     }
 }
 
-fn is_localhost(host: &str) -> bool {
-    matches!(
-        host.to_ascii_lowercase().as_str(),
-        "localhost" | "127.0.0.1" | "::1" | "[::1]"
-    )
-}
-
-fn validate_api_url(raw: &str) -> Result<(), String> {
+fn validate_api_url(raw: &str) -> Result<known_servers::ServerOrigin, String> {
     if raw.is_empty() || raw.len() > MAX_API_PARAM_BYTES {
         return Err("api parameter is missing or too large".to_string());
     }
-
-    let api = Url::parse(raw).map_err(|_| "api parameter is not a valid URL".to_string())?;
-    match api.scheme() {
-        "https" => Ok(()),
-        "http" if api.host_str().is_some_and(is_localhost) => Ok(()),
-        _ => Err("api parameter must use https, except localhost development URLs".to_string()),
-    }
+    known_servers::api_origin(raw)
 }
 
 fn require_param(parsed: &Url, name: &str, max_bytes: usize) -> Result<String, String> {
@@ -533,27 +522,116 @@ fn parse_breeze_deep_link(url: &str) -> Result<Url, String> {
 }
 
 fn validate_deep_link(url: &str) -> Result<String, String> {
+    validate_deep_link_with_origin(url).map(|(url, _)| url)
+}
+
+/// A valid link, trimmed, and the origin of the server it connects to.
+fn validate_deep_link_with_origin(
+    url: &str,
+) -> Result<(String, known_servers::ServerOrigin), String> {
     let parsed = parse_breeze_deep_link(url)?;
     let path = parsed.path().trim_matches('/');
 
-    match path {
+    let origin = match path {
         "" | "connect" => {
             require_param(&parsed, "session", MAX_ID_PARAM_BYTES)?;
             require_param(&parsed, "code", MAX_CODE_PARAM_BYTES)?;
             let api = require_param(&parsed, "api", MAX_API_PARAM_BYTES)?;
-            validate_api_url(&api)?;
+            validate_api_url(&api)?
         }
         "vnc" => {
             require_param(&parsed, "tunnel", MAX_ID_PARAM_BYTES)?;
             require_param(&parsed, "device", MAX_ID_PARAM_BYTES)?;
             require_param(&parsed, "code", MAX_CODE_PARAM_BYTES)?;
             let api = require_param(&parsed, "api", MAX_API_PARAM_BYTES)?;
-            validate_api_url(&api)?;
+            validate_api_url(&api)?
         }
         _ => return Err("deep link path is not supported".to_string()),
+    };
+
+    Ok((url.trim().to_string(), origin))
+}
+
+/// The servers this viewer may connect to, and the open first-connection
+/// question if any (`known_servers`).
+struct FirstUseState {
+    servers: std::sync::Arc<known_servers::KnownServers>,
+    gate: std::sync::Arc<known_servers::FirstUseGate>,
+}
+
+/// True while the user is being asked about a first connection.
+fn first_use_question_open(app: &tauri::AppHandle) -> bool {
+    app.try_state::<FirstUseState>()
+        .is_some_and(|state| state.gate.is_asking())
+}
+
+/// Opens a session window for `url` if its server is known. For a server this
+/// computer has not connected to before, the user is asked first, and nothing
+/// is opened (so nothing is sent to that server) unless they allow it.
+///
+/// Returns whether something is on screen or about to be: a session window,
+/// or the question.
+fn open_session_window_if_allowed(app: &tauri::AppHandle, url: String) -> bool {
+    let (url, origin) = match validate_deep_link_with_origin(&url) {
+        Ok(checked) => checked,
+        Err(err) => {
+            eprintln!("Rejected invalid deep link: {}", err);
+            return false;
+        }
+    };
+    let Some(state) = app.try_state::<FirstUseState>() else {
+        eprintln!("Known-server list unavailable; not opening the deep link");
+        return false;
+    };
+
+    // A known server opens exactly as before, here and now.
+    if state.servers.contains(&origin) {
+        return create_session_window(app, url);
     }
 
-    Ok(url.trim().to_string())
+    let proceed = {
+        let app = app.clone();
+        move || {
+            let h = app.clone();
+            let ran = app.run_on_main_thread(move || {
+                if !create_session_window(&h, url) && active_session_window_count(&h) == 0 {
+                    show_idle_window(&h);
+                }
+            });
+            if let Err(err) = ran {
+                eprintln!("Could not open the session window: {err}");
+            }
+        }
+    };
+    let declined = {
+        let app = app.clone();
+        move || {
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                // Cancelled with nothing else open (a cold start): show the
+                // idle card rather than run invisibly.
+                if active_session_window_count(&h) == 0 {
+                    show_idle_window(&h);
+                }
+            });
+        }
+    };
+
+    match state.gate.admit(
+        &state.servers,
+        origin,
+        |origin, answer| first_use_prompt::ask(app, &origin, answer),
+        proceed,
+        declined,
+    ) {
+        // Known (allowed a moment ago) or being asked: a window or the
+        // question is coming.
+        known_servers::Admission::Known | known_servers::Admission::AskingUser => true,
+        known_servers::Admission::AlreadyAsking => {
+            eprintln!("A first-connection question is already open; ignoring this deep link");
+            true
+        }
+    }
 }
 
 /// Pick the first `breeze:`-scheme argument out of a process argv.
@@ -1017,8 +1095,9 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }
     }
 
-    // No existing window matched — open a new session window.
-    create_session_window(app, url);
+    // No existing window matched — open a new session window, asking the
+    // user first if this computer has not connected to that server before.
+    open_session_window_if_allowed(app, url);
 }
 
 /// Emit a deep-link-received event to a window with retry delays.
@@ -1068,13 +1147,24 @@ fn deep_link_still_pending(app: &tauri::AppHandle, label: &str, url: &str) -> bo
 /// and nothing else is showing, the process would sit alive and invisible —
 /// the invisible-process symptom this change exists to remove.
 fn create_session_window(app: &tauri::AppHandle, url: String) -> bool {
-    let url = match validate_deep_link(&url) {
-        Ok(url) => url,
+    let (url, origin) = match validate_deep_link_with_origin(&url) {
+        Ok(checked) => checked,
         Err(err) => {
             eprintln!("Rejected invalid deep link before window creation: {}", err);
             return false;
         }
     };
+
+    // Only `open_session_window_if_allowed` gets here, and only for a known
+    // server or one the user just allowed. Checked again so no other caller
+    // can open a window for a server the user never agreed to.
+    let known = app
+        .try_state::<FirstUseState>()
+        .is_some_and(|state| state.servers.contains(&origin));
+    if !known {
+        eprintln!("Not opening a session window for a server that is not known");
+        return false;
+    }
 
     if active_session_window_count(app) >= MAX_SESSION_WINDOWS {
         eprintln!(
@@ -1683,6 +1773,20 @@ pub fn run() {
             app.manage(WindowCounter(Mutex::new(0)));
             app.manage(PendingUpdate(Mutex::new(None)));
 
+            // Per OS user, in the app-data folder. Without one, nothing is
+            // saved and each server is asked about once per run.
+            let known_servers_path = match app.path().app_data_dir() {
+                Ok(dir) => Some(dir.join(known_servers::FILE_NAME)),
+                Err(err) => {
+                    eprintln!("No app-data folder for the known-server list: {err}");
+                    None
+                }
+            };
+            app.manage(FirstUseState {
+                servers: std::sync::Arc::new(known_servers::KnownServers::new(known_servers_path)),
+                gate: std::sync::Arc::new(known_servers::FirstUseGate::default()),
+            });
+
             // If launched with a deep link, defer session window creation to
             // the first event loop tick (setup runs before the loop starts).
             if let Some(url) = initial_url {
@@ -1692,7 +1796,7 @@ pub fn run() {
                     // process alive with no window at all — the same invisible
                     // state the `else` branch below exists to prevent, reached
                     // by a different road.
-                    if !create_session_window(&handle, url) {
+                    if !open_session_window_if_allowed(&handle, url) {
                         show_idle_window(&handle);
                     }
                 });
@@ -1719,7 +1823,9 @@ pub fn run() {
                     std::thread::sleep(IDLE_CARD_DELAY);
                     let h = handle.clone();
                     let _ = handle.run_on_main_thread(move || {
-                        if active_session_window_count(&h) > 0 {
+                        // A first-connection question shows the card itself
+                        // if the user cancels.
+                        if active_session_window_count(&h) > 0 || first_use_question_open(&h) {
                             return;
                         }
                         show_idle_window(&h);
@@ -2342,6 +2448,46 @@ mod tests {
                 validate_deep_link(url).is_err(),
                 "validate_deep_link({url:?}) should reject"
             );
+        }
+    }
+
+    #[test]
+    fn deep_link_names_the_server_origin_it_connects_to() {
+        for (url, origin) in [
+            (
+                "breeze://connect?session=s&code=c&api=https%3A%2F%2FAPI.Example.com%3A443%2Fv1",
+                "https://api.example.com",
+            ),
+            (
+                "breeze:connect?session=s&code=c&api=https%3A%2F%2Fapi.example.com%3A8443",
+                "https://api.example.com:8443",
+            ),
+            (
+                "breeze://vnc?tunnel=t&device=d&code=c&api=https%3A%2F%2Fapi.example.com",
+                "https://api.example.com",
+            ),
+            (
+                "breeze://connect?session=s&code=c&api=http%3A%2F%2Flocalhost%3A3001",
+                "http://localhost:3001",
+            ),
+            // The first api= is the one used, here and in the page.
+            (
+                "breeze://connect?session=s&code=c&api=https%3A%2F%2Fa.example&api=https%3A%2F%2Fb.example",
+                "https://a.example",
+            ),
+        ] {
+            let (_, got) = validate_deep_link_with_origin(url).unwrap();
+            assert_eq!(got.as_str(), origin, "{url}");
+        }
+    }
+
+    #[test]
+    fn deep_link_with_credentials_in_api_is_rejected() {
+        for url in [
+            "breeze://connect?session=s&code=c&api=https%3A%2F%2Fu%40api.example.com",
+            "breeze://vnc?tunnel=t&device=d&code=c&api=https%3A%2F%2Fu%3Ap%40api.example.com",
+        ] {
+            assert!(validate_deep_link(url).is_err(), "{url}");
         }
     }
 

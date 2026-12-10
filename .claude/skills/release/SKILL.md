@@ -21,6 +21,19 @@ It assumes the **code is already merged to `main` and green**. Tagging is the tr
 - CI builds + pushes GHCR images (api/web/portal/binaries) and creates the GitHub Release with `generate_release_notes: true` — i.e. an **auto-generated commit list** ("What's Changed" + Full Changelog). It does **not** write the curated Summary / Added / Improved / Fixed / Security / Self-Hosting sections. **You add those afterward** via `gh release edit`.
 - Versions are bare semver everywhere except git tags. The git **tag** is `v0.84.0`; the agent version string, `BREEZE_VERSION`, and ldflags are `0.84.0`.
 
+## Step 0.0 — Policy gate: read the checklist before planning anything
+
+A release is a change under the company's written policies (change management, vulnerability remediation clocks, disclosure, incident logging, AI-assisted work). They are easy to half-remember and expensive to discover late: on 2026-12-09 a release plan built from memory was checked against the policies afterwards and ten gaps turned up, several of which changed the order of the whole rollout.
+
+So this step comes first, before Step 0:
+
+1. Open the private checklist `~/breeze-security/release-policy-checklist.md` and re-read the policy documents it names. Section A applies to every release. Section B applies when the release carries privately developed security fixes.
+2. Copy both tables into this release's entry in the private release register and fill the evidence column as the release proceeds. Plan the release in the order the checklist implies (rollback statement, review, private verification, then anything public), not the other way round.
+3. Before tagging, every row is closed by evidence or by Todd's waiver recorded in that register with his words and the date. An unchecked row is a stop, not a note.
+4. If a policy changed since the checklist's "checked on" date, or this release taught something the checklist lacks, update the checklist in the same session.
+
+The checklist and the register are private. Nothing from them (findings, clocks, advisory ids, lab hosts) goes in the release body, a PR, an issue or this file.
+
 ## Step 0 — Know the blast radius BEFORE tagging
 
 A tag off `main` HEAD ships **all accumulated merged-but-unreleased work**, not just "the latest thing", and **auto-runs every pending migration** on prod via `autoMigrate` on API boot. This has surprised us (the 0.83.1→0.83.2 "hotfix" carried 327 files + 10 migrations). So always look first:
@@ -77,6 +90,7 @@ An open `[QA] Environment change on main needs upgrade notes` lists every runtim
 1. Read the newest `docs/testing/release-sweeps/*.md` and its **"Before the release cut"** list, plus `docs/release-notes/next-release-draft.md` → "Release to-do". Any sweep fix PR named there merges before the tag.
 2. **Rows a sweep left `BLOCKED` / `PARTIAL` for want of a live agent are run on the SSH lab rigs before tagging — not deferred to after the cut, and not left for a reporter to find.** Use the non-prod rigs (the second Windows Server VM and the lab-hyperv-host `lab-ubuntu-src` VM are lab-enrolled against a local stack; the first Windows VM and the Ubuntu KVM rig are prod-enrolled — leave those alone unless the row is about prod upgrade behaviour). Recipe: `pnpm wt-stack up` at the commit to be tagged → cross-compile the agent family from that commit (`GOOS=… CGO_ENABLED=0 go build -ldflags "-X main.version=<v>"`) → back up the rig's agent config → re-point `server_url` at the Mac's Tailscale/LAN address and re-enroll → run the rows → restore the config. Record results in the sweep doc.
 3. A row that still cannot be run (no hardware for it) is carried into the release body's known-gaps note with the exact prerequisite, by name.
+4. At the commit to be tagged, `bash scripts/check-migration-release-order.sh` passes (it needs full history and tags). It fails when a migration listed in `scripts/migration-release-order.tsv` would ship in the same release as the one it must follow; take the later change out of the release instead of cutting both.
 
 ## Step 0.25 — macOS upgrade-in-place gate: no re-prompt, desktop still works
 
@@ -541,6 +555,28 @@ git diff v$PREV..v$NEW -- deploy/docker-compose.prod.yml | grep -E '^\+\s+[A-Z_]
 and port each line into the droplet's compose for the right service, then set the value in `.env`. Per-release ledger of the ones that need an operator decision (append as releases add them):
 - **v0.123.0 — operator abuse/security contacts (#8872, `web` service):** `PUBLIC_ABUSE_CONTACT`, `PUBLIC_SECURITY_CONTACT`, `PUBLIC_SECURITY_POLICY_URL` render the login-page "Report abuse / Security" footer and `/.well-known/security.txt`; unset = nothing published (self-hoster default). Hosted values: `security@breezermm.com` (exists), `abuse@breezermm.com` (**reserved alias in Google Workspace** — it can't be created as a user/alias; Google accepts the mail and it is read only if an admin *subscribes* to it: Admin console → Apps → Google Workspace → Gmail → "abuse and postmaster" subscription. Do that before publishing the address, or reports vanish), policy URL = the trust center page once live, else leave unset (Security then falls back to the mailto). Verify after `up -d web`: `curl -s https://<region>.2breeze.app/.well-known/security.txt` returns the Contact lines, and `/login` shows the footer. Reason this exists: the hosted domain was listed as Malicious by reputation feeds and hijacked by ISP gateway filters on 2026-10-15; a visible abuse channel is one of the signals reviewers check (#8868).
 
+**MCP OAuth host check: run on each region BEFORE its deploy, every release.** The consent page's requests carry a host-only cookie that the `OAUTH_ISSUER` host sets, so they must go to exactly that host. A separate consent origin (`OAUTH_CONSENT_URL_BASE`) must be on the same site as it. A droplet where they differ returns 403 for every MCP connection approval. The repo's compose meets the rule (`PUBLIC_API_URL` is `https://${BREEZE_DOMAIN}`), but the droplets run a hand-copied compose, so read the running containers:
+```bash
+ssh root@<droplet> 'sh -s' <<'EOF'
+cenv() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(docker ps --format '{{.Names}} {{.Image}}' | awk -v s="/breeze/$1[:@]" '$2 ~ s {print $1; exit}')" | sed -n "s/^$2=//p" | tail -1; }
+host() { printf %s "$1" | sed -E 's#^[a-z]+://##; s#[/:].*$##' | tr 'A-Z' 'a-z'; }
+site() { printf %s "$1" | awk -F. '{print (NF>1 ? $(NF-1) "." $NF : $0)}'; }
+[ "$(cenv api MCP_OAUTH_ENABLED)" = true ] || { echo "SKIP  MCP OAuth is off"; exit 0; }
+ih=$(host "$(cenv api OAUTH_ISSUER)"); ah=$(host "$(cenv web PUBLIC_API_URL)"); ch=$(host "$(cenv api OAUTH_CONSENT_URL_BASE)")
+[ -n "$ih" ] || { echo "FAIL  OAUTH_ISSUER is empty"; exit 1; }
+rc=0; callhost=${ah:-${ch:-$ih}}
+[ "$callhost" = "$ih" ] && echo "OK    consent API calls go to the issuer host ($ih)" || { echo "FAIL  consent API calls go to $callhost, issuer host is $ih"; rc=1; }
+if [ -n "$ch" ] && [ "$ch" != "$ih" ]; then
+  [ "$(site "$ch")" = "$(site "$ih")" ] && echo "OK    consent page host $ch shares the last two labels with $ih (confirm they are one site)" || { echo "FAIL  consent page host $ch is not on the same site as $ih"; rc=1; }
+fi
+exit $rc
+EOF
+# Every line must be OK or SKIP. On FAIL do not deploy that region: fix OAUTH_ISSUER,
+# the web service's PUBLIC_API_URL or OAUTH_CONSENT_URL_BASE first, then re-run.
+# After the deploy, approve one MCP connection in a browser on that region.
+```
+The rule is in the MCP server docs page (`features/mcp-server`, "Deployment requirement").
+
 **Then assert version parity across EVERY first-party container — `/health` does NOT cover this.**
 
 `/health` is served by the API, so it reports the new version even when a sibling container was never rolled. Don't eyeball the service list; enumerate what is actually running and compare each tag to `BREEZE_VERSION`:
@@ -695,10 +731,24 @@ root on macOS agents with auto-update enabled", not "now verifies the .pkg again
 Name the affected version range; self-hosters do not know whether they're affected. Full taxonomy
 and per-severity clocks: `internal/security-disclosure-policy.md`.
 
+## Step 7 — Mobile apps: remind Todd to submit the store releases
+
+The tag does not ship the mobile app. The App Store and Play submissions are Todd's to make, and nothing else in this skill mentions them after Step 0.45, so they are easy to forget. This step is a reminder, not an automation: do the checks, then tell Todd plainly in the release summary.
+
+1. **Is there anything to ship?** `git log --oneline $PREV..$NEW -- apps/mobile packages/shared` . If nothing user-visible changed in the app, say so and recommend skipping this release's store update (the version bump from Step 0.45 still keeps the train open).
+2. **iOS.** Confirm the Xcode Cloud build for the Step 0.45 bump commit finished and is in TestFlight under the new store version (Todd can see it in App Store Connect; if you cannot check, say so). Remind Todd: create that version in App Store Connect, attach the build, fill "What's New", submit for review.
+3. **Android.** A Play upload needs a new `android.versionCode` in `apps/mobile/app.json` and a signed build, per `apps/mobile/STORE_SUBMISSION.md`. Remind Todd that the Play release is owed and whether the `versionCode` bump has been made.
+4. **Store "What's New" text.** Draft two or three plain lines for the stores from the mobile changes in step 1 (not the server release notes) and hand them to Todd with the reminder. He reviews and pastes them; do not submit anything.
+5. **Push and API compatibility.** If this release changed a mobile-facing API contract or the push setup, say which app version is the minimum that works with the new server, so the store release is not left behind the hosted deploy.
+
+Record in the release summary: store version, iOS build present (yes / not checked), Android `versionCode` bumped (yes / no), and "store submission: Todd".
+
 ## Quick checklist
 
 - [ ] **Advisory-debt pre-flight run** (`gh api ... select(.state=="draft")`) — any draft whose patched version already rolled out is **published before this release proceeds**
 - [ ] `docs/release-notes/next-release-draft.md` read and folded into the body — then cleared
+- [ ] **Mobile store version bumped** (Step 0.45) before the tag; after the release, **Todd reminded to submit the iOS and Android store releases** (Step 7) with draft "What's New" text
+- [ ] **Policy gate** (Step 0.0): private release policy checklist copied into the release register; every row closed by evidence or by Todd's recorded waiver
 - [ ] `git diff $PREV..HEAD --stat` + migrations reviewed — blast radius understood
 - [ ] **Agent-version gates** (Step 0): every `*_AGENT_VERSION` constant above `$PREV` equals `$NEW` when its agent code ships in this tag (e.g. `MIN_WAKE_STATUS_AGENT_VERSION`)
 - [ ] **Pre-cut gates** (Step 0.2): newest sweep doc's "Before the release cut" list cleared, sweep fix PR merged, live-agent rows run on the lab rigs (not deferred)
@@ -716,6 +766,7 @@ and per-severity clocks: `internal/security-disclosure-policy.md`.
 - [ ] Discord announcement drafted, shown to Todd
 - [ ] **Email update** (Step 5b) drafted in Sequenzy from `updates@hello.breezermm.com` to the Breeze list, shown to Todd, sent only on his go — after the marketing page is deployed and hosted is on the new version
 - [ ] Confirmed rollout with Todd
+- [ ] **MCP OAuth host check** (Step 6) run on each region before its deploy: every line OK or SKIP; one MCP connection approved in a browser after the deploy
 - [ ] DB backed up per region (encrypted off-region dump) **immediately before that region's deploy** — verified non-trivial dump size (not the `defaultdb` 4K trap)
 - [ ] Droplets deployed — **night region first** (back up → deploy → verify), then the other + `/health` green
 - [ ] Deploy lines recorded and pushed for EU and US

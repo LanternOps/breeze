@@ -1991,6 +1991,7 @@
       "saved": "Denetim saklama ilkesi kaydedildi."
     },
     "unconfiguredWarning": "Bu kuruluş için henüz bir saklama ilkesi yapılandırılmadı — siz birini kaydedene kadar denetim günlükleri hiçbir zaman temizlenmez.",
+    "pendingReduction": "Saklama süresi {{date}} tarihinde {{pendingDays}} güne kısaltılacak. O zamana kadar {{currentDays}} gün geçerli olmaya devam eder. İş ortağının yöneticilerine mümkün olduğunda e-posta ile bildirim gönderilir.",
     "retentionDays": "Saklama süresi (gün)",
     "readOnly": "Bu ayarı değiştirme izniniz yok.",
     "lastCleanup": "Son temizlik {{date}} tarihinde çalıştı",
@@ -3314,6 +3315,7 @@
           "blocked_by_app_rule": "Bir uygulama kuralı tarafından engellendi",
           "blocked_by_feature_update_policy": "Halkanın Windows özellik güncellemesi ilkesi tarafından dışlandı",
           "awaiting_manual_approval": "Manuel onay bekleniyor",
+          "awaiting_device_report": "Cihazın güncellemeyi yeniden bildirmesi bekleniyor",
           "explicitly_declined": "Açıkça reddedildi",
           "no_ring_resolved": "Cihazın güncelleme halkası yok",
           "ring_reference_invalid": "İlkenin güncelleme halkası geçersiz",
@@ -6356,6 +6358,30 @@
     "providerEnabled": "Sağlayıcı etkinleştirildi",
     "providerDisabled": "Sağlayıcı devre dışı bırakıldı"
   },
+  "ssoCallbackAddress": {
+    "title": "Yönlendirme URI'si",
+    "registerOwnOnly": "Bu yönlendirme URI'sini kimlik sağlayıcınıza kaydedin. Bu sağlayıcının oturum açma işlemleri yalnızca bu adrese döner.",
+    "registerBeforeSwitch": "Bu sağlayıcının kendi yönlendirme URI'si var. Bunu kimlik sağlayıcınıza kaydedin, bir test oturumu açın ve ardından sağlayıcıyı bu URI'ye geçirin.",
+    "stillOnShared": "Bu sağlayıcının oturum açma işlemleri şu anda paylaşılan yönlendirme URI'sine dönüyor:",
+    "afterSwitch": "Geçişten sonra paylaşılan yönlendirme URI'si bu sağlayıcının oturum açma işlemlerini tamamlamaz ve geri dönemezsiniz.",
+    "sharedStopsOn": "Paylaşılan yönlendirme URI'si {{date}} tarihinde çalışmayı durdurur.",
+    "testSignIn": "Test oturumu aç",
+    "testing": "Test başlatılıyor…",
+    "testExplainer": "Test oturumu bu sağlayıcının kendi yönlendirme URI'sini kullanır. Kimlik sağlayıcınızla gidiş dönüşü denetler; oturumunuzu açmaz ve hiçbir hesabı değiştirmez.",
+    "switch": "Bu yönlendirme URI'sine geç",
+    "confirmTitle": "Bu sağlayıcının yönlendirme URI'sine geçilsin mi?",
+    "confirmBody": "Yukarıdaki yönlendirme URI'sinin kimlik sağlayıcınıza kayıtlı olduğunu onaylayın. Devam eden oturum açma işlemlerinin yeniden başlatılması gerekir.",
+    "repointMoves": "Vereni veya türü değiştirirseniz, bu sağlayıcı kaydettiğinizde kendi yönlendirme URI'sini kullanır. Paylaşılan yönlendirme URI'si artık onun oturum açma işlemlerini tamamlamaz ve geri dönemezsiniz. Bu sağlayıcının yönlendirme URI'si:",
+    "confirmSwitch": "Geç",
+    "switched": "Sağlayıcı artık kendi yönlendirme URI'sini kullanıyor",
+    "switchFailed": "Yönlendirme URI'si değiştirilemedi",
+    "testFailedToStart": "Test oturumu başlatılamadı",
+    "copyFailed": "Yönlendirme URI'si kopyalanamadı",
+    "testPassed": "Test oturumu başarılı. Kimlik sağlayıcınız bu sağlayıcının yönlendirme URI'sini kabul etti.",
+    "testFailed": "Test oturumu başarısız. Yönlendirme URI'sinin kimlik sağlayıcınıza kayıtlı olduğunu denetleyin ve yeniden deneyin.",
+    "newProviderNote": "Her sağlayıcı kendi yönlendirme URI'sini alır. Sağlayıcıyı oluşturduktan sonra düzenlediğinizde görünür. Bunu kimlik sağlayıcınıza kaydedin.",
+    "sharedBadge": "Paylaşılan yönlendirme URI'si"
+  },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX ayarları yüklenemedi.",
@@ -6519,7 +6545,17 @@
     "tDSYNNEXPriceFileSyncQueued": "TD SYNNEX Fiyat Dosyası senkronizasyonu sıraya alındı",
     "tDSYNNEXPriceFileSyncCouldNotBeQueued": "TD SYNNEX Fiyat Dosya senkronizasyonu sıraya alınamadı.",
     "tDSYNNEXPriceFileSearchFailed": "TD SYNNEX Fiyat Dosyası araması başarısız oldu.",
-    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "TD SYNNEX Fiyat Dosyası araması başarısız oldu (geçersiz yanıt)."
+    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "TD SYNNEX Fiyat Dosyası araması başarısız oldu (geçersiz yanıt).",
+    "serverKey": "Sunucu anahtarı (SHA256)",
+    "serverKeyPinnedOnFirstConnection": "İlk başarılı bağlantıda sabitlenir",
+    "serverKeyChanged": "SFTP sunucusu sabitlenenden farklı bir anahtar sundu. Bir yönetici yeni anahtarı kabul edene kadar bağlantılar reddedilir.",
+    "serverKeyPinned": "Sabitlenen:",
+    "serverKeyPresented": "Sunulan:",
+    "serverKeyAcceptOnlyIfConfirmed": "Yeni anahtarı yalnızca TD SYNNEX sunucu anahtarının değiştiğini onayladıysa kabul edin.",
+    "serverKeyAccept": "Yeni anahtarı kabul et",
+    "serverKeyAccepting": "Kabul ediliyor...",
+    "serverKeyAccepted": "TD SYNNEX sunucu anahtarı kabul edildi.",
+    "serverKeyCouldNotBeAccepted": "TD SYNNEX sunucu anahtarı kabul edilemedi."
   },
   "themingSettings": {
     "light": "Işık",
@@ -8675,7 +8711,13 @@
       }
     },
     "loadError": "Planınız yüklenemedi.",
-    "retry": "Tekrar dene"
+    "retry": "Tekrar dene",
+    "previews": {
+      "heading": "Önizleme özellikleri",
+      "description": "Bir platform yöneticisi bu özellikleri tamamlanmadan önce hesabınız için açtı.",
+      "unsupported": "Desteklenmeyen önizleme: çalışmayabilir ve değişebilir.",
+      "since": "{{date}} tarihinden beri"
+    }
   },
   "ticketRouting": {
     "title": "Talep yönlendirme",

@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "You can't decide on your own access — another administrator must review this item",
   "NO_UPDATES_PROVIDED": "No changes were provided",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Partner-wide device groups cannot be used as a target here",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Your account has no partner or organization membership that lets it run scripts on this device.",
   "PARTNER_GROUP_READ_ONLY": "This partner-wide device group can't be changed here",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Partner-wide device groups cannot be used in group filters, and their filters cannot reference groups or organizations",
   "FOREIGN_TARGET_DEVICE_IDS": "Some of the targeted devices are outside this organization",
@@ -45,5 +46,6 @@
   "PORTAL_INVITE_USER_DISABLED": "This person's portal login is disabled. Re-enable it instead of inviting again.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "This email belongs to a Microsoft Entra sign-in only. A browser portal invite cannot be sent for it.",
   "approval_request_missing": "This action can no longer be approved from chat. Ask Breeze AI again in a new message.",
-  "GROUP_REFRESH_RATE_LIMITED": "This group was refreshed less than a minute ago. Try again shortly."
+  "GROUP_REFRESH_RATE_LIMITED": "This group was refreshed less than a minute ago. Try again shortly.",
+  "TENANT_INACTIVE": "This device's organization or partner is not active. It can only receive removal and stop commands."
 }

@@ -1991,6 +1991,7 @@
       "saved": "Politique de conservation des audits enregistrée."
     },
     "unconfiguredWarning": "Aucune politique de conservation n'est encore configurée pour cette organisation — les journaux d'audit ne sont jamais purgés tant que vous n'en enregistrez pas une.",
+    "pendingReduction": "La conservation sera réduite à {{pendingDays}} jours le {{date}}. D'ici là, {{currentDays}} jours s'appliquent toujours. Les administrateurs du partenaire sont prévenus par e-mail lorsque c'est possible.",
     "retentionDays": "Durée de conservation (jours)",
     "readOnly": "Vous n'avez pas la permission de modifier ce paramètre.",
     "lastCleanup": "Dernier nettoyage exécuté le {{date}}",
@@ -3314,6 +3315,7 @@
           "blocked_by_app_rule": "Bloquée par une règle d'application",
           "blocked_by_feature_update_policy": "Exclu par la stratégie de mises à jour de fonctionnalités Windows de l'anneau",
           "awaiting_manual_approval": "En attente d'approbation manuelle",
+          "awaiting_device_report": "En attente d'un nouveau signalement de l'appareil",
           "explicitly_declined": "Refusé explicitement",
           "no_ring_resolved": "L'appareil n'a aucun anneau de mise à jour",
           "ring_reference_invalid": "L'anneau de mise à jour de la stratégie est invalide",
@@ -6356,6 +6358,30 @@
     "providerEnabled": "Fournisseur activé",
     "providerDisabled": "Fournisseur désactivé"
   },
+  "ssoCallbackAddress": {
+    "title": "URI de redirection",
+    "registerOwnOnly": "Enregistrez cette URI de redirection auprès de votre fournisseur d'identité. Les connexions de ce fournisseur reviennent uniquement à cette adresse.",
+    "registerBeforeSwitch": "Ce fournisseur dispose de sa propre URI de redirection. Enregistrez-la auprès de votre fournisseur d'identité, effectuez une connexion de test, puis basculez le fournisseur dessus.",
+    "stillOnShared": "Les connexions de ce fournisseur reviennent actuellement à l'URI de redirection partagée :",
+    "afterSwitch": "Après la bascule, l'URI de redirection partagée ne termine plus les connexions de ce fournisseur et vous ne pourrez pas revenir en arrière.",
+    "sharedStopsOn": "L'URI de redirection partagée cessera de fonctionner le {{date}}.",
+    "testSignIn": "Connexion de test",
+    "testing": "Démarrage du test…",
+    "testExplainer": "Une connexion de test utilise l'URI de redirection propre à ce fournisseur. Elle vérifie l'aller-retour avec votre fournisseur d'identité, sans vous connecter ni modifier de compte.",
+    "switch": "Basculer vers cette URI de redirection",
+    "confirmTitle": "Basculer vers l'URI de redirection de ce fournisseur ?",
+    "confirmBody": "Confirmez que l'URI de redirection ci-dessus est enregistrée auprès de votre fournisseur d'identité. Les connexions en cours devront recommencer.",
+    "repointMoves": "Si vous modifiez l'émetteur ou le type, ce fournisseur utilisera son propre URI de redirection à l'enregistrement. L'URI de redirection partagé ne finalisera alors plus ses connexions, et vous ne pourrez pas revenir en arrière. URI de redirection de ce fournisseur :",
+    "confirmSwitch": "Basculer",
+    "switched": "Le fournisseur utilise désormais sa propre URI de redirection",
+    "switchFailed": "Impossible de basculer l'URI de redirection",
+    "testFailedToStart": "Impossible de démarrer la connexion de test",
+    "copyFailed": "Impossible de copier l'URI de redirection",
+    "testPassed": "La connexion de test a réussi. Votre fournisseur d'identité a accepté l'URI de redirection de ce fournisseur.",
+    "testFailed": "La connexion de test a échoué. Vérifiez que l'URI de redirection est enregistrée auprès de votre fournisseur d'identité, puis réessayez.",
+    "newProviderNote": "Chaque fournisseur reçoit sa propre URI de redirection. Elle s'affiche lorsque vous modifiez le fournisseur après sa création. Enregistrez-la auprès de votre fournisseur d'identité.",
+    "sharedBadge": "URI de redirection partagée"
+  },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",
     "tDSYNNEXSettingsFailedToLoad": "Les paramètres TD SYNNEX ne se sont pas chargés.",
@@ -7952,7 +7978,17 @@
     "tDSYNNEXPriceFileSyncQueued": "Synchronisation du fichier tarifaire TD SYNNEX mise en file d'attente",
     "tDSYNNEXPriceFileSyncCouldNotBeQueued": "Impossible de mettre en file d'attente la synchronisation du fichier tarifaire TD SYNNEX.",
     "tDSYNNEXPriceFileSearchFailed": "Échec de la recherche du fichier tarifaire TD SYNNEX.",
-    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Échec de la recherche du fichier tarifaire TD SYNNEX (réponse non valide)."
+    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Échec de la recherche du fichier tarifaire TD SYNNEX (réponse non valide).",
+    "serverKey": "Clé du serveur (SHA256)",
+    "serverKeyPinnedOnFirstConnection": "Épinglée lors de la première connexion réussie",
+    "serverKeyChanged": "Le serveur SFTP a présenté une clé différente de la clé épinglée. Les connexions sont refusées jusqu'à ce qu'un administrateur accepte la nouvelle clé.",
+    "serverKeyPinned": "Épinglée :",
+    "serverKeyPresented": "Présentée :",
+    "serverKeyAcceptOnlyIfConfirmed": "N'acceptez la nouvelle clé que si TD SYNNEX a confirmé que la clé de son serveur a changé.",
+    "serverKeyAccept": "Accepter la nouvelle clé",
+    "serverKeyAccepting": "Acceptation...",
+    "serverKeyAccepted": "Clé du serveur TD SYNNEX acceptée.",
+    "serverKeyCouldNotBeAccepted": "La clé du serveur TD SYNNEX n'a pas pu être acceptée."
   },
   "tenantVariablesPage": {
     "orgOwnedNote": "Les variables propres à une organisation sont répertoriées sous celle-ci.",
@@ -8675,7 +8711,13 @@
       }
     },
     "loadError": "Impossible de charger votre offre.",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "previews": {
+      "heading": "Fonctionnalités en aperçu",
+      "description": "Un administrateur de la plateforme a activé ces fonctionnalités pour votre compte avant qu’elles soient terminées.",
+      "unsupported": "Aperçu non pris en charge : il peut ne pas fonctionner et peut changer.",
+      "since": "Depuis le {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Routage des tickets",

@@ -312,13 +312,39 @@ describe('loadPatchEvidence', () => {
     expect(t).toMatch(/r\.created_at >= ::timestamp/); // sqlText renders a bound param as ''
     expect(boundParams(executed[7]).some((p) => p instanceof Date)).toBe(false);
     expect(boundParams(executed[7]).some((p) => typeof p === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(p))).toBe(true);
-    expect(boundParams(executed[7]).filter((p) => p === ORG).length).toBe(2);
+    // patch_jobs, devices, and the device_patches row the title is read from
+    expect(boundParams(executed[7]).filter((p) => p === ORG).length).toBe(3);
     // the queued-offline count carries the same two pins
     const q = text(8);
     expect(q).toContain('j.org_id =');
     expect(q).toContain('d.org_id =');
     expect(q).toContain("r.status = 'queued'");
     expect(boundParams(executed[8]).filter((p) => p === ORG).length).toBe(2);
+  });
+
+  it('failed work names the patch by the curated title or this device\'s own reported title, with the device row pinned to the org', async () => {
+    seedHappyPath();
+    await loadPatchEvidence(ORG, PARTNER);
+    const t = text(7);
+    expect(t).toContain('LEFT JOIN device_patches dp ON dp.device_id = r.device_id AND dp.patch_id = r.patch_id AND dp.org_id =');
+    // Curated rows read the catalog entry itself; everything else reads only
+    // this device's own report. The shared patches.title can hold text another
+    // tenant's device reported, so it is never a source or a fallback.
+    expect(t).toContain('CASE WHEN p.curated_catalog_id IS NOT NULL THEN (SELECT tpc.friendly_name FROM third_party_package_catalog tpc WHERE tpc.id = p.curated_catalog_id) ELSE dp.reported_title END AS title');
+    expect(t).not.toContain('COALESCE(dp.reported_title, p.title)');
+    expect(t).not.toContain('THEN p.title');
+    expect(t).not.toMatch(/\bp\.title\b/);
+    expect(t).not.toMatch(/r\.patch_id, p\.title,/);
+  });
+
+  it('failed work carries a null patch title when neither the catalog nor this device names the patch', async () => {
+    seedHappyPath();
+    results[7] = (results[7] as Record<string, unknown>[]).map((r) => ({ ...r, title: null }));
+    const e = await loadPatchEvidence(ORG, PARTNER);
+    const rows = e.sections.failedWork.rows;
+    expect(rows).toHaveLength(3);
+    for (const row of rows) expect(row.fields.patchTitle).toBeNull();
+    expect(rows[0]).toMatchObject({ deviceId: DEV1, fields: { patchId: P1, failureClass: 'transient', attemptCount: 2 } });
   });
 
   it('never selects patch_job_results.output, and bounds the error excerpt to 256 chars with control chars stripped', async () => {

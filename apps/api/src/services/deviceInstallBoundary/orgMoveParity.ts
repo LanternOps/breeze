@@ -76,6 +76,7 @@ export const ORG_MOVE_PARITY: Readonly<Record<string, OrgMoveParityEntry>> = {
 
   // Cross-tenant pointers severed because the device leaves the org.
   'table:manual_assets': { moveOnly: TENANT_POINTER },
+  'call:detachLinkedDiscoveredAssetsOutsideOrg': { moveOnly: TENANT_POINTER }, // discovered_assets
   'table:m365_intune_devices': { moveOnly: TENANT_POINTER },
   'table:backup_provider_devices': { moveOnly: TENANT_POINTER },
   'table:edr_endpoints': { moveOnly: TENANT_POINTER },

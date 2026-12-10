@@ -15,9 +15,21 @@ Rules:
 - A KPI regresses when it is worse than the baseline by more than 15% **and** by more than an absolute floor: 2 CPU-ms (agent cost), 10 ms (heartbeat p95), 0.25 tx (DB intensity). The floors stop a small wobble on a small number from reading as a regression.
 - Improvements never fail. A KPI more than 15% better prints `consider re-baselining`.
 - If the first run regresses, the workflow runs once more and fails only if the confirm run regresses on at least one of the same KPIs.
+- The comparator does not look at the simulator's request mix: it checks the three gated KPIs plus hardware, stack and profile name. Since #13617 the simulator polls like a current agent by default (`--cadence-profile current`), which lowers the mix from 5.2 to 2.5 requests per agent-minute. Expect the gated KPIs to read lower than the committed baseline (reported as `improved`, never a regression) until the baseline is re-recorded from a real run. `--cadence-profile legacy` reproduces the older mix.
 - An invalid run exits 2 instead of passing or failing on percentages. Causes: the simulator's acceptance check failed; a gated KPI is missing or not finite; `agentMinutes` is 0; a window edge has no good sample within 30 s, or the window has a gap of more than 30 s without one (the API was not observed); a counter went down inside the window (a restart); the report schema is not `breeze.agentsim.report/v1`; the hardware fingerprint is incomplete; or the hardware fingerprint (`cpuModel`, `cpus`, `memGiB`), `baselineGrade`, stack profile or role, or profile differs from the baseline.
 
 Idle CPU, p50/p99, request mix, event-loop and pool figures are recorded in the record for reading but are not gated.
+
+### Transactions by context label (informational)
+
+The API counts each top-level database transaction it opens in `breeze_db_contexts_total{label,scope}` (`apps/api/src/db/dbContextCounts.ts`). A context nested inside an open one and a savepoint are not counted, so the sum tracks the API's share of `xact_commit`; transactions opened by anything else (workers in other containers, migrations, psql, the sampler's own query) show up in the remainder. Labels are the static names passed at the call sites, `unlabelled` when a call site passes none; there are at most 500 distinct labels per process and later ones count as `other`.
+
+`sample.sh` writes the counters beside the samples as `samples.contexts.csv` (`ts,label,scope,count`). `cli.mjs build --contexts` turns them into two extra `kpis` fields:
+
+- **`dbTxByLabel`**: the top 15 labels by rate, transactions per agent-minute, summed across scopes.
+- **`dbTxUnattributedPerAgentMin`**: `dbTxPerAgentMin` minus the sum over **all** labels. It is reported as is, also when negative (more contexts counted than commits seen) or large.
+
+`compare` adds a table to the step summary: when the baseline record has `dbTxByLabel`, the labels that moved most against it; otherwise the candidate's own top labels. Neither field is gated, a baseline without them is not an error, and when the breakdown cannot be produced (a counter that went backwards, a missing or unreadable sidecar, no rows sampled) the record omits it and says why in `notes` (`dbTxByLabel omitted: ...`) instead of failing the run. "Unattributed" means not counted by the scraped API process: it also holds commits from other containers, migrations and ad-hoc sessions. Each record lists only its top 15, so a label outside one list reads as 0 there.
 
 ## Files
 
@@ -25,7 +37,7 @@ Idle CPU, p50/p99, request mix, event-loop and pool figures are recorded in the 
 |---|---|
 | `run-perf.sh` | One measured run: stack up (dev images rebuilt from the checkout, `wt-stack up --rebuild`, so a persistent runner never measures an image from another commit), lab setup, idle sample, simulator under the sampler, acceptance check, hardware fingerprint, KPI record, stack down |
 | `storm-measured.sh` | Decides whether a failed storm report measured anything (every fault fired, every event ran its window, every failing gate has data); the workflow keeps only such a miss warn-only |
-| `sample.sh` | Every 10 s, scrapes `/metrics/scrape` inside the API container and reads `xact_commit` from Postgres into a CSV |
+| `sample.sh` | Every 10 s, scrapes `/metrics/scrape` inside the API container and reads `xact_commit` from Postgres into a CSV, plus the per-label `breeze_db_contexts_total` counters into `<name>.contexts.csv` |
 | `kpi.mjs` | Pure record builder and comparator (no I/O) |
 | `cli.mjs` | `build` and `compare` subcommands over the files |
 | `inject/slow-heartbeat.patch` | A deliberate 30 ms busy-wait in the heartbeat handler, for the self-test |

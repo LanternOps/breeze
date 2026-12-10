@@ -1653,6 +1653,65 @@ describe('POST /approvals/:id/assertion-challenge', () => {
     expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
   });
 
+  // #13572: the caller's own pending row whose target was removed answers what
+  // the decide route answers for it (410 naming the reason), so the web can
+  // say so instead of reporting a failed verification. Nothing is minted.
+  it('answers the decide route\'s target-removed 410 for the caller\'s own pending row whose target was removed', async () => {
+    mockSelectResolves([{ ...pendingRow, targetRemovedAt: new Date() }]);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 404 for a removed-target row the caller does not own (the row lookup is the caller\'s own pending rows)', async () => {
+    const where = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as any);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    // The 410 is only reachable through this lookup, so it is pinned to the
+    // caller's own pending row: another user's removed-target row is a 404.
+    expect(where).toHaveBeenCalledWith(
+      and(
+        eq(approvalRequests.id, 'a1'),
+        eq(approvalRequests.userId, TEST_USER.id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  });
+
+  // The decide route refuses a non-interactive principal before it reads the
+  // row, so it never tells one that a target was removed; neither does this.
+  it('keeps the 404 for a removed-target row when the caller is not an interactive session', async () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        principal: { kind: 'api_key', apiKeyId: 'key-1' },
+        scope: 'partner',
+        partnerId: 'partner-123',
+        orgId: null,
+        user: TEST_USER,
+        accessibleOrgIds: [],
+        canAccessOrg: () => false,
+        orgCondition: () => undefined,
+      });
+      return next();
+    });
+    mockSelectResolves([{ ...pendingRow, targetRemovedAt: new Date() }]);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+  });
+
   it('still mints a challenge for a four_eyes approver who is STILL authorized', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce({

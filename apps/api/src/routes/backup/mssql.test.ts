@@ -209,6 +209,7 @@ import { authMiddleware } from '../../middleware/auth';
 import { ResilienceAuthorizationError } from '../../services/resilienceSiteAuthorization';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupReadHelperGate';
 import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupWriteHelperGate';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 describe('mssql routes', () => {
   let app: Hono;
@@ -1058,5 +1059,99 @@ describe('mssql routes', () => {
 
     expect(res.status).toBe(404);
     expect(executeCommandMock).not.toHaveBeenCalled();
+  });
+
+  describe("when the device's organization or partner is not active", () => {
+    const refusedExecution = {
+      status: 'failed',
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+      provenance: 'no_row',
+    };
+
+    it('answers 409 TENANT_INACTIVE for discovery', async () => {
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    });
+
+    it('answers 409 TENANT_INACTIVE for a backup and fails the job with the refusal message', async () => {
+      insertMock.mockReturnValueOnce(chainMock([{ id: '44444444-4444-4444-8444-444444444444' }]));
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+      queueDestinationConfigSelect();
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request('/backup/mssql/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, instance: 'MSSQLSERVER', database: 'AppDb' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith(
+        '44444444-4444-4444-8444-444444444444',
+        TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      );
+      expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 TENANT_INACTIVE for a restore', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{
+        id: 'snapshot-db-1',
+        providerSnapshotId: 'provider-snapshot-1',
+        metadata: {
+          backupKind: 'mssql_database',
+          instance: 'MSSQLSERVER',
+          backupFileName: 'AppDb_full_20260331.bak',
+        },
+        configId: 'config-1',
+      }]));
+      queueDestinationConfigSelect();
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({
+        ok: false,
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/backup/mssql/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          deviceId: DEVICE_ID,
+          snapshotId: SNAPSHOT_DB_ID,
+          targetDatabase: 'AppDb_Restore',
+        }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    });
+
+    it('answers 409 TENANT_INACTIVE for a verify', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{
+        id: SNAPSHOT_DB_ID,
+        deviceId: DEVICE_ID,
+        providerSnapshotId: 'provider-snapshot-1',
+        metadata: { backupKind: 'mssql_database', instance: 'MSSQLSERVER', backupFileName: 'AppDb_full_20260331.bak' },
+        configId: 'config-1',
+      }]));
+      queueDestinationConfigSelect();
+      executeCommandMock.mockResolvedValueOnce(refusedExecution);
+
+      const res = await app.request(`/backup/mssql/verify/${SNAPSHOT_DB_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    });
   });
 });

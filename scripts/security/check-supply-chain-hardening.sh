@@ -793,6 +793,8 @@ for image_ref_var in CADDY_IMAGE_REF CLOUDFLARED_IMAGE_REF REDIS_IMAGE_REF COTUR
   require_grep "^${image_ref_var}=.*@sha256:" deploy/.env.example \
     "deploy env example must digest-pin ${image_ref_var}"
 done
+reject_grep "^[A-Z_]+_IMAGE_REF=[\"']?[^#[:space:]\"']*:latest[\"']?([[:space:]]|\$)" .env.example \
+  "self-host env example must not default any *_IMAGE_REF to a floating :latest tag"
 
 for compose in docker-compose.yml deploy/docker-compose.prod.yml; do
   reject_grep 'image:[[:space:]].*:latest([[:space:]]|$)' "$compose" \
@@ -933,6 +935,17 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 &
     cat "$monitoring_err" >&2
     rm -f "$monitoring_err"
     fail "docker-compose.monitoring.yml does not compose cleanly with deploy/docker-compose.prod.yml (#4362)"
+  fi
+  # The opt-in full-password exporter override must stay composable on both.
+  if ! docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.monitoring.yml -f docker-compose.monitoring.legacy-redis.yml config >/dev/null 2>"$monitoring_err"; then
+    cat "$monitoring_err" >&2
+    rm -f "$monitoring_err"
+    fail "docker-compose.monitoring.legacy-redis.yml does not compose cleanly with the root docker-compose.yml (dev)"
+  fi
+  if ! docker compose --env-file deploy/compose-config-test.env -f deploy/docker-compose.prod.yml -f docker-compose.monitoring.yml -f docker-compose.monitoring.legacy-redis.yml config >/dev/null 2>"$monitoring_err"; then
+    cat "$monitoring_err" >&2
+    rm -f "$monitoring_err"
+    fail "docker-compose.monitoring.legacy-redis.yml does not compose cleanly with deploy/docker-compose.prod.yml"
   fi
   rm -f "$monitoring_err"
 fi

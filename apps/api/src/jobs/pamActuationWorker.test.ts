@@ -46,6 +46,7 @@ vi.mock('../services/partnerTrust.commands', async () => ({
 
 import { processPamActuationEvent } from './pamActuationWorker';
 import { TrustDeniedError } from '../services/partnerTrust.commands';
+import { tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const current = {
   id: '30000000-0000-4000-8000-000000000001',
@@ -332,6 +333,27 @@ describe('processPamActuationEvent', () => {
     expect(sqlText).not.toContain('INSERT INTO device_commands');
     expect(dispatchMock).not.toHaveBeenCalled();
     expect(assertDeviceExecuteAllowedMock).not.toHaveBeenCalled();
+  });
+
+  it('marks an actuation for a device whose tenant is not active failed without inserting a command', async () => {
+    tenantStateByDevice.set(current.device_id, null);
+    try {
+      executeMock
+        .mockResolvedValueOnce({ rows: [current] })
+        .mockResolvedValueOnce({ rows: [] });
+
+      await expect(processPamActuationEvent({ actuationId: current.id, generation: 4 }))
+        .resolves.toBe('blocked');
+
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      const sqlText = executeMock.mock.calls.map(([query]) => JSON.stringify(query)).join('\n');
+      expect(sqlText).toContain('tenant_inactive');
+      expect(sqlText).not.toContain('INSERT INTO device_commands');
+      expect(dispatchMock).not.toHaveBeenCalled();
+      expect(assertDeviceExecuteAllowedMock).not.toHaveBeenCalled();
+    } finally {
+      tenantStateByDevice.clear();
+    }
   });
 
   it('reads the device org type with the actuation row', async () => {

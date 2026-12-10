@@ -19,17 +19,19 @@ Open **Compliance Baselines** from the Security section of the left sidebar. The
 |-----|---------------|
 | **Dashboard** | Fleet-wide compliance totals and a per-baseline breakdown (device counts, compliant/non-compliant, average score) |
 | **Baselines** | The list of configured baselines, with create, edit, and delete controls |
-| **Approvals** | Pending, approved, and rejected apply requests, with **Approve**/**Reject** actions on pending rows |
+| **Approvals** | Pending, approved, and rejected apply requests, with **Approve**/**Reject** actions on pending rows. Each request lists the baseline settings it covers; a request whose baseline has changed since it was made is marked and can no longer be approved or executed |
 
 Clicking a baseline opens its detail page with **Overview**, **Compliance**, and **Apply** tabs -- Compliance shows per-device drift for that baseline, and Apply is where you push it to devices:
 
 <Steps>
 1. From a baseline's **Apply** tab, select the target devices.
 2. Run the preview (dry run) to see which devices are eligible and what would change.
-3. Submit the request. It appears in the **Approvals** tab as pending.
+3. Submit the request. It appears in the **Approvals** tab as pending, with the baseline settings it covers.
 4. A different user than the requester approves or rejects it -- Breeze rejects a self-approval attempt.
 5. Once approved, the apply executes against the selected devices; the approval record tracks when it was consumed.
 </Steps>
+
+A request covers the baseline settings as they were when it was made. If the baseline is edited afterwards, the request is marked as no longer matching and its **Approve** and **Execute** actions are hidden; submit a new request for the current settings.
 
 ---
 
@@ -85,7 +87,7 @@ Each entry in the `deviations` array contains:
 | `setting` | string | The audit policy setting key (e.g., `auditpol:logon`) |
 | `expected` | any | The value defined in the baseline |
 | `actual` | any | The value observed on the device (null if missing) |
-| `reason` | enum | `missing` (setting not found on device) or `mismatch` (value does not match) |
+| `reason` | enum | `missing` (setting not found on device), `mismatch` (value does not match), or `not_evaluated` (a `regex` rule could not run this time; not counted as drift) |
 
 ---
 
@@ -173,7 +175,7 @@ Baseline settings support rich comparison operators for flexible compliance rule
 | `includes` | String contains the value, or array contains the element | `{ "op": "includes", "value": "lo" }` |
 | `gte` | Numeric value is greater than or equal to threshold | `{ "op": "gte", "value": 5 }` |
 | `lte` | Numeric value is less than or equal to threshold | `{ "op": "lte", "value": 100 }` |
-| `regex` | String matches a regular expression (case-insensitive) | `{ "op": "regex", "value": "^success" }` |
+| `regex` | String matches a regular expression (case-insensitive). Each match must finish within 100 ms, and all `regex` rules in one comparison share 250 ms of match time. A rule that does not finish in time, or that is reached after the shared time is spent, is reported as `not_evaluated` rather than as drift; a rule that does not compile counts as a mismatch | `{ "op": "regex", "value": "^success" }` |
 
 ---
 
@@ -196,18 +198,19 @@ Baseline settings support rich comparison operators for flexible compliance rule
    - Retrieves the latest collected policy state for each device.
    - Finds the active baseline for the device's org and OS type.
    - Compares each expected setting against the actual collected value using the appropriate comparison operator.
-   - Computes a compliance score: `(passed settings / total expected settings) * 100`.
+   - Computes a compliance score: `(passed settings / evaluated settings) * 100`. Rules reported as `not_evaluated` are left out of the score.
    - Records the result in `audit_baseline_results` with the full list of deviations.
 
 4. **Compliance events are published**
 
    - If the device is non-compliant, a `compliance.audit_deviation` event is published with the baseline ID, device ID, score, and deviation details.
    - If the device was previously non-compliant but is now fully compliant, a `compliance.audit_remediated` event is published and the `remediatedAt` timestamp is set on the result.
+   - If some rule could not be evaluated and no evaluated rule drifted, the pass is inconclusive: the device keeps its previous `compliant` value (or is compliant on its first pass) and no event is published.
 
 </Steps>
 
 <Aside type="tip">
-The compliance score is a percentage. A score of 100 means every setting in the baseline matches the device. A score of 75 means 75% of settings match. The `compliant` flag is only `true` when the score is 100 (zero deviations).
+The compliance score is a percentage. A score of 100 means every setting in the baseline matches the device. A score of 75 means 75% of settings match. The `compliant` flag is `true` when no evaluated setting is `missing` or a `mismatch`.
 </Aside>
 
 ---
@@ -220,7 +223,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 
 1. **Create an apply request**
 
-   Call `POST /audit-baselines/apply-requests` with the baseline ID and target device IDs. The API validates that the baseline exists, verifies OS compatibility (only Windows is currently supported), and creates a pending approval record.
+   Call `POST /audit-baselines/apply-requests` with the baseline ID and target device IDs. The API validates that the baseline exists, verifies OS compatibility (only Windows is currently supported), and creates a pending approval record. The record's `requestPayload` stores what the request covers: `baselineSnapshot` (the baseline's name, OS type, profile and settings at request time) and `baselineDigest` (a SHA-256 digest of the OS type, profile and settings; key order does not matter).
 
    Devices with a different OS than the baseline are skipped and returned in the `skipped` array with the reason.
 
@@ -232,7 +235,11 @@ For Windows devices, you can push the baseline audit policy settings directly to
 
    When approving, every device in the request must still exist in the organization. If any device has since been removed (decommissioned or deleted) or moved to another organization, approval returns `409` and the request stays pending. Reject it and have the requester submit a new one. Only a pending request can be decided. If another decision or the expiry lands first, the API returns `409` ("Apply request was already decided").
 
+   Approving also requires the baseline to still match what the request recorded. If the baseline's OS type, profile or settings changed since the request was made, approval returns `409` with `code: "BASELINE_CHANGED"`; a request that records no baseline digest (made before this check existed) returns `409` with `code: "BASELINE_NOT_RECORDED"`. In both cases submit a new request. Rejecting is still possible.
+
    Approval requests expire after a configurable duration (default: 60 minutes, range: 5-1440 minutes). Expired requests are automatically marked as `expired` and cannot be approved.
+
+   `GET /audit-baselines/apply-requests` returns `baselineMatch` for each request: `matches`, `changed` (the baseline was edited after the request) or `not_recorded`.
 
 3. **Execute the apply**
 
@@ -240,6 +247,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 
    - Verifies the approval is in `approved` status and has not been consumed or expired.
    - Verifies the device set matches the originally approved set, and that every approved device still exists in the organization and is not decommissioned. Otherwise it returns `409` and leaves the approval unconsumed.
+   - Verifies the baseline still matches what the request recorded, so the settings sent are the ones that were approved. Otherwise it returns `409` with `code: "BASELINE_CHANGED"` (or `BASELINE_NOT_RECORDED`) and leaves the approval unconsumed; submit a new request.
    - Atomically marks the approval as `consumed` (preventing double-use).
    - Queues an `apply_audit_policy_baseline` command for each eligible device with the baseline settings as the payload.
 

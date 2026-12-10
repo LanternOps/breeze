@@ -4,11 +4,13 @@
  * `device_patches.reported_severity`/`.reported_category` (see
  * routes/agents/patches.ts and the doc block on the `device_patches` schema).
  *
- * `patches` is a global, un-tenanted row with no trusted classifier for
- * `microsoft`/`apple`/`linux`/`custom` sources — those stay `'unknown'`/NULL
- * forever there. The per-device columns give each tenant its own agent's
- * report back WITHOUT ever letting one device's report move the shared
- * classification (and therefore every other tenant's auto-approval rules).
+ * `patches` is a global, un-tenanted row. Only the curated third-party
+ * catalog classifies a row there; no server-side source classifies
+ * `microsoft`/`apple`/`linux`/`custom` rows, so on those sources the shared
+ * severity/category is never read (`DEVICE_CLASSIFIED_PATCH_SOURCES`): a
+ * value there was left by a device report from before devices kept their own
+ * classification, and each device's own report decides instead. The readers
+ * here ignore those values whether or not a later cleanup clears them.
  *
  * Every consumer here MUST select/filter against a query that already joins
  * `device_patches` scoped to the caller's own device_id/org_id — these
@@ -19,35 +21,65 @@
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { devicePatches, devices, patches } from '../db/schema';
 
-/** SQL fragment: effective severity for the device_patches row in scope. */
-export const EFFECTIVE_PATCH_SEVERITY_SQL: SQL<string | null> = sql<string | null>`
-  COALESCE(NULLIF(${patches.severity}::text, 'unknown'), ${devicePatches.reportedSeverity}::text, 'unknown')::patch_severity
-`;
-
-/** SQL fragment: effective category for the device_patches row in scope. */
-export const EFFECTIVE_PATCH_CATEGORY_SQL: SQL<string | null> = sql<string | null>`
-  COALESCE(${patches.category}, ${devicePatches.reportedCategory})
-`;
+/**
+ * Sources whose classification comes only from each device's own report: the
+ * shared `patches.severity`/`.category` is never read for them. The SQL
+ * literal list below lists the same sources (patchSeverityOverlay.test.ts
+ * checks they agree).
+ */
+export const DEVICE_CLASSIFIED_PATCH_SOURCES = ['microsoft', 'apple', 'linux', 'custom'] as const;
 
 /**
- * Same effective-severity rule applied in application code, for callers that
- * already hold both values (e.g. a row already selected with the raw
- * columns) rather than building a new SQL projection.
+ * The trusted shared severity of a catalog row as text; NULL when it has
+ * none ('unknown', or a source classified by each device). Takes the columns
+ * as fragments so raw-SQL readers with table aliases
+ * (services/aiAgents/patchEvidence.ts, the portal read model) apply the same
+ * rule.
  */
-export function effectivePatchSeverity(
-  sharedSeverity: string | null | undefined,
-  reportedSeverity: string | null | undefined
-): string | null {
-  if (sharedSeverity && sharedSeverity !== 'unknown') return sharedSeverity;
-  return reportedSeverity ?? sharedSeverity ?? null;
+export function sharedPatchSeveritySql(source: SQL, severity: SQL): SQL<string | null> {
+  return sql<string | null>`(CASE WHEN ${source}::text IN ('microsoft', 'apple', 'linux', 'custom') THEN NULL ELSE NULLIF(${severity}::text, 'unknown') END)`;
 }
 
-export function effectivePatchCategory(
-  sharedCategory: string | null | undefined,
-  reportedCategory: string | null | undefined
-): string | null {
-  return sharedCategory ?? reportedCategory ?? null;
+/** The trusted shared category of a catalog row; NULL when it has none. See `sharedPatchSeveritySql`. */
+export function sharedPatchCategorySql(source: SQL, category: SQL): SQL<string | null> {
+  return sql<string | null>`(CASE WHEN ${source}::text IN ('microsoft', 'apple', 'linux', 'custom') THEN NULL ELSE ${category} END)`;
 }
+
+/** Effective severity (`patch_severity`): the trusted shared value, else one device's report, else 'unknown'. */
+export function effectivePatchSeverityFor(source: SQL, severity: SQL, reportedSeverity: SQL): SQL<string | null> {
+  return sql<string | null>`COALESCE(${sharedPatchSeveritySql(source, severity)}, ${reportedSeverity}::text, 'unknown')::patch_severity`;
+}
+
+/** Effective category: the trusted shared value, else one device's report. */
+export function effectivePatchCategoryFor(source: SQL, category: SQL, reportedCategory: SQL): SQL<string | null> {
+  return sql<string | null>`COALESCE(${sharedPatchCategorySql(source, category)}, ${reportedCategory})`;
+}
+
+/** Trusted shared severity of the `patches` row in scope (text; NULL when none). */
+export const SHARED_PATCH_SEVERITY_SQL: SQL<string | null> = sharedPatchSeveritySql(
+  sql`${patches.source}`,
+  sql`${patches.severity}`,
+);
+
+/** Trusted shared category of the `patches` row in scope (NULL when none). */
+export const SHARED_PATCH_CATEGORY_SQL: SQL<string | null> = sharedPatchCategorySql(
+  sql`${patches.source}`,
+  sql`${patches.category}`,
+);
+
+/** SQL fragment: effective severity for the device_patches row in scope. */
+export const EFFECTIVE_PATCH_SEVERITY_SQL: SQL<string | null> = effectivePatchSeverityFor(
+  sql`${patches.source}`,
+  sql`${patches.severity}`,
+  sql`${devicePatches.reportedSeverity}`,
+);
+
+/** SQL fragment: effective category for the device_patches row in scope. */
+export const EFFECTIVE_PATCH_CATEGORY_SQL: SQL<string | null> = effectivePatchCategoryFor(
+  sql`${patches.source}`,
+  sql`${patches.category}`,
+  sql`${devicePatches.reportedCategory}`,
+);
 
 /**
  * Aggregate form of `EFFECTIVE_PATCH_SEVERITY_SQL`, for a query that
@@ -97,13 +129,13 @@ export const AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL: SQL<string> = sql<string>`
  *
  * Reuses `AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL` for the worst-case pick so
  * there is one severity rank, not two; inside the subquery `patches.severity`
- * resolves to the outer catalog row.
+ * and `patches.source` resolve to the outer catalog row.
  */
 export function catalogEffectivePatchSeveritySql(deviceScope: SQL[] | null): SQL<string> {
   if (!deviceScope) {
-    return sql<string>`COALESCE(${patches.severity}, 'unknown')::patch_severity`;
+    return sql<string>`${sql`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, 'unknown')::patch_severity`}`;
   }
-  const resolved = sql<string>`COALESCE(NULLIF(${patches.severity}::text, 'unknown'), (
+  const resolved = sql<string>`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, (
     SELECT ${AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL}::text
     FROM ${devicePatches}
     INNER JOIN ${devices} ON ${devices.id} = ${devicePatches.deviceId}
@@ -122,7 +154,46 @@ export function catalogEffectivePatchSeveritySql(deviceScope: SQL[] | null): SQL
   return sql<string>`${resolved}`;
 }
 
+/**
+ * Catalog-row form of the effective category, for GET /patches (#13576): the
+ * shared `patches.category` when set (as `EFFECTIVE_PATCH_CATEGORY_SQL` and
+ * the approval evaluator read it), otherwise a category reported by a device
+ * that `deviceScope` admits, otherwise NULL. Scoped exactly like
+ * `catalogEffectivePatchSeveritySql` above, for the same reason: `patches` is
+ * global, so an unscoped fallback would show one tenant another's reports.
+ *
+ * When the caller's devices disagree, any `feature` report wins (compared
+ * case-insensitively, ignoring surrounding whitespace, like
+ * `isNonWindowsFeatureUpdate`): a non-Microsoft `feature` patch is never
+ * auto-approved (#13529), and the patch drawer must not project auto-approval
+ * while one device would hold it. Otherwise the most recently checked report
+ * is shown (ties broken by `device_patches.id`). The ring patches list takes
+ * the most recent report too, but has no `feature`-wins rule.
+ */
+export function catalogEffectivePatchCategorySql(deviceScope: SQL[] | null): SQL<string | null> {
+  // Local QA merge: the shared-category expression from the private line, with the
+  // feature-wins rule from #13576.
+  if (!deviceScope) return sql<string | null>`${SHARED_PATCH_CATEGORY_SQL}`;
+  const resolved = sql<string | null>`COALESCE(${SHARED_PATCH_CATEGORY_SQL}, (
+    SELECT CASE
+      WHEN bool_or(lower(${devicePatches.reportedCategory}) ~ '^[[:space:]]*feature[[:space:]]*$') THEN 'feature'
+      ELSE (array_agg(${devicePatches.reportedCategory} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC))[1]
+    END
+    FROM ${devicePatches}
+    INNER JOIN ${devices} ON ${devices.id} = ${devicePatches.deviceId}
+    WHERE ${and(
+      eq(devicePatches.patchId, patches.id),
+      sql`${devicePatches.reportedCategory} IS NOT NULL`,
+      ...deviceScope,
+    )}
+  ))`;
+  // Nested once more for the same Drizzle qualifier-stripping reason as the
+  // severity variant above.
+  return sql<string | null>`${resolved}`;
+}
+
 /** Aggregate form of `EFFECTIVE_PATCH_CATEGORY_SQL` — see the severity variant above. */
 export const AGGREGATED_EFFECTIVE_PATCH_CATEGORY_SQL: SQL<string | null> = sql<string | null>`
   MAX(${EFFECTIVE_PATCH_CATEGORY_SQL})
 `;
+

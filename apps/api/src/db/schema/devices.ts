@@ -476,6 +476,22 @@ export const devices = pgTable('devices', {
   logShippingFailingIdx: index('devices_log_shipping_failing_idx')
     .on(table.logShippingFailureStartedAt)
     .where(sql`log_shipping_failure_started_at IS NOT NULL`),
+  // Bearer-token lookups before any device is known (services/deviceCredentialLookup.ts).
+  agentTokenHashIdx: index('devices_agent_token_hash_idx')
+    .on(table.agentTokenHash)
+    .where(sql`agent_token_hash IS NOT NULL`),
+  previousTokenHashIdx: index('devices_previous_token_hash_idx')
+    .on(table.previousTokenHash)
+    .where(sql`previous_token_hash IS NOT NULL`),
+  helperTokenHashIdx: index('devices_helper_token_hash_idx')
+    .on(table.helperTokenHash)
+    .where(sql`helper_token_hash IS NOT NULL`),
+  previousHelperTokenHashIdx: index('devices_previous_helper_token_hash_idx')
+    .on(table.previousHelperTokenHash)
+    .where(sql`previous_helper_token_hash IS NOT NULL`),
+  pendingHelperTokenHashIdx: index('devices_pending_helper_token_hash_idx')
+    .on(table.pendingHelperTokenHash)
+    .where(sql`pending_helper_token_hash IS NOT NULL`),
 }));
 
 // Linked device profiles for multi-boot systems (#2138). One row per physical
@@ -755,6 +771,8 @@ export const deviceRegistryState = pgTable('device_registry_state', {
   valueName: text('value_name').notNull(),
   valueData: text('value_data'),
   valueType: varchar('value_type', { length: 64 }),
+  /** valueData holds only the start of a longer reported value. */
+  valueTruncated: boolean('value_truncated').notNull().default(false),
   collectedAt: timestamp('collected_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -767,6 +785,8 @@ export const deviceConfigState = pgTable('device_config_state', {
   filePath: text('file_path').notNull(),
   configKey: text('config_key').notNull(),
   configValue: text('config_value'),
+  /** configValue holds only the start of a longer reported value. */
+  valueTruncated: boolean('value_truncated').notNull().default(false),
   collectedAt: timestamp('collected_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({

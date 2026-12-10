@@ -49,6 +49,7 @@ const { state, expandMock, resolveSafeMock } = vi.hoisted(() => ({
     refusedGroups: [] as string[],
     competitorLimit: undefined as number | undefined,
     expandedTargets: [] as string[],
+    groupNames: new Map<string, string>(),
   },
   expandMock: vi.fn(),
   resolveSafeMock: vi.fn(),
@@ -71,6 +72,7 @@ import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
+  deviceGroups,
   devices,
 } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
@@ -119,6 +121,11 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, j
       .map((r) => ({ ...r, featureTypes: r.features.filter((f) => joinParams.includes(f)) }))
       .filter((r) => r.featureTypes.length > 0);
     return limit === undefined ? rows : rows.slice(0, limit);
+  }
+  if (table === deviceGroups) {
+    const { params } = compile(where);
+    const ids = params.flat() as string[];
+    return [...state.groupNames].filter(([id]) => ids.includes(id)).map(([id, name]) => ({ id, name }));
   }
   if (table === devices) {
     const ids = compile(where).params[0] as string[];
@@ -219,6 +226,7 @@ afterEach(() => {
   state.targets = new Map();
   state.devices = [];
   state.refusedGroups = [];
+  state.groupNames = new Map();
   state.competitorLimit = undefined;
   state.expandedTargets = [];
   expandMock.mockClear();
@@ -573,5 +581,107 @@ describe('computePolicyPrecedence', () => {
     const body = JSON.stringify(result);
     expect(body).not.toContain('policy-secret-competitor');
     expect(body).not.toContain('assignment-secret');
+  });
+
+  describe('a remote-access or containment row from a refused group applies as a restriction', () => {
+    it('counts the devices it restricts instead of calling them outranked, and names the group', async () => {
+      base(['remote_access']);
+      seedDevices('d1');
+      state.refusedGroups = ['group-hostname'];
+      state.groupNames.set('group-hostname', 'Kiosks');
+      own('device_group', 'group-hostname', ['d1']);
+      competitor('policy-org', 'organization', ORG, ['d1'], { features: ['remote_access'] });
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: {
+          remote_access: { reached: 1, outranked: 0, restricting: 1, restrictingGroups: [{ id: 'group-hostname', name: 'Kiosks' }] },
+        },
+      });
+    });
+
+    it('restricts over the defaults when no other policy applies', async () => {
+      base(['containment']);
+      seedDevices('d1', 'd2');
+      state.refusedGroups = ['group-hostname'];
+      state.groupNames.set('group-hostname', 'Kiosks');
+      own('device_group', 'group-hostname', ['d1', 'd2']);
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: {
+          containment: { reached: 2, outranked: 0, restricting: 2, restrictingGroups: [{ id: 'group-hostname', name: 'Kiosks' }] },
+        },
+      });
+    });
+
+    it('is outranked, not restricting, where a more specific competitor wins outright', async () => {
+      base(['remote_access']);
+      seedDevices('d1');
+      state.refusedGroups = ['group-hostname'];
+      own('device_group', 'group-hostname', ['d1']);
+      competitor('policy-device', 'device', 'd1', ['d1'], { features: ['remote_access'] });
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: { remote_access: { reached: 1, outranked: 1, restricting: 0, restrictingGroups: [] } },
+      });
+    });
+
+    it("a competitor's refused group neither outranks nor makes this policy restricting", async () => {
+      base(['remote_access']);
+      seedDevices('d1');
+      state.refusedGroups = ['group-tagged'];
+      own('organization', ORG, ['d1']);
+      competitor('policy-group', 'device_group', 'group-tagged', ['d1'], { features: ['remote_access'] });
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: { remote_access: { reached: 1, outranked: 0, restricting: 0, restrictingGroups: [] } },
+      });
+    });
+
+    it("is not restricting where a competitor's refused group outranks this policy's refused group", async () => {
+      base(['remote_access']);
+      seedDevices('d1', 'd2');
+      state.refusedGroups = ['group-hostname', 'group-tagged'];
+      state.groupNames.set('group-hostname', 'Kiosks');
+      own('device_group', 'group-hostname', ['d1', 'd2'], { priority: 5 });
+      // On d1 the competitor's refused row ranks first, so it is the restriction there.
+      competitor('policy-tagged', 'device_group', 'group-tagged', ['d1'], { features: ['remote_access'], priority: 1 });
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: {
+          remote_access: { reached: 2, outranked: 0, restricting: 1, restrictingGroups: [{ id: 'group-hostname', name: 'Kiosks' }] },
+        },
+      });
+    });
+
+    it('where this policy also wins through a trusted row it is the winner, not a restriction', async () => {
+      base(['remote_access']);
+      seedDevices('d1');
+      state.refusedGroups = ['group-hostname'];
+      own('device_group', 'group-hostname', ['d1']);
+      own('site', SITE, ['d1']);
+      competitor('policy-org', 'organization', ORG, ['d1'], { features: ['remote_access'] });
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: { remote_access: { reached: 1, outranked: 0, restricting: 0, restrictingGroups: [] } },
+      });
+    });
+
+    it('other execution-gated features carry no restriction count', async () => {
+      base(['automation']);
+      seedDevices('d1');
+      state.refusedGroups = ['group-hostname'];
+      own('device_group', 'group-hostname', ['d1']);
+
+      await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
+        capped: false,
+        features: { automation: { reached: 1, outranked: 0 } },
+      });
+    });
   });
 });

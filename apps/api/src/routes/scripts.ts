@@ -28,6 +28,7 @@ import { authMiddleware, requireMfa, requirePermission, requireScope, withAuthDb
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { executeScriptOnDevices } from '../services/scriptExecution';
+import type { TrustDenyCode } from '../services/partnerTrust';
 import {
   resolveScriptRunTargets,
   scriptRunPartnerGroupAccess,
@@ -389,9 +390,11 @@ scriptRoutes.get(
       if (!auth.orgId) {
         return c.json({ error: 'Organization context required' }, 403);
       }
-      // Include org scripts, partner-wide scripts, and (optionally) system scripts
+      // Include org scripts, partner-wide scripts, and (optionally) system scripts.
+      // An org-owned script records its partner too, so the partner branch is
+      // limited to partner-wide rows (org_id IS NULL).
       const ors = [eq(scripts.orgId, auth.orgId)];
-      if (auth.partnerId) ors.push(eq(scripts.partnerId, auth.partnerId));
+      if (auth.partnerId) ors.push(and(isNull(scripts.orgId), eq(scripts.partnerId, auth.partnerId)) as ReturnType<typeof eq>);
       if (query.includeSystem === 'true') ors.push(eq(scripts.isSystem, true));
       conditions.push(or(...ors) as ReturnType<typeof eq>);
       lastRunScope = { kind: 'orgs', orgIds: [auth.orgId] };
@@ -402,7 +405,7 @@ scriptRoutes.get(
           return c.json({ error: 'Access to this organization denied' }, 403);
         }
         const ors = [eq(scripts.orgId, query.orgId)];
-        if (auth.partnerId) ors.push(eq(scripts.partnerId, auth.partnerId));
+        if (auth.partnerId) ors.push(and(isNull(scripts.orgId), eq(scripts.partnerId, auth.partnerId)) as ReturnType<typeof eq>);
         if (query.includeSystem === 'true') ors.push(eq(scripts.isSystem, true));
         conditions.push(or(...ors) as ReturnType<typeof eq>);
         lastRunScope = { kind: 'orgs', orgIds: [query.orgId] };
@@ -410,7 +413,7 @@ scriptRoutes.get(
         const orgIds = auth.accessibleOrgIds ?? [];
         const ors: ReturnType<typeof eq>[] = [];
         if (orgIds.length > 0) ors.push(inArray(scripts.orgId, orgIds) as ReturnType<typeof eq>);
-        if (auth.partnerId) ors.push(eq(scripts.partnerId, auth.partnerId) as ReturnType<typeof eq>);
+        if (auth.partnerId) ors.push(and(isNull(scripts.orgId), eq(scripts.partnerId, auth.partnerId)) as ReturnType<typeof eq>);
         if (query.includeSystem === 'true') ors.push(eq(scripts.isSystem, true) as ReturnType<typeof eq>);
         if (ors.length === 0) return c.json({ data: [], pagination: { page, limit, total: 0 } });
         conditions.push(or(...ors) as ReturnType<typeof eq>);
@@ -1413,10 +1416,10 @@ scriptRoutes.post(
           deviceIds,
           count: deviceIds.length,
           outcome: 'rejected',
-          code: 'SCRIPT_NOT_FOUND',
+          code: 'code' in result ? result.code : 'SCRIPT_NOT_FOUND',
         });
       }
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error, ...('code' in result ? { code: result.code } : {}) }, result.status);
     }
 
     const isAdmitted = (target: { admission: string }) => target.admission === 'admitted';
@@ -1673,7 +1676,7 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
   deviceIds: string[];
   count: number;
   outcome: 'admitted' | 'none_admitted' | 'rejected';
-  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND';
+  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY' | 'refused_before_dispatch' | TrustDenyCode;
   requestId?: string;
   /** Only on the partner-level row of an organization-owned script's denied devices. */
   admissionStatus?: ScriptAdmissionResult['status'];

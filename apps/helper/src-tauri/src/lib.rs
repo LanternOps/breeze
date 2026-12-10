@@ -550,8 +550,8 @@ fn write_status_file(chat_active: bool) {
 
 struct HttpClientState {
     client: Client,
-    /// The same client with no redirects: the unread fetch (W08) and the
-    /// screenshot routes (W06) answer any 3xx as a failure.
+    /// The client for the unread fetch (W08) and the screenshot routes (W06),
+    /// which answer any 3xx as a failure.
     no_redirect_client: Client,
     config: AgentConfigFull,
 }
@@ -637,19 +637,19 @@ fn start_ipc_driver() -> bool {
     true
 }
 
-/// Build a reqwest::Client, optionally with mTLS identity.
+/// Build a reqwest::Client, optionally with mTLS identity. Redirects are not
+/// followed.
 ///
 /// Trusts the bundled public roots plus the OS trust store (#7550). reqwest
 /// fails the build if the OS store yields certificates but none parse; in that
 /// case fall back to the bundled roots alone (the pre-#7550 behavior) rather
 /// than taking Assist offline, and log why.
 fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
-    build_client_with(cfg, reqwest::redirect::Policy::default)
+    build_client_with(cfg, reqwest::redirect::Policy::none)
 }
 
-/// [`build_client`] that follows no redirect: the unread fetch (W08) and the
-/// screenshot routes (W06) answer any 3xx as a failure and make no second
-/// request.
+/// [`build_client`] for the unread fetch (W08) and the screenshot routes
+/// (W06), which also answer any 3xx as a failure and make no second request.
 fn build_no_redirect_client(cfg: &AgentConfigFull) -> Result<Client, String> {
     build_client_with(cfg, reqwest::redirect::Policy::none)
 }
@@ -671,6 +671,10 @@ fn build_client_with(
     };
 
     let builder = |native_roots: bool| {
+        // Never follow redirects: every request is checked against the
+        // configured API URL before the bearer header is attached, and a
+        // followed redirect would carry that header to a URL nothing checked.
+        // A 3xx is returned to the caller as-is.
         let mut b = Client::builder()
             .use_rustls_tls()
             .tls_built_in_native_certs(native_roots)
@@ -752,18 +756,21 @@ fn build_http_state(cfg: AgentConfigFull) -> Result<HttpClientState, String> {
 }
 
 /// The client a `helper_fetch` call is sent with: the shared one, or for the
-/// screenshot routes the one that follows no redirect.
-fn client_for(state: &HttpClientState, follow_redirects: bool) -> Client {
-    if follow_redirects {
+/// screenshot routes the no-redirect one. Neither follows a redirect; for an
+/// ordinary call a 3xx is handed back as its answer, for the screenshot
+/// routes `refuse_redirect` turns it into a failure.
+fn client_for(state: &HttpClientState, redirect_is_answer: bool) -> Client {
+    if redirect_is_answer {
         state.client.clone()
     } else {
         state.no_redirect_client.clone()
     }
 }
 
-/// A call sent without following redirects takes a 3xx answer as its failure.
-fn refuse_redirect(follow_redirects: bool, status: u16) -> Result<(), String> {
-    if !follow_redirects && (300..400).contains(&status) {
+/// A screenshot-route call (`redirect_is_answer` false) takes a 3xx answer as
+/// its failure.
+fn refuse_redirect(redirect_is_answer: bool, status: u16) -> Result<(), String> {
+    if !redirect_is_answer && (300..400).contains(&status) {
         return Err(attachment_fetch::ERR_REDIRECT.to_string());
     }
     Ok(())
@@ -1725,9 +1732,11 @@ struct PreparedFetch {
     response_base64: bool,
     /// Set for a screenshot upload only (`attachment_fetch::UPLOAD_TIMEOUT`).
     timeout: Option<std::time::Duration>,
-    /// False for the screenshot routes, which are sent with the client that
-    /// follows no redirect.
-    follow_redirects: bool,
+    /// True for an ordinary call: sent with the shared client, and a 3xx is
+    /// returned to the caller as the answer. False for the screenshot routes:
+    /// sent with the no-redirect client, and a 3xx is refused as a failure.
+    /// No client follows a redirect either way.
+    redirect_is_answer: bool,
 }
 
 /// After a transport error, `helper_fetch` re-reads the agent config and
@@ -1818,7 +1827,7 @@ fn prepare_fetch(
         body,
         response_base64: binary.response_base64,
         timeout,
-        follow_redirects: !binary_ask,
+        redirect_is_answer: !binary_ask,
     })
 }
 
@@ -1862,7 +1871,7 @@ async fn helper_fetch(
         body: request_body,
         response_base64,
         timeout,
-        follow_redirects,
+        redirect_is_answer,
     } = prepare_fetch(&api_url, &request, window.label())?;
     let is_upload = timeout.is_some();
 
@@ -1876,7 +1885,7 @@ async fn helper_fetch(
             refresh_missing_file_token(&mut state.config, &agent_config_path());
         }
         (
-            client_for(state, follow_redirects),
+            client_for(state, redirect_is_answer),
             state.config.file_token.clone(),
             state.config.api_url.clone(),
         )
@@ -1941,7 +1950,7 @@ async fn helper_fetch(
                     .as_ref()
                     .ok_or_else(|| "HTTP state not initialized".to_string())?;
                 (
-                    client_for(state, follow_redirects),
+                    client_for(state, redirect_is_answer),
                     state.config.file_token.clone(),
                     state.config.api_url.clone(),
                 )
@@ -1968,7 +1977,7 @@ async fn helper_fetch(
     };
 
     let status = response.status().as_u16();
-    refuse_redirect(follow_redirects, status)?;
+    refuse_redirect(redirect_is_answer, status)?;
 
     // Collect response headers
     let mut resp_headers = HashMap::new();
@@ -2909,6 +2918,65 @@ mod tests {
             mtls_key_pem: None,
         };
         build_client(&cfg).expect("client with OS + bundled roots builds");
+    }
+
+    /// The client returns a redirect to the caller instead of following it, so
+    /// the bearer header set for the configured API URL never travels to the
+    /// redirect target.
+    #[tokio::test]
+    async fn build_client_does_not_follow_redirects() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut requests: Vec<String> = Vec::new();
+            loop {
+                let accepted =
+                    tokio::time::timeout(std::time::Duration::from_millis(500), listener.accept())
+                        .await;
+                let Ok(Ok((mut sock, _))) = accepted else {
+                    break;
+                };
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let response = if req.starts_with("GET /first") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{}/second\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        port
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                };
+                requests.push(req);
+                let _ = sock.write_all(response.as_bytes()).await;
+            }
+            requests
+        });
+
+        let cfg = AgentConfigFull {
+            api_url: format!("http://127.0.0.1:{}", port),
+            file_token: None,
+            agent_id: "agent".to_string(),
+            mtls_cert_pem: None,
+            mtls_key_pem: None,
+        };
+        let client = build_client(&cfg).expect("client builds");
+        let response = client
+            .get(format!("http://127.0.0.1:{}/first", port))
+            .header("Authorization", "Bearer helper-test-token")
+            .send()
+            .await
+            .expect("request completes");
+
+        assert_eq!(response.status().as_u16(), 302);
+        let requests = server.await.unwrap();
+        assert!(
+            !requests.iter().any(|r| r.starts_with("GET /second")),
+            "redirect target must not be requested; saw {:?}",
+            requests
+        );
     }
 
     #[derive(Debug)]

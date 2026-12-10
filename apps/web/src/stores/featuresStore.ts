@@ -1,7 +1,14 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { isHiddenFeatureKey, type HiddenFeatureKey } from '@breeze/shared';
+import {
+  PARTNER_PREVIEWABLE_FEATURE_KEYS,
+  effectivePreviewKeys,
+  isHiddenFeatureKey,
+  type HiddenFeatureKey,
+} from '@breeze/shared';
 import { fetchWithAuth } from './auth';
+import { partnerPreviewsCache, subscribePartnerPreviewsCache } from '../lib/partnerPreviewsCache';
+import { writePreviewHintCookie } from '../lib/previewHintCookie';
 
 export interface Features {
   billing: boolean;
@@ -39,6 +46,11 @@ export interface Features {
   browserDesktop: boolean;
 }
 
+export interface PartnerPreview {
+  key: HiddenFeatureKey;
+  enabledAt: string;
+}
+
 export interface CfAccessLoginConfig {
   enabled: boolean;
 }
@@ -56,11 +68,27 @@ interface FeaturesState {
   cfAccessLogin: CfAccessLoginConfig;
   registration: RegistrationConfig;
   softwarePackages: SoftwarePackagesConfig;
-  /** Hidden features this server un-hides (`previewFeatures` on /config, set
-   *  from BREEZE_PREVIEW_FEATURES). Empty until /config answers, and empty when
-   *  it fails or an older API omits the field, so every hidden feature stays
-   *  hidden. Beta and GA features never read this. */
+  /** Hidden features available to this viewer: `serverPreviewFeatures` plus the
+   *  signed-in partner's `partnerPreviews`, in registry order. Every reader
+   *  (navigation, palette, badges, FeatureGate) reads this one list. Beta and GA
+   *  features never read it. */
   previewFeatures: readonly HiddenFeatureKey[];
+  /** Hidden features this server un-hides for everyone (`previewFeatures` on
+   *  /config, set from BREEZE_PREVIEW_FEATURES). Empty until /config answers,
+   *  and empty when it fails or an older API omits the field. */
+  serverPreviewFeatures: readonly HiddenFeatureKey[];
+  /** Previews a platform administrator switched on for the signed-in partner
+   *  (GET /config/preview-features). Key and time only. Tied to the signed-in
+   *  identity: emptied on every sign-in, sign-out and user change. */
+  partnerPreviews: readonly PartnerPreview[];
+  /** True once the read for the current identity answered or failed. */
+  partnerPreviewsSettled: boolean;
+  /** Mirrors the auth store's `isAuthenticated` (lib/partnerPreviewsCache). */
+  partnerPreviewsSignedIn: boolean;
+  /** The identity generation the partner previews belong to; changes on every reset. */
+  partnerPreviewsGeneration: number;
+  /** Reads the signed-in partner's previews once per identity. No request while signed out. */
+  loadPartnerPreviews: () => Promise<void>;
   loaded: boolean;
   /** True only once /config answered and parsed. `loaded` is also true after a
    *  failed read (the defaults stand); a gate that can recover on its own,
@@ -89,6 +117,37 @@ const DEFAULT_SOFTWARE_PACKAGES: SoftwarePackagesConfig = { uploadsEnabled: true
 // reads caller verification and sending domains) issues one /config, not one
 // per gate (#9949). Cleared on settle, so a later reset-and-load reads again.
 let inflight: Promise<void> | null = null;
+
+// The partner-previews read in flight, and the generation whose read settled.
+// Both are bound to `partnerPreviewsCache.generation`: one read per identity,
+// and a failed read is not retried until the identity changes.
+let partnerInflight: { generation: number; promise: Promise<void> } | null = null;
+let partnerSettledGeneration: number | null = null;
+
+/** The grants in a /config/preview-features body, or null when the body is malformed. Only keys in this
+ *  build's previewable list survive: a key a newer API grants but this build cannot check stays hidden. */
+function parsePartnerPreviews(body: unknown): PartnerPreview[] | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const list = (body as { partnerPreviews?: unknown }).partnerPreviews;
+  if (!Array.isArray(list)) return null;
+  const out: PartnerPreview[] = [];
+  for (const entry of list) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { key, enabledAt } = entry as { key?: unknown; enabledAt?: unknown };
+    if (!isHiddenFeatureKey(key) || !PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key)) continue;
+    if (typeof enabledAt !== 'string') continue;
+    // Only key and time: a field the server should never send (a reason, who) is not kept.
+    out.push({ key, enabledAt });
+  }
+  return out;
+}
+
+function unionOf(
+  server: readonly HiddenFeatureKey[],
+  partner: readonly PartnerPreview[],
+): HiddenFeatureKey[] {
+  return effectivePreviewKeys(server, partner.map((preview) => preview.key), PARTNER_PREVIEWABLE_FEATURE_KEYS);
+}
 
 export const useFeaturesStore = create<FeaturesState>()((set, get) => {
   const readConfig = async (): Promise<void> => {
@@ -142,19 +201,73 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
           // Missing field (older API) keeps the open default.
           uploadsEnabled: data.softwarePackages?.uploadsEnabled !== false,
         },
-        // Only registry hidden keys survive: a beta, GA or unknown name the
-        // server sends changes nothing in the web.
-        previewFeatures: Array.isArray(data.previewFeatures)
-          ? data.previewFeatures.filter(isHiddenFeatureKey)
-          : [],
         loaded: true,
         configOk: true,
       });
+      // Only registry hidden keys survive: a beta, GA or unknown name the
+      // server sends changes nothing in the web.
+      const serverPreviewFeatures = Array.isArray(data.previewFeatures)
+        ? data.previewFeatures.filter(isHiddenFeatureKey)
+        : [];
+      set((state) => ({
+        serverPreviewFeatures,
+        previewFeatures: unionOf(serverPreviewFeatures, state.partnerPreviews),
+      }));
     } catch (err) {
       console.error('[features] /config fetch failed:', err instanceof Error ? err.message : err);
       set({ loaded: true, configOk: false });
     }
   };
+
+  const readPartnerPreviews = async (generation: number): Promise<void> => {
+    let previews: PartnerPreview[] = [];
+    try {
+      const res = await fetchWithAuth('/config/preview-features', { method: 'GET' });
+      if (res.ok) {
+        const parsed = parsePartnerPreviews(await res.json());
+        if (parsed) previews = parsed;
+        else console.error('[features] /config/preview-features answered a malformed body');
+      } else if (res.status !== 404) {
+        // 404: an older API without the route, which means no partner previews.
+        console.error('[features] /config/preview-features fetch failed:', { status: res.status });
+      }
+    } catch (err) {
+      console.error('[features] /config/preview-features fetch failed:', err instanceof Error ? err.message : err);
+    }
+    // Read for an identity that has since changed: drop it.
+    if (generation !== partnerPreviewsCache.generation) return;
+    partnerSettledGeneration = generation;
+    set((state) => ({
+      partnerPreviews: previews,
+      partnerPreviewsSettled: true,
+      previewFeatures: unionOf(state.serverPreviewFeatures, previews),
+    }));
+    // The page hint lists only what this partner was granted (a failed read clears it). It lets
+    // the web server serve a preview page's shell; the page's own check still decides.
+    writePreviewHintCookie(previews.map((preview) => preview.key));
+  };
+
+  // Every identity change (and sign-in or sign-out) lands here synchronously,
+  // before anything renders for the next identity.
+  let seenGeneration = partnerPreviewsCache.generation;
+  subscribePartnerPreviewsCache(() => {
+    const generation = partnerPreviewsCache.generation;
+    const signedIn = partnerPreviewsCache.signedIn;
+    if (generation === seenGeneration) {
+      set({ partnerPreviewsSignedIn: signedIn });
+      return;
+    }
+    seenGeneration = generation;
+    partnerInflight = null;
+    // The preview hint cookie was already cleared by lib/partnerPreviewsCache before this ran.
+    set((state) => ({
+      partnerPreviewsGeneration: generation,
+      partnerPreviews: [],
+      partnerPreviewsSettled: false,
+      partnerPreviewsSignedIn: signedIn,
+      previewFeatures: unionOf(state.serverPreviewFeatures, []),
+    }));
+  });
 
   return {
     features: DEFAULT_FEATURES,
@@ -162,6 +275,22 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     registration: DEFAULT_REGISTRATION,
     softwarePackages: DEFAULT_SOFTWARE_PACKAGES,
     previewFeatures: [],
+    serverPreviewFeatures: [],
+    partnerPreviews: [],
+    partnerPreviewsSettled: false,
+    partnerPreviewsSignedIn: partnerPreviewsCache.signedIn,
+    partnerPreviewsGeneration: partnerPreviewsCache.generation,
+    loadPartnerPreviews: () => {
+      if (!partnerPreviewsCache.signedIn) return Promise.resolve();
+      const generation = partnerPreviewsCache.generation;
+      if (partnerSettledGeneration === generation) return Promise.resolve();
+      if (partnerInflight?.generation === generation) return partnerInflight.promise;
+      const promise = readPartnerPreviews(generation).finally(() => {
+        if (partnerInflight?.generation === generation) partnerInflight = null;
+      });
+      partnerInflight = { generation, promise };
+      return promise;
+    },
     loaded: false,
     configOk: false,
     load: () => {
@@ -174,6 +303,53 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
 
 export function useFeatures(): Features {
   return useFeaturesStore((s) => s.features);
+}
+
+/** How long a sign-in that redirects to a requested page waits for the partner previews read. */
+export const PARTNER_PREVIEWS_SIGN_IN_WAIT_MS = 1500;
+
+/**
+ * Starts (or joins) the signed-in partner's previews read and resolves once it settles or after
+ * `limitMs`, whichever is first. Never rejects. A sign-in that redirects to a requested page awaits
+ * this so the preview hint cookie is written before the web server renders that page. Resolves at
+ * once while signed out. On timeout the read keeps going and still writes the hint when it lands.
+ */
+export function waitForPartnerPreviews(limitMs = PARTNER_PREVIEWS_SIGN_IN_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), limitMs); });
+  const read = useFeaturesStore.getState().loadPartnerPreviews().then(
+    () => 'settled' as const,
+    (err: unknown) => {
+      // readPartnerPreviews catches its own failures; this only keeps the redirect going.
+      console.error('[features] partner previews read failed before redirect:', err instanceof Error ? err.message : err);
+      return 'settled' as const;
+    },
+  );
+  return Promise.race([read, limit])
+    .then((outcome) => {
+      // Without this, a page that answers "page not found" once after sign-in looks like "not granted".
+      if (outcome === 'timeout') {
+        console.warn(`[features] partner previews read still pending after ${limitMs}ms; redirecting without the preview hint`);
+      }
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+/**
+ * The signed-in shell's read (AuthOverlay, mounted on every signed-in page): reads the partner's
+ * previews once per identity, so the preview hint is written on the first page after sign-in even
+ * when that page asks for no partner-previewable key. `ready` is true once the session has its
+ * access token. No request while signed out; none when the store already holds this identity's
+ * answer (loadPartnerPreviews keeps one read per identity, failed reads included).
+ */
+export function usePartnerPreviewsForSession(ready: boolean): void {
+  const signedIn = useFeaturesStore((s) => s.partnerPreviewsSignedIn);
+  const generation = useFeaturesStore((s) => s.partnerPreviewsGeneration);
+  const loadPartnerPreviews = useFeaturesStore((s) => s.loadPartnerPreviews);
+  // `generation` is a dependency so a new identity on this document reads again while the shell stays mounted.
+  useEffect(() => {
+    if (ready && signedIn) void loadPartnerPreviews();
+  }, [ready, signedIn, generation, loadPartnerPreviews]);
 }
 
 // useRegistrationGate ensures the runtime /config is loaded and reports whether

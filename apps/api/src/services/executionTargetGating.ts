@@ -286,8 +286,15 @@ export function auditRefusedExecutionGroups(
   orgId: string | null,
   action: string,
   refusedGroups: RefusedExecutionGroup[],
-  options: { partnerId?: string } = {},
+  /**
+   * `{ partnerId }` records a partner-wide refusal (orgId null) against its
+   * partner; a function adds per-group details, e.g. which policy and feature
+   * were held back.
+   */
+  optionsOrDetails: { partnerId?: string | null } | ((group: RefusedExecutionGroup) => Record<string, unknown>) = {},
 ): void {
+  const options: { partnerId?: string | null } = typeof optionsOrDetails === 'function' ? {} : optionsOrDetails;
+  const detailsFor = typeof optionsOrDetails === 'function' ? optionsOrDetails : undefined;
   for (const group of refusedGroups) {
     const recordNow = claimRefusalAuditWindow([
       orgId, action, group.id, [...group.refusedFields].sort(), group.reason, group.causeGroupId,
@@ -295,13 +302,18 @@ export function auditRefusedExecutionGroups(
     if (!recordNow) continue;
     writeAuditEvent(requestLikeFromSnapshot({}), {
       orgId,
-      ...(orgId === null && options.partnerId !== undefined ? { partnerId: options.partnerId } : {}),
+      ...(orgId === null && options.partnerId ? { partnerId: options.partnerId } : {}),
       action,
       resourceType: 'device_group',
       resourceId: group.id,
       result: 'success',
       actorType: 'system',
-      details: { refusedFields: group.refusedFields, reason: group.reason, causeGroupId: group.causeGroupId },
+      details: {
+        ...(detailsFor?.(group) ?? {}),
+        refusedFields: group.refusedFields,
+        reason: group.reason,
+        causeGroupId: group.causeGroupId,
+      },
     });
   }
 }

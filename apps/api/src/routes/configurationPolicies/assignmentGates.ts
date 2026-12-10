@@ -23,8 +23,12 @@ import {
   type getConfigPolicy,
   type ConfigAssignmentLevel,
 } from '../../services/configurationPolicy';
-import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
+import { checkHpCmslWriteAllowed, policyStartsHpCmslCollection } from './hpCmslGate';
+import { checkExecutableRulesArmAllowed, policyBringsExecutableRules } from './executableRulesGate';
 import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
+import { checkSecurityAgentsArmAllowed, policyArmsSecurityAgents } from './securityAgentsGate';
+import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
+import { checkAutomationReachAllowed, policyRunsDeviceActingAutomation } from './automationExecuteGate';
 
 export type LoadedPolicy = NonNullable<Awaited<ReturnType<typeof getConfigPolicy>>>;
 
@@ -77,26 +81,79 @@ export function checkAddLevel(policy: LoadedPolicy, level: ConfigAssignmentLevel
  *   unresolvable parent fails CLOSED: "can't tell" must not read as "no parent".
  * - #11070, vendor updates: an armed oem_updates link (own, else inherited
  *   whole) needs devices.execute + MFA. Unresolvable parent fails closed.
+ * - #13622 (Strix, round 2), automations: an enabled automation that runs a
+ *   script or command or deploys software (own link, else inherited whole)
+ *   needs devices:execute + MFA. Unresolvable parent fails closed.
+ * - Security agents: a security_agents link (own, else inherited whole) that
+ *   enables a vendor needs devices.execute + MFA, the same as writing the link.
+ *   Unresolvable parent fails closed.
+ * - Executable rules: a software_policy link (own, else inherited whole) to a
+ *   software policy whose executable allow/deny rules are in force needs
+ *   pam.manage_policy + MFA (`executableRulesGate.ts`). Unresolvable parent
+ *   fails closed.
+ * - PAM: a `pam` link (own, else inherited whole), whichever way it is set,
+ *   decides elevation capture on every device reached, so it needs
+ *   pam.manage_policy + MFA (`pamLinkGate.ts`). Unresolvable parent fails
+ *   closed.
+ *
+ * Setting a policy's status to active brings every one of its assignments into
+ * force at once, so the activation doors (route and AI tool) run this same
+ * check over the policy as it would stand after the write.
  */
-export function checkAddArming(
+type GatedLinkLike = { featureType: string; inlineSettings?: unknown; featurePolicyId?: string | null };
+export type GatedFeaturePolicyLike = {
+  parentPolicyId?: string | null;
+  featureLinks?: ReadonlyArray<GatedLinkLike> | null;
+  parentPolicy?: { featureLinks?: ReadonlyArray<GatedLinkLike> | null } | null;
+};
+
+/**
+ * True when assigning this policy would put any feature `checkAddArming` gates
+ * into force: the same six readings, with no caller to judge. For doors with
+ * no person behind them (setup flows), which then do not assign the policy.
+ * Keep the two lists the same.
+ */
+export async function policyArmsGatedFeature(policy: GatedFeaturePolicyLike): Promise<boolean> {
+  return policyStartsHpCmslCollection(policy)
+    || policyArmsOemUpdates(policy)
+    || policyArmsSecurityAgents(policy)
+    || (await policyBringsExecutableRules(policy))
+    || policyCarriesPamLink(policy)
+    || policyRunsDeviceActingAutomation(policy);
+}
+
+export async function checkAddArming(
   auth: AuthContext,
   permissions: UserPermissions | undefined,
   policy: LoadedPolicy,
-): AssignmentGateResult {
-  const ownsWarrantyLink = !!policy.featureLinks?.some(
-    (l: { featureType: string }) => l.featureType === 'warranty',
-  );
-  const parentUnresolved = !!policy.parentPolicyId && !policy.parentPolicy;
-  const assignmentStartsHpCmslCollection = ownsWarrantyLink
-    ? warrantyLinkEnablesCollection(policy.featureLinks)
-    : parentUnresolved || warrantyLinkEnablesCollection(policy.parentPolicy?.featureLinks);
-  if (assignmentStartsHpCmslCollection) {
+): Promise<AssignmentGateResult> {
+  if (policyStartsHpCmslCollection(policy)) {
     const gate = checkHpCmslWriteAllowed(auth, permissions);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
 
   if (policyArmsOemUpdates(policy)) {
     const gate = checkOemUpdatesArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (policyArmsSecurityAgents(policy)) {
+    const gate = checkSecurityAgentsArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (await policyBringsExecutableRules(policy)) {
+    const gate = checkExecutableRulesArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (policyCarriesPamLink(policy)) {
+    const gate = checkPamLinkWriteAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (policyRunsDeviceActingAutomation(policy)) {
+    const gate = checkAutomationReachAllowed(auth, permissions);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
   return OK;

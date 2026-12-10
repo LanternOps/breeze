@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "Você não pode decidir sobre o seu próprio acesso — outro administrador precisa revisar este item",
   "NO_UPDATES_PROVIDED": "Nenhuma alteração foi informada",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Grupos de dispositivos de todo o parceiro não podem ser usados como alvos aqui",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Sua conta não tem nenhuma associação a um parceiro ou organização que permita executar scripts neste dispositivo.",
   "PARTNER_GROUP_READ_ONLY": "Este grupo de dispositivos de todo o parceiro não pode ser alterado aqui",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Grupos de dispositivos de todo o parceiro não podem ser usados em filtros de grupos, e seus filtros não podem fazer referência a grupos ou organizações",
   "FOREIGN_TARGET_DEVICE_IDS": "Alguns dos dispositivos selecionados estão fora desta organização",
@@ -45,5 +46,6 @@
   "PORTAL_INVITE_USER_DISABLED": "O login do portal desta pessoa está desativado. Reative-o em vez de convidar de novo.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Este e-mail pertence apenas a um login do Microsoft Entra. Não é possível enviar um convite do portal web para ele.",
   "approval_request_missing": "Esta ação não pode mais ser aprovada pelo chat. Peça novamente ao Breeze AI em uma nova mensagem.",
-  "GROUP_REFRESH_RATE_LIMITED": "Este grupo foi atualizado há menos de um minuto. Tente novamente em instantes."
+  "GROUP_REFRESH_RATE_LIMITED": "Este grupo foi atualizado há menos de um minuto. Tente novamente em instantes.",
+  "TENANT_INACTIVE": "A organização ou o parceiro deste dispositivo não está ativo. Ele só pode receber comandos de remoção e de interrupção."
 }

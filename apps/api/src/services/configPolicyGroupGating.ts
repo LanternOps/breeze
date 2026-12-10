@@ -1,0 +1,149 @@
+/**
+ * Assignment-time notice for a configuration policy assigned to a device group
+ * whose rules match on fields the device reports about itself (hostname, tags,
+ * custom fields, ...; see `executionTargetGating.ts`).
+ *
+ * The resolver never lets such a group GRANT an execution-gated feature: most
+ * of them do not apply through it at all, and `remote_access` and
+ * `containment` apply only where they are stricter than what the device
+ * otherwise gets. Nothing about that is visible when the assignment is made,
+ * so every door that adds an assignment (the single POST, the staged Apply,
+ * the AI tool) works out these warnings before it writes and returns them
+ * with its result. The assignment itself is not refused: the
+ * protective features of the same policy still apply through the group, and a
+ * restricting remote_access row is a legitimate use.
+ */
+import { eq, inArray } from 'drizzle-orm';
+import { db, withDbTransaction } from '../db';
+import { configPolicyEffectiveFeatureLinks, deviceGroups } from '../db/schema';
+import {
+  isExecutionGatedFeatureType,
+  isRestrictOnlyFromSelfReportedGroup,
+  type ConfigFeatureType,
+} from './configFeatureTypes';
+import {
+  resolveExecutionSafeGroupIds,
+  UNRESOLVABLE_EXECUTION_GROUP_FIELD,
+  type RefusedExecutionGroup,
+} from './executionTargetGating';
+
+/**
+ * One assignment notice. The parts let a client word it in the user's
+ * language; `message` is the same notice in English (API clients, the
+ * assistant).
+ */
+export interface GroupAssignmentWarning {
+  code: 'self_reported_group';
+  groupId: string;
+  /** Null when the caller cannot read the group's name. */
+  groupName: string | null;
+  refusedFields: string[];
+  /** Features that apply through the group only where they are stricter. */
+  restrictOnly: string[];
+  /** The helper applies only its permission level, and only to lower it. */
+  helperCeiling: boolean;
+  /** Execution-gated features that do not apply through the group at all. */
+  notApplied: string[];
+  message: string;
+}
+
+/** Pure: the warning for each refused group, given the policy's feature types. */
+export function warningsForSelfReportedGroupAssignment(
+  featureTypes: readonly string[],
+  refusedGroups: readonly RefusedExecutionGroup[],
+  groupNames: ReadonlyMap<string, string> = new Map(),
+): GroupAssignmentWarning[] {
+  const gated = [...new Set(featureTypes)]
+    .filter((ft) => isExecutionGatedFeatureType(ft as ConfigFeatureType))
+    .sort();
+  if (gated.length === 0) return [];
+  const restrictOnly = gated.filter((ft) => isRestrictOnlyFromSelfReportedGroup(ft as ConfigFeatureType));
+  const helper = gated.includes('helper');
+  const notApplied = gated.filter((ft) => !isRestrictOnlyFromSelfReportedGroup(ft as ConfigFeatureType) && ft !== 'helper');
+
+  return refusedGroups
+    .filter((group) => !group.refusedFields.includes(UNRESOLVABLE_EXECUTION_GROUP_FIELD))
+    .map((group) => {
+      const groupName = groupNames.get(group.id) ?? null;
+      const parts = [
+        `Device group ${groupName ? `"${groupName}"` : group.id} matches on field(s) the device reports about itself (${group.refusedFields.join(', ')}).`,
+      ];
+      if (restrictOnly.length > 0) {
+        parts.push(
+          `Through this group, ${restrictOnly.join(', ')} can only restrict a device: each setting applies only where it is stricter than what the device otherwise gets.`,
+        );
+      }
+      if (helper) {
+        // helperPermissions.ts: the permission level is a ceiling, nothing else applies.
+        parts.push(
+          'Through this group, helper applies only its permission level, and only where it is lower than what the device otherwise gets; its other settings will not apply.',
+        );
+      }
+      if (notApplied.length > 0) {
+        parts.push(`${notApplied.join(', ')} will not apply to devices through this group.`);
+      }
+      parts.push('Key the group on server-controlled fields (site, organization, OS) for these features to apply in full.');
+      return {
+        code: 'self_reported_group' as const,
+        groupId: group.id,
+        groupName,
+        refusedFields: [...group.refusedFields],
+        restrictOnly,
+        helperCeiling: helper,
+        notApplied,
+        message: parts.join(' '),
+      };
+    });
+}
+
+/**
+ * Warnings for the device-group targets among `targets`, for policy
+ * `configPolicyId` (its effective feature types, own and inherited). Reads in
+ * the caller's DB context, in a savepoint: callers ask before they write, and
+ * a failed lookup gives no warnings rather than failing the assignment (the
+ * resolver enforces the rule whatever the notice says). Only a failed name
+ * read is softer: the notice is kept and names the group by its id.
+ */
+export async function selfReportedGroupAssignmentWarnings(
+  configPolicyId: string,
+  targets: ReadonlyArray<{ level: string; targetId: string }>,
+): Promise<GroupAssignmentWarning[]> {
+  const groupIds = [...new Set(targets.filter((t) => t.level === 'device_group').map((t) => t.targetId))];
+  if (groupIds.length === 0) return [];
+  try {
+    return await withDbTransaction(() => readWarnings(configPolicyId, groupIds));
+  } catch (err) {
+    console.warn(
+      `[ConfigPolicyGroupGating] assignment notice for policy ${configPolicyId} could not be worked out:`,
+      err instanceof Error ? err.message : err,
+    );
+    return [];
+  }
+}
+
+async function readWarnings(configPolicyId: string, groupIds: string[]): Promise<GroupAssignmentWarning[]> {
+  const linkRows = await db
+    .selectDistinct({ featureType: configPolicyEffectiveFeatureLinks.featureType })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(eq(configPolicyEffectiveFeatureLinks.configPolicyId, configPolicyId));
+  const featureTypes = linkRows.map((r) => String(r.featureType));
+  if (!featureTypes.some((ft) => isExecutionGatedFeatureType(ft as ConfigFeatureType))) return [];
+
+  const { refusedGroups } = await resolveExecutionSafeGroupIds(groupIds, { members: { scope: 'group' } });
+  if (refusedGroups.length === 0) return [];
+  // A failed name read keeps the notice and names the group by its id. Its own
+  // savepoint, so the failure cannot abort the lookup around it.
+  let nameRows: Array<{ id: string; name: string }> = [];
+  try {
+    nameRows = await withDbTransaction(() => db
+      .select({ id: deviceGroups.id, name: deviceGroups.name })
+      .from(deviceGroups)
+      .where(inArray(deviceGroups.id, refusedGroups.map((g) => g.id))));
+  } catch (err) {
+    console.warn(
+      `[ConfigPolicyGroupGating] group names for the notice on policy ${configPolicyId} could not be read:`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+  return warningsForSelfReportedGroupAssignment(featureTypes, refusedGroups, new Map(nameRows.map((r) => [r.id, r.name])));
+}

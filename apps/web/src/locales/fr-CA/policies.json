@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Cette option n’est pas offerte sur ce serveur.",
       "automationTab": {
+        "executeRequired": "Les automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels agissent sur chaque appareil que cette politique atteint : les ajouter ou les modifier exige l'autorisation devices:execute et la MFA. Vous pouvez toujours les renommer, les désactiver ou les retirer, et modifier les automatisations qui ne font qu'envoyer des notifications ou des alertes. Demandez à une personne qui a cette autorisation d'enregistrer ce changement.",
+        "revertExecuteRequired": "Réinitialiser à la politique parente appliquerait ses automatisations, qui exécutent des scripts ou des commandes ou déploient des logiciels, aux appareils que cette politique atteint. Cela exige l'autorisation devices:execute et la MFA. Demandez à une personne qui a cette autorisation de faire la réinitialisation.",
         "schedule": "Calendrier",
         "event": "Événement",
         "manual": "Manuel",
@@ -173,6 +175,8 @@
         "selectAChannel": "Sélectionne une chaîne...",
         "selectSoftware": "Sélectionner le logiciel...",
         "installsTheLatestVersionOfTheSelected": "Installe la dernière version du logiciel sélectionné ; Ignore les appareils qui l’ont déjà.",
+        "actionFieldRequired": "{{field}} est obligatoire",
+        "actionsRequired": "Ajoutez au moins une action.",
         "onFailure": "Sur l’échec",
         "untitledAutomation": "Automatisation sans titre",
         "schedule2": "Calendrier",
@@ -238,6 +242,7 @@
         "hypervMethodOffNote": "La méthode du point de contrôle est sélectionnée, mais le serveur l'a désactivée pour cette organisation. Le paramètre est conservé, et les sauvegardes Hyper-V utilisent la méthode d'exportation tant qu'elle n'est pas activée.",
         "hypervMethodCheckFailedNote": "Impossible de vérifier si la méthode du point de contrôle est disponible. Le paramètre enregistré est conservé ; rouvrez cette page pour vérifier à nouveau.",
         "hypervConsistencyCheckpointNote": "La méthode du point de contrôle essaie toujours d'abord un point de contrôle cohérent avec les applications.",
+        "hypervConsistencyExportHelp": "Cohérent au niveau applicatif met l'invité au repos via son service d'intégration de sauvegarde (cliché instantané de volume sous Windows, hv_vss_daemon sous Linux) et copie la VM sans sa mémoire. Si l'invité ne peut pas être mis au repos, ou si la VM est enregistrée ou en pause, la sauvegarde échoue en indiquant la raison au lieu de passer à un autre mode. Cohérent après incident enregistre une VM en cours d'exécution pendant la copie, puis la redémarre.",
         "stagingLocation": "Emplacement de préparation",
         "stagingLocationHelp": "Facultatif. L’endroit où l’hôte Hyper-V conserve la copie temporaire de chaque VM avant le téléversement. Laissez vide pour que Breeze choisisse un volume local disposant d’assez d’espace. Utilisez un chemin local comme D:\\BackupStaging; les chemins réseau ne sont pas pris en charge. Si l’emplacement manque d’espace, la sauvegarde échoue au lieu d’être préparée ailleurs.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -319,12 +324,12 @@
         "yearly": "Chaque année",
         "weeklyBackupDay": "Journée de sauvegarde hebdomadaire",
         "snapshotProtection": "Protection des instantanés",
-        "theseSettingsStampFutureSnapshotsAtCreation": "Ces paramètres tamponnent les instantanés futurs au moment de la création. La détention juridique fusionne prudemment les politiques de sauvegarde applicables, et la fenêtre d’immuabilité la plus longue l’emporte. La protection des applications est assurée par des tâches de nettoyage Breeze, sauf si le WORM appliqué par le fournisseur est explicitement vérifié.",
+        "legalHoldCoversExistingAndFutureSnapshots": "La détention juridique couvre tous les instantanés existants et futurs des appareils auxquels cette politique s’applique, et fusionne prudemment les politiques de sauvegarde applicables. Les instantanés créés pendant une détention la conservent après sa levée. Chaque nouvel instantané reçoit sa fenêtre d’immuabilité à sa création, et la fenêtre la plus longue l’emporte. La protection des applications est assurée par des tâches de nettoyage Breeze, sauf si le WORM appliqué par le fournisseur est explicitement vérifié.",
         "providerImmutabilityIsConfiguredButTheSelected": "L’immuabilité du fournisseur est configurée, mais la configuration de stockage sélectionnée ne supporte actuellement pas le verrouillage d’objet vérifié.",
         "retestConfig": "Retester la configuration",
         "saveWithApplicationProtection": "Enregistrer avec la protection de l’application",
         "legalHoldReason": "Motif de retenue légale",
-        "reasonForPreservingFutureSnapshots": "Raison de préserver les instantanés futurs",
+        "legalHoldReasonPlaceholder": "Pourquoi ces instantanés sont conservés",
         "immutability": "Immutabilité",
         "applicationLevelProtection": "Protection au niveau de l’application",
         "providerEnforcedWORM": "WORM imposé par le fournisseur",
@@ -383,7 +388,7 @@
         "gfsYearlyRetention": "GFSAnnuelRétention",
         "gfsWeeklyDayOfWeek": "GFSWeeklyDayOfWeek",
         "legalHold": "Retenue légale",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Empêcher le nettoyage de rétention de supprimer les snapshots futurs tant qu’un opérateur n’a pas explicitement libéré le blocage.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Empêcher le nettoyage de rétention de supprimer les instantanés existants et futurs de ces appareils tant qu’un opérateur n’a pas explicitement libéré le blocage.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "immutabilitéMode",
@@ -798,7 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "L’agent observe les demandes de consentement de l’UAC et les enregistre comme demandes d’élévation pour examen PAM. La capture est désactivée par défaut — active-la ici pour choisir la portée d’un appareil en PAM.",
         "approvalRulesLiveInThePAMConsole": "Les règles d’approbation sont présentes sur la console PAM",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "Cette politique ne contrôle que la capture des indications d’élévation par les appareils. Les verdicts (approbation automatique, refus, exigence d’approbation), la file d’attente des requêtes et l’historique d’audit sont gérés dans le",
-        "privilegedAccessConsole": "Console d’accès privilégié"
+        "privilegedAccessConsole": "Console d’accès privilégié",
+        "requiresManagePolicy": "Seuls les utilisateurs disposant de l’autorisation pam.manage_policy peuvent modifier ces paramètres."
       },
       "patchTab": {
         "daily": "Quotidien",
@@ -981,7 +987,7 @@
         "promptNotify": "Notifier — afficher un avis de connexion",
         "promptConsent": "Consentement requis — l'utilisateur doit approuver",
         "consentUnavailable": "Si personne ne peut répondre",
-        "consentUnavailableHelp": "S'applique lorsque personne n'est connecté, lorsque la demande de consentement ne peut pas être affichée (par exemple, Breeze Assist n'est pas en cours d'exécution ou ne répond pas) ou lorsque l'utilisateur connecté ne répond pas dans les 30 secondes.",
+        "consentUnavailableHelp": "S'applique lorsque personne n'est connecté ou lorsque l'utilisateur connecté ne répond pas dans les 30 secondes. Le blocage est la valeur par défaut; choisissez Continuer seulement lorsqu'une session doit démarrer sans réponse. Si quelqu'un est connecté mais que la demande ne peut pas lui être affichée (par exemple, Breeze Assist n'est pas en cours d'exécution), la session est refusée peu importe ce réglage.",
         "consentVncNote": "VNC ne peut pas demander de consentement : les sessions VNC sont donc refusées sur les appareils qui exigent un consentement. Utilisez plutôt la visionneuse de bureau à distance.",
         "unavailableProceed": "Poursuivre la session",
         "unavailableBlock": "Bloquer la session",
@@ -1530,6 +1536,7 @@
       "precedenceLegend": "Le plus précis l’emporte, fonctionnalité par fonctionnalité : Appareil › Groupe d’appareils › Site › Organisation › Toutes les organisations. Une politique plus proche remplace toute la fonctionnalité; elle ne fusionne pas.",
       "reload": "Recharger",
       "zeroMatching": "0 appareil correspondant. Après cette modification, la politique n’atteint aucun appareil que vous pouvez voir.",
+      "selfReportedGroupWarningHeading": "Certaines fonctionnalités de cette stratégie s'appliquent différemment par l'entremise de ces groupes d'appareils",
       "counting": "Dénombrement des appareils…",
       "countUnavailable": "Impossible de dénombrer les appareils touchés par cette modification.",
       "estimateNote": "Estimation : trop de cibles pour un décompte exact.",
@@ -1542,7 +1549,14 @@
       "applyWithDelta_one": "Appliquer · ajoute {{added}} appareil, retire {{removed}}",
       "applyWithDelta_other": "Appliquer · ajoute {{added}} appareils, retire {{removed}}",
       "applyWithEstimate_one": "Appliquer · ajoute environ {{added}} appareil, retire environ {{removed}}",
-      "applyWithEstimate_other": "Appliquer · ajoute environ {{added}} appareils, retire environ {{removed}}"
+      "applyWithEstimate_other": "Appliquer · ajoute environ {{added}} appareils, retire environ {{removed}}",
+      "selfReportedGroup": {
+        "intro": "Le groupe « {{group}} » se fonde sur des données que l’appareil signale lui-même ({{fields}}).",
+        "restrictOnly": "Par ce groupe, {{features}} peut seulement restreindre un appareil : chaque paramètre ne s’applique que là où il est plus strict que ce que l’appareil reçoit autrement.",
+        "helperCeiling": "Par ce groupe, seul le niveau d’autorisation du Helper s’applique, et seulement là où il est plus bas que ce que l’appareil reçoit autrement.",
+        "notApplied": "{{features}} ne s’appliquera pas aux appareils par ce groupe.",
+        "advice": "Fondez le groupe sur des données que Breeze contrôle (site, organisation, OS) pour que ces fonctions s’appliquent entièrement."
+      }
     },
     "targetPicker": {
       "levelGroupLabel": "Niveau de cible",
@@ -1657,6 +1671,7 @@
       "deactivateImpactNoneVisible": "Elle ne cible directement aucun appareil que vous pouvez voir.",
       "deactivateImpactChildren": "Les politiques basées sur elle conservent ses paramètres: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "L’activation de cette politique active les mises à jour des fournisseurs sur les appareils auxquels elle s’applique. Cela exige l’autorisation devices.execute et la MFA. Demandez à une personne qui l’a d’activer cette politique.",
+      "activateAutomationExecuteRequired": "L’activation de cette politique démarre ses automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels sur les appareils auxquels elle s’applique. Cela exige l’autorisation devices:execute et la MFA. Demandez à une personne qui l’a d’activer cette politique.",
       "changeFailed": "L’état de la politique n’a pas été modifié.",
       "activatedToast": "Politique activée",
       "deactivatedToast": "Politique désactivée",
@@ -1707,6 +1722,11 @@
       "capped": "Trop d’appareils pour compter ceux où une autre politique l’emporte pour cette fonctionnalité.",
       "openDevice": "Ouvrez l’onglet Configuration appliquée d’un appareil pour voir quelle politique s’y applique."
     },
+    "restricting": {
+      "line_one": "S’applique comme restriction sur {{count}} appareil",
+      "line_other": "S’applique comme restriction sur {{count}} appareils",
+      "detail": "Elle les atteint par {{groups}}, qui se fonde sur des données que l’appareil signale lui-même; ici, elle peut seulement rendre les paramètres plus stricts : chaque appareil reçoit la valeur la plus stricte entre cette politique et celle qui s’applique autrement."
+    },
     "copyPolicy": {
       "action": "Copier",
       "title": "Copier la politique",
@@ -1719,7 +1739,8 @@
       "reasons": {
         "org_only_feature": "seule une politique gérée par une organisation peut définir cette fonctionnalité.",
         "linked_item_unavailable": "elle utilise un élément que le nouveau propriétaire ne peut pas utiliser.",
-        "settings_not_valid": "ses paramètres enregistrés ne respectent plus les validations actuelles."
+        "settings_not_valid": "ses paramètres enregistrés ne respectent plus les validations actuelles.",
+        "protected_values_withheld": "le MSP garde privés ses commandes, paramètres de script et réglages de livraison; cette fonctionnalité n'est donc pas copiée."
       },
       "noticesHeading": "Copié avec un changement",
       "notices": {
@@ -1733,6 +1754,7 @@
       "previewFailed": "Impossible de vérifier ce qui peut être copié. Réessayez.",
       "invalidParent": "Cette politique parente ne peut pas être utilisée avec le propriétaire que vous avez choisi. Choisissez une autre politique parente, ou aucune.",
       "executeRequired": "Cette politique active des fonctionnalités qui installent des logiciels ou déplacent des fichiers sur les appareils; la copier nécessite donc l’autorisation devices:execute.",
+      "automationExecuteRequired": "Cette politique, ou la politique parente choisie, a des automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels; la copier nécessite donc l’autorisation devices:execute et la MFA.",
       "mfaRequired": "Confirmez votre identité avec MFA pour copier cette politique.",
       "copyToOrganization": "Copier vers une organisation",
       "changeWithCopy": "Copier avec un autre propriétaire ou une autre politique parente",
@@ -2349,7 +2371,8 @@
       "policyWouldNotApply": "« {{policy}} » ne s'appliquerait à aucun appareil de cette organisation : rien n'a été modifié. Chaque appareil suit une seule stratégie logicielle, et {{winners}} l'emporte sur tous les appareils. Modifiez ou supprimez l'attribution de {{configPolicy}} dans Stratégies de configuration, puis réessayez.",
       "policyWouldNotApplySameMode": "« {{policy}} » ne s'appliquerait à aucun appareil de cette organisation : rien n'a été modifié. Chaque appareil suit une seule stratégie logicielle, et {{winners}} l'emporte sur tous les appareils. Ajoutez plutôt le titre à {{winner}} dans Stratégies logicielles.",
       "theWinningConfigPolicy": "la stratégie de configuration qui l'emporte",
-      "nowOverridesPolicies": "« {{policy}} » prévaut désormais sur {{names}} sur les appareils de cette organisation."
+      "nowOverridesPolicies": "« {{policy}} » prévaut désormais sur {{names}} sur les appareils de cette organisation.",
+      "defaultListNotLinked": "« {{policy}} » a été enregistrée, mais n'a pas été liée à la politique de configuration par défaut de cette organisation : {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Impossible de récupérer l’inventaire logiciel",

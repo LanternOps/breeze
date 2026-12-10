@@ -18,7 +18,6 @@ import {
   configPolicyEffectiveFeatureLinks,
   configPolicyAssignments,
   configPolicyAutomations,
-  monitorConversions,
   configPolicyComplianceRules,
   configPolicyPatchSettings,
   configPolicyMaintenanceSettings,
@@ -65,8 +64,10 @@ import type { DbExecutor } from './monitors/monitorCompiler';
 import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
+import { automationLinkIsCandidate, automationRowInEffect } from './configPolicyAutomationRows';
 
 // ============================================
 // Types
@@ -413,14 +414,8 @@ export async function resolveAutomationAssignmentForDevice(
   // the run paths drop every retired row (resolveAutomationsForDeviceWithPolicy).
   // One predicate for candidacy and for the row load, so a winner can never
   // come back with its surviving rows filtered to [].
-  const survives = or(isNull(configPolicyAutomations.retiredAt), sql`EXISTS (SELECT 1 FROM ${monitorConversions}
-    WHERE ${monitorConversions.sourceTable} = 'config_policy_automations'
-      AND ${monitorConversions.sourceId} = ${configPolicyAutomations.id}
-      AND ${monitorConversions.revertedAt} IS NULL
-      AND ${monitorConversions.sourceState}->>'workflowId' IS NOT NULL)`)!;
-  const linkRows = sql`${configPolicyAutomations.featureLinkId} = ${configPolicyEffectiveFeatureLinks.id}`;
-  const candidacy = sql`(NOT EXISTS (SELECT 1 FROM ${configPolicyAutomations} WHERE ${linkRows})
-    OR EXISTS (SELECT 1 FROM ${configPolicyAutomations} WHERE ${linkRows} AND ${survives}))`;
+  const survives = automationRowInEffect();
+  const candidacy = automationLinkIsCandidate(configPolicyEffectiveFeatureLinks.id);
 
   const winner = await resolveListFeatureWinner(hierarchy, 'automation', executor, candidacy);
   if (!winner) return null;
@@ -2256,6 +2251,8 @@ export interface ComplianceRuleWithTarget {
   assignmentTargetId: string;
   policyId: string;
   policyName: string;
+  policyOrgId: string | null;
+  policyPartnerId: string | null;
 }
 
 /**
@@ -2270,6 +2267,8 @@ export async function scanDueComplianceChecks(): Promise<ComplianceRuleWithTarge
       assignmentTargetId: configPolicyAssignments.targetId,
       policyId: configurationPolicies.id,
       policyName: configurationPolicies.name,
+      policyOrgId: configurationPolicies.orgId,
+      policyPartnerId: configurationPolicies.partnerId,
     })
     .from(configPolicyComplianceRules)
     .innerJoin(
@@ -2890,6 +2889,135 @@ export async function resolveBackupProtectionForDevice(
       ...maxDurationRows.map((row) => row.featureLinkId),
     ])),
   };
+}
+
+/**
+ * The devices among `deviceIds` that a configuration-policy backup legal hold
+ * covers: for each device, exactly `resolveBackupProtectionForDevice(id)?.legalHold`
+ * (any effective assignment whose backup settings set the hold), but from a
+ * fixed number of statements per chunk of 500 devices instead of a handful per
+ * device. Same applicability as that resolver: the policy is owned by the
+ * device's org or partner-wide for its partner, the assignment targets the
+ * device, one of its groups, its site, its org or its partner, and the
+ * role/OS filters match; a device in an unassigned-pool org gets nothing
+ * partner-wide. A device that does not exist is not held. Runs in the
+ * caller's context.
+ */
+export async function resolveBackupLegalHeldDeviceIds(deviceIds: readonly string[]): Promise<Set<string>> {
+  const held = new Set<string>();
+  const unique = Array.from(new Set(deviceIds));
+  const CHUNK = 500;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    for (const id of await resolveBackupLegalHeldChunk(unique.slice(i, i + CHUNK))) held.add(id);
+  }
+  return held;
+}
+
+async function resolveBackupLegalHeldChunk(deviceIds: string[]): Promise<string[]> {
+  if (deviceIds.length === 0) return [];
+  const deviceRows = await db
+    .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
+    .from(devices)
+    .where(inArray(devices.id, deviceIds));
+  if (deviceRows.length === 0) return [];
+
+  const orgIds = Array.from(new Set(deviceRows.map((d) => d.orgId)));
+  const orgRows = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId, type: organizations.type })
+    .from(organizations)
+    .where(inArray(organizations.id, orgIds));
+  const partnerByOrg = new Map<string, string | null>(
+    orgRows.map((org) => [org.id, isUnassignedPoolOrgType(org.type) ? null : org.partnerId ?? null] as const),
+  );
+  const partnerIds = Array.from(new Set(Array.from(partnerByOrg.values()).filter((p): p is string => !!p)));
+  const ownership = partnerIds.length > 0
+    ? or(
+      inArray(configurationPolicies.orgId, orgIds),
+      and(isNull(configurationPolicies.orgId), inArray(configurationPolicies.partnerId, partnerIds)),
+    )
+    : inArray(configurationPolicies.orgId, orgIds);
+
+  const membershipRows = await db
+    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
+    .from(deviceGroupMemberships)
+    .where(inArray(deviceGroupMemberships.deviceId, deviceRows.map((d) => d.id)));
+  const groupsByDevice = new Map<string, Set<string>>();
+  for (const m of membershipRows) {
+    const set = groupsByDevice.get(m.deviceId) ?? new Set<string>();
+    set.add(m.groupId);
+    groupsByDevice.set(m.deviceId, set);
+  }
+
+  // Only assignments that could hold a device of this batch: the hold set in
+  // the stored settings, and a target among the batch's devices, groups,
+  // sites, orgs and partners. Ownership and the role/OS filters are judged per
+  // device below.
+  const groupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
+  const siteIds = Array.from(new Set(deviceRows.map((d) => d.siteId)));
+  const targetsFor = (level: 'device' | 'device_group' | 'site' | 'organization' | 'partner', ids: string[]) =>
+    ids.length > 0
+      ? [and(eq(configPolicyAssignments.level, level), inArray(configPolicyAssignments.targetId, ids))]
+      : [];
+  const targetMatch = or(
+    ...targetsFor('device', deviceRows.map((d) => d.id)),
+    ...targetsFor('device_group', groupIds),
+    ...targetsFor('site', siteIds),
+    ...targetsFor('organization', orgIds),
+    ...targetsFor('partner', partnerIds),
+  );
+
+  const candidates = await db
+    .select({
+      retention: configPolicyBackupSettings.retention,
+      policyOrgId: configurationPolicies.orgId,
+      policyPartnerId: configurationPolicies.partnerId,
+      assignmentLevel: configPolicyAssignments.level,
+      assignmentTargetId: configPolicyAssignments.targetId,
+      roleFilter: configPolicyAssignments.roleFilter,
+      osFilter: configPolicyAssignments.osFilter,
+    })
+    .from(configPolicyAssignments)
+    .innerJoin(
+      configurationPolicies,
+      and(
+        eq(configPolicyAssignments.configPolicyId, configurationPolicies.id),
+        eq(configurationPolicies.status, 'active'),
+        ownership,
+      ),
+    )
+    .innerJoin(
+      configPolicyEffectiveFeatureLinks,
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'backup'),
+      ),
+    )
+    .innerJoin(
+      configPolicyBackupSettings,
+      eq(configPolicyBackupSettings.featureLinkId, configPolicyEffectiveFeatureLinks.id),
+    )
+    // Same test as parseBackupRetentionObject(retention)?.legalHold === true.
+    .where(and(sql`${configPolicyBackupSettings.retention} -> 'legalHold' = 'true'::jsonb`, targetMatch));
+  if (candidates.length === 0) return [];
+
+  return deviceRows
+    .filter((device) => {
+      const partnerId = partnerByOrg.get(device.orgId) ?? null;
+      const groups = groupsByDevice.get(device.id);
+      return candidates.some((row) => {
+        const owned = row.policyOrgId === device.orgId
+          || (row.policyOrgId === null && partnerId !== null && row.policyPartnerId === partnerId);
+        if (!owned) return false;
+        const targeted =
+          (row.assignmentLevel === 'device' && row.assignmentTargetId === device.id)
+          || (row.assignmentLevel === 'device_group' && (groups?.has(row.assignmentTargetId) ?? false))
+          || (row.assignmentLevel === 'site' && row.assignmentTargetId === device.siteId)
+          || (row.assignmentLevel === 'organization' && row.assignmentTargetId === device.orgId)
+          || (row.assignmentLevel === 'partner' && partnerId !== null && row.assignmentTargetId === partnerId);
+        return targeted && matchesRoleOsFilter(row, device);
+      });
+    })
+    .map((device) => device.id);
 }
 
 // ============================================
@@ -3593,14 +3721,24 @@ export type ContainmentPolicy = ContainmentInlineSettings & {
   featureLinkId: string | null;
   /** The device's groups whose containment policy was not applied because they are execution-unsafe. */
   refusedGroups: RefusedExecutionGroup[];
+  /**
+   * Set when a containment row from such a group would have won: it is applied
+   * only as a restriction over the winner (or the defaults), see
+   * `containmentRestriction.ts`. Null otherwise.
+   */
+  restriction: { sourcePolicyId: string; featureLinkId: string; groupId: string } | null;
 };
 
 /**
  * Closest assignment wins, in the caller's own RLS context. The effective-link
  * view preserves inherited settings and their source. Extra permits grant a
- * capability, so self-selected execution-unsafe groups cannot supply this policy;
- * the ones that tried are named in `refusedGroups` for the caller to audit.
- * Malformed stored settings fail closed to the fixed W1 defaults.
+ * capability, so a group keyed on fields the device reports about itself
+ * cannot supply this policy; the ones that tried are named in `refusedGroups`
+ * for the caller to audit. Such a group's row may still restrict: when it is
+ * the row that would have won, the device gets the stricter of it and the
+ * winner (or the defaults), so dropping it can never loosen isolation.
+ * Malformed stored settings fail closed to the fixed W1 defaults; a malformed
+ * restriction stands for the most isolating settings.
  */
 export async function resolveContainmentPolicy(
   deviceId: string,
@@ -3645,11 +3783,44 @@ export async function resolveContainmentPolicy(
     );
 
   // A separate query, not a filter on the one above: a refused group must never reach that candidate set.
-  const refusedGroups = await refusedGroupsWithContainmentPolicy(hierarchy, refusedMemberships, roleOsConditions);
+  const refusedRows = await refusedGroupContainmentRows(hierarchy, refusedMemberships, roleOsConditions);
+  const refusedTargets = new Set(refusedRows.map((r) => r.targetId));
+  const refusedGroups = refusedMemberships.filter((group) => refusedTargets.has(group.id));
 
-  if (rows.length === 0) return { ...containmentPlatformDefault(), refusedGroups };
+  // The refused row that would have won without the gate restricts; one a
+  // trusted row outranks changes nothing.
+  const winner = rows.length > 0 ? sortByHierarchy(rows)[0]! : null;
+  const bestRefused = refusedRows.length > 0 ? sortByHierarchy(refusedRows)[0]! : null;
+  const restricting = bestRefused && (!winner || compareByHierarchy(bestRefused, winner) < 0) ? bestRefused : null;
+  const restrict = (resolved: ContainmentPolicy & { revision: string }): ContainmentPolicy & { revision: string } => {
+    if (!restricting) return resolved;
+    const { revision: _revision, isPlatformDefault, invalidStoredSettings, sourcePolicyId, featureLinkId, refusedGroups: groups, restriction: _r, ...base } = resolved;
+    const { settings, restrictionValid, issues } = applyContainmentRestriction(base, restricting.inlineSettings);
+    if (!restrictionValid) {
+      reportInvalidStoredSettings({
+        feature: 'containment',
+        orgId: hierarchy.orgId,
+        deviceId,
+        featureLinkId: restricting.featureLinkId,
+        sourcePolicyId: restricting.sourcePolicyId,
+        issues,
+        fallback: 'the most isolating settings',
+      });
+    }
+    return {
+      ...settings,
+      revision: invalidStoredSettings ? resolved.revision : containmentRevision(settings),
+      isPlatformDefault,
+      invalidStoredSettings,
+      sourcePolicyId,
+      featureLinkId,
+      refusedGroups: groups,
+      restriction: { sourcePolicyId: restricting.sourcePolicyId, featureLinkId: restricting.featureLinkId, groupId: restricting.targetId },
+    };
+  };
 
-  const winner = sortByHierarchy(rows)[0]!;
+  if (!winner) return restrict({ ...containmentPlatformDefault(), refusedGroups });
+
   const parsed = containmentInlineSettingsSchema.safeParse(winner.inlineSettings);
   if (!parsed.success) {
     reportInvalidStoredSettings({
@@ -3661,7 +3832,7 @@ export async function resolveContainmentPolicy(
       // Paths only: messages can contain rejected values or unknown key names.
       issues: parsed.error.issues.map((issue) => issue.path.join('.') || '(root)'),
     });
-    return {
+    return restrict({
       ...containmentPlatformDefault(),
       // Distinct from the no-policy revision, so a policy going invalid (or being
       // repaired) is itself a revision change a consumer can detect.
@@ -3671,9 +3842,9 @@ export async function resolveContainmentPolicy(
       sourcePolicyId: winner.sourcePolicyId,
       featureLinkId: winner.featureLinkId,
       refusedGroups,
-    };
+    });
   }
-  return {
+  return restrict({
     ...parsed.data,
     revision: containmentRevision(parsed.data),
     isPlatformDefault: false,
@@ -3681,18 +3852,39 @@ export async function resolveContainmentPolicy(
     sourcePolicyId: winner.sourcePolicyId,
     featureLinkId: winner.featureLinkId,
     refusedGroups,
-  };
+    restriction: null,
+  });
 }
 
-/** Of the groups refused for this device, those a containment policy is actually assigned to. */
-async function refusedGroupsWithContainmentPolicy(
+/**
+ * The containment rows of the groups refused for this device: which of them a
+ * containment policy is actually assigned to, and the rows themselves, ranked
+ * like the main candidate set so the one that would have won can restrict.
+ */
+async function refusedGroupContainmentRows(
   hierarchy: DeviceHierarchy,
   refused: RefusedExecutionGroup[],
   roleOsConditions: SQL[],
-): Promise<RefusedExecutionGroup[]> {
+): Promise<Array<{
+  targetId: string;
+  featureLinkId: string;
+  sourcePolicyId: string;
+  inlineSettings: unknown;
+  assignmentLevel: string;
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
+}>> {
   if (refused.length === 0) return [];
-  const assigned = await db
-    .select({ targetId: configPolicyAssignments.targetId })
+  return db
+    .select({
+      targetId: configPolicyAssignments.targetId,
+      featureLinkId: configPolicyEffectiveFeatureLinks.id,
+      sourcePolicyId: configPolicyEffectiveFeatureLinks.sourcePolicyId,
+      inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
+      assignmentLevel: configPolicyAssignments.level,
+      assignmentPriority: configPolicyAssignments.priority,
+      assignmentCreatedAt: configPolicyAssignments.createdAt,
+    })
     .from(configPolicyAssignments)
     .innerJoin(
       configurationPolicies,
@@ -3714,8 +3906,6 @@ async function refusedGroupsWithContainmentPolicy(
       inArray(configPolicyAssignments.targetId, refused.map((group) => group.id)),
       ...roleOsConditions,
     ));
-  const targets = new Set(assigned.map((row) => row.targetId));
-  return refused.filter((group) => targets.has(group.id));
 }
 
 function containmentRevision(settings: ContainmentInlineSettings): string {
@@ -3735,5 +3925,6 @@ function containmentPlatformDefault(): ContainmentPolicy & { revision: string } 
     sourcePolicyId: null,
     featureLinkId: null,
     refusedGroups: [],
+    restriction: null,
   };
 }

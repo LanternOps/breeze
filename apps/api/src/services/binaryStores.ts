@@ -98,6 +98,11 @@ export function isRetainableReleaseVersion(version: string): boolean {
   return RELEASE_VERSION_RE.test(version);
 }
 
+/** Whether two version strings name the same release ("v1.2.3" and "1.2.3" do). */
+export function isSameRelease(a: string, b: string): boolean {
+  return a.replace(/^v/, '') === b.replace(/^v/, '');
+}
+
 /**
  * S3 key of the kept copy of a staged file for one release (#12843).
  *

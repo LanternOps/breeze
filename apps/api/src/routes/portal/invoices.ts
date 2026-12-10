@@ -32,7 +32,8 @@ import { getPartnerStripeClient, isPartnerOnlinePaymentAvailable, PartnerStripeE
 import { assertNoHeldDbContextForStripe, HeldDbContextForStripeError, settleCheckoutSession } from '../../services/stripeSettle';
 import { computeCheckoutCharge, ERROR_CODES } from '@breeze/shared';
 import { mapStripeCheckoutError, CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE } from '../../services/stripeCheckoutErrors';
-import { BALANCE_NOT_REPRESENTABLE_MESSAGE, checkoutSessionExpiry, checkCheckoutPublicationInTx } from '../../services/invoiceCheckout';
+import { expireUnreturnedCheckoutSession } from '../../services/unreturnedCheckoutSession';
+import { BALANCE_NOT_REPRESENTABLE_MESSAGE, checkoutLinkResetKeyPart, checkoutSessionExpiry, checkCheckoutPublicationInTx } from '../../services/invoiceCheckout';
 import {
   assertNoPendingRevocation,
   markSessionRevocationRequestedInTx,
@@ -499,7 +500,8 @@ invoiceRoutes.post('/invoices/:id/pay', zValidator('param', ticketParamSchema), 
     // refuses an idempotent replay whose parameters moved, so the invoice-anchored bucket start
     // is folded into the key — see checkoutSessionExpiry().
     // `_pd`: the request carries a PaymentIntent description (see services/invoiceCheckout.ts).
-    idempotencyKey: `inv_${inv.id}_${chargeMinor}_${chargeNow.isDeposit ? 'dep' : 'bal'}${capture ? `_save_${capture.id}` : ''}_e${expiryQuantum}_pd`,
+    // `_r<reset>`: a Pay after a link reset gets a new page, not the ended one (checkoutLinkResetKeyPart).
+    idempotencyKey: `inv_${inv.id}_${chargeMinor}_${chargeNow.isDeposit ? 'dep' : 'bal'}${capture ? `_save_${capture.id}` : ''}_e${expiryQuantum}_pd${checkoutLinkResetKeyPart(inv.publicLinkResetAt)}`,
   }));
   } catch (err) {
     // Customer-facing path (spec §10): a currency the partner's account cannot
@@ -519,8 +521,12 @@ invoiceRoutes.post('/invoices/:id/pay', zValidator('param', ticketParamSchema), 
   let raced = false;
   let racedCollection = false;
   let racedBalance = false;
+  let racedLinkReset = false;
   const mappingPersisted = await withSystemDbAccessContext(async () => {
-    ({ racedCollection, racedBalance } = await checkCheckoutPublicationInTx(db, inv, chargeMinor));
+    // racedLinkReset: a reset of the invoice's public link during the Stripe
+    // call. The session id can be posted to the public return exchange, so it
+    // must not outlive the reset any more than a public-link session may.
+    ({ racedCollection, racedBalance, racedLinkReset } = await checkCheckoutPublicationInTx(db, inv, chargeMinor));
     const [currentConnection] = await db.select({ id: stripeConnectAccounts.id })
       .from(stripeConnectAccounts).where(and(
         eq(stripeConnectAccounts.partnerId, inv.partnerId),
@@ -541,7 +547,7 @@ invoiceRoutes.post('/invoices/:id/pay', zValidator('param', ticketParamSchema), 
         eq(invoiceStripePayments.stripeObjectType, 'checkout_session'),
         eq(invoiceStripePayments.revocationState, 'revocation_requested'),
       )).limit(1);
-    raced = racedRevocation !== undefined || racedCollection || racedBalance;
+    raced = racedRevocation !== undefined || racedCollection || racedBalance || racedLinkReset;
     const [insertedMapping]=await db.insert(invoiceStripePayments).values({
       orgId: inv.orgId,
       invoiceId: inv.id,
@@ -577,6 +583,8 @@ invoiceRoutes.post('/invoices/:id/pay', zValidator('param', ticketParamSchema), 
     }, 409);
   }
   if (!mappingPersisted) {
+    // No mapping was written, so no revocation could ever find this session: expire it now.
+    await expireUnreturnedCheckoutSession(stripe, session.id, 'portal/invoices');
     return c.json({
       error: 'Online payment setup changed — please refresh and try again.',
       code: 'STRIPE_NOT_CONNECTED',

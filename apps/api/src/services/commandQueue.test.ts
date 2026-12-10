@@ -35,6 +35,7 @@ import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
 import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
@@ -84,6 +85,12 @@ vi.mock('../db', () => ({
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
+// #13624 — the requester-authority rule is covered in
+// scriptRequesterAuthority.test.ts; this file pins only the executeCommand wiring.
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
 vi.mock('./auditService', () => ({
   createAuditLogAsync: vi.fn().mockResolvedValue(undefined),
 }));
@@ -157,6 +164,7 @@ describe('command queue service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
     partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockImplementation(
       async (_deviceId, type) => {
         if (type === 'script') {
@@ -254,6 +262,102 @@ describe('command queue service', () => {
     expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('waiting to be assigned') });
     expect(db.insert).not.toHaveBeenCalled();
     expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+  });
+
+  describe('tenant that is not active', () => {
+    const usersRead = () =>
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'u1' }]),
+          }),
+        }),
+      } as any);
+
+    it.each([
+      ['suspended organization or non-active partner', null],
+      ['offboarding (draining) tenant', 'draining'],
+    ] as const)('queueCommand refuses a non-removal command for a %s and inserts nothing', async (_label, state) => {
+      tenantStateByDevice.set('d-off', state);
+      usersRead();
+      for (const type of ['refresh_inventory', 'collect_software', 'reboot']) {
+        await expect(queueCommand('d-off', type, {}, 'u1')).rejects.toMatchObject({
+          name: 'TenantInactiveCommandRefusedError',
+          code: 'TENANT_INACTIVE',
+          status: 409,
+        });
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+    });
+
+    it('queueCommand still queues removal and teardown for such a tenant', async () => {
+      tenantStateByDevice.set('d-off', null);
+      usersRead();
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-removal' }]),
+        }),
+      } as any);
+      await expect(queueCommand('d-off', 'self_uninstall', {}, 'u1')).resolves.toMatchObject({ id: 'cmd-removal' });
+      await expect(queueCommand('d-off', 'terminal_stop', {}, 'u1')).resolves.toMatchObject({ id: 'cmd-removal' });
+    });
+
+    it('queueCommand is unchanged for an active tenant', async () => {
+      tenantStateByDevice.set('d-on', 'active');
+      usersRead();
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-active' }]),
+        }),
+      } as any);
+      await expect(queueCommand('d-on', 'refresh_inventory', {}, 'u1')).resolves.toMatchObject({ id: 'cmd-active' });
+    });
+
+    it('executeCommand answers a failed result for such a tenant and inserts nothing', async () => {
+      tenantStateByDevice.set('d-off', null);
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'd-off', status: 'online', orgId: 'org-1' }]),
+          }),
+        }),
+      } as any);
+
+      for (const type of ['list_services', 'update_agent']) {
+        const result = await executeCommand('d-off', type, {});
+        expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('not active'), refusal: 'tenant_inactive' });
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+    });
+
+    it('executeCommand lets a failed tenant read reject, as a failed device or holding-org read does, and inserts nothing', async () => {
+      tenantReadErrorByDevice.set('d-err', new Error('status read failed'));
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'd-err', status: 'online', orgId: 'org-1' }]),
+          }),
+        }),
+      } as any);
+      await expect(executeCommand('d-err', 'list_services', {})).rejects.toThrow('status read failed');
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+    });
+
+    it('executeCommand answers not-found for a device outside the expected organization before the tenant check', async () => {
+      tenantStateByDevice.set('d-off', null);
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'd-off', status: 'online', orgId: 'org-2' }]),
+          }),
+        }),
+      } as any);
+      const result = await executeCommand('d-off', 'list_services', {}, { expectedOrgId: 'org-1' });
+      expect(result).toMatchObject({ status: 'failed', error: 'Device not found' });
+    });
   });
 
   it('queueCommand never persists an inline storage destination in plaintext', async () => {
@@ -1204,6 +1308,53 @@ describe('command queue service', () => {
     }));
   });
 
+  // Registry reads run on the device under devices:execute, so each one leaves
+  // a dispatch audit row naming the device and the hive and path read. Pinned
+  // per type because AUDITED_COMMANDS is module-private.
+  it.each([
+    [CommandTypes.REGISTRY_KEYS, { hive: 'HKLM', path: 'SOFTWARE\\Vendor' }],
+    [CommandTypes.REGISTRY_VALUES, { hive: 'HKLM', path: 'SOFTWARE\\Vendor' }],
+    [CommandTypes.REGISTRY_GET, { hive: 'HKCU', path: 'Software\\App', name: 'Setting' }],
+  ])('writes an audit log naming the device, hive and path for %s', async (type, payload) => {
+    const auditValues = vi.fn().mockResolvedValue(undefined);
+    const schema = await import('../db/schema');
+    // Keyed by table rather than queued with mockReturnValueOnce, so a missing
+    // audit insert cannot leave a queued mock behind for the next case.
+    vi.mocked(db.insert).mockImplementation(((table: unknown) => (
+      table === schema.auditLogs
+        ? { values: auditValues }
+        : { values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'reg-cmd-1' }]) }) }
+    )) as any);
+    vi.mocked(db.select).mockImplementation((() => ({
+      from: vi.fn((table: unknown) => ({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(
+            table === schema.devices
+              ? [{ orgId: 'org-7', hostname: 'host-7' }]
+              : [{ id: 'user-7' }],
+          ),
+        }),
+      })),
+    })) as any);
+
+    await queueCommand('dev-7', type, payload, 'user-7');
+
+    await vi.waitFor(() => expect(auditValues).toHaveBeenCalled());
+    expect(auditValues).toHaveBeenCalledWith(expect.objectContaining({
+      action: `agent.command.${type}`,
+      actorId: 'user-7',
+      resourceType: 'device',
+      resourceId: 'dev-7',
+      resourceName: 'host-7',
+      orgId: 'org-7',
+      result: 'dispatched',
+      details: expect.objectContaining({
+        type,
+        payload: expect.objectContaining({ hive: payload.hive, path: payload.path }),
+      }),
+    }));
+  });
+
   it('should return pending commands for a device', async () => {
     const commands = [{ id: 'cmd-5' }, { id: 'cmd-6' }];
     vi.mocked(db.select).mockReturnValue({
@@ -1339,6 +1490,41 @@ describe('command queue service', () => {
       expect(db.insert).not.toHaveBeenCalled();
       expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #13624 — the executeCommand lane's twin of dispatchDeviceCommand's gate.
+    it('refuses a script command whose requester holds no authority over the device, before any row', async () => {
+      const authority = await import('./scriptRequesterAuthority');
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              { id: 'dev-online', status: 'online', agentId: 'agent-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1' },
+            ]),
+          }),
+        }),
+      } as any);
+      vi.mocked(authority.findDevicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['dev-online']));
+
+      const result = await executeCommand('dev-online', CommandTypes.SCRIPT, {}, { userId: 'user-1' });
+
+      expect(result).toMatchObject({
+        status: 'failed',
+        error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+        provenance: 'no_row',
+      });
+      expect(authority.findDevicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(
+        'user-1',
+        [expect.objectContaining({ id: 'dev-online', orgId: 'org-1', siteId: 'site-1' })],
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('does not ask about the requester of a non-script command', async () => {
+      const authority = await import('./scriptRequesterAuthority');
+      setupOnlineDeviceMocks();
+      await executeCommand('dev-online', CommandTypes.PATCH_SCAN, {}, { userId: 'user-1' });
+      expect(authority.findDevicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
     });
 
     it('does NOT fast-fail non-interactive commands when WS is dead', async () => {
@@ -3022,6 +3208,7 @@ describe('enqueueWatchdogCommand', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
     partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockResolvedValue(undefined);
   });
 
@@ -3104,6 +3291,18 @@ describe('enqueueWatchdogCommand', () => {
     expect(insertValues).not.toHaveBeenCalled();
   });
 
+  it('names a tenant that is not active as its own reason, and keeps parked and watchdog refusals as refused', async () => {
+    mockDevice(silentDevice);
+    tenantStateByDevice.set('dev-silent', null);
+    const insertValues = vi.fn();
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'restart_agent', { userId: 'user-1' });
+
+    expect(result).toMatchObject({ status: 'failed', reason: 'tenant_inactive', error: expect.stringContaining('not active') });
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
   it('reports insert_failed when the INSERT returns no row', async () => {
     mockDevice(silentDevice);
     vi.mocked(db.insert).mockReturnValue({
@@ -3169,6 +3368,7 @@ describe('terminalCommandProvenance — a row parked after its result could not 
   beforeEach(() => {
     vi.clearAllMocks();
     parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
     partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockResolvedValue(undefined);
     vi.mocked(db.select).mockReset();
   });

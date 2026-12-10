@@ -704,7 +704,8 @@
         "device_pending_assignment": "Das Gerät wartet auf die Zuordnung zu einer Organisation; Skript nicht in die Warteschlange gestellt",
         "maintenance_check_failed": "Der Server konnte die Wartungsfenster dieses Geräts nicht prüfen; Skript nicht in die Warteschlange gestellt",
         "insert_failed": "Der Server konnte diese Skriptausführung nicht aufzeichnen; Skript nicht in die Warteschlange gestellt",
-        "delivery_cancelled_recorded": "Das Gerät darf dieses Skript nicht mehr erhalten; Ausführung abgebrochen"
+        "delivery_cancelled_recorded": "Das Gerät darf dieses Skript nicht mehr erhalten; Ausführung abgebrochen",
+        "requester_no_authority": "Ihr Konto hat keine Partner- oder Organisationsmitgliedschaft, die das Ausführen von Skripten auf diesem Gerät erlaubt"
       }
     },
     "confirm": {

@@ -24,7 +24,7 @@ Integrations connect Breeze to your existing DNS filtering infrastructure. Each 
 
 3. **Create policies** to define allowlists and blocklists. Policies are linked to a specific integration and contain domain entries with optional reasons.
 
-4. **Policies sync to the provider** through BullMQ. When you add or remove domains, a sync job is enqueued to push changes upstream to the DNS provider.
+4. **Policies sync to the provider** through BullMQ. When you add or remove domains, a sync job is enqueued to push changes upstream to the DNS provider. Breeze records each domain removed from a policy, and a sync removes from the provider only domains on that record that are no longer on the policy. A domain is never removed upstream because a sync job named it.
 
 5. **Analyze threat data** using the stats, top-blocked, and events endpoints. Breeze automatically aggregates data for efficient querying over long time ranges.
 </Steps>

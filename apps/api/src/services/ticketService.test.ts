@@ -4354,13 +4354,21 @@ describe('portalCommentMutable', () => {
       deletedAt: null,
       createdAt: new Date('2026-01-01T10:00:00Z')
     };
-    const laterPortalComment = { authorType };
+    // The later-reply check filters in SQL: customer replies match nothing.
     dbMocks.selectResult
       .mockResolvedValueOnce([portalComment])
-      .mockResolvedValueOnce([laterPortalComment]);
+      .mockResolvedValueOnce([]);
 
     const result = await portalCommentMutable('c1', 'pu-42');
     expect(result).toEqual({ ok: true });
+    // One existence query that excludes the customer's own reply kinds (and
+    // keeps rows with no author type), not a bounded page filtered in code.
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const q = new PgDialect().sqlToQuery(selectWhereMock.mock.calls.at(-1)![0] as never);
+    expect(q.sql).toMatch(/is null or .* not in \(\$\d+, \$\d+\)/);
+    expect(q.params).toEqual(expect.arrayContaining(['portal', 'assist']));
+    expect(selectLimitMock).toHaveBeenLastCalledWith(1);
+    void authorType;
   });
 });
 

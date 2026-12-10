@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Bu seçenek bu sunucuda kullanılamıyor.",
       "automationTab": {
+        "executeRequired": "Komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar bu ilkenin ulaştığı her cihazda işlem yapar; bu nedenle bunları eklemek veya değiştirmek devices:execute iznini ve MFA'yı gerektirir. Yine de bunları yeniden adlandırabilir, devre dışı bırakabilir veya kaldırabilir, yalnızca bildirim gönderen ya da uyarı oluşturan otomasyonları düzenleyebilirsiniz. Bu değişikliği kaydetmesi için bu izne sahip birinden isteyin.",
+        "revertExecuteRequired": "Üst ilkeye sıfırlamak, üst ilkenin komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını bu ilkenin ulaştığı cihazlara uygular. Bunun için devices:execute izni ve MFA gerekir. Sıfırlamayı yapması için bu izne sahip birinden isteyin.",
         "schedule": "Program",
         "event": "Etkinlik",
         "manual": "Kılavuz",
@@ -173,6 +175,8 @@
         "selectAChannel": "Bir kanal seçin...",
         "selectSoftware": "Yazılımı seçin...",
         "installsTheLatestVersionOfTheSelected": "Seçilen yazılımın en son sürümünü yükler; zaten buna sahip olan cihazları atlar.",
+        "actionFieldRequired": "{{field}} gereklidir",
+        "actionsRequired": "En az bir eylem ekleyin.",
         "onFailure": "Arıza Durumunda",
         "untitledAutomation": "Başlıksız Otomasyon",
         "schedule2": "program",
@@ -238,6 +242,7 @@
         "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
         "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
         "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
+        "hypervConsistencyExportHelp": "Uygulamayla tutarlı, konuğu yedekleme tümleştirme hizmeti (Windows'ta Birim Gölge Kopyası, Linux'ta hv_vss_daemon) aracılığıyla durgun hale getirir ve sanal makineyi belleği olmadan kopyalar. Konuk durgun hale getirilemezse veya sanal makine Kaydedildi ya da Duraklatıldı durumundaysa, yedekleme başka bir moda geçmek yerine nedenini belirterek başarısız olur. Kilitlenme tutarlı, çalışan bir sanal makineyi kopya için kaydeder ve ardından yeniden başlatır.",
         "stagingLocation": "Hazırlama konumu",
         "stagingLocationHelp": "İsteğe bağlı. Hyper-V ana bilgisayarının her VM'nin geçici kopyasını yüklemeden önce tuttuğu yer. Breeze'in yeterli alanı olan yerel bir birim seçmesi için boş bırakın. D:\\BackupStaging gibi yerel bir yol kullanın; ağ yolları desteklenmez. Konumda yeterli alan yoksa yedekleme başka bir yerde hazırlanmak yerine başarısız olur.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -319,12 +324,12 @@
         "yearly": "Yıllık",
         "weeklyBackupDay": "Haftalık yedekleme günü",
         "snapshotProtection": "Anlık Görüntü Koruması",
-        "theseSettingsStampFutureSnapshotsAtCreation": "Bu ayarlar, gelecekteki anlık görüntüleri oluşturma sırasında damgalar. Yasal bekletme, geçerli yedekleme politikaları arasında ihtiyatlı bir şekilde birleşir ve en uzun değişmezlik aralığı kazanır. Uygulama koruması, sağlayıcı tarafından zorlanan WORM açıkça doğrulanmadığı sürece Breeze temizleme işleri tarafından uygulanır.",
+        "legalHoldCoversExistingAndFutureSnapshots": "Yasal bekletme, bu politikanın uygulandığı cihazların mevcut ve gelecekteki tüm anlık görüntülerini kapsar ve geçerli yedekleme politikaları arasında ihtiyatlı bir şekilde birleşir. Bir bekletme etkinken oluşturulan anlık görüntüler, bekletme kaldırıldıktan sonra da onu korur. Her yeni anlık görüntü, değişmezlik aralığını oluşturulduğu anda alır ve en uzun aralık kazanır. Uygulama koruması, sağlayıcı tarafından zorlanan WORM açıkça doğrulanmadığı sürece Breeze temizleme işleri tarafından uygulanır.",
         "providerImmutabilityIsConfiguredButTheSelected": "Sağlayıcı değişmezliği yapılandırıldı, ancak seçilen depolama yapılandırması şu anda doğrulanmış nesne kilidi desteğine sahip değil.",
         "retestConfig": "Yapılandırmayı yeniden test edin",
         "saveWithApplicationProtection": "Uygulama korumasıyla kaydedin",
         "legalHoldReason": "Yasal bekletme nedeni",
-        "reasonForPreservingFutureSnapshots": "Gelecekteki anlık görüntüleri saklamanın nedeni",
+        "legalHoldReasonPlaceholder": "Bu anlık görüntülerin neden saklandığı",
         "immutability": "Değişmezlik",
         "applicationLevelProtection": "Uygulama düzeyinde koruma",
         "providerEnforcedWORM": "Sağlayıcı tarafından uygulanan WORM",
@@ -383,7 +388,7 @@
         "gfsYearlyRetention": "gfsYıllık Tutma",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Yasal Bekletme",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Bir operatör açık bir şekilde bekletmeyi kaldırıncaya kadar saklama temizleme işleminin gelecekteki anlık görüntüleri silmesini önleyin.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Bir operatör bekletmeyi açıkça kaldırana kadar saklama temizliğinin bu cihazların mevcut ve gelecekteki anlık görüntülerini silmesini önleyin.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "değişmezlikModu",
@@ -798,7 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "Temsilci, UAC onay istemlerini gözlemler ve bunları PAM incelemesi için yükseltme talepleri olarak kaydeder. Yakalama varsayılan olarak kapalıdır; bir cihazın kapsamını PAM'e dahil etmek için burada etkinleştirin.",
         "approvalRulesLiveInThePAMConsole": "Onay kuralları PAM konsolunda mevcuttur",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "Bu politika yalnızca cihazların yükseltme istemlerini yakalayıp yakalamadığını kontrol eder. Kararlar (otomatik onaylama, reddetme, onay gerektir), istek kuyruğu ve denetim geçmişi,",
-        "privilegedAccessConsole": "Ayrıcalıklı Erişim konsolu"
+        "privilegedAccessConsole": "Ayrıcalıklı Erişim konsolu",
+        "requiresManagePolicy": "Bu ayarları yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir."
       },
       "patchTab": {
         "daily": "Günlük",
@@ -981,7 +987,7 @@
         "promptNotify": "Bildir — bağlantı bildirimini gösterir",
         "promptConsent": "İzin gerektir — kullanıcının onaylaması gerekir",
         "consentUnavailable": "Kimse yanıt veremezse",
-        "consentUnavailableHelp": "Kimse oturum açmamışsa, onay istemi gösterilemiyorsa (örneğin Breeze Assist çalışmıyor veya yanıt vermiyorsa) ya da oturum açmış kullanıcı 30 saniye içinde yanıt vermezse geçerlidir.",
+        "consentUnavailableHelp": "Kimse oturum açmamışsa veya oturum açmış kullanıcı 30 saniye içinde yanıt vermezse geçerlidir. Varsayılan Engelle'dir; Devam Et'i yalnızca bir oturumun yanıt olmadan başlaması gereken yerlerde seçin. Biri oturum açmış ancak istem ona gösterilemiyorsa (örneğin Breeze Assist çalışmıyorsa), bu ayardan bağımsız olarak oturum reddedilir.",
         "consentVncNote": "VNC onay isteyemez; bu nedenle onay gerektiren cihazlarda VNC oturumları reddedilir. Bunun yerine uzak masaüstü görüntüleyicisini kullanın.",
         "unavailableProceed": "Oturuma devam edin",
         "unavailableBlock": "Oturumu engelle",
@@ -1530,6 +1536,7 @@
       "precedenceLegend": "Özellik başına en belirgin olan kazanır: Cihaz › Cihaz grubu › Site › Kuruluş › Tüm kuruluşlar. Daha yakın bir politika özelliğin tamamının yerini alır; birleştirilmez.",
       "reload": "Yeniden yükle",
       "zeroMatching": "Eşleşen cihaz yok (0). Bu değişiklikten sonra politika, görebildiğiniz hiçbir cihaza ulaşmaz.",
+      "selfReportedGroupWarningHeading": "Bu ilkenin bazı özellikleri bu cihaz grupları üzerinden farklı uygulanır",
       "counting": "Cihazlar sayılıyor…",
       "countUnavailable": "Bu değişikliğin etkilediği cihazlar sayılamadı.",
       "estimateNote": "Tahmin: tam sayım için çok fazla hedef var.",
@@ -1542,7 +1549,14 @@
       "applyWithDelta_one": "Uygula · {{added}} cihaz ekler, {{removed}} cihaz kaldırır",
       "applyWithDelta_other": "Uygula · {{added}} cihaz ekler, {{removed}} cihaz kaldırır",
       "applyWithEstimate_one": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır",
-      "applyWithEstimate_other": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır"
+      "applyWithEstimate_other": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır",
+      "selfReportedGroup": {
+        "intro": "\"{{group}}\" grubu, cihazın kendisinin bildirdiği bilgilere göre eşleşir ({{fields}}).",
+        "restrictOnly": "Bu grup üzerinden {{features}} bir cihazı yalnızca kısıtlayabilir: her ayar yalnızca cihazın başka şekilde aldığından daha sıkı olduğu yerde uygulanır.",
+        "helperCeiling": "Bu grup üzerinden Helper'ın yalnızca izin düzeyi uygulanır ve yalnızca cihazın başka şekilde aldığından daha düşük olduğu yerde.",
+        "notApplied": "{{features}} bu grup üzerinden cihazlara uygulanmaz.",
+        "advice": "Bu özelliklerin tam olarak uygulanması için grubu Breeze'in yönettiği bilgilere (konum, kuruluş, işletim sistemi) göre eşleştirin."
+      }
     },
     "targetPicker": {
       "levelGroupLabel": "Hedef düzeyi",
@@ -1657,6 +1671,7 @@
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
       "deactivateImpactChildren": "Buna dayanan politikalar ayarlarını korur: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda üretici güncellemelerini açar. Bunun için devices.execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
+      "activateAutomationExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını başlatır. Bunun için devices:execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
       "changeFailed": "Politika durumu değiştirilmedi.",
       "activatedToast": "Politika etkinleştirildi",
       "deactivatedToast": "Politika devre dışı bırakıldı",
@@ -1707,6 +1722,11 @@
       "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
       "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Yapılandırma sekmesini açın."
     },
+    "restricting": {
+      "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",
+      "line_other": "{{count}} cihazda kısıtlama olarak uygulanır",
+      "detail": "Bu cihazlara, cihazın kendi bildirdiği bilgilere göre eşleşen {{groups}} üzerinden ulaşır; bu yüzden burada ayarları yalnızca daha sıkı yapabilir: her cihaz bu ilkenin ve başka şekilde uygulanan ilkenin daha sıkı değerini alır."
+    },
     "copyPolicy": {
       "action": "Kopyala",
       "title": "Politikayı kopyala",
@@ -1719,7 +1739,8 @@
       "reasons": {
         "org_only_feature": "bu özelliği yalnızca tek bir kuruluşun yönettiği bir politika ayarlayabilir.",
         "linked_item_unavailable": "yeni sahibin kullanamayacağı bir öğe kullanıyor.",
-        "settings_not_valid": "kayıtlı ayarları artık güncel denetimlerden geçmiyor."
+        "settings_not_valid": "kayıtlı ayarları artık güncel denetimlerden geçmiyor.",
+        "protected_values_withheld": "MSP komutlarını, betik parametrelerini ve teslim ayarlarını gizli tutar, bu nedenle bu özellik kopyalanmaz."
       },
       "noticesHeading": "Bir değişiklikle kopyalandı",
       "notices": {
@@ -1733,6 +1754,7 @@
       "previewFailed": "Nelerin kopyalanabileceği denetlenemedi. Tekrar deneyin.",
       "invalidParent": "Bu üst politika, seçtiğiniz sahip için kullanılamaz. Başka bir üst politika seçin ya da hiçbirini seçmeyin.",
       "executeRequired": "Bu politika, cihazlara yazılım yükleyen veya dosya taşıyan özellikleri açtığı için kopyalamak devices:execute iznini gerektirir.",
+      "automationExecuteRequired": "Bu politika veya seçtiğiniz üst politika, komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar içerdiği için kopyalamak devices:execute iznini ve MFA'yı gerektirir.",
       "mfaRequired": "Bu politikayı kopyalamak için kimliğinizi MFA ile doğrulayın.",
       "copyToOrganization": "Tek bir kuruluşa kopyala",
       "changeWithCopy": "Farklı bir sahip veya üst politika ile kopyala",
@@ -2349,7 +2371,8 @@
       "policyWouldNotApply": "\"{{policy}}\" bu kuruluştaki hiçbir cihaza uygulanmayacağı için hiçbir şey değiştirilmedi. Her cihaz tek bir yazılım ilkesini izler ve tüm cihazlarda {{winners}} geçerlidir. Yapılandırma İlkeleri bölümünde {{configPolicy}} atamasını değiştirin veya kaldırın, ardından tekrar deneyin.",
       "policyWouldNotApplySameMode": "\"{{policy}}\" bu kuruluştaki hiçbir cihaza uygulanmayacağı için hiçbir şey değiştirilmedi. Her cihaz tek bir yazılım ilkesini izler ve tüm cihazlarda {{winners}} geçerlidir. Bunun yerine başlığı Yazılım İlkeleri bölümünde {{winner}} ilkesine ekleyin.",
       "theWinningConfigPolicy": "geçerli yapılandırma ilkesi",
-      "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir."
+      "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
+      "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Yazılım envanteri getirilemedi",

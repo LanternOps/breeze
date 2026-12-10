@@ -10,6 +10,7 @@ import {
   CLOUDFLARE_SWALLOWED_STATUSES,
 } from './fileBrowserHelpers';
 import { ERROR_CODES } from '@breeze/shared';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 import { DEVICE_UNREACHABLE_ERROR, type CommandResult } from '../../services/commandQueue';
 
 describe('isCommandFailure', () => {
@@ -483,5 +484,44 @@ describe('buildCommandFailureResponse', () => {
         }
       }
     }
+  });
+});
+
+describe('a command refused because the device organization or partner is not active', () => {
+  const refused: CommandResult = {
+    status: 'failed',
+    error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+    refusal: 'tenant_inactive',
+    provenance: 'no_row',
+  };
+
+  it('is its own failure kind: 409 TENANT_INACTIVE with the plain message', () => {
+    for (const mutating of [false, true]) {
+      const failure = classifyCommandFailure(refused, { mutating });
+      expect(failure).toEqual({
+        kind: 'TENANT_INACTIVE',
+        code: 'TENANT_INACTIVE',
+        status: 409,
+        message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      });
+    }
+  });
+
+  it('is not reported as unverified or retryable, single or bulk', () => {
+    expect(buildCommandFailureResponse(refused, 'Failed to list services.', { mutating: true })).toEqual({
+      body: { error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, code: 'TENANT_INACTIVE' },
+      status: 409,
+    });
+    expect(buildBulkItemFailure(refused)).toEqual({
+      message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      code: 'TENANT_INACTIVE',
+      unverified: false,
+    });
+    expect(auditErrorMessage(refused)).toBe(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE);
+  });
+
+  it('is recognised by its code, not by its text', () => {
+    const textOnly: CommandResult = { status: 'failed', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
+    expect(classifyCommandFailure(textOnly).code).toBe(ERROR_CODES.AGENT_EXECUTION_FAILED);
   });
 });

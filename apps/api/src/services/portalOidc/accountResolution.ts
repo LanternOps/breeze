@@ -44,6 +44,7 @@ import {
 } from '../portalAccountState';
 import { isSignInMethodAllowed, resolvePortalAccessPolicy } from '../portalAccessPolicy';
 import { createIdentityOnlyAccount } from '../portalIdentityAccounts';
+import { LOGIN_SELF_PROVISIONED_ADDRESS } from '../contacts/types';
 import {
   findPortalUserIdByEntraIdentity,
   findPortalUserIdByIdentity,
@@ -535,6 +536,9 @@ async function resolveNewPerson(r: Resolution): Promise<PortalOidcSignInOutcome>
           actorUserId: null,
           writer: 'sso_instant',
           now: r.now,
+          // The address is the signing-in identity's own verified email, not one
+          // an org editor chose, so the series recipient-growth check does not apply.
+          seriesRecipientGrowth: LOGIN_SELF_PROVISIONED_ADDRESS,
         });
         // The writer may have linked a contact and inserted the login: roll back.
         if (outcome.kind === 'identity_linked') throw new ResolutionRefusal('identity_conflict');

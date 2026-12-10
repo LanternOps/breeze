@@ -1,8 +1,11 @@
+import { PROVEN_FACTOR_CODE_RATE_LIMIT_PREFIX } from '../../middleware/provenSecondFactor';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { Readable } from 'node:stream';
-import { bmrRoutes, bmrPublicRoutes, enforcePublicRateLimit } from './bmr';
+import { bmrRoutes, bmrPublicRoutes, enforcePublicRateLimit, BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT } from './bmr';
 import { hashRecoveryToken, issueRecoverySessionRenewal } from '../../services/recoveryBootstrap';
+import { recoveryCredentialMintResourceDigest } from '../../services/mfaStepUpGrant';
+import { SortedSetRedisFake } from '../../__tests__/helpers/sortedSetRedisFake';
 
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const DEVICE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
@@ -56,10 +59,26 @@ let authState = {
   scope: 'organization' as const,
   partnerId: null,
   orgId: ORG_ID,
-  token: { sub: 'user-123' },
+  token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'factor' },
 };
 let permissionsState: any;
 
+const { userIsMfaProtectedMock, requireFreshMfaStepUpMock, validateStepUpGrantMock, consumeStepUpGrantMock } = vi.hoisted(() => ({
+  userIsMfaProtectedMock: vi.fn(),
+  requireFreshMfaStepUpMock: vi.fn(),
+  validateStepUpGrantMock: vi.fn(),
+  consumeStepUpGrantMock: vi.fn(),
+}));
+vi.mock('../auth/helpers', () => ({
+  userIsMfaProtected: userIsMfaProtectedMock,
+  requireFreshMfaStepUp: requireFreshMfaStepUpMock,
+}));
+vi.mock('../../services/authEpochs', () => ({ getUserEpochs: vi.fn(async () => ({ authEpoch: 1, mfaEpoch: 2 })) }));
+vi.mock('../../services/mfaStepUpGrant', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/mfaStepUpGrant')>()),
+  validateStepUpGrant: validateStepUpGrantMock,
+  consumeStepUpGrant: consumeStepUpGrantMock,
+}));
 vi.mock('../../db', () => ({
   hasDbAccessContext: () => false,
   db: {
@@ -248,7 +267,12 @@ vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: (...args: unknown[]) => writeAuditEventMock(...(args as [])),
 }));
 
-const rateLimiterMock = vi.fn(async () => ({
+const recordAggregatedRefusalMock = vi.fn();
+vi.mock('../../services/refusalAuditAggregator', () => ({
+  recordAggregatedRefusal: (...args: unknown[]) => recordAggregatedRefusalMock(...(args as [])),
+}));
+
+const rateLimiterMock = vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({
   allowed: true,
   remaining: 9,
   resetAt: new Date(Date.now() + 60_000),
@@ -415,7 +439,7 @@ describe('bmr routes', () => {
       scope: 'organization',
       partnerId: null,
       orgId: ORG_ID,
-      token: { sub: 'user-123' },
+      token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'factor' },
     };
     authorizeResilienceResourcesMock.mockResolvedValue({ resources: [] });
     permissionsState = undefined;
@@ -704,6 +728,108 @@ describe('bmr routes', () => {
 
     expect(res.status).toBe(201);
     expect((await res.json()).requiresRecoveryHelper).toBe(true);
+  });
+
+  describe('recovery token second factor', () => {
+    const post = (body: Record<string, unknown> = {}) => app.request('/backup/bmr/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: SNAPSHOT_ID, restoreType: 'bare_metal', expiresInHours: 24, ...body }),
+    });
+    const tokenRows = () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, bareMetalRestorable: true }]));
+      insertMock.mockReturnValueOnce(chainMock([{
+        id: TOKEN_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, restoreType: 'bare_metal',
+        expiresAt: new Date('2026-03-30T00:00:00.000Z'), createdAt: new Date('2026-03-29T00:00:00.000Z'),
+      }]));
+    };
+
+    beforeEach(() => {
+      userIsMfaProtectedMock.mockReset();
+      userIsMfaProtectedMock.mockResolvedValue(true);
+      requireFreshMfaStepUpMock.mockReset();
+      requireFreshMfaStepUpMock.mockResolvedValue(null);
+      validateStepUpGrantMock.mockReset();
+      validateStepUpGrantMock.mockResolvedValue(true);
+      consumeStepUpGrantMock.mockReset();
+      consumeStepUpGrantMock.mockResolvedValue(true);
+    });
+
+    const GRANT = '77777777-7777-4777-8777-777777777777';
+    const idpSession = () => { authState = { ...authState, token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'idp', sid: 'sid-1' } as any }; };
+
+    it('names the action and the snapshot in the step-up request', async () => {
+      idpSession();
+      const res = await post();
+      expect(res.status).toBe(403);
+      expect((await res.json()).stepUp).toEqual({ operation: 'recovery_credential_mint', resource: { kind: 'bmr_token', snapshotId: SNAPSHOT_ID } });
+    });
+
+    it('mints a token with a step-up grant bound to this snapshot, spending it after the integrity check and before the insert', async () => {
+      tokenRows();
+      idpSession();
+      const res = await post({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(201);
+      expect(consumeStepUpGrantMock).toHaveBeenCalledWith(GRANT, {
+        userId: 'user-123', operation: 'recovery_credential_mint', authEpoch: 1, mfaEpoch: 2, sid: 'sid-1',
+        resourceDigest: recoveryCredentialMintResourceDigest({ kind: 'bmr_token', snapshotId: SNAPSHOT_ID }),
+      });
+      expect(integrityGate.check.mock.invocationCallOrder[0]!).toBeLessThan(consumeStepUpGrantMock.mock.invocationCallOrder[0]!);
+      expect(consumeStepUpGrantMock.mock.invocationCallOrder[0]!).toBeLessThan(insertMock.mock.invocationCallOrder[0]!);
+    });
+
+    it('keeps the grant unspent when the integrity check asks for its own confirmation', async () => {
+      tokenRows();
+      idpSession();
+      integrityGate.check.mockResolvedValueOnce({ ok: false, status: 403, body: { code: 'STEP_UP_REQUIRED', error: 'confirm' } });
+      const res = await post({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('STEP_UP_REQUIRED');
+      expect(consumeStepUpGrantMock).not.toHaveBeenCalled();
+    });
+
+    it('mints no token when the grant cannot be spent', async () => {
+      tokenRows();
+      idpSession();
+      consumeStepUpGrantMock.mockResolvedValue(false);
+      const res = await post({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_STEP_UP_REQUIRED');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('mints no token for a session admitted by tenant policy alone when the user has no factor', async () => {
+      userIsMfaProtectedMock.mockResolvedValue(false);
+      authState = { ...authState, token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'policy' } as any };
+      const res = await post();
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('mints no token for a token with no factor source and no code', async () => {
+      authState = { ...authState, token: { sub: 'user-123', mfa: true } as any };
+      const res = await post();
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_STEP_UP_REQUIRED');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('mints a token when a policy-admitted session sends a fresh authenticator code', async () => {
+      tokenRows();
+      authState = { ...authState, token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'policy' } as any };
+      const res = await post({ reauthMfaCode: '123456' });
+      expect(res.status).toBe(201);
+      expect(requireFreshMfaStepUpMock).toHaveBeenCalledWith(expect.anything(), 'user-123', '123456', PROVEN_FACTOR_CODE_RATE_LIMIT_PREFIX, expect.anything());
+    });
+
+    it('mints no token when the code is rejected', async () => {
+      requireFreshMfaStepUpMock.mockImplementation(async (c: any) => c.json({ error: 'Invalid credentials' }, 400));
+      authState = { ...authState, token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'policy' } as any };
+      const res = await post({ reauthMfaCode: '000000' });
+      expect(res.status).toBe(400);
+      expect(insertMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('recovery token integrity', () => {
@@ -1242,9 +1368,52 @@ describe('bmr routes', () => {
       expect(res.status).toBe(429);
       expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
       expect(selectMock).not.toHaveBeenCalled();
-      expect(writeAuditEventMock).toHaveBeenCalledWith(
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ result: 'denied', errorMessage: 'rate_limited_token', details: expect.objectContaining({ sessionRenewal: true }) }),
+        expect.objectContaining({
+          action: 'bmr.recovery.authenticate',
+          reason: 'rate_limited_token',
+          sample: { sessionRenewal: 'true' },
+        }),
+      );
+    });
+
+    // Refusals before any token row is found carry no org: counted per
+    // source, never one audit row per request.
+    it('its own per-source limit: refused with no per-request audit row, counted per source instead', async () => {
+      rateLimiterMock.mockImplementation(async (...args: unknown[]) => ({
+        allowed: !String(args[1]).startsWith('bmr:authenticate:') || String(args[1]).startsWith('bmr:authenticate:token:'),
+        remaining: 0,
+        resetAt: new Date(Date.now() + 30_000),
+      }));
+      const res = await authenticate({});
+      expect(res.status).toBe(429);
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'bmr.recovery.authenticate', reason: 'rate_limited', resourceType: 'recovery_token' }),
+      );
+    });
+
+    it('a malformed token: refused with no per-request audit row, counted per source instead', async () => {
+      const res = await authenticate({ token: 'not-a-recovery-token' });
+      expect(res.status).toBe(401);
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'bmr.recovery.authenticate', reason: 'invalid_token_format' }),
+      );
+    });
+
+    it('an unknown token: refused with no per-request audit row, counted per source instead', async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      const res = await authenticate({});
+      expect(res.status).toBe(401);
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'bmr.recovery.authenticate', reason: 'invalid_token' }),
       );
     });
 
@@ -1667,12 +1836,10 @@ describe('bmr routes', () => {
     });
 
     expect(res.status).toBe(429);
-    expect(writeAuditEventMock).toHaveBeenCalledWith(
+    expect(writeAuditEventMock).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        action: 'bmr.recovery.authenticate',
-        result: 'denied',
-      })
+      expect.objectContaining({ action: 'bmr.recovery.authenticate', reason: 'rate_limited' }),
     );
   });
 
@@ -2393,6 +2560,179 @@ describe('bmr routes', () => {
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('{}');
+  });
+
+  describe('recovery download requests without a proven token', () => {
+    const DOWNLOAD = '/backup/bmr/recover/download?path=snapshots/snap-ext-001/manifest.json';
+    const unverifiedCalls = () =>
+      rateLimiterMock.mock.calls.filter((call) => String(call[1]).startsWith('bmr:download-unverified:'));
+
+    it.each([
+      ['no token', {}, 400, 'token_missing', 'missing'],
+      ['a malformed token', { Authorization: 'Bearer not-a-recovery-token' }, 401, 'token_malformed', 'authorization'],
+      ['an unknown token', { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}` }, 401, 'token_unknown', 'authorization'],
+    ] as const)('%s: refused with no per-request audit row, counted per source instead', async (_label, headers, status, reason, tokenSource) => {
+      const res = await app.request(DOWNLOAD, { headers });
+      expect(res.status).toBe(status);
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'bmr.recovery.download',
+          reason,
+          resourceType: 'recovery_token',
+          sample: { path: 'snapshots/snap-ext-001/manifest.json', tokenSource },
+        }),
+      );
+    });
+
+    it('a disabled query token is counted, not written', async () => {
+      const res = await app.request(`/backup/bmr/recover/download?token=${VALID_RECOVERY_TOKEN}&path=a.json`);
+      expect(res.status).toBe(400);
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ reason: 'query_token_disabled' }),
+      );
+    });
+
+    // A resolvable source: the TCP peer, with proxy headers not trusted.
+    const PEER_ENV = { incoming: { socket: { remoteAddress: '203.0.113.7' } } };
+    let previousTrustProxy: string | undefined;
+    beforeEach(() => {
+      previousTrustProxy = process.env.TRUST_PROXY_HEADERS;
+      process.env.TRUST_PROXY_HEADERS = 'false';
+    });
+    afterEach(() => {
+      if (previousTrustProxy === undefined) delete process.env.TRUST_PROXY_HEADERS;
+      else process.env.TRUST_PROXY_HEADERS = previousTrustProxy;
+    });
+
+    it('charges a small per-source budget before the token lookup', async () => {
+      await app.request(DOWNLOAD, { headers: { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}` } }, PEER_ENV);
+      expect(unverifiedCalls()).toHaveLength(1);
+      expect(BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT).toBe(120);
+      expect(unverifiedCalls()[0]!.slice(1)).toEqual(['bmr:download-unverified:203.0.113.7', 120, 60, 1, { refundOnReject: true }]);
+    });
+
+    it('an unresolved client from an untrusted peer is charged on that peer, widened', async () => {
+      process.env.TRUST_PROXY_HEADERS = 'true';
+      await app.request(DOWNLOAD, { headers: { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}` } }, PEER_ENV);
+      expect(unverifiedCalls()[0]!.slice(1)).toEqual(['bmr:download-unverified:peer:203.0.113.7', 120 * 20, 60, 1, { refundOnReject: true }]);
+    });
+
+    it('with no client address and no socket peer, the request is charged to one shared unresolved budget, widened', async () => {
+      process.env.TRUST_PROXY_HEADERS = 'true';
+      await app.request(DOWNLOAD, { headers: { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}` } });
+      expect(unverifiedCalls()).toHaveLength(1);
+      expect(unverifiedCalls()[0]!.slice(1)).toEqual(['bmr:download-unverified:unresolved', 120 * 20, 60, 1, { refundOnReject: true }]);
+    });
+
+    it('a forwarded header from a caller whose proxy headers are not trusted does not change its budget', async () => {
+      await app.request(
+        DOWNLOAD,
+        { headers: { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}`, 'X-Forwarded-For': '198.51.100.77' } },
+        PEER_ENV,
+      );
+      expect(unverifiedCalls()[0]!.slice(1)).toEqual(['bmr:download-unverified:203.0.113.7', 120, 60, 1, { refundOnReject: true }]);
+    });
+
+    it('under demand held above the budget, still admits the budget in every window and stores no more than it', async () => {
+      const { rateLimiter: realRateLimiter } =
+        await vi.importActual<typeof import('../../services/rate-limit')>('../../services/rate-limit');
+      const redis = new SortedSetRedisFake();
+      rateLimiterMock.mockImplementation((_redis: unknown, ...rest: unknown[]) =>
+        (realRateLimiter as unknown as (...args: unknown[]) => Promise<Record<string, unknown>>)(redis, ...rest),
+      );
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2026-12-05T00:00:00.000Z'));
+        const WINDOWS = 3;
+        const PER_WINDOW = BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT * 2;
+        const stepMs = 60_000 / PER_WINDOW;
+        const acceptedPerWindow: number[] = [];
+        let largestStoredState = 0;
+        for (let w = 0; w < WINDOWS; w += 1) {
+          let accepted = 0;
+          for (let i = 0; i < PER_WINDOW; i += 1) {
+            const res = await app.request(DOWNLOAD, {}, PEER_ENV);
+            // Admitted requests carry no token and are refused for that (400).
+            if (res.status === 400) accepted += 1;
+            else expect(res.status).toBe(429);
+            largestStoredState = Math.max(
+              largestStoredState,
+              await redis.zcard('bmr:download-unverified:203.0.113.7'),
+            );
+            vi.advanceTimersByTime(stepMs);
+          }
+          acceptedPerWindow.push(accepted);
+        }
+        expect(acceptedPerWindow).toEqual(Array(WINDOWS).fill(BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT));
+        expect(largestStoredState).toBeLessThanOrEqual(BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('once that budget is spent the source gets 429 and no token is looked up', async () => {
+      rateLimiterMock.mockImplementation(async (_redis: unknown, key: unknown) => ({
+        allowed: !String(key).startsWith('bmr:download-unverified:'),
+        remaining: 0,
+        resetAt: new Date(Date.now() + 30_000),
+      }));
+      const res = await app.request(DOWNLOAD, { headers: { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}` } }, PEER_ENV);
+      expect(res.status).toBe(429);
+      expect(res.headers.get('Retry-After')).toBeTruthy();
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      // Counted in memory with the other refusals, so the refusals stay visible.
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'bmr.recovery.download',
+          reason: 'source_budget_exceeded',
+          sample: { path: 'snapshots/snap-ext-001/manifest.json', tokenSource: 'authorization' },
+        }),
+      );
+    });
+
+    it('a token that exists gives its charge back, so a restore never spends the budget', async () => {
+      rateLimiterMock.mockImplementation(async (_redis: unknown, key: unknown) => ({
+        allowed: true,
+        remaining: 9,
+        resetAt: new Date(Date.now() + 60_000),
+        ...(String(key).startsWith('bmr:download-unverified:') ? { entries: ['charge-1'] } : {}),
+      }));
+      selectMock.mockReturnValueOnce(chainMock([{
+        id: TOKEN_ID,
+        snapshotId: SNAPSHOT_ID,
+        status: 'authenticated',
+        authenticatedAt: new Date('2026-03-31T13:00:00.000Z'),
+        expiresAt: new Date('2026-04-01T00:00:00.000Z'),
+      }]));
+      getAuthenticatedRecoveryDownloadTargetMock.mockResolvedValueOnce({
+        unavailable: false,
+        type: 'stream',
+        contentType: 'application/json',
+        contentLength: 2,
+        stream: Readable.from(Buffer.from('{}')),
+      });
+
+      const res = await app.request(DOWNLOAD, { headers: { Authorization: `Bearer ${VALID_RECOVERY_TOKEN}` } }, PEER_ENV);
+
+      expect(res.status).toBe(200);
+      expect(refundRateLimitEntriesMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringMatching(/^bmr:download-unverified:/),
+        ['charge-1'],
+      );
+      // A valid token's download keeps its own audit row, as before.
+      expect(writeAuditEventMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'bmr.recovery.download', result: 'success' }),
+      );
+      expect(recordAggregatedRefusalMock).not.toHaveBeenCalled();
+    });
   });
 
   it('creates a recovery media build job', async () => {

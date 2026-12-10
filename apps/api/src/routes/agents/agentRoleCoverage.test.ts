@@ -6,6 +6,10 @@ const MAIN_AGENT_ONLY_TELEMETRY_ROUTES = [
   new URL('./changes.ts', import.meta.url),
   new URL('./connections.ts', import.meta.url),
   new URL('./oemUpdates.ts', import.meta.url),
+  // Main-agent-only by their own guard, not by being mounted after a router
+  // that registers one (routes/agents/index.ts).
+  new URL('./logs.ts', import.meta.url),
+  new URL('./wingetBootstrap.ts', import.meta.url),
 ];
 
 describe('main-agent-only telemetry route invariant', () => {

@@ -1991,6 +1991,7 @@
       "saved": "Audit-Aufbewahrungsrichtlinie gespeichert."
     },
     "unconfiguredWarning": "Für diese Organisation ist noch keine Aufbewahrungsrichtlinie konfiguriert — Audit-Protokolle werden erst bereinigt, nachdem Sie eine gespeichert haben.",
+    "pendingReduction": "Die Aufbewahrung wird am {{date}} auf {{pendingDays}} Tage verkürzt. Bis dahin gelten weiterhin {{currentDays}} Tage. Die Administratoren des Partners werden nach Möglichkeit per E-Mail benachrichtigt.",
     "retentionDays": "Aufbewahrungsdauer (Tage)",
     "readOnly": "Sie haben keine Berechtigung, diese Einstellung zu ändern.",
     "lastCleanup": "Letzte Bereinigung um {{date}}",
@@ -3314,6 +3315,7 @@
           "blocked_by_app_rule": "Durch eine App-Regel blockiert",
           "blocked_by_feature_update_policy": "Durch die Richtlinie des Rings für Windows-Funktionsupdates ausgeschlossen",
           "awaiting_manual_approval": "Wartet auf manuelle Genehmigung",
+          "awaiting_device_report": "Wartet auf eine erneute Meldung des Geräts",
           "explicitly_declined": "Ausdrücklich abgelehnt",
           "no_ring_resolved": "Das Gerät hat keinen Update-Ring",
           "ring_reference_invalid": "Update-Ring der Richtlinie ist ungültig",
@@ -6356,6 +6358,30 @@
     "providerEnabled": "Anbieter aktiviert",
     "providerDisabled": "Anbieter deaktiviert"
   },
+  "ssoCallbackAddress": {
+    "title": "Weiterleitungs-URI",
+    "registerOwnOnly": "Registrieren Sie diese Weiterleitungs-URI bei Ihrem Identitätsanbieter. Anmeldungen für diesen Anbieter kehren nur zu dieser Adresse zurück.",
+    "registerBeforeSwitch": "Dieser Anbieter hat eine eigene Weiterleitungs-URI. Registrieren Sie sie bei Ihrem Identitätsanbieter, führen Sie eine Testanmeldung durch und stellen Sie den Anbieter dann darauf um.",
+    "stillOnShared": "Anmeldungen für diesen Anbieter kehren derzeit zur gemeinsamen Weiterleitungs-URI zurück:",
+    "afterSwitch": "Nach der Umstellung schließt die gemeinsame Weiterleitungs-URI keine Anmeldungen für diesen Anbieter mehr ab, und Sie können nicht zurückwechseln.",
+    "sharedStopsOn": "Die gemeinsame Weiterleitungs-URI funktioniert ab dem {{date}} nicht mehr.",
+    "testSignIn": "Testanmeldung",
+    "testing": "Test wird gestartet…",
+    "testExplainer": "Eine Testanmeldung verwendet die eigene Weiterleitungs-URI dieses Anbieters. Sie prüft den Ablauf mit Ihrem Identitätsanbieter, meldet Sie nicht an und ändert kein Konto.",
+    "switch": "Auf diese Weiterleitungs-URI umstellen",
+    "confirmTitle": "Auf die Weiterleitungs-URI dieses Anbieters umstellen?",
+    "confirmBody": "Bestätigen Sie, dass die obige Weiterleitungs-URI bei Ihrem Identitätsanbieter registriert ist. Laufende Anmeldungen müssen neu gestartet werden.",
+    "repointMoves": "Wenn Sie den Aussteller oder Typ ändern, verwendet dieser Anbieter beim Speichern seine eigene Weiterleitungs-URI. Die gemeinsame Weiterleitungs-URI schließt seine Anmeldungen dann nicht mehr ab, und Sie können nicht zurückwechseln. Weiterleitungs-URI dieses Anbieters:",
+    "confirmSwitch": "Umstellen",
+    "switched": "Anbieter auf eigene Weiterleitungs-URI umgestellt",
+    "switchFailed": "Weiterleitungs-URI konnte nicht umgestellt werden",
+    "testFailedToStart": "Testanmeldung konnte nicht gestartet werden",
+    "copyFailed": "Weiterleitungs-URI konnte nicht kopiert werden",
+    "testPassed": "Testanmeldung erfolgreich. Ihr Identitätsanbieter hat die Weiterleitungs-URI dieses Anbieters akzeptiert.",
+    "testFailed": "Testanmeldung fehlgeschlagen. Prüfen Sie, ob die Weiterleitungs-URI bei Ihrem Identitätsanbieter registriert ist, und versuchen Sie es erneut.",
+    "newProviderNote": "Jeder Anbieter erhält eine eigene Weiterleitungs-URI. Sie wird angezeigt, wenn Sie den Anbieter nach dem Erstellen bearbeiten. Registrieren Sie sie bei Ihrem Identitätsanbieter.",
+    "sharedBadge": "Gemeinsame Weiterleitungs-URI"
+  },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX-Einstellungen konnten nicht geladen werden.",
@@ -7952,7 +7978,17 @@
     "tDSYNNEXPriceFileSyncQueued": "TD SYNNEX Preisdatei-Synchronisierung eingereiht",
     "tDSYNNEXPriceFileSyncCouldNotBeQueued": "TD SYNNEX Preisdatei-Synchronisierung konnte nicht eingereiht werden.",
     "tDSYNNEXPriceFileSearchFailed": "Suche in der TD SYNNEX Preisdatei fehlgeschlagen.",
-    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Suche in der TD SYNNEX Preisdatei fehlgeschlagen (ungültige Antwort)."
+    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Suche in der TD SYNNEX Preisdatei fehlgeschlagen (ungültige Antwort).",
+    "serverKey": "Serverschlüssel (SHA256)",
+    "serverKeyPinnedOnFirstConnection": "Wird bei der ersten erfolgreichen Verbindung festgelegt",
+    "serverKeyChanged": "Der SFTP-Server hat einen anderen als den festgelegten Schlüssel vorgelegt. Verbindungen werden abgelehnt, bis ein Administrator den neuen Schlüssel akzeptiert.",
+    "serverKeyPinned": "Festgelegt:",
+    "serverKeyPresented": "Vorgelegt:",
+    "serverKeyAcceptOnlyIfConfirmed": "Akzeptieren Sie den neuen Schlüssel nur, wenn TD SYNNEX bestätigt hat, dass sich der Serverschlüssel geändert hat.",
+    "serverKeyAccept": "Neuen Schlüssel akzeptieren",
+    "serverKeyAccepting": "Wird akzeptiert...",
+    "serverKeyAccepted": "TD SYNNEX-Serverschlüssel akzeptiert.",
+    "serverKeyCouldNotBeAccepted": "TD SYNNEX-Serverschlüssel konnte nicht akzeptiert werden."
   },
   "tenantVariablesPage": {
     "orgOwnedNote": "Organisationsspezifische Variablen werden unter der jeweiligen Organisation aufgeführt.",
@@ -8675,7 +8711,13 @@
       }
     },
     "loadError": "Ihr Tarif konnte nicht geladen werden.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "previews": {
+      "heading": "Vorschaufunktionen",
+      "description": "Ein Plattformadministrator hat diese Funktionen für Ihr Konto aktiviert, bevor sie fertiggestellt wurden.",
+      "unsupported": "Nicht unterstützte Vorschau: Sie funktioniert möglicherweise nicht und kann sich ändern.",
+      "since": "Seit {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Ticket-Routing",

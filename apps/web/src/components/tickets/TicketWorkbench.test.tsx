@@ -12,13 +12,17 @@ import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 // Mutable grant set read by usePermissions() (via the selector form). Delete is
 // tickets:manage-gated; most tests run without it, delete tests opt in.
 type Perm = { resource: string; action: string };
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[], accessToken: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   // Selector hook stub — the composer reads the signed-in agent's name for the
-  // {{agent_name}} canned-response variable; usePermissions reads user.permissions.
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } })
+  // {{agent_name}} canned-response variable; usePermissions reads user.permissions;
+  // useJwtClaims reads tokens.accessToken (null = unresolved, as on a cold load).
+  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
+    selector({
+      user: { name: 'Test Agent', permissions: authState.permissions },
+      tokens: authState.accessToken ? { accessToken: authState.accessToken } : null,
+    })
 }));
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
@@ -135,7 +139,7 @@ function openMoreMenu() {
 }
 
 // Reset the grant set before every test (some opt into tickets:manage).
-beforeEach(() => { authState.permissions = []; });
+beforeEach(() => { authState.permissions = []; authState.accessToken = null; });
 
 describe('TicketWorkbench — organization record link', () => {
   beforeEach(() => {
@@ -188,6 +192,19 @@ describe('TicketWorkbench — organization record link', () => {
     fireEvent.click(await screen.findByTestId('canned-picker-button'));
     fireEvent.click(screen.getByTestId('canned-picker-option-cr-1'));
     expect(screen.getByTestId('ticket-composer-input')).toHaveValue(expected);
+  });
+
+  it.each([
+    ['organization', false],
+    ['partner', true],
+  ])('%s scope: canned-response templates and ticket config requested = %s (#13578)', async (scope, expected) => {
+    authState.accessToken = `h.${btoa(JSON.stringify({ scope }))}.s`;
+    mockTicketApi({ 'tk-1': makeTicket() });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/tickets/tk-1')).toBe(true));
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === '/ticket-response-templates')).toBe(expected);
+    expect(fetchConfigMock.mock.calls.length > 0).toBe(expected);
   });
 
   it('omits trailing whitespace from a ticket context with an empty subject', async () => {

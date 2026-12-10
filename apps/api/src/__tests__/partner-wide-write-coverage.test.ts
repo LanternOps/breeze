@@ -462,6 +462,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // routes/reports/core.ts (and generated through runs.ts), both of which call
   // canManagePartnerWidePolicies. Every writer below is org-axis by
   // construction: it sets or matches a concrete, non-null org_id.
+  'routes/reports/recipientRestamp.ts': 'moves only the execution stamp of a definition whose recipients its caller has just changed; the update runs after resolveReportOwnerAuthority(auth, owner, \'write\') in routes/reports/helpers.ts, which refuses a partner-owned definition unless canManagePartnerWidePolicies(auth), and its callers (the recipient writers) refuse a partner-owned definition before any write',
   'routes/reports/recipients.ts': 'recipient writers refuse a partner-owned definition with 409 partner_owned_report before any write; the only reports write (legacy emailRecipients cleanup in /recipients/convert) is keyed on the resolved non-null org_id',
   'services/aiAgents/narrativeReport.ts': 'system-authored weekly AI narrative: inserts with org_id = run.org_id and updates WHERE org_id = run.org_id — never a partner-owned row, no caller-facing surface',
   'services/aiAgents/fleetDesignReport.ts': 'system-authored Fleet Design: inserts with org_id = run.org_id and updates WHERE org_id = run.org_id — never a partner-owned row, no caller-facing surface',
@@ -482,6 +483,9 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // facts, not partner-wide configuration: a partner must never write them, so
   // canManagePartnerWidePolicies (which a partner admin passes) is the wrong gate.
   'services/entitlements.ts': 'commercial entitlement facts written only in system context by the platform-admin route routes/admin/entitlements.ts (platformAdminMiddleware + requireMfa) and, from W2, the billing/licence writers; no partner-scoped caller ever reaches these write primitives',
+  // Preview features per partner (#13604). Only a platform administrator switches a
+  // preview on or off for a partner, so canManagePartnerWidePolicies is the wrong check.
+  'services/partnerFeaturePreviews.ts': 'preview grants are written only in system context by the platform-admin routes in routes/admin/previewFeatures.ts (platformAdminMiddleware + requireMfa); no partner-scoped caller reaches these writes',
 };
 
 /**

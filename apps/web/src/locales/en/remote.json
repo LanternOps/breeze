@@ -105,7 +105,7 @@
       "manualInstall": "Login-window desktop is only supported for managed installs",
       "missingEntitlement": "Login-window desktop is blocked until the required Apple entitlement is approved",
       "missingPermission": "macOS permissions required for unattended desktop access are still missing",
-      "noDisplaySession": "No active graphical session — log in via RDP or the console first",
+      "noDisplaySession": "No active graphical session — sign in to a desktop session at the device's console first",
       "remoteAccessPermission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
       "unsupportedOs": "macOS blocks remote keyboard and mouse input at the login window, so Remote Desktop can't control this Mac there. Enable VNC Relay in the device's configuration policy to connect at the login screen.",
       "virtualDisplay": "No capturable display is available for this Mac. Enable VNC Relay to connect via macOS Screen Sharing.",

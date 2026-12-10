@@ -946,6 +946,23 @@ describe('pax8 routes', () => {
       expect(writeRouteAudit).not.toHaveBeenCalled();
     });
 
+    it('the partner\'s Quick Support org → 400 INVALID_TARGET naming it, before any write', async () => {
+      mockBulkLookups({
+        targets: [
+          { id: ORG_A, partnerId: PARTNER, type: 'customer' },
+          { id: ORG_B, partnerId: PARTNER, type: 'quick_support' },
+        ],
+      });
+
+      const res = await postBulk({ integrationId: INTEGRATION_ID, items });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body).toMatchObject({ code: 'INVALID_TARGET', pax8CompanyIds: ['co-beta'] });
+      expect(body.error).toContain('Quick Support');
+      expect(mapPax8Company).not.toHaveBeenCalled();
+    });
+
     it('a target outside the partner, or one that does not exist, → 400 INVALID_TARGET listing both', async () => {
       mockBulkLookups({ targets: [{ id: ORG_A, partnerId: '99999999-9999-4999-8999-999999999999', type: 'customer' }] });
 

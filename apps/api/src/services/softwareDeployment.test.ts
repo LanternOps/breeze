@@ -135,6 +135,7 @@ import {
   createSoftwareDeployment,
   dispatchSoftwareInstallToDevice,
 } from './softwareDeployment';
+import { TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
 import { resolveEdrInstaller } from './edrInstallerResolver';
 import { buildInstallScriptPayload } from './installScriptPayload';
 import { MIN_AGENT_VERSION_INSTALL_SCRIPTS } from './softwareInstallAgentSupport';
@@ -279,6 +280,53 @@ describe('createSoftwareDeployment', () => {
     await expect(
       dispatchSoftwareInstallToDevice('dep-1', { id: 'dev-1', agentId: 'agent-1' }, { deploymentId: 'dep-1', retryCount: 0 }),
     ).rejects.toThrow('requester_inactive');
+  });
+
+  it('a refused install carries the refusal code on its device result; a device that is not refused carries none', async () => {
+    const versionRecord = {
+      id: 'ver-1', catalogId: 'cat-1', s3Key: 'pkg.key', downloadUrl: null, checksum: null,
+      originalFileName: 'pkg.exe', fileType: 'exe', silentInstallArgs: null, version: '1.0.0',
+    };
+    const catalogItem = { id: 'cat-1', orgId: null, name: 'TestApp', integrationProvider: null };
+    selectMock
+      .mockReturnValueOnce(sel([versionRecord]))
+      .mockReturnValueOnce(sel([catalogItem]))
+      .mockReturnValueOnce(sel(['dev-1', 'dev-2', 'dev-3', 'dev-4'].map((id, i) => ({ id, agentId: `agent-${i + 1}` }))));
+    insertMock
+      .mockReturnValueOnce(insWithReturning([{ id: 'dep-1', orgId: 'org-1' }]))
+      .mockReturnValueOnce(ins());
+    dispatchDeviceCommandMock.mockImplementation(async ({ deviceId }: { deviceId: string }) => {
+      // The seam's own refusal for a tenant that is not active.
+      if (deviceId === 'dev-2') return { ok: false, code: 'tenant_inactive', error: 'tenant is not active' };
+      // The command queue's refusal, thrown, for the same reason.
+      if (deviceId === 'dev-3') throw new TenantInactiveCommandRefusedError(deviceId, 'software_install');
+      // An ordinary refusal.
+      if (deviceId === 'dev-4') return { ok: false, code: 'device_offline', error: 'Device is offline, cannot execute command' };
+      return {
+        ok: true,
+        command: { id: `cmd-${deviceId}`, deviceId, type: 'software_install', status: 'pending' },
+        delivery: 'delivered',
+        deliverBy: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+      };
+    });
+
+    const result = await createSoftwareDeployment({
+      orgId: 'org-1',
+      softwareVersionId: 'ver-1',
+      deploymentType: 'install',
+      deviceIds: ['dev-1', 'dev-2', 'dev-3', 'dev-4'],
+      scheduleType: 'immediate',
+      createdBy: 'system:automation',
+    });
+
+    const byDevice = new Map(result.deviceResults.map((r) => [r.deviceId, r]));
+    expect(result.dispatchedDeviceIds).toEqual(['dev-1']);
+    expect(byDevice.get('dev-1')).not.toHaveProperty('refusalCode');
+    expect(byDevice.get('dev-2')).toMatchObject({ status: 'failed', refusalCode: 'tenant_inactive' });
+    expect(byDevice.get('dev-3')).toMatchObject({ status: 'failed', refusalCode: 'tenant_inactive' });
+    expect(byDevice.get('dev-4')).toMatchObject({
+      status: 'failed', refusalCode: 'device_offline', message: expect.stringContaining('offline'),
+    });
   });
 
   it('a dispatch failure on one device does not abort the fan-out for the rest', async () => {
@@ -2221,6 +2269,37 @@ describe('createSoftwareDeployment (package-manager install methods)', () => {
       .mockReturnValueOnce(sel(targetDevices));
     insertMock.mockReturnValueOnce(insCapture([deployment])).mockReturnValueOnce(ins());
   }
+
+  it('a refused manager install carries the refusal code on its device result', async () => {
+    primeSelects(wingetMethod, [
+      { id: 'dev-1', agentId: 'agent-1', osType: 'windows' },
+      { id: 'dev-2', agentId: 'agent-2', osType: 'windows' },
+    ]);
+    dispatchDeviceCommandMock.mockImplementation(async ({ deviceId }: { deviceId: string }) => (
+      deviceId === 'dev-2'
+        ? { ok: false, code: 'tenant_inactive', error: 'tenant is not active' }
+        : {
+          ok: true,
+          command: { id: `cmd-${deviceId}`, status: 'pending' },
+          delivery: 'delivered',
+          deliverBy: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+        }
+    ));
+
+    const result = await createSoftwareDeployment({
+      orgId: 'org-1',
+      installMethodId: 'method-win',
+      deploymentType: 'install',
+      deviceIds: ['dev-1', 'dev-2'],
+      scheduleType: 'immediate',
+      createdBy: null,
+      name: 'Firefox (Windows)',
+    });
+
+    const byDevice = new Map(result.deviceResults.map((r) => [r.deviceId, r]));
+    expect(byDevice.get('dev-1')).not.toHaveProperty('refusalCode');
+    expect(byDevice.get('dev-2')).toMatchObject({ status: 'failed', refusalCode: 'tenant_inactive' });
+  });
 
   it('dispatches a manager payload with installMethod/versionMode and no downloadUrl', async () => {
     primeSelects(wingetMethod, [{ id: 'dev-1', agentId: 'agent-1', osType: 'windows' }]);

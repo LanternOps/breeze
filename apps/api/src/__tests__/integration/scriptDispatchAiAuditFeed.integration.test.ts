@@ -54,6 +54,13 @@ describe('AI-authored dispatch — audit row lands and the device feed sees it (
     const org = await createOrganization({ partnerId: partner.id });
     const site = await createSite({ orgId: org.id });
     const approver = await createUser({ partnerId: partner.id, orgId: org.id });
+    // The approver is a member of the device's org with scripts:execute. A
+    // requester with no membership is refused at admission (#13624) — and was
+    // always cancelled at delivery — so the membership must exist BEFORE the
+    // dispatch, not only before the feed read.
+    const role = await createRole({ scope: 'organization', orgId: org.id });
+    await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+    await assignUserToOrganization(approver.id, org.id, role.id);
 
     const [device] = await getTestDb()
       .insert(devices)
@@ -133,9 +140,6 @@ describe('AI-authored dispatch — audit row lands and the device feed sees it (
     // proves it clears the resource-arm predicate (org_id + resource_id),
     // not just that the write happened. `setupTestEnvironment` always mints
     // its own org, so a token scoped to THIS test's org is built directly.
-    const role = await createRole({ scope: 'organization', orgId: org.id });
-    await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
-    await assignUserToOrganization(approver.id, org.id, role.id);
     const token = await createAccessToken({
       sub: approver.id, email: approver.email, roleId: role.id, orgId: org.id, partnerId: partner.id,
       scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID(),

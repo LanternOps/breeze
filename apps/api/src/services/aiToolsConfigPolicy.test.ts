@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // RMM-QA-176 D9: ENABLE_2FA is a module constant (routes/auth/schemas.ts:10)
 // that middleware/auth.ts's hasSatisfiedMfa short-circuits on. The established
@@ -17,6 +17,22 @@ const { policyEffectivelyEnablesHpCmslCollectionMock } = vi.hoisted(() => ({
 const { policyEffectivelyArmsOemUpdatesMock } = vi.hoisted(() => ({
   // Default: the policy arms nothing, so every pre-existing case keeps its meaning.
   policyEffectivelyArmsOemUpdatesMock: vi.fn(async () => false),
+}));
+
+const { policyEffectivelyArmsSecurityAgentsMock } = vi.hoisted(() => ({
+  // Default: no enabled security agent, so every pre-existing case keeps its meaning.
+  policyEffectivelyArmsSecurityAgentsMock: vi.fn(async () => false),
+}));
+
+const { policyEffectivelyCarriesPamLinkMock } = vi.hoisted(() => ({
+  // Default: no pam link in effect, so every pre-existing case keeps its meaning.
+  policyEffectivelyCarriesPamLinkMock: vi.fn(async (_id: string) => false),
+}));
+
+const { policyEffectivelyRunsDeviceActingAutomationMock } = vi.hoisted(() => ({
+  // Default: the policy runs no device-acting automation (#13622), so every
+  // pre-existing assignment case keeps its meaning.
+  policyEffectivelyRunsDeviceActingAutomationMock: vi.fn(async () => false),
 }));
 
 const { WarrantyConsentErrorMock } = vi.hoisted(() => ({
@@ -40,6 +56,8 @@ const { PolicyHasChildrenErrorMock } = vi.hoisted(() => ({
 }));
 
 const { enable2faState } = vi.hoisted(() => ({ enable2faState: { value: true } }));
+const { groupWarningsMock } = vi.hoisted(() => ({ groupWarningsMock: vi.fn(async (): Promise<unknown[]> => []) }));
+vi.mock('./configPolicyGroupGating', () => ({ selfReportedGroupAssignmentWarnings: groupWarningsMock }));
 
 vi.mock('../routes/auth/schemas', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../routes/auth/schemas')>();
@@ -75,11 +93,49 @@ const {
   unassignPolicyMock: vi.fn(),
 }));
 
+const { auditToolWriteMock } = vi.hoisted(() => ({ auditToolWriteMock: vi.fn() }));
+vi.mock('./aiToolsSecurityPolicyShared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./aiToolsSecurityPolicyShared')>()),
+  auditToolWrite: auditToolWriteMock,
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
   },
+  // The automation execute gate loads automationRuntime (for its action
+  // normalizer) at call time; that module imports these.
+  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransaction: vi.fn((fn: () => unknown) => fn()),
+  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
 }));
+
+// The calling user's permissions, read by the automation execute gate
+// (automationExecuteGate.ts) for an automation that acts on devices. Default:
+// devices:execute held, so cases about other rules keep their meaning.
+const { userPermissionsState } = vi.hoisted(() => ({
+  userPermissionsState: {
+    value: {
+      permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }],
+      partnerId: null,
+      orgId: null,
+      roleId: 'role-1',
+      scope: 'organization',
+    } as unknown,
+  },
+}));
+// Wrapped so one case can switch the vendor-updates activation gate off and
+// prove the automation gate's own answer (#13622); real behaviour otherwise.
+vi.mock('../routes/configurationPolicies/oemUpdatesGate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../routes/configurationPolicies/oemUpdatesGate')>();
+  return { ...actual, policyArmsOemUpdates: vi.fn(actual.policyArmsOemUpdates) };
+});
+vi.mock('./permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./permissions')>();
+  // A case about executable rules or PAM sets execRules.perms; every other
+  // case reads userPermissionsState (reset to null before each case below).
+  return { ...actual, getUserPermissions: vi.fn(async () => execRules.perms.value ?? userPermissionsState.value) };
+});
 
 const { ruleSetGateMock } = vi.hoisted(() => ({
   ruleSetGateMock: vi.fn(async (): Promise<unknown> => ({ ok: true })),
@@ -119,6 +175,25 @@ vi.mock('../routes/policyManagement/helpers', () => ({
 
 vi.mock('./configPolicyLegibleAssignments', () => ({ filterLegibleAssignments: filterLegibleMock }));
 
+const { codeAuthorityForToolCallerMock } = vi.hoisted(() => ({
+  codeAuthorityForToolCallerMock: vi.fn(async () => ({ scriptsExecute: false, canAccessOrg: () => true })),
+}));
+vi.mock('./configPolicyCodeAuthoring', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyCodeAuthoring')>()),
+  codeAuthorityForToolCaller: codeAuthorityForToolCallerMock,
+}));
+const { execRules } = vi.hoisted(() => ({
+  execRules: {
+    inForce: vi.fn(async (_id: string) => false),
+    policyLinks: vi.fn(async (_id: string) => false),
+    perms: { value: null as null | { permissions: Array<{ resource: string; action: string }> } },
+  },
+}));
+vi.mock('./configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: execRules.inForce,
+  policyEffectivelyLinksExecutableRules: execRules.policyLinks,
+}));
+
 vi.mock('./configurationPolicy', () => ({
   resolveEffectiveConfig: vi.fn(),
   previewEffectiveConfig: vi.fn(),
@@ -148,9 +223,13 @@ vi.mock('./configurationPolicy', () => ({
   WarrantyConsentError: WarrantyConsentErrorMock,
   policyEffectivelyEnablesHpCmslCollection: policyEffectivelyEnablesHpCmslCollectionMock,
   policyEffectivelyArmsOemUpdates: policyEffectivelyArmsOemUpdatesMock,
+  policyEffectivelyArmsSecurityAgents: policyEffectivelyArmsSecurityAgentsMock,
+  policyEffectivelyCarriesPamLink: policyEffectivelyCarriesPamLinkMock,
+  policyEffectivelyRunsDeviceActingAutomation: policyEffectivelyRunsDeviceActingAutomationMock,
 }));
 
 import { db } from '../db';
+import { getUserPermissions } from './permissions';
 import {
   registerConfigPolicyTools,
   MAINTENANCE_LINK_MACHINE_PRINCIPAL_DENIED,
@@ -169,6 +248,15 @@ import {
   updateFeatureLink,
 } from './configurationPolicy';
 import { onedriveHelperInlineSettingsSchema } from '@breeze/shared/validators';
+import { policyArmsOemUpdates } from '../routes/configurationPolicies/oemUpdatesGate';
+
+// The automation execute gate imports the automation runtime lazily on the
+// first device-acting item. Cold, that import can outlast the 5 s test timeout
+// on a loaded host, so it is warmed once here rather than inside whichever
+// automation case runs first.
+beforeAll(async () => {
+  await import('./automationRuntime');
+}, 60_000);
 import { GENERIC_TOOL_ERROR_MESSAGE } from './aiToolErrors';
 import { AI_AUTO_INSTALL_REFUSAL_MESSAGE } from './aiToolsSoftwarePolicyAudit';
 import { MFA_GATED_TOOL_ACTIONS, isMfaGatedToolAction, isToolWhollyMfaGated, mfaGatedActionsForTool } from './aiToolMfaGate';
@@ -179,6 +267,10 @@ const POLICY_ID = '22222222-2222-2222-2222-222222222222';
 const DEVICE_ID = '33333333-3333-3333-3333-333333333333';
 
 const PARTNER_ID = '44444444-4444-4444-4444-444444444444';
+
+beforeEach(() => {
+  execRules.perms.value = null;
+});
 
 function makeAuth() {
   return {
@@ -480,6 +572,37 @@ describe('configuration policy AI tools', () => {
     });
   });
 
+  it('apply_configuration_policy returns the self-reported-field group warnings', async () => {
+    const GROUP_ID = '77777777-7777-7777-7777-777777777777';
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Policy 1' }]),
+        }),
+      }),
+    } as any);
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-2' });
+    groupWarningsMock.mockResolvedValueOnce([{ code: 'self_reported_group', groupId: GROUP_ID, groupName: 'Kiosks', refusedFields: ['hostname'], restrictOnly: ['remote_access'], helperCeiling: false, notApplied: [], message: 'remote access can only restrict here' }]);
+
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+
+    const output = await tools.get('apply_configuration_policy')!.handler({
+      configPolicyId: POLICY_ID,
+      level: 'device_group',
+      targetId: GROUP_ID,
+    }, makeAuth());
+
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    expect(groupWarningsMock.mock.invocationCallOrder.at(-1)).toBeLessThan(assignPolicyMock.mock.invocationCallOrder.at(-1)!);
+    expect(JSON.parse(output)).toMatchObject({
+      success: true,
+      assignmentId: 'assignment-2',
+      warnings: ['remote access can only restrict here'],
+    });
+  });
+
   it('apply_configuration_policy denies a target outside the caller site access (SR5-07)', async () => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
@@ -663,6 +786,159 @@ describe('configuration policy AI tools', () => {
 
     expect(JSON.parse(output).success).toBe(true);
     expect(vi.mocked(addFeatureLink)).toHaveBeenCalled();
+  });
+
+  it('add of an automation link carries the tool caller\'s script authority to the shared write path', async () => {
+    const output = await addAutomationLink();
+    expect(JSON.parse(output).success).toBe(true);
+    expect(codeAuthorityForToolCallerMock).toHaveBeenCalledWith(expect.objectContaining({ user: expect.objectContaining({ id: 'user-1' }) }));
+    const options = vi.mocked(addFeatureLink).mock.calls[0]?.[6] as { codeAuthority?: { scriptsExecute: boolean } } | undefined;
+    expect(options?.codeAuthority?.scriptsExecute).toBe(false);
+  });
+
+  it('returns the shared refusal as a tool error, not a throw', async () => {
+    const { ConfigPolicyCodeAuthoringError } = await import('./configPolicyCodeAuthoring');
+    vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+    vi.mocked(addFeatureLink).mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    const output = await tools.get('manage_policy_feature_link')!.handler({
+      action: 'add',
+      configPolicyId: POLICY_ID,
+      featureType: 'automation',
+      inlineSettings: automationSettings(),
+    }, makeAuth());
+    expect(JSON.parse(output).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+  });
+
+  it('update of an automation link carries the tool caller\'s script authority', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+    const chain: Record<string, unknown> = {};
+    chain.from = () => chain;
+    chain.where = () => chain;
+    chain.limit = async () => [{ featureType: 'automation' }];
+    vi.mocked(db.select).mockReturnValue(chain as any);
+    vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    await tools.get('manage_policy_feature_link')!.handler({
+      action: 'update',
+      configPolicyId: POLICY_ID,
+      featureLinkId: 'link-1',
+      inlineSettings: automationSettings(),
+    }, makeAuth());
+    const options = vi.mocked(updateFeatureLink).mock.calls[0]?.[5] as { codeAuthority?: unknown } | undefined;
+    expect(options?.codeAuthority).toEqual(expect.objectContaining({ scriptsExecute: false }));
+  });
+
+  describe('device-acting automations need the caller\'s devices:execute (same gate as the HTTP routes)', () => {
+    const EXECUTE_HELD = userPermissionsState.value;
+    const WRITE_ONLY = {
+      permissions: [{ resource: 'devices', action: 'write' }],
+      partnerId: null, orgId: null, roleId: 'role-1', scope: 'organization',
+    };
+    const commandItem = (command: string, over: Record<string, unknown> = {}) => ({
+      name: 'Restart spooler', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', timezone: 'UTC',
+      actions: [{ type: 'execute_command', command, shell: 'powershell' }], onFailure: 'stop', ...over,
+    });
+    const notifyItem = { name: 'Ping', triggerType: 'schedule', cronExpression: '0 3 * * *', actions: [{ type: 'send_notification', notificationChannelId: 'chan-1' }] };
+
+    function tool() {
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      return tools.get('manage_policy_feature_link')!;
+    }
+    function storedPolicy(stored: unknown) {
+      vi.mocked(getConfigPolicy).mockResolvedValue({
+        id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy',
+        featureLinks: [{ id: 'link-1', featureType: 'automation', inlineSettings: stored }],
+      } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'automation', inlineSettings: null }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+    }
+    const update = (inlineSettings: unknown, auth = makeAuth()) =>
+      tool().handler({ action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1', inlineSettings }, auth);
+    const add = (inlineSettings: unknown, auth = makeAuth()) => {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+      return tool().handler({ action: 'add', configPolicyId: POLICY_ID, featureType: 'automation', inlineSettings }, auth);
+    };
+
+    beforeEach(() => {
+      userPermissionsState.value = WRITE_ONLY;
+    });
+    afterEach(() => {
+      userPermissionsState.value = EXECUTE_HELD;
+    });
+
+    it('refuses adding a command automation without devices:execute, before validation and the write', async () => {
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the permissions cannot be read (fails closed)', async () => {
+      userPermissionsState.value = null;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('refuses an autonomous agent principal, which has no role of its own', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }, { ...makeAuth(), principal: { kind: 'ai_agent' } }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('adds a command automation for a user with devices:execute and MFA, reading permissions uncached', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }));
+      expect(output.success).toBe(true);
+      expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-1', expect.anything(), { bypassCache: true });
+    });
+
+    it('does not write a command automation for a user with devices:execute but no MFA-assured session', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }, { ...makeAuth(), token: { mfa: false } }));
+      expect(output.code).toBe('MFA_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the stored JSON mirror when listing does not return the link', async () => {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy', featureLinks: [] } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'automation', inlineSettings: { items: [commandItem('whoami')] } }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+      expect(JSON.parse(await update({ items: [commandItem('whoami', { name: 'Renamed' })] })).success).toBe(true);
+      expect(JSON.parse(await update({ items: [commandItem('hostname')] })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+    });
+
+    it('adds a notification-only automation without devices:execute', async () => {
+      const output = JSON.parse(await add({ items: [notifyItem] }));
+      expect(output.success).toBe(true);
+    });
+
+    it('refuses changing a stored command without devices:execute', async () => {
+      storedPolicy({ items: [commandItem('whoami')] });
+      const output = JSON.parse(await update({ items: [commandItem('Remove-Item C:\\temp -Recurse')] }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('allows renaming a stored command automation and removing another without devices:execute', async () => {
+      storedPolicy({ items: [commandItem('whoami'), commandItem('hostname', { name: 'Other' })] });
+      const output = JSON.parse(await update({ items: [commandItem('whoami', { name: 'Renamed' }), notifyItem] }));
+      expect(output.success).toBe(true);
+      expect(vi.mocked(updateFeatureLink)).toHaveBeenCalled();
+    });
   });
 
   it('applies the same guard to an update, not just an add (#4888)', async () => {
@@ -973,7 +1249,7 @@ describe('configuration policy AI tools', () => {
       PARTNER_ID
     );
     expect(assignPolicyMock).toHaveBeenCalledWith(
-      POLICY_ID, 'partner', PARTNER_ID, 0, 'user-1', undefined, undefined
+      POLICY_ID, 'partner', PARTNER_ID, 0, 'user-1', undefined, undefined, undefined, { codeAuthority: expect.anything() }
     );
   });
 
@@ -1019,7 +1295,7 @@ describe('configuration policy AI tools', () => {
       ORG_ID
     );
     expect(assignPolicyMock).toHaveBeenCalledWith(
-      POLICY_ID, 'organization', ORG_ID, 0, 'user-1', undefined, undefined
+      POLICY_ID, 'organization', ORG_ID, 0, 'user-1', undefined, undefined, undefined, { codeAuthority: expect.anything() }
     );
   });
 
@@ -1963,7 +2239,11 @@ describe('manage_policy_feature_link compliance validation + rejection hints (#6
     };
     const out = await add('compliance', raw);
     expect(out.success).toBe(true);
-    expect(vi.mocked(addFeatureLink)).toHaveBeenCalledWith(POLICY_ID, 'compliance', null, raw);
+    // A compliance link can name a remediation script, so the write carries the
+    // caller's script authority for the shared write path to judge.
+    expect(vi.mocked(addFeatureLink)).toHaveBeenCalledWith(
+      POLICY_ID, 'compliance', null, raw, undefined, undefined, { codeAuthority: expect.objectContaining({ scriptsExecute: false }) },
+    );
   });
 
   it('validates compliance on the UPDATE action (featureType re-derived from the stored link)', async () => {
@@ -2099,7 +2379,8 @@ describe('manage_configuration_policy owner-org authority (#6667, #6668)', () =>
     const output = await tool().handler({ action: 'update', policyId: POLICY_ID, name: 'Renamed' }, makePartnerAuth());
 
     expect(JSON.parse(output).success).toBe(true);
-    expect(vi.mocked(updateConfigPolicy)).toHaveBeenCalledWith(POLICY_ID, { name: 'Renamed' }, expect.any(Object));
+    // A rename resolves no code authority: only activation reads it.
+    expect(vi.mocked(updateConfigPolicy)).toHaveBeenCalledWith(POLICY_ID, { name: 'Renamed' }, expect.any(Object), undefined, {});
   });
 });
 
@@ -2372,6 +2653,57 @@ describe('AI tools cannot arm vendor updates (#11070)', () => {
     expect(out.success).toBe(true);
   });
 
+  describe('putting a policy that runs code into effect uses the tool caller\'s code authority', () => {
+    const expectAuthority = { codeAuthority: expect.objectContaining({ scriptsExecute: false }) };
+
+    it('apply_configuration_policy passes it to the shared check, and returns its refusal as a tool error', async () => {
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Fixes' }]);
+      validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+      authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+      assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+      const map = new Map<string, any>();
+      registerConfigPolicyTools(map);
+      const run = () => map.get('apply_configuration_policy')!.handler({
+        configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID,
+      }, makeAuth()).then(JSON.parse);
+      expect((await run()).success).toBe(true);
+      expect(assignPolicyMock).toHaveBeenCalledWith(POLICY_ID, 'device', DEVICE_ID, 0, 'user-1', undefined, undefined, undefined, expectAuthority);
+
+      const { ConfigPolicyCodeAuthoringError } = await import('./configPolicyCodeAuthoring');
+      assignPolicyMock.mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Fixes' }]);
+      expect((await run()).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+    });
+
+    it('manage_configuration_policy activation passes it, and returns its refusal as a tool error', async () => {
+      const map = tools({ status: 'inactive' });
+      const call = (args: Record<string, unknown>) =>
+        map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...args }, makeAuth()).then(JSON.parse);
+      vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+      expect((await call({ action: 'activate' })).success).toBe(true);
+      expect(vi.mocked(updateConfigPolicy)).toHaveBeenLastCalledWith(POLICY_ID, { status: 'active' }, expect.anything(), undefined, expectAuthority);
+      expect((await call({ action: 'update', status: 'active' })).success).toBe(true);
+      expect(vi.mocked(updateConfigPolicy)).toHaveBeenLastCalledWith(POLICY_ID, { status: 'active' }, expect.anything(), undefined, expectAuthority);
+
+      const { ConfigPolicyCodeAuthoringError } = await import('./configPolicyCodeAuthoring');
+      vi.mocked(updateConfigPolicy).mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SOFTWARE_DEPLOY_EXECUTE_REQUIRED'));
+      expect((await call({ action: 'activate' })).code).toBe('SOFTWARE_DEPLOY_EXECUTE_REQUIRED');
+      vi.mocked(updateConfigPolicy).mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      expect((await call({ action: 'update', status: 'active' })).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+    });
+
+    it('manage_policy_feature_link remove passes it, and returns its refusal as a tool error', async () => {
+      const map = tools({ featureLinks: [{ id: 'link-1', featureType: 'automation' }] });
+      vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'automation', kept: false } as any);
+      expect((await link(map, { action: 'remove', featureLinkId: 'link-1' })).success).toBe(true);
+      expect(vi.mocked(removeFeatureLink)).toHaveBeenLastCalledWith('link-1', POLICY_ID, expectAuthority);
+
+      const { ConfigPolicyCodeAuthoringError } = await import('./configPolicyCodeAuthoring');
+      vi.mocked(removeFeatureLink).mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      expect((await link(map, { action: 'remove', featureLinkId: 'link-1' })).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+    });
+  });
+
   it('describe documents the shape and says the assistant cannot turn updates on', async () => {
     const { POLICY_FEATURE_INLINE_SETTINGS_REFERENCE } = await import('./aiToolsConfigPolicy');
     expect(POLICY_FEATURE_INLINE_SETTINGS_REFERENCE.oem_updates).toMatch(/cannot turn vendor updates on/);
@@ -2401,6 +2733,146 @@ describe('AI tools cannot arm vendor updates (#11070)', () => {
     const { VALIDATED_INLINE_SETTINGS } = await import('./aiToolsConfigPolicy');
     const result = VALIDATED_INLINE_SETTINGS.oem_updates!.schema.safeParse(settings({ enabled: false }, { blockedUpdateIds: ['ABC12'] }));
     expect(result.success).toBe(false);
+  });
+});
+
+describe('AI tools cannot bring an enabled security agent into force', () => {
+  const ENABLED = { version: 1, agents: [{ vendor: 'huntress', enabled: true }] };
+  const OPT_OUT = { version: 1, agents: [] };
+  const agentsLink = (inlineSettings: unknown) => ({ id: 'link-1', featureType: 'security_agents', inlineSettings });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsSecurityAgentsMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  it('apply_configuration_policy refuses a policy whose link in effect enables a vendor', async () => {
+    mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'EDR fleet' }]);
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    policyEffectivelyArmsSecurityAgentsMock.mockResolvedValueOnce(true);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    const out = JSON.parse(await map.get('apply_configuration_policy')!.handler({
+      configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID,
+    }, makeAuth()));
+    expect(out.code).toBe('security_agents_execute_required');
+    expect(policyEffectivelyArmsSecurityAgentsMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('manage_configuration_policy refuses to activate an inactive policy that enables a vendor', async () => {
+    const map = tools({ status: 'inactive', featureLinks: [agentsLink(ENABLED)] });
+    const call = (args: Record<string, unknown>) =>
+      map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...args }, makeAuth()).then(JSON.parse);
+    expect((await call({ action: 'activate' })).code).toBe('security_agents_execute_required');
+    expect((await call({ action: 'update', status: 'active' })).code).toBe('security_agents_execute_required');
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+    expect((await call({ action: 'deactivate' })).success).toBe(true);
+  });
+
+  it('activation is refused for an enabled link inherited from the parent, and for an unresolvable parent', async () => {
+    for (const policy of [
+      { status: 'inactive', parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [agentsLink(ENABLED)] } },
+      { status: 'archived', parentPolicyId: 'parent', parentPolicy: null },
+    ]) {
+      const map = tools(policy);
+      const out = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+      // An unresolvable parent fails closed on the first arming check it meets.
+      expect(out.code).toMatch(/^(security_agents|oem_updates)_execute_required$/);
+    }
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+  });
+
+  it('manage_configuration_policy refuses to activate an inactive policy that has HP warranty collection on', async () => {
+    const { HP_CMSL_EULA_ID } = await import('@breeze/shared/validators');
+    const collecting = {
+      id: 'warranty-link', featureType: 'warranty',
+      inlineSettings: { hpCmsl: { enabled: true, consent: { acceptedByUserId: 'user-1', acceptedAt: '2026-09-10T00:00:00.000Z', eulaId: HP_CMSL_EULA_ID } } },
+    };
+    const map = tools({ status: 'inactive', featureLinks: [collecting] });
+    const out = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.error).toMatch(/HP warranty collection/);
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+  });
+
+  it('removing an opt-out override under a parent that enables a vendor is refused', async () => {
+    const map = tools({
+      parentPolicyId: 'parent',
+      parentPolicy: { id: 'parent', featureLinks: [agentsLink(ENABLED)] },
+      featureLinks: [agentsLink(OPT_OUT)],
+    });
+    const out = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth(),
+    ));
+    expect(out.code).toBe('security_agents_execute_required');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('removing a warranty override under a parent that collects HP warranty data is refused', async () => {
+    const { HP_CMSL_EULA_ID } = await import('@breeze/shared/validators');
+    const collecting = {
+      id: 'parent-warranty', featureType: 'warranty',
+      inlineSettings: { hpCmsl: { enabled: true, consent: { acceptedByUserId: 'user-1', acceptedAt: '2026-09-10T00:00:00.000Z', eulaId: HP_CMSL_EULA_ID } } },
+    };
+    const map = tools({
+      parentPolicyId: 'parent',
+      parentPolicy: { id: 'parent', featureLinks: [collecting] },
+      featureLinks: [{ id: 'link-1', featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } }],
+    });
+    const out = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth(),
+    ));
+    expect(out.error).toMatch(/HP warranty collection/);
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('every refusal here tells the assistant the change must be made in the web app', async () => {
+    const { HP_CMSL_EULA_ID } = await import('@breeze/shared/validators');
+    const collecting = {
+      id: 'parent-warranty', featureType: 'warranty',
+      inlineSettings: { hpCmsl: { enabled: true, consent: { acceptedByUserId: 'user-1', acceptedAt: '2026-09-10T00:00:00.000Z', eulaId: HP_CMSL_EULA_ID } } },
+    };
+    const outs: Array<{ error: string }> = [];
+    let map = tools({ status: 'inactive', featureLinks: [agentsLink(ENABLED)] });
+    outs.push(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())));
+    map = tools({ status: 'inactive', featureLinks: [{ ...collecting, id: 'own-warranty' }] });
+    outs.push(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())));
+    map = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [agentsLink(ENABLED)] }, featureLinks: [agentsLink(OPT_OUT)] });
+    outs.push(JSON.parse(await map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth())));
+    map = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [collecting] }, featureLinks: [{ id: 'link-1', featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } }] });
+    outs.push(JSON.parse(await map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth())));
+    for (const out of outs) expect(out.error).toMatch(/in the Breeze web app/);
+  });
+
+  it('removing a link with no enabled parent is allowed', async () => {
+    const map = tools({ featureLinks: [agentsLink(ENABLED)] });
+    vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'security_agents' } as any);
+    const out = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth(),
+    ));
+    expect(out.success).toBe(true);
   });
 });
 
@@ -2630,6 +3102,610 @@ describe('Helper branding write checks (#12594)', () => {
         expect(out.success).toBe(true);
         expect(writer(action)).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+});
+
+describe('AI tools judge the person behind the session before bringing executable rules into force', () => {
+  const SW_ARMED = '77777777-7777-7777-7777-777777777777';
+  const SW_PLAIN = '88888888-8888-8888-8888-888888888888';
+  const swLink = (id: string, featurePolicyId: string | null) => ({ id, featureType: 'software_policy', featurePolicyId, inlineSettings: null });
+  const EXECUTE_ONLY = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] };
+  const PAM = { permissions: [...EXECUTE_ONLY.permissions, { resource: 'pam', action: 'manage_policy' }] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsSecurityAgentsMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+    execRules.inForce.mockReset().mockImplementation(async (id: string) => id === SW_ARMED);
+    execRules.policyLinks.mockReset().mockResolvedValue(false);
+    execRules.perms.value = EXECUTE_ONLY;
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  it('apply_configuration_policy refuses a caller without pam.manage_policy', async () => {
+    mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Allowlist fleet' }]);
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    execRules.policyLinks.mockResolvedValue(true);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    const run = () => map.get('apply_configuration_policy')!.handler({
+      configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID,
+    }, makeAuth()).then(JSON.parse);
+    expect((await run()).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(execRules.policyLinks).toHaveBeenCalledWith(POLICY_ID);
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('manage_configuration_policy refuses to activate a policy linking executable rules in force without pam.manage_policy', async () => {
+    const map = tools({ status: 'inactive', featureLinks: [swLink('l', SW_ARMED)] });
+    const out = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+
+  it('an MFA-less session or an automation run is refused even with pam.manage_policy', async () => {
+    execRules.perms.value = PAM;
+    const map = tools({ status: 'inactive', featureLinks: [swLink('l', SW_ARMED)] });
+    const noMfa = { ...makeAuth(), token: { mfa: false } };
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, noMfa)).code).toBe('MFA_REQUIRED');
+    const agentRun = { ...makeAuth(), principal: { kind: 'ai_agent', agentId: 'a', runId: 'r' } };
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, agentRun)).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+  });
+
+  it('manage_policy_feature_link: linking or repointing at such a policy, or removing an override that restores one, is refused', async () => {
+    let map = tools();
+    const add = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'add', featureType: 'software_policy', featurePolicyId: SW_ARMED }, makeAuth(),
+    ));
+    expect(add.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+
+    map = tools({ featureLinks: [swLink('link-1', SW_PLAIN)] });
+    mockSelectRows([{ featureType: 'software_policy', inlineSettings: null }]);
+    const update = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'update', featureLinkId: 'link-1', featurePolicyId: SW_ARMED }, makeAuth(),
+    ));
+    expect(update.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+
+    map = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [swLink('p', SW_ARMED)] }, featureLinks: [swLink('link-1', SW_PLAIN)] });
+    const remove = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth(),
+    ));
+    expect(remove.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('linking a policy whose rules are not in force needs nothing more', async () => {
+    const map = tools();
+    vi.mocked(addFeatureLink).mockResolvedValue({ id: "link-1", featureType: "software_policy", featurePolicyId: SW_PLAIN } as any);
+    const out = JSON.parse(await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'add', featureType: 'software_policy', featurePolicyId: SW_PLAIN }, makeAuth(),
+    ));
+    expect(out.success).toBe(true);
+  });
+});
+
+const { codeAuthorityForToolCaller: realCodeAuthorityForToolCaller } =
+  await vi.importActual<typeof import('./configPolicyCodeAuthoring')>('./configPolicyCodeAuthoring');
+
+describe('AI tools judge the person behind the session before writing or bringing a pam link into force', () => {
+  const WRITE = { permissions: [{ resource: 'devices', action: 'write' }] };
+  const PAM = { permissions: [...WRITE.permissions, { resource: 'pam', action: 'manage_policy' }] };
+  const pamLink = (id: string, uacInterceptionEnabled: boolean) => ({ id, featureType: 'pam', featurePolicyId: null, inlineSettings: { uacInterceptionEnabled } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(addFeatureLink).mockReset();
+    vi.mocked(updateFeatureLink).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsSecurityAgentsMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyCarriesPamLinkMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+    execRules.inForce.mockReset().mockResolvedValue(false);
+    execRules.policyLinks.mockReset().mockResolvedValue(false);
+    execRules.perms.value = WRITE;
+    // The real tool-caller authority: the person's live permissions and MFA.
+    codeAuthorityForToolCallerMock.mockImplementation(realCodeAuthorityForToolCaller as any);
+  });
+
+  afterEach(() => {
+    codeAuthorityForToolCallerMock.mockImplementation(async () => ({ scriptsExecute: false, canAccessOrg: () => true }));
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+  const link = (map: Map<string, any>, input: Record<string, unknown>, auth = makeAuth()) =>
+    map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, ...input }, auth).then(JSON.parse);
+
+  it('add: refused without pam.manage_policy; with it the link is written with the caller authority', async () => {
+    const map = tools();
+    const refused = await link(map, { action: 'add', featureType: 'pam', inlineSettings: { uacInterceptionEnabled: true } });
+    expect(refused.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    vi.mocked(addFeatureLink).mockResolvedValue(pamLink('link-1', true) as any);
+    const ok = await link(map, { action: 'add', featureType: 'pam', inlineSettings: { uacInterceptionEnabled: true } });
+    expect(ok.success).toBe(true);
+    expect(vi.mocked(addFeatureLink).mock.calls[0]![6]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true, mfaSatisfied: true }) });
+  });
+
+  it('update: refused without pam.manage_policy; with it the change is written', async () => {
+    const map = tools({ featureLinks: [pamLink('link-1', true)] });
+    mockSelectRows([{ featureType: 'pam', inlineSettings: { uacInterceptionEnabled: true } }]);
+    const refused = await link(map, { action: 'update', featureLinkId: 'link-1', featureType: 'pam', inlineSettings: { uacInterceptionEnabled: false } });
+    expect(refused.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    mockSelectRows([{ featureType: 'pam', inlineSettings: { uacInterceptionEnabled: true } }]);
+    vi.mocked(updateFeatureLink).mockResolvedValue(pamLink('link-1', false) as any);
+    const ok = await link(map, { action: 'update', featureLinkId: 'link-1', featureType: 'pam', inlineSettings: { uacInterceptionEnabled: false } });
+    expect(ok.success).toBe(true);
+    expect(vi.mocked(updateFeatureLink).mock.calls[0]![5]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true, mfaSatisfied: true }) });
+  });
+
+  it('remove: refused without pam.manage_policy; with it the link is removed', async () => {
+    const map = tools({ featureLinks: [pamLink('link-1', true)] });
+    const refused = await link(map, { action: 'remove', featureLinkId: 'link-1' });
+    expect(refused.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'pam' } as any);
+    expect((await link(map, { action: 'remove', featureLinkId: 'link-1' })).success).toBe(true);
+    expect(vi.mocked(removeFeatureLink).mock.calls[0]![2]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true, mfaSatisfied: true }) });
+  });
+
+  it('an MFA-less session or an automation run is refused even with pam.manage_policy', async () => {
+    execRules.perms.value = PAM;
+    const map = tools();
+    const noMfa = { ...makeAuth(), token: { mfa: false } };
+    expect((await link(map, { action: 'add', featureType: 'pam', inlineSettings: {} }, noMfa)).code).toBe('MFA_REQUIRED');
+    const agentRun = { ...makeAuth(), principal: { kind: 'ai_agent', agentId: 'a', runId: 'r' } };
+    expect((await link(map, { action: 'add', featureType: 'pam', inlineSettings: {} }, agentRun)).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('the same caller may still add another feature type', async () => {
+    const map = tools();
+    vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-2', featureType: 'device_lifecycle' } as any);
+    expect((await link(map, { action: 'add', featureType: 'device_lifecycle', inlineSettings: {} })).success).toBe(true);
+  });
+
+  it('apply_configuration_policy refuses a policy carrying a pam link without pam.manage_policy; with it the assignment is written', async () => {
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    policyEffectivelyCarriesPamLinkMock.mockResolvedValue(true);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    const run = () => {
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'PAM fleet' }]);
+      return map.get('apply_configuration_policy')!.handler({ configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID }, makeAuth()).then(JSON.parse);
+    };
+    expect((await run()).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(policyEffectivelyCarriesPamLinkMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    expect((await run()).error).toBeUndefined();
+    expect(assignPolicyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('manage_configuration_policy refuses to activate a policy carrying a pam link (own or inherited) without pam.manage_policy', async () => {
+    let map = tools({ status: 'inactive', featureLinks: [pamLink('l', true)] });
+    const out = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    map = tools({ status: 'inactive', parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [pamLink('p', false)] } });
+    const inherited = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'update', policyId: POLICY_ID, status: 'active' }, makeAuth()));
+    expect(inherited.code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+
+  // Taking a policy with a pam link out of force: the next policy's link, or
+  // the organization's fallback, then decides capture on its devices.
+  const removeAssignment = (map: Map<string, any>) => {
+    mockSelectRows([{ id: 'assignment-1', configPolicyId: POLICY_ID, policyName: 'PAM fleet', policyOrgId: ORG_ID, level: 'site', targetId: DEVICE_ID }]);
+    return map.get('remove_configuration_policy_assignment')!.handler({ assignmentId: 'assignment-1' }, makeAuth()).then(JSON.parse);
+  };
+  const manage = (map: Map<string, any>, input: Record<string, unknown>, auth = makeAuth()) =>
+    map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...input }, auth).then(JSON.parse);
+  const OUT_OF_FORCE: Array<[string, Record<string, unknown>]> = [
+    ['deactivate', { action: 'deactivate' }],
+    ['update to inactive', { action: 'update', status: 'inactive' }],
+    ['update to archived', { action: 'update', status: 'archived' }],
+  ];
+
+  it('remove_configuration_policy_assignment refuses an assignment of a policy carrying a pam link without pam.manage_policy; with it the assignment is removed with the caller\'s authority', async () => {
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    unassignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    policyEffectivelyCarriesPamLinkMock.mockResolvedValue(true);
+    const map = tools();
+    expect((await removeAssignment(map)).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(policyEffectivelyCarriesPamLinkMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(unassignPolicyMock).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    expect((await removeAssignment(map)).success).toBe(true);
+    expect(unassignPolicyMock.mock.calls[0]![2]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true, mfaSatisfied: true }) });
+  });
+
+  it('remove_configuration_policy_assignment of a policy with no pam link is unaffected for a caller without pam.manage_policy', async () => {
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    unassignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    expect((await removeAssignment(tools())).success).toBe(true);
+  });
+
+  it.each(OUT_OF_FORCE)('manage_configuration_policy %s refuses an active policy carrying a pam link (own or inherited) without pam.manage_policy, or without MFA', async (_label, input) => {
+    let map = tools({ featureLinks: [pamLink('l', false)] });
+    expect((await manage(map, input)).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    map = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [pamLink('p', false)] } });
+    expect((await manage(map, input)).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    execRules.perms.value = PAM;
+    expect((await manage(map, input, { ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+  });
+
+  it.each(OUT_OF_FORCE)('manage_configuration_policy %s goes through with pam.manage_policy and passes the caller\'s authority', async (_label, input) => {
+    execRules.perms.value = PAM;
+    const map = tools({ featureLinks: [pamLink('l', false)] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+    expect((await manage(map, input)).success).toBe(true);
+    expect(vi.mocked(updateConfigPolicy).mock.calls[0]![4]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true }) });
+  });
+
+  it.each(OUT_OF_FORCE)('manage_configuration_policy %s of a policy with no pam link is unaffected', async (_label, input) => {
+    const map = tools({ featureLinks: [] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+    expect((await manage(map, input)).success).toBe(true);
+  });
+
+  it('manage_configuration_policy delete refuses a policy carrying a pam link without pam.manage_policy; with it the policy is deleted with the caller\'s authority', async () => {
+    deleteConfigPolicyMock.mockReset().mockResolvedValue({ id: POLICY_ID, name: 'Org policy' });
+    const map = tools({ featureLinks: [pamLink('l', true)] });
+    expect((await manage(map, { action: 'delete' })).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(deleteConfigPolicyMock).not.toHaveBeenCalled();
+
+    execRules.perms.value = PAM;
+    expect((await manage(map, { action: 'delete' })).success).toBe(true);
+    expect(deleteConfigPolicyMock.mock.calls[0]![2]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true }) });
+  });
+
+  it('manage_configuration_policy delete of a policy with no pam link is unaffected', async () => {
+    deleteConfigPolicyMock.mockReset().mockResolvedValue({ id: POLICY_ID, name: 'Org policy' });
+    expect((await manage(tools({ featureLinks: [] }), { action: 'delete' })).success).toBe(true);
+  });
+
+  it('a refusal the service raises itself comes back as the same body', async () => {
+    const { PamLinkWriteError } = await import('./configPolicyPamLink');
+    execRules.perms.value = PAM;
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    const map = tools({ featureLinks: [pamLink('l', false)] });
+    unassignPolicyMock.mockRejectedValueOnce(new PamLinkWriteError());
+    expect((await removeAssignment(map)).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    vi.mocked(updateConfigPolicy).mockRejectedValueOnce(new PamLinkWriteError());
+    expect((await manage(map, { action: 'deactivate' })).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    deleteConfigPolicyMock.mockReset().mockRejectedValueOnce(new PamLinkWriteError());
+    expect((await manage(map, { action: 'delete' })).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+  });
+
+  it('a code handoff refusal the service raises comes back as the same body', async () => {
+    // Removing an assignment or deleting the policy hands its devices to the
+    // next policy in line; the service refuses when that policy runs code the
+    // caller may not author (configPolicyCodeAuthoring.ts).
+    const { ConfigPolicyCodeAuthoringError } = await import('./configPolicyCodeAuthoring');
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    const map = tools({ featureLinks: [] });
+    unassignPolicyMock.mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+    expect((await removeAssignment(map)).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+    deleteConfigPolicyMock.mockReset().mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+    expect((await manage(map, { action: 'delete' })).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+  });
+
+  it('activating a policy with no pam link is unaffected for a caller without pam.manage_policy', async () => {
+    const map = tools({ status: 'inactive', featureLinks: [] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+});
+
+describe('manage_policy_feature_link update records old and new values like the REST route', () => {
+  beforeEach(() => { auditToolWriteMock.mockClear(); });
+
+  it('writes config_policy.feature_link.update with before and after, code values as keyed digests', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy' } as any);
+    mockSelectRows([{ featureType: 'helper', featurePolicyId: null, inlineSettings: { enabled: false, command: 'echo before', apiToken: 'stored-value' } }]);
+    vi.mocked(updateFeatureLink).mockResolvedValue({
+      id: 'link-1', featureType: 'helper', featurePolicyId: null,
+      inlineSettings: { enabled: true, command: 'echo after', apiToken: 'stored-value' },
+    } as any);
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+
+    const out = JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+      action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1',
+      inlineSettings: { enabled: true },
+    }, makeAuth()));
+
+    expect(out.success).toBe(true);
+    const call = auditToolWriteMock.mock.calls.find(([, e]) => e.action === 'config_policy.feature_link.update');
+    expect(call).toBeDefined();
+    const [, event] = call!;
+    expect(event).toMatchObject({ orgId: ORG_ID, resourceType: 'configuration_policy', resourceId: POLICY_ID, resourceName: 'Org policy' });
+    expect(event.details).toMatchObject({
+      linkId: 'link-1',
+      featureType: 'helper',
+      changedFields: ['inlineSettings'],
+      before: { inlineSettings: { enabled: false, apiToken: '[REDACTED]' } },
+      after: { inlineSettings: { enabled: true, apiToken: '[REDACTED]' } },
+    });
+    expect(event.details.before.inlineSettings.command).toEqual({ redacted: true, fingerprint: expect.stringMatching(/^fp1:/) });
+    const text = JSON.stringify(event.details);
+    for (const raw of ['echo before', 'echo after', 'stored-value']) expect(text).not.toContain(raw);
+  });
+
+  it('a refused update writes no audit row', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy' } as any);
+    mockSelectRows([{ featureType: 'helper', featurePolicyId: null, inlineSettings: {} }]);
+    vi.mocked(updateFeatureLink).mockResolvedValue(null as any);
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    await tools.get('manage_policy_feature_link')!.handler({
+      action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1', inlineSettings: { enabled: true },
+    }, makeAuth());
+    expect(auditToolWriteMock.mock.calls.filter(([, e]) => e.action === 'config_policy.feature_link.update')).toHaveLength(0);
+  });
+});
+
+describe("the assistant's policy reads are display-safe for organization scope", () => {
+  const MSP_POLICY = { id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, name: 'MSP baseline' };
+  const links = () => [{
+    id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation', featurePolicyId: null,
+    inlineSettings: { items: [{ actions: [{ type: 'execute_command', command: 'net user svc x /add', shell: 'cmd' }] }] },
+  }];
+  const tools = () => {
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  };
+
+  it("get_configuration_policy withholds an MSP-managed policy's command text from organization scope", async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue(MSP_POLICY as never);
+    vi.mocked(listFeatureLinks).mockResolvedValue(links() as never);
+    vi.mocked(listAssignments).mockResolvedValue([] as never);
+    const raw = await tools().get('get_configuration_policy')!.handler({ policyId: POLICY_ID }, makeAuth());
+    expect(raw).not.toContain('net user svc x /add');
+    expect(JSON.parse(raw).featureLinks[0].inlineSettings.items[0].actions[0]).toEqual({ type: 'execute_command', shell: 'cmd' });
+
+    vi.mocked(listFeatureLinks).mockResolvedValue(links() as never);
+    const partner = await tools().get('get_configuration_policy')!.handler({ policyId: POLICY_ID }, makePartnerAuth());
+    expect(partner).toContain('net user svc x /add');
+  });
+
+  it('manage_policy_feature_link list withholds the same values from organization scope', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue(MSP_POLICY as never);
+    vi.mocked(listFeatureLinks).mockResolvedValue(links() as never);
+    const raw = await tools().get('manage_policy_feature_link')!.handler({ action: 'list', configPolicyId: POLICY_ID }, makeAuth());
+    expect(raw).not.toContain('net user svc x /add');
+    expect(JSON.parse(raw).featureLinks[0].inlineSettings.items[0].actions[0]).toEqual({ type: 'execute_command', shell: 'cmd' });
+
+    vi.mocked(listFeatureLinks).mockResolvedValue(links() as never);
+    const partner = await tools().get('manage_policy_feature_link')!.handler({ action: 'list', configPolicyId: POLICY_ID }, makePartnerAuth());
+    expect(partner).toContain('net user svc x /add');
+  });
+});
+
+// Strix finding (round 2) on #13626: the assistant's assignment, activation
+// and link-remove writes are doors to a policy's stored device-acting
+// automation, like their HTTP twins. Same grant as the assistant's link write:
+// the calling user's devices:execute (read uncached) plus MFA; autonomous
+// principals are refused.
+describe('AI tools: widening the reach of a device-acting automation (#13622)', () => {
+  const EXECUTE_HELD = userPermissionsState.value;
+  const WRITE_ONLY = {
+    permissions: [{ resource: 'devices', action: 'write' }],
+    partnerId: null, orgId: null, roleId: 'role-1', scope: 'organization',
+  };
+  const item = (actions: unknown[], over: Record<string, unknown> = {}) => ({
+    name: 'A', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions, ...over,
+  });
+  const command = { type: 'execute_command', command: 'whoami', shell: 'powershell' };
+  const notify = { type: 'send_notification', notificationChannelId: 'chan-1' };
+  const autoLink = (items: unknown[], id = 'link-1') => ({ id, featureType: 'automation', inlineSettings: { items } });
+  const RUNS = [item([command])];
+  const NOTIFY = [item([notify])];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyRunsDeviceActingAutomationMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+    userPermissionsState.value = WRITE_ONLY;
+  });
+  afterEach(() => {
+    userPermissionsState.value = EXECUTE_HELD;
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'inactive',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  describe('apply_configuration_policy', () => {
+    const assign = async (auth = makeAuth()) => {
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Scripts' }]);
+      validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+      authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+      assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+      const map = new Map<string, any>();
+      registerConfigPolicyTools(map);
+      return JSON.parse(await map.get('apply_configuration_policy')!.handler({
+        configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID,
+      }, auth));
+    };
+
+    it('refuses a policy that runs one (own or inherited, as the helper resolves it) without devices:execute', async () => {
+      policyEffectivelyRunsDeviceActingAutomationMock.mockResolvedValue(true);
+      const out = await assign();
+      expect(out.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(policyEffectivelyRunsDeviceActingAutomationMock).toHaveBeenCalledWith(POLICY_ID);
+      expect(assignPolicyMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses execute without MFA, and an autonomous principal', async () => {
+      policyEffectivelyRunsDeviceActingAutomationMock.mockResolvedValue(true);
+      userPermissionsState.value = EXECUTE_HELD;
+      expect((await assign({ ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
+      expect((await assign({ ...makeAuth(), principal: { kind: 'ai_agent' } })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(assignPolicyMock).not.toHaveBeenCalled();
+    });
+
+    it('assigns for a user with devices:execute and MFA, reading permissions uncached', async () => {
+      policyEffectivelyRunsDeviceActingAutomationMock.mockResolvedValue(true);
+      userPermissionsState.value = EXECUTE_HELD;
+      expect((await assign()).success).toBe(true);
+      expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-1', expect.anything(), { bypassCache: true });
+    });
+
+    it('a policy that runs none needs only devices:write', async () => {
+      expect((await assign()).success).toBe(true);
+      expect(vi.mocked(getUserPermissions)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('manage_configuration_policy activation', () => {
+    const call = (map: Map<string, any>, args: Record<string, unknown>, auth = makeAuth()) =>
+      map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...args }, auth).then(JSON.parse);
+
+    it('refuses activating, or updating to active, an inactive policy whose own automation runs a command', async () => {
+      const map = tools({ featureLinks: [autoLink(RUNS)] });
+      expect((await call(map, { action: 'activate' })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect((await call(map, { action: 'update', status: 'active' })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+    });
+
+    it('an inherited one counts, and an unreadable parent fails closed', async () => {
+      const inherited = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [autoLink(RUNS)] } });
+      expect((await call(inherited, { action: 'activate' })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      // Every activation gate fails closed on an unreadable parent, and the
+      // others run first, so one of them answers; the policy is never
+      // activated. The automation gate's own fail-closed reading is covered in
+      // automationExecuteGate.test.ts.
+      const unreadable = tools({ parentPolicyId: 'parent', parentPolicy: null });
+      expect((await call(unreadable, { action: 'activate' })).code).toMatch(/_EXECUTE_REQUIRED$/i);
+      expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+    });
+
+    it('activates for a user with devices:execute and MFA; without MFA it is refused', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const map = tools({ featureLinks: [autoLink(RUNS)] });
+      expect((await call(map, { action: 'activate' }, { ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
+      expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+      vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+      expect((await call(map, { action: 'activate' })).success).toBe(true);
+    });
+
+    it('an autonomous principal cannot activate one, whatever the user could do', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const map = tools({ featureLinks: [autoLink(RUNS)] });
+      expect((await call(map, { action: 'activate' }, { ...makeAuth(), principal: { kind: 'ai_agent' } })).code)
+        .toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+    });
+
+    it('deactivating, activating a notify-only or disabled one, or re-activating an active one is not gated', async () => {
+      vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+      expect((await call(tools({ featureLinks: [autoLink(RUNS)] }), { action: 'deactivate' })).success).toBe(true);
+      expect((await call(tools({ featureLinks: [autoLink(NOTIFY)] }), { action: 'activate' })).success).toBe(true);
+      expect((await call(tools({ featureLinks: [autoLink([item([command], { enabled: false })])] }), { action: 'activate' })).success).toBe(true);
+      expect((await call(tools({ status: 'active', featureLinks: [autoLink(RUNS)] }), { action: 'activate' })).success).toBe(true);
+    });
+  });
+
+  describe('manage_policy_feature_link remove', () => {
+    const remove = (map: Map<string, any>, auth = makeAuth()) =>
+      map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, auth).then(JSON.parse);
+    const parent = (items: unknown[] | null) => ({
+      parentPolicyId: 'parent',
+      parentPolicy: items === null ? null : { id: 'parent', featureLinks: [autoLink(items, 'parent-link')] },
+    });
+
+    it('refuses removing an override that reverts to a parent automation that runs a command', async () => {
+      const out = await remove(tools({ ...parent(RUNS), featureLinks: [autoLink(NOTIFY)] }));
+      expect(out.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+      expect((await remove(tools({ ...parent(null), featureLinks: [autoLink(NOTIFY)] }))).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+    });
+
+    it('removes it for a user with devices:execute and MFA, never for an autonomous principal', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const map = tools({ ...parent(RUNS), featureLinks: [autoLink(NOTIFY)] });
+      expect((await remove(map, { ...makeAuth(), principal: { kind: 'ai_agent' } })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+      vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'automation' } as any);
+      expect((await remove(map)).success).toBe(true);
+      // The third argument carries the caller's code authority (the shared write path's own check).
+      expect(vi.mocked(removeFeatureLink)).toHaveBeenCalledWith('link-1', POLICY_ID, expect.anything());
+    });
+
+    it('a remove that reverts to the same automation, to a notify-only parent, or to nothing is not gated', async () => {
+      vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'automation' } as any);
+      expect((await remove(tools({ ...parent(RUNS), featureLinks: [autoLink(RUNS)] }))).success).toBe(true);
+      expect((await remove(tools({ ...parent(NOTIFY), featureLinks: [autoLink([])] }))).success).toBe(true);
+      expect((await remove(tools({ featureLinks: [autoLink(RUNS)] }))).success).toBe(true);
     });
   });
 });

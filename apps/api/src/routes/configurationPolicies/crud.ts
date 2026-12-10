@@ -21,10 +21,21 @@ import {
   PolicyHasChildrenError,
   parentPolicyEnablesHpCmslCollection,
   parentPolicyArmsOemUpdates,
+  parentPolicyArmsSecurityAgents,
+  parentPolicyCarriesPamLink,
+  parentPolicyRunsDeviceActingAutomation,
+  parentPolicyBringsExecutableRules,
   policyViewerAccess,
   readablePolicyIds,
 } from '../../services/configurationPolicy';
-import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
+import { checkOemUpdatesArmAllowed } from './oemUpdatesGate';
+import { checkSecurityAgentsArmAllowed } from './securityAgentsGate';
+import { checkAddArming } from './assignmentGates';
+import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
+import { PamLinkWriteError } from '../../services/configPolicyPamLink';
+import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
+import { checkAutomationReachAllowed } from './automationExecuteGate';
+import { checkExecutableRulesArmAllowed } from './executableRulesGate';
 import { loadAppliesToSummaries } from '../../services/configPolicyAppliesTo';
 import { copyConfigPolicy, ConfigPolicyCopyRefusedError } from '../../services/configPolicyCopy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
@@ -125,6 +136,39 @@ crudRoutes.post(
     // oem_updates link whole, so a child of an armed parent is armed on creation.
     if (data.parentPolicyId && await parentPolicyArmsOemUpdates(data.parentPolicyId)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // The same door for security agents: a child inherits its parent's
+    // security_agents link whole, so a child of a parent that enables a vendor
+    // installs it wherever the child is assigned.
+    if (data.parentPolicyId && await parentPolicyArmsSecurityAgents(data.parentPolicyId)) {
+      const gate = checkSecurityAgentsArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // The same door for PAM: a child inherits its parent's pam link whole, so
+    // a child of a parent that carries one takes its PAM settings wherever the
+    // child is assigned. Needs pam.manage_policy + MFA, like writing the link.
+    if (data.parentPolicyId && await parentPolicyCarriesPamLink(data.parentPolicyId)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13622 (Strix, round 2): the same door for automations. A child inherits
+    // its parent's automation link whole, so a child of a parent whose
+    // automation runs a script or command or deploys software runs it too.
+    if (data.parentPolicyId && await parentPolicyRunsDeviceActingAutomation(data.parentPolicyId)) {
+      const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // The same door for executable rules: a child inherits its parent's
+    // software_policy link whole, so a child of a parent whose linked software
+    // policy has executable allow/deny rules in force applies them wherever the
+    // child is assigned. Needs pam.manage_policy + MFA, like writing the link.
+    if (data.parentPolicyId && await parentPolicyBringsExecutableRules(data.parentPolicyId)) {
+      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -363,24 +407,40 @@ crudRoutes.patch(
       return c.json({ error: 'No updates provided' }, 400);
     }
 
-    // #11070: re-activating a policy whose oem_updates link in effect is armed
-    // starts vendor updates on every device it is assigned to, so it is arming
-    // through another door. Only an actual change to active is gated;
-    // deactivating never is. An unreadable policy falls through to the
-    // service's own 404.
-    if (data.status === 'active') {
+    // Activating a policy brings every one of its assignments into force at
+    // once, so it runs the assignment-add arming check (HP CMSL #5511, vendor
+    // updates #11070, security agents, executable rules, PAM, device-acting
+    // automations #13622) over the policy
+    // as it stands. Only an actual change to active is gated. Taking an active
+    // policy out of force (inactive or archived) is gated only for PAM: its
+    // devices then follow the next policy's PAM settings or the organization's
+    // fallback, which can switch elevation capture on or off. An unreadable
+    // policy falls through to the service's own 404.
+    if (data.status !== undefined) {
       const current = await getConfigPolicy(id, auth);
-      if (current && current.status !== 'active' && policyArmsOemUpdates(current)) {
-        const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
-        if (!gate.allowed) return c.json(gate.body, 403);
+      if (current && (data.status === 'active') !== (current.status === 'active')) {
+        if (data.status === 'active') {
+          const gate = await checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, current);
+          if (!gate.ok) return c.json(gate.body, gate.status);
+        } else if (policyCarriesPamLink(current)) {
+          const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+          if (!gate.allowed) return c.json(gate.body, 403);
+        }
       }
     }
 
     let updated;
     try {
-      updated = await updateConfigPolicy(id, data, auth);
+      // Activating a policy that runs a script, a command or a software
+      // deployment needs the caller's authority to author that code (the
+      // shared check in updateConfigPolicy; configPolicyCodeAuthoring.ts).
+      updated = await updateConfigPolicy(id, data, auth, undefined, {
+        codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+      });
     } catch (err) {
       if (err instanceof PartnerWideWriteDeniedError) return c.json({ error: err.message }, 403);
+      if (err instanceof ConfigPolicyCodeAuthoringError) return c.json(err.body, err.status);
+      if (err instanceof PamLinkWriteError) return c.json(err.body, err.status);
       throw err;
     }
     if (!updated) return c.json({ error: 'Configuration policy not found' }, 404);
@@ -414,11 +474,24 @@ crudRoutes.delete(
     }
     const { id } = c.req.valid('param');
 
+    // PAM: deleting a policy that carries a pam link (own or inherited) hands
+    // its devices to the next policy's settings or the organization's
+    // fallback. Needs pam.manage_policy + MFA; the service judges the same
+    // authority again. An unreadable policy falls through to the 404.
+    const current = await getConfigPolicy(id, auth);
+    if (current && policyCarriesPamLink(current)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
     let deleted;
     try {
-      deleted = await deleteConfigPolicy(id, auth);
+      deleted = await deleteConfigPolicy(id, auth, { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) });
     } catch (err) {
       if (err instanceof PartnerWideWriteDeniedError) return c.json({ error: err.message }, 403);
+      if (err instanceof PamLinkWriteError) return c.json(err.body, err.status);
+      // The next policy in line runs code the caller may not author.
+      if (err instanceof ConfigPolicyCodeAuthoringError) return c.json(err.body, err.status);
       // Deleting a baseline would un-configure every policy inheriting from it.
       // Name the blockers so the confirm modal can explain the refusal.
       if (err instanceof PolicyHasChildrenError) {

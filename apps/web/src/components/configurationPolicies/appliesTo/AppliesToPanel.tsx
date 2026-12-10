@@ -74,7 +74,7 @@ type AppliesToPanelProps = {
 type DeltaState =
   | { kind: 'idle' }
   | { kind: 'counting' }
-  | { kind: 'ready'; delta: AssignmentDelta }
+  | { kind: 'ready'; delta: AssignmentDelta; warnings: string[] }
   /** The API refused the draft; `keys` maps its `entry` back to the row. */
   | { kind: 'refused'; failure: ApplyFailure; keys: ApplyPayloadKeys }
   | { kind: 'unavailable' };
@@ -166,7 +166,7 @@ export default function AppliesToPanel({
     const timer = setTimeout(() => {
       void dryRunAssignments(policyId, payload).then((outcome) => {
         if (req !== dryRunReq.current) return;
-        if (outcome.ok) setDelta({ kind: 'ready', delta: outcome.delta });
+        if (outcome.ok) setDelta({ kind: 'ready', delta: outcome.delta, warnings: outcome.warnings ?? [] });
         else if (outcome.status >= 400 && outcome.status < 500 && !TRANSIENT_STATUSES.has(outcome.status)) {
           setDelta({ kind: 'refused', failure: outcome.failure, keys });
         }
@@ -402,6 +402,17 @@ export default function AppliesToPanel({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {t('configurationPolicies.appliesToPanel.zeroMatching')}
           </p>
+        )}
+        {delta.kind === 'ready' && delta.warnings.length > 0 && (
+          <div data-testid="applies-to-group-warnings" role="status" className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p className="flex items-start gap-2 font-medium text-warning">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              {t('configurationPolicies.appliesToPanel.selfReportedGroupWarningHeading')}
+            </p>
+            <ul className="list-disc space-y-1 pl-6 text-xs text-foreground">
+              {delta.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          </div>
         )}
         <div data-testid="applies-to-delta" aria-live="polite" className="text-xs text-muted-foreground">
           {delta.kind === 'counting' && t('configurationPolicies.appliesToPanel.counting')}

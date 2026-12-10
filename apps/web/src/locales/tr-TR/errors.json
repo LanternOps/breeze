@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "Kendi erişiminiz hakkında karar veremezsiniz — bu öğeyi başka bir yönetici incelemelidir",
   "NO_UPDATES_PROVIDED": "Hiçbir değişiklik sağlanmadı",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "İş ortağı çapındaki cihaz grupları burada hedef olarak kullanılamaz",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Hesabınızın bu cihazda komut dosyası çalıştırmasına izin veren bir iş ortağı veya kuruluş üyeliği yok.",
   "PARTNER_GROUP_READ_ONLY": "İş ortağı çapındaki bu cihaz grubu burada değiştirilemez",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "İş ortağı genelindeki cihaz grupları grup filtrelerinde kullanılamaz ve bu grupların filtreleri gruplara veya kuruluşlara başvuramaz",
   "FOREIGN_TARGET_DEVICE_IDS": "Seçilen cihazlardan bazıları bu kuruluşun dışında",
@@ -45,5 +46,6 @@
   "PORTAL_INVITE_USER_DISABLED": "Bu kişinin portal girişi devre dışı. Yeniden davet etmek yerine girişi yeniden etkinleştirin.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Bu e-posta yalnızca bir Microsoft Entra oturumuna ait. Bunun için web portal daveti gönderilemez.",
   "approval_request_missing": "Bu eylem artık sohbetten onaylanamaz. Breeze AI'ya yeni bir mesajda yeniden sorun.",
-  "GROUP_REFRESH_RATE_LIMITED": "Bu grup bir dakikadan kısa süre önce yenilendi. Biraz sonra yeniden deneyin."
+  "GROUP_REFRESH_RATE_LIMITED": "Bu grup bir dakikadan kısa süre önce yenilendi. Biraz sonra yeniden deneyin.",
+  "TENANT_INACTIVE": "Bu cihazın kuruluşu veya iş ortağı etkin değil. Cihaz yalnızca kaldırma ve durdurma komutları alabilir."
 }

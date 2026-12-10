@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { canonicalGrantKey, M365_PERMISSION_PROFILES } from '@breeze/shared/m365';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { m365Connections, m365ConsentSessions } from '../../db/schema';
+import { m365Connections, m365ConsentSessions, users } from '../../db/schema';
 import { consumeConsentSession } from '../../services/m365ControlPlane/consentSessionService';
 import {
   applyUpgradeFinalizationResult,
@@ -386,6 +386,10 @@ describe('customer Graph-read upgrade consent integration', () => {
     });
     const conn = await currentConnection(fixture.orgId);
     const manifest = M365_PERMISSION_PROFILES['customer-graph-read'];
+    // The binding re-checks the initiator's authority; this case is about the
+    // promotion, so the initiator is one who always qualifies.
+    await withSystemDbAccessContext(() => db.update(users).set({ isPlatformAdmin: true })
+      .where(eq(users.id, fixture.actorId)));
 
     const applied = await applyUpgradeFinalizationResult({
       id: conn!.id,
@@ -393,7 +397,7 @@ describe('customer Graph-read upgrade consent integration', () => {
       profile: 'customer-graph-read',
       consentAttemptId: conn!.consentAttemptId!,
       status: 'active',
-    }, { verifiedTenantId: fixture.tenantId, result: {
+    }, { verifiedTenantId: fixture.tenantId, actorId: fixture.actorId, result: {
       success: true,
       tenantId: fixture.tenantId,
       applicationId: '55555555-5555-4555-8555-555555555555',
@@ -432,7 +436,7 @@ describe('customer Graph-read upgrade consent integration', () => {
       profile: 'customer-graph-read',
       consentAttemptId: conn!.consentAttemptId!,
       status: 'active',
-    }, { verifiedTenantId: fixture.tenantId, result: { success: false, errorCode: 'organization_probe_failed' } });
+    }, { verifiedTenantId: fixture.tenantId, actorId: fixture.actorId, result: { success: false, errorCode: 'organization_probe_failed' } });
 
     expect(applied.failureCode).toBe('organization_probe_failed');
     const after = await currentConnection(fixture.orgId);

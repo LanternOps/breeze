@@ -4,7 +4,7 @@
  *
  * Not when a field a device reports about itself decides who is in it. Judged
  * by the judge every execution target shares (`deviceGroupTargetJudge.ts`):
- * the group's stored `filterFieldsUsed` and, for a dynamic group, its
+ * for a dynamic group, its stored `filterFieldsUsed`, its
  * `filterConditions` and every group those rules name. One walk answers both
  * questions: the rows that are judged are the rows that are compiled, so the
  * predicate selects exactly what was judged.

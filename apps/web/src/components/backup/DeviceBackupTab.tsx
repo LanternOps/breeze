@@ -39,6 +39,7 @@ import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupF
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import AlphaBadge from '../shared/AlphaBadge';
 import { useTranslation } from 'react-i18next';
+import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
 import '../../lib/i18n';
 
 // `partial` is terminal but degraded: a restorable snapshot exists while a large
@@ -104,7 +105,8 @@ type Snapshot = {
   immutabilityEnforcement?: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement?: 'application' | 'provider' | null;
   immutabilityFallbackReason?: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'immutable_until' | null;
+  /** What keeps retention from removing it; a value this build does not know reads as a generic message. */
+  retentionBlockedReason?: RetentionBlockedReason | (string & {}) | null;
 };
 
 type BackupStatus = {
@@ -965,7 +967,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   {t('deviceBackupTab.theseActionsApplyOnlyToTheSelectedRestore')} </p>
                 {selectedSnapshot.retentionBlockedReason && (
                   <p className="text-xs text-muted-foreground">
-                    {t('deviceBackupTab.retentionCleanupIsCurrentlyBlockedBy')} {selectedSnapshot.retentionBlockedReason === 'legal_hold' ? 'legal hold' : 'immutability'} {t('deviceBackupTab.forThisRestorePoint')} </p>
+                    {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
                 )}
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.reason2')}</label>

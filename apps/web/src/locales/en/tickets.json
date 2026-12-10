@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} h included in contract",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Each entry bills its minutes rounded to hours (2 decimals) × its rate.",
+    "noTimeAccess": "You don't have permission to view time entries on this ticket.",
     "missingRateCount_one": "1 entry has no hourly rate — not counted in the amount above",
     "missingRateCount_other": "{{count}} entries have no hourly rate — not counted in the amount above",
     "deleteEntry": "Delete {{duration}} time entry by {{tech}}",
@@ -657,6 +658,7 @@
       "stepUpHint": "Confirm on your approver device to send.",
       "stepUpNeedsDevice": "Set up an approver device to send as the AI assistant, or use Send as me.",
       "pendingSent": "Approved. The reply will appear in a moment.",
+      "sentAsAi": "Sent as the AI assistant.",
       "hold": {
         "reply_requester_unverified": "The requester's identity is not verified, so a technician should reply.",
         "reply_sensitive_topic": "The ticket mentions a sensitive topic, so a technician should reply.",

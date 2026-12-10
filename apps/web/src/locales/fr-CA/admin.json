@@ -1143,6 +1143,7 @@
       "partner_deploy_key": "Clé de déploiement du partenaire",
       "partner_entitlement": "Droit du partenaire",
       "partner_export": "Exportation du partenaire",
+      "partner_feature_preview": "Fonctionnalité en aperçu du partenaire",
       "partner_login_branding": "Image de marque de connexion du partenaire",
       "partner_sender_identity": "Identité d'expéditeur du partenaire",
       "partner_sending_domain": "Domaine d'envoi du partenaire",
@@ -1209,6 +1210,7 @@
       "sso_provider": "Fournisseur SSO",
       "sso_verified_domain": "Domaine vérifié SSO",
       "system": "Système",
+      "td_synnex_sftp_integration": "Intégration SFTP TD SYNNEX",
       "tenant_variable": "Variable de locataire",
       "ticket": "Billet",
       "ticket_approval_request": "Demande d'approbation de billet",
@@ -1426,6 +1428,108 @@
         "action": "Action",
         "resource": "Ressource",
         "ip": "IP"
+      }
+    }
+  },
+  "previewFeatures": {
+    "title": "Fonctionnalités en aperçu",
+    "description": "Activez une fonctionnalité inachevée pour un partenaire. Les aperçus ne sont pas pris en charge.",
+    "serverCount_one": "Serveur : {{count}} aperçu activé pour tous",
+    "serverCount_other": "Serveur : {{count}} aperçus activés pour tous",
+    "partnerLabel": "Partenaire",
+    "searchPartners": "Rechercher des partenaires…",
+    "noPartner": {
+      "title": "Aucun partenaire sélectionné",
+      "description": "Choisissez un partenaire pour voir ses aperçus et les activer ou les désactiver."
+    },
+    "columns": {
+      "feature": "Fonctionnalité",
+      "everyone": "Tous",
+      "thisPartner": "Ce partenaire",
+      "switchedOn": "Activé"
+    },
+    "everyone": {
+      "on": "Activé (serveur)",
+      "off": "Désactivé"
+    },
+    "thisPartner": {
+      "onForAll": "Activé pour tous",
+      "notYet": "Pas encore",
+      "switchLabel": "{{feature}} pour ce partenaire"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · « {{reason}} »",
+      "none": "—",
+      "unknownUser": "Utilisateur inconnu"
+    },
+    "where": {
+      "title": "Où les aperçus sont activés",
+      "partnerCount_one": "{{count}} partenaire",
+      "partnerCount_other": "{{count}} partenaires",
+      "serverWide": "Activé pour tous (serveur)",
+      "serverOnly": "Pour l’instant, à l’échelle du serveur uniquement"
+    },
+    "dialog": {
+      "onTitle": "Activer {{feature}} pour {{partner}} ?",
+      "onConfirm": "Activer",
+      "unsupported": "Aperçu non pris en charge : il peut ne pas fonctionner et peut changer",
+      "offTitle": "Désactiver {{feature}} pour {{partner}} ?",
+      "offConfirm": "Désactiver",
+      "offMessage": "La fonctionnalité disparaît pour ce partenaire. Ses données sont conservées et les tâches déjà en cours se terminent.",
+      "reasonLabel": "Motif",
+      "reasonHint": "Au moins {{min}} caractères. Le motif est conservé dans le journal d’audit."
+    },
+    "notice": {
+      "on": "{{feature}} est activé pour {{partner}}",
+      "off": "{{feature}} est désactivé pour {{partner}}"
+    },
+    "errors": {
+      "load": "Impossible de charger les fonctionnalités en aperçu.",
+      "loadPartner": "Impossible de charger les aperçus de ce partenaire.",
+      "search": "Impossible de rechercher les partenaires.",
+      "partnerNotFound": "Ce partenaire est introuvable. Il a peut-être été supprimé.",
+      "save": "Impossible de modifier l’aperçu.",
+      "mfaRequired": "L’activation ou la désactivation d’une fonctionnalité en aperçu nécessite l’authentification multifacteur. Activez l’AMF dans les paramètres de sécurité de votre profil, puis réessayez.",
+      "notPreviewable": "Cette fonctionnalité ne peut pas encore être activée pour un seul partenaire.",
+      "unknownFeature": "Ce serveur ne connaît pas cette fonctionnalité."
+    },
+    "accessDenied": "Seuls les administrateurs de la plateforme peuvent activer ou désactiver les fonctionnalités en aperçu.",
+    "features": {
+      "c2c_backup": {
+        "name": "Sauvegarde infonuagique",
+        "description": "Sauvegarde de cloud à cloud des données Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Comparaison d’appareils",
+        "description": "Comparez côte à côte le matériel et les logiciels des appareils sélectionnés."
+      },
+      "session_recording": {
+        "name": "Lien vers l’enregistrement de session",
+        "description": "Un lien vers l’enregistrement d’une session à distance dans l’historique des sessions."
+      },
+      "asset_circuits": {
+        "name": "Circuits des actifs",
+        "description": "Circuits WAN sur les appareils et les actifs réseau, avec fournisseur et sites desservis."
+      },
+      "backup_client_encryption": {
+        "name": "Chiffrement des sauvegardes",
+        "description": "L’onglet Chiffrement de la page des sauvegardes."
+      },
+      "backup_vm_restore_new": {
+        "name": "Restauration de VM",
+        "description": "Restaurer une sauvegarde sous forme de nouvelle machine virtuelle Hyper-V."
+      },
+      "backup_instant_boot": {
+        "name": "Démarrage instantané",
+        "description": "Démarrer une machine virtuelle directement à partir d’une sauvegarde."
+      },
+      "hp_warranty_collection": {
+        "name": "Collecte de la garantie HP",
+        "description": "Collecter les détails de garantie HP depuis l’appareil."
+      },
+      "remote_multi_monitor": {
+        "name": "Sélecteur d’écran (visionneuse)",
+        "description": "Choisir l’écran à afficher dans la visionneuse du bureau à distance."
       }
     }
   }

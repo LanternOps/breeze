@@ -22,7 +22,13 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-import { pruneInCtidBatches, resolveRetentionDays, warnOnRetentionBacklog, type BatchedPruneResult } from './retentionBatch';
+import {
+  jobRetentionDays,
+  pruneInCtidBatches,
+  resolveRetentionDays,
+  warnOnRetentionBacklog,
+  type BatchedPruneResult,
+} from './retentionBatch';
 
 const LOG_PREFIX = '[DeviceVolumeUsageRetention]';
 const QUEUE_NAME = 'device-volume-usage-retention';
@@ -105,7 +111,7 @@ export function createDeviceVolumeUsageRetentionWorker(): Worker<RetentionJobDat
     // each batch commits and releases its locks (see retentionBatch.ts).
     async (job: Job<RetentionJobData>) => {
       const startTime = Date.now();
-      const retentionDays = resolveVolumeUsageRetentionDays(job.data.retentionDays ?? CONFIGURED_RETENTION_DAYS);
+      const retentionDays = jobRetentionDays(job.data.retentionDays, CONFIGURED_RETENTION_DAYS, MAX_RETENTION_DAYS);
       const { cutoffDay, history, catalog } = await pruneDeviceVolumeUsage(retentionDays, new Date(startTime));
 
       const deletedCount = history.deleted + catalog.deleted;

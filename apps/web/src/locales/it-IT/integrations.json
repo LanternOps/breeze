@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "La sessione di consenso è scaduta. Avvia di nuovo il consenso.",
-      "consent_state_mismatch": "Impossibile verificare la sessione di consenso. Avvia di nuovo il consenso.",
+      "consent_state_mismatch": "Impossibile verificare la sessione di consenso. Se l’accesso Microsoft per questa connessione è ancora aperto in un’altra scheda, completalo lì; altrimenti avvia di nuovo il consenso.",
       "consent_cancelled": "Il consenso Microsoft è stato annullato.",
       "conditional_access_blocked": "Microsoft ha bloccato questo accesso: i criteri di accesso condizionale del tenant lo hanno interrotto (ad esempio un controllo del dispositivo). Riprova da un browser considerato attendibile dal tenant oppure rivolgiti all'amministratore del tenant.",
       "consent_provider_error": "Microsoft ha restituito un errore durante l'accesso. Riprova; se si ripete, controlla i log di accesso del tenant.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "La sessione di consenso è scaduta. Avvia di nuovo il consenso.",
-      "consent_state_mismatch": "Impossibile verificare la sessione di consenso. Avvia di nuovo il consenso.",
+      "consent_state_mismatch": "Impossibile verificare la sessione di consenso. Se l’accesso Microsoft per questa connessione è ancora aperto in un’altra scheda, completalo lì; altrimenti avvia di nuovo il consenso.",
       "consent_cancelled": "Il consenso Microsoft è stato annullato.",
       "conditional_access_blocked": "Microsoft ha bloccato questo accesso: i criteri di accesso condizionale del tenant lo hanno interrotto (ad esempio un controllo del dispositivo). Riprova da un browser considerato attendibile dal tenant oppure rivolgiti all'amministratore del tenant.",
       "consent_provider_error": "Microsoft ha restituito un errore durante l'accesso. Riprova; se si ripete, controlla i log di accesso del tenant.",
@@ -1031,6 +1031,9 @@
     "notMapped": "— Non mappato —",
     "saveMappings": "Salva mappature",
     "mapEachDiscoveredUniFiSiteToABreeze": "Mappa ogni sito UniFi rilevato a un sito Breeze. I dispositivi sincronizzati da quel sito compaiono negli Asset rilevati del sito scelto.",
+    "restrictedKeyNoticeTitle": "Usa una chiave che veda tutti i siti",
+    "restrictedKeyNoticeBody": "Non limitare una chiave API di Site Manager a una parte soltanto dei siti di una console multi-sito. Usa una chiave che veda tutti i siti di ogni console che associ. I dispositivi dei siti che la chiave non può vedere potrebbero essere attribuiti all'organizzazione del sito associato.",
+    "restrictedKeyNoticeLink": "Scopri di più",
     "loadingUniFiSites": "Caricamento siti UniFi...",
     "noUniFiHostsOrSitesWereDiscoveredFor": "Nessun host o sito UniFi è stato ancora rilevato per questo account.",
     "unifiHost": "Host UniFi",

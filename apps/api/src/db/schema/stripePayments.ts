@@ -173,6 +173,10 @@ export const invoiceStripePayments = pgTable('invoice_stripe_payments', {
   revocationCredentialId: uuid('revocation_credential_id').references(() => stripeConnectCredentials.id),
   // Defence in depth: the provider-side bound we asked Stripe for at creation.
   providerExpiresAt: timestamp('provider_expires_at', { withTimezone: true }),
+  // SHA-256 of the cookie value the public Pay request gave the browser that
+  // opened this Checkout session. Only that browser's return is handed the
+  // invoice's public link. NULL = no browser bound (staff/portal Pay, or older).
+  checkoutReturnBindingHash: char('checkout_return_binding_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (t) => [

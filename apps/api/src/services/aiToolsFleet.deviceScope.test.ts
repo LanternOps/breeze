@@ -74,6 +74,11 @@ vi.mock('./filterEngine', async (importOriginal) => {
   return { ...actual, evaluateFilterWithPreview: (...args: unknown[]) => (previewMock as any)(...args) };
 });
 vi.mock('../routes/patches/helpers', () => patchHelperMocks);
+// Catalog visibility has its own tests (aiToolsFleet.test.ts); every requested
+// patch is visible here.
+vi.mock('../routes/patches/catalogVisibility', () => ({
+  visibleCatalogIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => new Set(ids)),
+}));
 
 import { db } from '../db';
 import { registerFleetTools } from './aiToolsFleet';
@@ -328,7 +333,7 @@ describe('manage_automations — run/enable carry the device axis', () => {
 
   function mockAutomation() {
     mockDb.select.mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([AUTOMATION]) }) }),
+      from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve([AUTOMATION]), { for: () => Promise.resolve([AUTOMATION]) }) }) }),
     });
     mockDb.update.mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
     mockDb.insert.mockReturnValue({ values: () => ({ returning: () => Promise.resolve([{ id: 'run-1' }]) }) });

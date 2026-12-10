@@ -11,7 +11,7 @@ const { selectQueue, insertReturning, updateReturning, deleteReturning, holding,
   insertReturning: vi.fn(),
   updateReturning: vi.fn(),
   deleteReturning: vi.fn(),
-  holding: { isHoldingOrg: vi.fn() },
+  holding: { managedOrgRefusal: vi.fn() },
 }));
 
 vi.mock('../db', () => ({
@@ -47,7 +47,7 @@ const CREATE = { connectionId: CONNECTION, name: 'Finance', backupScope: 'mail' 
 beforeEach(() => {
   vi.clearAllMocks();
   selectQueue.length = 0;
-  holding.isHoldingOrg.mockResolvedValue(false);
+  holding.managedOrgRefusal.mockResolvedValue(null);
   insertReturning.mockResolvedValue([ROW]);
   updateReturning.mockResolvedValue([ROW]);
   deleteReturning.mockResolvedValue([ROW]);
@@ -76,7 +76,7 @@ describe('c2cConfigService', () => {
   });
 
   it('service: holding org refused on create', async () => {
-    holding.isHoldingOrg.mockResolvedValue(true);
+    holding.managedOrgRefusal.mockResolvedValue({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
     expect(await createC2cConfig(ORG, CREATE)).toEqual({ ok: false, code: 'PROTECTED_ORG' });
     expect(db.select).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();

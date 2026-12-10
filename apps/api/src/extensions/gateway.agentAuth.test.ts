@@ -22,8 +22,27 @@ vi.mock('../db', () => ({
     update: vi.fn(),
   },
   withDbAccessContext: vi.fn(async (_context: unknown, fn: () => Promise<unknown>) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
-  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
+    dbTrace.systemContextDepth += 1;
+    dbTrace.events.push('system:open');
+    try {
+      return await fn();
+    } finally {
+      dbTrace.systemContextDepth -= 1;
+      dbTrace.events.push('system:close');
+    }
+  }),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => {
+    dbTrace.events.push('savepoint');
+    return fn();
+  }),
+}));
+
+// Records which fake DB contexts were open when, so a test can prove the
+// extension-enabled read ran INSIDE the device lookup's system context (#13615).
+const dbTrace = vi.hoisted(() => ({
+  systemContextDepth: 0,
+  events: [] as string[],
 }));
 
 vi.mock('../db/schema', () => ({
@@ -53,6 +72,13 @@ vi.mock('../db/schema', () => ({
 vi.mock('../services', () => ({
   getRedis: vi.fn(),
   rateLimiter: vi.fn(),
+}));
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
 }));
 
 vi.mock('../services/agentStorageSessionRateLimit', () => ({
@@ -132,6 +158,7 @@ import { mountExtensionGateway } from './gateway';
 const AGENT_ID = 'a1b2c3d4e5f6';
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 const TOKEN = 'brz_workspace_agent_token';
+const WATCHDOG_TOKEN = 'brz_workspace_watchdog_token';
 
 function sha(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -147,7 +174,7 @@ function device() {
     agentTokenHash: sha(TOKEN),
     previousTokenHash: null,
     previousTokenExpiresAt: null,
-    watchdogTokenHash: null,
+    watchdogTokenHash: sha(WATCHDOG_TOKEN),
     previousWatchdogTokenHash: null,
     previousWatchdogTokenExpiresAt: null,
     pendingTokenHash: null,
@@ -213,6 +240,8 @@ function makeManifest(): ExtensionManifestV1 {
 }
 
 const handled = vi.fn();
+const subAppReached = vi.fn();
+const catchAllReached = vi.fn();
 
 function agentIdentity(c: Context) {
   const agent = c.get('agent') as { deviceId: string; agentId: string; orgId: string };
@@ -220,16 +249,25 @@ function agentIdentity(c: Context) {
   return { deviceId: agent.deviceId, agentId: agent.agentId, orgId: agent.orgId };
 }
 
-function makeApp(isEnabled: (name: string) => Promise<boolean> = async () => true) {
-  // Same dual mount as ee/workspace/src/index.ts.
+function makeApp(
+  isEnabled: (name: string) => Promise<boolean> = async () => true,
+  readEnabledInAgentLookup?: (name: string) => Promise<boolean>,
+) {
+  // Same dual mount, the same six agent routes and the same two catch-alls as
+  // ee/workspace/src/index.ts and ee/workspace/src/routes/agent.ts.
   const agentApp = new Hono();
+  agentApp.use('*', async (_c, next) => { subAppReached(); await next(); });
   agentApp.get('/crawl-config', (c) => c.json(agentIdentity(c)));
+  agentApp.post('/sources/:id/credential', (c) => c.json(agentIdentity(c)));
   agentApp.post('/runs', (c) => c.json(agentIdentity(c)));
   agentApp.post('/runs/:runId/batch', (c) => c.json(agentIdentity(c)));
+  agentApp.post('/runs/:runId/complete', (c) => c.json(agentIdentity(c)));
+  agentApp.post('/sources/:id/events', (c) => c.json(agentIdentity(c)));
   const routeApp = new Hono();
   routeApp.route('/agent/:agentId', agentApp);
   routeApp.route('/agent', agentApp);
-  routeApp.all('/agent/*', (c) => c.json({ error: 'not found' }, 404));
+  routeApp.all('/agent', (c) => { catchAllReached(c.req.path); return c.json({ error: 'not found' }, 404); });
+  routeApp.all('/agent/*', (c) => { catchAllReached(c.req.path); return c.json({ error: 'not found' }, 404); });
 
   const registry = new ExtensionContributionRegistry();
   const session = registry.begin(makeManifest());
@@ -237,7 +275,7 @@ function makeApp(isEnabled: (name: string) => Promise<boolean> = async () => tru
   registry.activate(session.finish());
 
   const app = new Hono();
-  mountExtensionGateway(app, registry, isEnabled);
+  mountExtensionGateway(app, registry, isEnabled, readEnabledInAgentLookup);
   // The gateway wrapper rethrows; the real middleware throws HTTPException.
   // Render it the way the API's top-level onError does.
   app.onError((err, c) => {
@@ -247,24 +285,29 @@ function makeApp(isEnabled: (name: string) => Promise<boolean> = async () => tru
   return app;
 }
 
-function request(app: Hono, method: 'GET' | 'POST', path: string) {
+function request(app: Hono, method: 'GET' | 'POST', path: string, token = TOKEN) {
   return app.request(path, {
     method,
-    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ...(method === 'POST' ? { body: '{}' } : {}),
   });
 }
 
 const ROUTES: Array<{ method: 'GET' | 'POST'; action: string }> = [
   { method: 'GET', action: 'crawl-config' },
+  { method: 'POST', action: 'sources/source-1/credential' },
   { method: 'POST', action: 'runs' },
   { method: 'POST', action: 'runs/run-1/batch' },
+  { method: 'POST', action: 'runs/run-1/complete' },
+  { method: 'POST', action: 'sources/source-1/events' },
 ];
 
 beforeEach(() => {
   vi.clearAllMocks();
   __resetAgentAuthNegativeCacheForTests();
   lookedUpAgentIds = [];
+  dbTrace.systemContextDepth = 0;
+  dbTrace.events = [];
   vi.mocked(getRedis).mockReturnValue({} as never);
   vi.mocked(rateLimiter).mockResolvedValue({
     allowed: true,
@@ -333,8 +376,174 @@ describe('extension gateway + real agent auth on /api/v1/workspace/agent (#12690
     expect(isEnabled).not.toHaveBeenCalled();
   });
 
+  it.each(ROUTES)('refuses the watchdog credential on $method /agent/<agentId>/$action at the gateway', async ({ method, action }) => {
+    const app = makeApp();
+    const res = await request(app, method, `/api/v1/workspace/agent/${AGENT_ID}/${action}`, WATCHDOG_TOKEN);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'This endpoint requires the agent credential' });
+    // The watchdog credential did authenticate; the role check refused it.
+    expect(lookedUpAgentIds).toEqual([AGENT_ID]);
+    expect(subAppReached).not.toHaveBeenCalled();
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'an unknown agent path', path: `/api/v1/workspace/agent/${AGENT_ID}/unknown` },
+    { name: 'the agent id alone', path: `/api/v1/workspace/agent/${AGENT_ID}` },
+  ])('refuses the watchdog credential on $name before the catch-alls', async ({ path }) => {
+    const app = makeApp();
+    const res = await request(app, 'GET', path, WATCHDOG_TOKEN);
+
+    expect(res.status).toBe(403);
+    expect(catchAllReached).not.toHaveBeenCalled();
+    expect(subAppReached).not.toHaveBeenCalled();
+
+    // The main agent on the same path reaches the extension's own answer.
+    const agent = await request(app, 'GET', path);
+    expect(agent.status).toBe(404);
+    expect(catchAllReached).toHaveBeenCalledTimes(1);
+  });
+
   it('routes through the real middleware, not a stub', () => {
     // Guard against a future vi.mock of ../middleware/agentAuth in this file.
     expect(vi.isMockFunction(agentAuthMiddleware)).toBe(false);
+  });
+});
+
+/**
+ * #13615 — the extension-enabled read for an agent request runs inside the
+ * system transaction agent auth opens for its device lookup, instead of in a
+ * separate transaction on a second pooled connection. What each caller
+ * receives does not change: the cases below hold with and without the lookup
+ * read wired in.
+ */
+describe('extension enabled read inside the agent auth lookup (#13615)', () => {
+  const CRAWL = `/api/v1/workspace/agent/${AGENT_ID}/crawl-config`;
+  const WRONG_TOKEN = 'brz_not_this_device';
+
+  const wirings: Array<{ name: string; make: (enabled: boolean) => Hono }> = [
+    { name: 'separate isEnabled only', make: (enabled) => makeApp(async () => enabled) },
+    {
+      name: 'enabled read in the lookup',
+      make: (enabled) => makeApp(async () => enabled, async () => enabled),
+    },
+  ];
+
+  describe.each(wirings)('caller cases ($name)', ({ make }) => {
+    it('authenticated agent, extension disabled: 503 extension unavailable with Retry-After', async () => {
+      const res = await request(make(false), 'GET', CRAWL);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'extension unavailable' });
+      expect(res.headers.get('Retry-After')).toBe('1800');
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('unauthenticated caller, extension disabled: 401', async () => {
+      const res = await request(make(false), 'GET', CRAWL, WRONG_TOKEN);
+      expect(res.status).toBe(401);
+      expect(res.headers.get('Retry-After')).toBeNull();
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('unauthenticated caller, extension enabled: 401', async () => {
+      const res = await request(make(true), 'GET', CRAWL, WRONG_TOKEN);
+      expect(res.status).toBe(401);
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('authenticated agent, extension enabled: reaches the route', async () => {
+      const res = await request(make(true), 'GET', CRAWL);
+      expect(res.status).toBe(200);
+      expect(handled).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('reads the flag inside the device lookup system context and does not call the separate isEnabled', async () => {
+    const isEnabled = vi.fn(async () => true);
+    const depthsAtRead: number[] = [];
+    const readInLookup = vi.fn(async (name: string) => {
+      depthsAtRead.push(dbTrace.systemContextDepth);
+      dbTrace.events.push(`read:${name}`);
+      return false;
+    });
+    const app = makeApp(isEnabled, readInLookup);
+
+    const res = await request(app, 'GET', CRAWL);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('1800');
+    expect(readInLookup).toHaveBeenCalledTimes(1);
+    expect(readInLookup).toHaveBeenCalledWith('workspace');
+    // Inside the one system context the lookup opened, in its own savepoint.
+    expect(depthsAtRead).toEqual([1]);
+    expect(dbTrace.events.slice(0, 4)).toEqual(['system:open', 'savepoint', 'read:workspace', 'system:close']);
+    // No second system context: the separate read is not made.
+    expect(dbTrace.events.filter((e) => e === 'system:open')).toHaveLength(1);
+    expect(isEnabled).not.toHaveBeenCalled();
+  });
+
+  it('is read on every request (no caching): a disable refuses the very next request', async () => {
+    let enabled = true;
+    const readInLookup = vi.fn(async () => enabled);
+    const app = makeApp(async () => { throw new Error('separate read must not run'); }, readInLookup);
+
+    expect((await request(app, 'GET', CRAWL)).status).toBe(200);
+    enabled = false;
+    expect((await request(app, 'GET', CRAWL)).status).toBe(503);
+    expect(readInLookup).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed read fails the authenticated request (as the separate read does today), never admits it', async () => {
+    const readInLookup = vi.fn(async () => {
+      throw new Error('installed_extensions read failed');
+    });
+    const app = makeApp(async () => true, readInLookup);
+
+    const res = await request(app, 'GET', CRAWL);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Error: installed_extensions read failed' });
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it('a failed read does not change what an unauthenticated caller receives: still 401', async () => {
+    const readInLookup = vi.fn(async () => {
+      throw new Error('installed_extensions read failed');
+    });
+    const app = makeApp(async () => true, readInLookup);
+
+    const res = await request(app, 'GET', CRAWL, WRONG_TOKEN);
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe('Invalid agent credentials');
+  });
+
+  it('a read that is not a boolean true is treated as disabled', async () => {
+    const readInLookup = vi.fn(async () => 'true' as unknown as boolean);
+    const app = makeApp(async () => true, readInLookup);
+
+    expect((await request(app, 'GET', CRAWL)).status).toBe(503);
+  });
+
+  it('an unknown agent ID makes no enabled read at all', async () => {
+    const readInLookup = vi.fn(async () => true);
+    const isEnabled = vi.fn(async () => true);
+    const app = makeApp(isEnabled, readInLookup);
+
+    const res = await request(app, 'GET', '/api/v1/workspace/agent/crawl-config');
+    expect(res.status).toBe(401);
+    expect(readInLookup).not.toHaveBeenCalled();
+    expect(isEnabled).not.toHaveBeenCalled();
+  });
+
+  it('agent auth outside the gateway (no read supplied) opens no savepoint and makes no extra read', async () => {
+    const app = new Hono();
+    app.use('/agents/:id/*', agentAuthMiddleware);
+    app.get('/agents/:id/ping', (c) => c.json({ ok: true }));
+
+    const res = await app.request(`/agents/${AGENT_ID}/ping`, {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(200);
+    expect(dbTrace.events).not.toContain('savepoint');
+    expect(dbTrace.events.filter((e) => e === 'system:open')).toHaveLength(1);
   });
 });

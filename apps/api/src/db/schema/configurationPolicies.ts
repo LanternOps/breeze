@@ -559,7 +559,7 @@ export const configPolicyRemoteAccessSettings = pgTable('config_policy_remote_ac
   id: uuid('id').primaryKey().defaultRandom(),
   featureLinkId: uuid('feature_link_id').notNull().unique().references(() => configPolicyFeatureLinks.id, { onDelete: 'cascade' }),
   sessionPromptMode: text('session_prompt_mode').notNull().default('notify'),
-  consentUnavailableBehavior: text('consent_unavailable_behavior').notNull().default('proceed'),
+  consentUnavailableBehavior: text('consent_unavailable_behavior').notNull().default('block'),
   notifyOnSessionEnd: boolean('notify_on_session_end').notNull().default(true),
   showActiveIndicator: boolean('show_active_indicator').notNull().default(true),
   technicianIdentityLevel: text('technician_identity_level').notNull().default('name_email'),

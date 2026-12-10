@@ -42,6 +42,7 @@ import {
   type M365ConsentSessionProfile,
   type VerifiedConsentIdentity,
 } from '../services/m365ControlPlane/consentSessionService';
+import { consentInitiatorHoldsAuthority } from '../services/m365ControlPlane/consentInitiatorAuthority';
 import {
   createGraphActionsExecutorClient,
   type GraphActionsExecutorClientConfig,
@@ -490,6 +491,12 @@ interface CallbackDependencies {
    */
   readSessionPurpose(input: ConsentSessionPurposeLookup): Promise<M365ConsentPurpose | null>;
   markAttemptFailed(input: CallbackAttemptSnapshot, outcome: string): Promise<CallbackConnectionSnapshot>;
+  /**
+   * Whether the user who started consent still holds the authority to finish
+   * it. Asked in the identity phase before the executor redeems the code; the
+   * connection service asks again under its lock before it mints anything.
+   */
+  initiatorHoldsAuthority(input: { userId: string; orgId: string }): Promise<boolean>;
   /** Phase 1: executor `verify-identity` (redeem the v2 code, verify the id_token). */
   verifyIdentity(input: VerifyConsentIdentityRequest): Promise<VerifyConsentIdentityResult>;
   transitionIdentityToConsent: CallbackConnectionServiceLike['transitionIdentityToConsent'];
@@ -684,6 +691,7 @@ function buildDefaultDependencies(
     consumeSession: consumeConsentSession,
     readSessionPurpose: readConsentSessionPurpose,
     markAttemptFailed: connectionService.markConsentAttemptFailed,
+    initiatorHoldsAuthority: consentInitiatorHoldsAuthority,
     verifyIdentity: (input) => createExecutorClient(loadRuntimeConfig()).verifyConsentIdentity(input),
     transitionIdentityToConsent: connectionService.transitionIdentityToConsent,
     buildConsentUrl: buildMicrosoftTenantAdminConsentUrl,
@@ -758,16 +766,30 @@ function upgradeOutcome(
 function lifecycleCode(error: unknown): string | null {
   if (error && typeof error === 'object' && 'code' in error) {
     const code = (error as { code?: unknown }).code;
-    if (code === 'tenant_already_bound' || code === 'stale_attempt' || code === 'tenant_mismatch') return code;
+    if (
+      code === 'tenant_already_bound'
+      || code === 'stale_attempt'
+      || code === 'tenant_mismatch'
+      || code === 'initiator_not_authorized'
+    ) return code;
   }
   return null;
+}
+
+/** The user a refused lifecycle step acted as, when the service knew it. */
+function lifecycleActorId(error: unknown): string | undefined {
+  if (error && typeof error === 'object' && 'actorId' in error) {
+    const actorId = (error as { actorId?: unknown }).actorId;
+    if (typeof actorId === 'string' && actorId.length > 0) return actorId;
+  }
+  return undefined;
 }
 
 function errorOutcome(error: unknown): PublicOutcome {
   const code = lifecycleCode(error);
   if (code === 'tenant_already_bound') return 'tenant_already_bound';
   if (code === 'tenant_mismatch') return 'tenant_mismatch';
-  if (code === 'stale_attempt') return 'consent_state_mismatch';
+  if (code === 'stale_attempt' || code === 'initiator_not_authorized') return 'consent_state_mismatch';
   return 'executor_unavailable';
 }
 
@@ -818,6 +840,17 @@ export function createM365ConsentCallbackRoutes(
     let currentPhase: M365ConsentBindingPhase | null = null;
     const terminalRedirect = (outcome: PublicOutcome | 'confirm-tenant') => {
       c.header('Set-Cookie', dependencies.clearBindingCookie(), { append: true });
+      return c.redirect(`${dependencies.redirectBase}/${outcome}`);
+    };
+    /**
+     * A callback query that does not match this browser's valid binding. It
+     * shows the failure page but leaves the cookie alone: anyone can send a
+     * browser to this URL, and clearing the binding would cancel a consent
+     * the browser still has in flight. (A missing, unreadable or expired
+     * binding is still cleared: no third party can make a valid one so.)
+     */
+    const rejectUnmatched = (outcome: PublicOutcome) => {
+      dependencies.metric(dependencies.events.verificationFailed, outcome);
       return c.redirect(`${dependencies.redirectBase}/${outcome}`);
     };
     /**
@@ -872,6 +905,17 @@ export function createM365ConsentCallbackRoutes(
       }
       return terminalRedirect(outcome);
     };
+    /**
+     * The user who started consent no longer holds the authority to finish it
+     * (disabled, removed, or narrowed since). Nothing was minted, proven or
+     * bound — the check runs before any of it — and the attempt is left as it
+     * was. The browser lands on the same start-again page as every other
+     * refusal, which names no user or organization; the binding cookie is
+     * cleared (in the consent phase the server-side session stays until it
+     * expires, but nothing can present it without the cookie).
+     */
+    const initiatorRefused = (attempt: CallbackAttemptSnapshot, actorId?: string) =>
+      terminalFailure('consent_state_mismatch', attempt, actorId, { failureCause: 'initiator_not_authorized' });
     const temporarilyUnavailable = (error: unknown, attempt: CallbackAttemptSnapshot) => {
       reportFailure({ failureCause: 'internal_error', error }, attempt);
       dependencies.metric(dependencies.events.verificationFailed, 'executor_unavailable');
@@ -970,7 +1014,7 @@ export function createM365ConsentCallbackRoutes(
         correlationId,
         parsed: Boolean(parsed),
       });
-      return terminalFailure('consent_state_mismatch');
+      return rejectUnmatched('consent_state_mismatch');
     }
     currentPhase = binding.phase;
 
@@ -1032,6 +1076,19 @@ export function createM365ConsentCallbackRoutes(
       if (!authorityMatches) {
         return failAttempt('tenant_mismatch', attempt, isUpgrade, actorId);
       }
+
+      // Before the executor redeems the code: a user who no longer qualifies
+      // costs no executor call. transitionIdentityToConsent asks again under
+      // its lock, covering the seconds the sign-in verification takes.
+      let initiatorQualifies: boolean;
+      try {
+        initiatorQualifies = await dependencies.initiatorHoldsAuthority({ userId: actorId, orgId: attempt.orgId });
+      } catch (error) {
+        // The identity session is already spent, so this is not retryable:
+        // fail it the way any other internal throw after the consume fails.
+        return failAttempt('executor_unavailable', attempt, isUpgrade, actorId, { failureCause: 'internal_error', error });
+      }
+      if (!initiatorQualifies) return initiatorRefused(attempt, actorId);
 
       let identity: VerifyConsentIdentityResult;
       try {
@@ -1098,6 +1155,7 @@ export function createM365ConsentCallbackRoutes(
         });
         consentState = transitioned.rawState;
       } catch (error) {
+        if (lifecycleCode(error) === 'initiator_not_authorized') return initiatorRefused(attempt, actorId);
         const outcome = errorOutcome(error);
         if (outcome === 'consent_state_mismatch') return terminalFailure(outcome, attempt, actorId);
         return failAttempt(outcome, attempt, isUpgrade, actorId, errorDiagnostic(error));
@@ -1160,6 +1218,7 @@ export function createM365ConsentCallbackRoutes(
     try {
       started = await dependencies.beginFinalization({ attempt, rawConsentState: binding.rawState });
     } catch (error) {
+      if (lifecycleCode(error) === 'initiator_not_authorized') return initiatorRefused(attempt, lifecycleActorId(error));
       if (lifecycleCode(error) === null) {
         // Nothing was consumed (the consume and the CAS share a rolled-back
         // transaction), so the same callback stays retryable.
@@ -1199,7 +1258,7 @@ export function createM365ConsentCallbackRoutes(
       return failAttempt('executor_unavailable', working, isUpgrade, actorId, classifyExecutorFailure(error));
     }
 
-    const finalization: ConsentFinalization = { verifiedTenantId: verified.tenantId, result };
+    const finalization: ConsentFinalization = { verifiedTenantId: verified.tenantId, result, actorId };
     try {
       let applied: CallbackConnectionSnapshot;
       let outcome: PublicOutcome;
@@ -1287,6 +1346,15 @@ export function createM365ConsentCallbackRoutes(
         ? { failureCause: 'internal_error', unmappedErrorCode: applied.lastErrorCode ?? null }
         : undefined);
     } catch (error) {
+      // The service re-checks the initiator inside the binding transaction,
+      // because the proof ran remotely in between. Nothing was bound. A
+      // first-time attempt is moved off `verifying`; failAttempt leaves an
+      // upgrade's live connection as it was.
+      if (lifecycleCode(error) === 'initiator_not_authorized') {
+        return failAttempt('consent_state_mismatch', working, isUpgrade, actorId, {
+          failureCause: 'initiator_not_authorized',
+        });
+      }
       return terminalFailure(errorOutcome(error), working, actorId, errorDiagnostic(error));
     }
   });

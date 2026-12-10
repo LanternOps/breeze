@@ -8,7 +8,7 @@ vi.mock('../billingEnabled', () => {
   return { assertBillingEnabledForOrg: assertOn, assertBillingEnabledForPartner: assertOn };
 });
 beforeEach(() => { billingSwitch.enabled = true; });
-const mock=vi.hoisted(()=>({client:vi.fn(),create:vi.fn(),list:vi.fn(),customer:vi.fn(),retrieve:vi.fn(),updateCustomer:vi.fn(),gate:vi.fn(),ready:vi.fn(),disclosure:vi.fn(),held:false,depth:0,rows:[] as unknown[][],calls:[] as Array<{op:string,value:unknown}>}));
+const mock=vi.hoisted(()=>({client:vi.fn(),create:vi.fn(),expire:vi.fn(),list:vi.fn(),customer:vi.fn(),retrieve:vi.fn(),updateCustomer:vi.fn(),gate:vi.fn(),ready:vi.fn(),disclosure:vi.fn(),held:false,depth:0,rows:[] as unknown[][],calls:[] as Array<{op:string,value:unknown}>}));
 vi.mock('../partnerStripe',()=>({getPartnerStripeClient:mock.client}));
 vi.mock('../../db',()=>{
  const chain:Record<string,unknown>={};
@@ -41,7 +41,7 @@ beforeEach(()=>{
  mock.gate.mockResolvedValue(true);
  mock.ready.mockResolvedValue({ready:true,stripeAccountId:'acct_one',accountCountry:'US'});
  mock.disclosure.mockResolvedValue({hash:'hash',achMode:'ach_preferred'});
- mock.client.mockResolvedValue({stripeAccountId:'acct_one',stripe:{customers:{list:mock.list,create:mock.customer,retrieve:mock.retrieve,update:mock.updateCustomer},checkout:{sessions:{create:mock.create}}}});
+ mock.client.mockResolvedValue({stripeAccountId:'acct_one',stripe:{customers:{list:mock.list,create:mock.customer,retrieve:mock.retrieve,update:mock.updateCustomer},checkout:{sessions:{create:mock.create,expire:mock.expire}}}});
  mock.retrieve.mockResolvedValue({id:'cus_one',email:null});mock.updateCustomer.mockResolvedValue({id:'cus_one'});
 });
 // FP-15: Stripe's setup Checkout leaves Email blank and required when the Customer has none.
@@ -87,6 +87,18 @@ describe('Stripe setup boundary',()=>{
    id:'attempt',orgId:'org',enrollmentId:'enroll',generation:7,tokenId:'token',methodType},'portal');
   expect(mock.create.mock.calls[0]![0]).toMatchObject({payment_method_types:[methodType],wallet_options:{link:{display:'never'}}});
  });
+ it('answers a retryable 503 when the same attempt\'s session stays in flight',async()=>{
+  vi.useFakeTimers();
+  try{
+   mock.create.mockRejectedValue(Object.assign(new Error('in flight'),{type:'StripeAPIError',statusCode:409,code:'idempotency_key_in_use'}));
+   mock.client.mockResolvedValue({stripeAccountId:'acct_one',stripe:{customers:{retrieve:mock.retrieve,update:mock.updateCustomer},checkout:{sessions:{create:mock.create}}}});
+   const pending=createHostedAutopaySession({...attempt,methodType:'card'},'public');
+   const outcome=expect(pending).rejects.toMatchObject({status:503,code:'CONCURRENT_MODIFICATION',details:{retryAfterSeconds:5}});
+   await vi.runAllTimersAsync();
+   await outcome;
+   expect(mock.create).toHaveBeenCalledTimes(5);
+  }finally{vi.useRealTimers();}
+ });
  it('refuses the wrong account before a provider mutation',async()=>{
   mock.create.mockClear();mock.client.mockResolvedValue({stripeAccountId:'acct_other',stripe:{customers:{retrieve:mock.retrieve,update:mock.updateCustomer},checkout:{sessions:{create:mock.create}}}});
   await expect(createHostedAutopaySession({consentSnapshot,partnerId:'p',stripeAccountId:'acct_one',stripeCustomerId:'cus_one',
@@ -98,12 +110,12 @@ describe('Stripe setup boundary',()=>{
 describe('capture preparation',()=>{
  it('billing off: answers 404 BILLING_DISABLED before any enrollment or provider work',async()=>{
   billingSwitch.enabled=false;
-  mock.rows=[[org],[enrollment],[connection],[token],[attempt]];
+  mock.rows=[[org],[enrollment],[connection],[token],[],[attempt]];
   await expect(capture()).rejects.toMatchObject({status:404,code:'BILLING_DISABLED',message:'Not found'});
   expect(mock.client).not.toHaveBeenCalled();
  });
  it('persists the authority and accepted disclosure before provider work',async()=>{
-  mock.rows=[[org],[enrollment],[connection],[token],[attempt]];
+  mock.rows=[[org],[enrollment],[connection],[token],[],[attempt]];
   await expect(capture()).resolves.toEqual(attempt);
   expect(mock.calls.find(c=>c.op==='values')?.value).toMatchObject({
    orgId:'org',partnerId:'p',enrollmentId:'enroll',generation:7,tokenId:'token',
@@ -111,6 +123,22 @@ describe('capture preparation',()=>{
    consentSnapshot:{hash:'hash',contactEmail:input.contactEmail,source:'setup_page'}
   });
   expect(mock.client).not.toHaveBeenCalled();
+ });
+ describe('an open attempt on the same link from the same address and browser',()=>{
+  const openAttempt=()=>({...attempt,id:'open-attempt',source:'setup_page',completedAt:null,outcome:null,createdAt:new Date(),
+   checkoutSessionId:'cs_open',consentSnapshot:{...consentSnapshot,contactEmail:'first@example.test',bankPayment:null}});
+  it('is resumed for the same contact email',async()=>{
+   const open=openAttempt();
+   mock.rows=[[org],[enrollment],[connection],[token],[open]];
+   await expect(capture({contactEmail:'first@example.test'})).resolves.toBe(open);
+   expect(mock.calls.find(c=>c.op==='values')).toBeUndefined();
+  });
+  it('is not resumed for another contact email: that caller gets its own attempt with its own email',async()=>{
+   const saved={...attempt,id:'own-attempt'};
+   mock.rows=[[org],[enrollment],[connection],[token],[openAttempt()],[saved]];
+   await expect(capture({contactEmail:'second@example.test'})).resolves.toBe(saved);
+   expect(mock.calls.find(c=>c.op==='values')?.value).toMatchObject({consentSnapshot:{contactEmail:'second@example.test'}});
+  });
  });
  it('rejects a held caller context before database work',async()=>{
   mock.held=true;
@@ -147,7 +175,7 @@ describe('capture preparation',()=>{
   expect(mock.client).not.toHaveBeenCalled();
  });
  it.each([true,false])('recovers a paginated Customer or creates with immutable identity (%s)',async recover=>{
-  mock.rows=[[org],[{...enrollment,stripeCustomerId:null}],[connection],[token],[{...attempt,stripeCustomerId:null}],[{...enrollment,stripeCustomerId:null}],[],[attempt]];
+  mock.rows=[[org],[{...enrollment,stripeCustomerId:null}],[connection],[token],[],[{...attempt,stripeCustomerId:null}],[{...enrollment,stripeCustomerId:null}],[],[attempt]];
   mock.list.mockResolvedValueOnce({data:[{id:'cus_other',metadata:{org_id:'org',partner_id:'other'}}],has_more:true})
    .mockResolvedValueOnce({data:recover?[{id:'cus_one',metadata:{org_id:'org',partner_id:'p'}}]:[],has_more:false});
   mock.customer.mockResolvedValue({id:'cus_one'});
@@ -157,13 +185,34 @@ describe('capture preparation',()=>{
   else expect(mock.customer).toHaveBeenCalledWith({metadata:{org_id:'org',partner_id:'p'}},{idempotencyKey:'autopay_customer_org_acct_one'});
  });
  it('refuses a competing Customer identity after provider recovery',async()=>{
-  mock.rows=[[org],[{...enrollment,stripeCustomerId:null}],[connection],[token],[{...attempt,stripeCustomerId:null}],[{...enrollment,stripeCustomerId:'cus_competing'}]];
+  mock.rows=[[org],[{...enrollment,stripeCustomerId:null}],[connection],[token],[],[{...attempt,stripeCustomerId:null}],[{...enrollment,stripeCustomerId:'cus_competing'}]];
   mock.list.mockResolvedValue({data:[{id:'cus_one',metadata:{org_id:'org',partner_id:'p'}}],has_more:false});
   await expect(capture()).rejects.toThrow('Stripe Customer identity conflict');
   expect(mock.calls.some(c=>c.op==='update')).toBe(false);
  });
+ it.each(['generation changed','expiry fails'] as const)('expires the setup Checkout it opened when the enrollment no longer allows it (%s)',async variant=>{
+  mock.rows=[[org],[enrollment],[connection],[token],[],[attempt],[],[{...enrollment,generation:8}]];
+  mock.create.mockResolvedValue({id:'cs_setup',url:'https://checkout.stripe.com/test'});
+  if(variant==='expiry fails'){mock.expire.mockRejectedValue(new Error('provider unavailable'));vi.spyOn(console,'error').mockImplementation(()=>{});}
+  else mock.expire.mockResolvedValue({id:'cs_setup',status:'expired'});
+  await expect(withAcceptedAutopayDisclosure('hash',()=>createAutopaySetupSession(input))).rejects.toThrow('Automatic payment setup was cancelled');
+  expect(mock.expire).toHaveBeenCalledWith('cs_setup');
+ });
+ it('expires a setup Checkout the provider returned without a URL',async()=>{
+  mock.rows=[[org],[enrollment],[connection],[token],[],[attempt],[],[enrollment]];
+  mock.create.mockResolvedValue({id:'cs_setup',url:null});
+  mock.expire.mockResolvedValue({id:'cs_setup',status:'expired'});
+  await expect(withAcceptedAutopayDisclosure('hash',()=>createAutopaySetupSession(input))).rejects.toMatchObject({code:'STRIPE_NO_URL'});
+  expect(mock.expire).toHaveBeenCalledWith('cs_setup');
+ });
+ it('leaves the setup Checkout open when the enrollment still allows it',async()=>{
+  mock.rows=[[org],[enrollment],[connection],[token],[],[attempt],[],[enrollment]];
+  mock.create.mockResolvedValue({id:'cs_setup',url:'https://checkout.stripe.com/test'});
+  await expect(withAcceptedAutopayDisclosure('hash',()=>createAutopaySetupSession(input))).resolves.toEqual({url:'https://checkout.stripe.com/test'});
+  expect(mock.expire).not.toHaveBeenCalled();
+ });
  it('does not return a setup URL after generation changes',async()=>{
-  mock.rows=[[org],[enrollment],[connection],[token],[attempt],[],[{...enrollment,generation:8}]];
+  mock.rows=[[org],[enrollment],[connection],[token],[],[attempt],[],[{...enrollment,generation:8}]];
   mock.create.mockResolvedValue({id:'cs_setup',url:'https://checkout.stripe.com/test'});
   await expect(withAcceptedAutopayDisclosure('hash',()=>createAutopaySetupSession(input))).rejects.toThrow('Automatic payment setup was cancelled');
  });
@@ -196,7 +245,7 @@ it.each(['public','portal'] as const)('a %s invoice bank payment cancels back to
 
 it('prepares new same-generation authorization while paused without resuming',async()=>{
  mock.rows=[[org],[{...enrollment,status:'paused',pausedAt:new Date('2026-10-01')}],[connection],
-  [token],[attempt]];
+  [token],[],[attempt]];
  await expect(capture()).resolves.toEqual(attempt);
  expect(mock.calls.find(c=>c.op==='values')?.value).toMatchObject({generation:7});
  expect(mock.calls.some(c=>c.op==='update')).toBe(false);

@@ -42,6 +42,9 @@ export function parseSnapshotIndexView(payload: unknown): SnapshotIndexView | nu
 
 const INTEGRITY_FAILURES: ReadonlySet<string> = new Set(['attestation_failed', 'manifest_differs_from_attestation']);
 
+// What the server reports when it cannot read a manifest that lives on the device (#13645).
+const DEVICE_LOCAL_UNREADABLE: ReadonlySet<string> = new Set(['manifest_missing', 'provider_error']);
+
 export type IndexNotice = {
   message: 'building' | 'integrity' | 'deviceLocal' | 'unavailable';
   canRetry: boolean;
@@ -52,7 +55,7 @@ export function indexNoticeKind(view: SnapshotIndexView | null): IndexNotice | n
   if (!view || view.state === 'ready') return null;
   if (view.state === 'building') return { message: 'building', canRetry: false };
   if (INTEGRITY_FAILURES.has(view.failure)) return { message: 'integrity', canRetry: false };
-  if (view.deviceLocal && view.failure === 'manifest_missing') return { message: 'deviceLocal', canRetry: false };
+  if (view.deviceLocal && DEVICE_LOCAL_UNREADABLE.has(view.failure)) return { message: 'deviceLocal', canRetry: false };
   return { message: 'unavailable', canRetry: view.retryable };
 }
 

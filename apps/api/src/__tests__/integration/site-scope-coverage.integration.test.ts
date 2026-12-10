@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import {
+  PERMS_CONTEXT_GATE_FACTORIES,
   findRoutesTouchingDevices,
   findRoutesTouchingDeviceData,
   findRoutesWithDeadPermsSiteGate,
@@ -7,6 +10,50 @@ import {
   findRoutesWithTruncatedHandlerWindow,
   type RouteInfo,
 } from '../helpers/routeScan';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+
+// The gate probe at the end of this file drives the shared permissions-setting
+// gates (PERMS_CONTEXT_GATE_FACTORIES) through every path they admit. These two
+// stand-ins keep that probe off the database and Redis; the static scans above
+// read files from disk and import neither module. Grants resolve from
+// `${userId}:${orgId ?? partnerId}`.
+const probeGrants = vi.hoisted(() => new Map<string, string[]>());
+
+vi.mock('../../services/permissions', () => ({
+  getUserPermissions: vi.fn(async (userId: string, ctx: { orgId?: string; partnerId?: string }) => {
+    const grants = probeGrants.get(`${userId}:${ctx.orgId ?? ctx.partnerId ?? ''}`);
+    if (!grants) return null;
+    return {
+      permissions: grants.map((g) => {
+        const [resource, action] = g.split(':');
+        return { resource, action };
+      }),
+      allowedSiteIds: ['probe-site'],
+    };
+  }),
+}));
+
+// A stand-in for middleware/auth's requirePermission with the same contract:
+// refuse without the grant, otherwise set `permissions` and continue.
+vi.mock('../../middleware/auth', async () => {
+  const { getUserPermissions } = await import('../../services/permissions');
+  return {
+    requirePermission: (resource: string, action: string) => async (c: any, next: any) => {
+      const auth = c.get('auth');
+      if (!auth) throw new HTTPException(401, { message: 'Not authenticated' });
+      const perms = await getUserPermissions(auth.user.id, {
+        orgId: auth.orgId ?? undefined,
+        partnerId: auth.partnerId ?? undefined,
+      } as never);
+      if (!perms) throw new HTTPException(403, { message: 'No permissions found' });
+      if (!perms.permissions.some((p: any) => p.resource === resource && p.action === action)) {
+        throw new HTTPException(403, { message: 'Permission denied' });
+      }
+      c.set('permissions', perms);
+      await next();
+    },
+  };
+});
 
 /**
  * Contract test: every per-device route under `apps/api/src/routes` must
@@ -188,10 +235,18 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // match, so there is no user `permissions` context and no caller-supplied
   // device selector.
   'routes/agents/heartbeat.ts:POST /:id/heartbeat',
+  // Agent-token monitoring ingest (requireAgentRole): the device row is the
+  // bearer's own, read inside an org context built from the authenticated
+  // agent; no user `permissions` context and no caller-chosen device.
+  'routes/agents/heartbeat.ts:PUT /:id/monitoring-results',
   // Primary agent-token path: command lookup is pinned to the authenticated
   // device ID plus exact command ID/type/target role; no user site scope exists.
   'routes/agents/pamObservations.ts:POST /:id/commands/:commandId/pam-observations',
   'routes/agents/connections.ts:PUT /:id/connections',
+  // Agent-token peripheral-event ingest (requireAgentRole): every read and
+  // write, including the stored-duplicate lookup, is keyed on the bearer's own
+  // device row (org + device id); no user `permissions` context.
+  'routes/agents/peripherals.ts:PUT /:id/peripherals/events',
   'routes/agents/elevationRequests.ts:POST /:id/elevation-requests',
   'routes/agents/enrollment.ts:POST /enroll',
   'routes/agents/inventory.ts:PUT /:id/hardware',
@@ -220,8 +275,6 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // applies.
   'routes/agents/security.ts:PUT /:id/security/status',
   'routes/agents/sessions.ts:PUT /:id/sessions',
-  'routes/agents/state.ts:PUT /:id/config-state',
-  'routes/agents/state.ts:PUT /:id/registry-state',
   // Assist checks the device, install and org supplied by the authenticated credential.
   'routes/helper/requests.ts:POST /',
   'routes/helper/index.ts:DELETE /chat/sessions/:id',
@@ -289,6 +342,10 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // apply site scope directly (RMM-QA-221), as do the earlier metrics fixes.
   'routes/huntress.ts:GET /status',
   'routes/updateRings.ts:GET /:id/compliance',
+  // Same posture: requireScope('partner', 'system') refuses organization
+  // scope, the only scope that carries allowedSiteIds. The listing reads patch
+  // attributes reported by the ring's own devices, all in the ring's partner.
+  'routes/updateRings.ts:GET /:id/patches',
   // Same posture (#11039): requireScope('partner', 'system') at partner.ts:154
   // refuses organization scope, the only scope that carries allowedSiteIds
   // (auth.ts:859), and the rollups read only orgs that scope may already see.
@@ -360,6 +417,7 @@ const SITE_SCOPE_INPUT_EXEMPT_USER_SESSION_OK: ReadonlySet<string> = new Set<str
   // W18 PR A rewrote the handler — #6789.)
   'routes/backup/bmr.ts:POST /bmr/recover/authenticate',
   'routes/updateRings.ts:GET /:id/compliance',
+  'routes/updateRings.ts:GET /:id/patches',
   // Compliance list (see note in SITE_SCOPE_INPUT_EXEMPT). Reached via user
   // auth (requireScope) but exempt because the escrow enrichment is constrained
   // to the org- and site-scoped device set listStatusRows already resolved.
@@ -646,4 +704,107 @@ describe('site-scope coverage — scanner truncation blind spot', () => {
 
     expect(blind, message).toEqual([]);
   });
+});
+
+/**
+ * Fifth check: the scanner's list of shared permissions-setting gates
+ * (`PERMS_CONTEXT_GATE_FACTORIES` in `routeScan.ts`) is a claim it cannot check
+ * by reading source — a route carrying one of these gates is treated as having
+ * a live `permissions` context. This probe makes the claim executable: each
+ * listed gate is driven through every path it admits, and an admitted request
+ * that reaches the handler with `permissions` unset fails here, because the
+ * dead-gate detector above would otherwise wave through a site gate that never
+ * runs.
+ */
+type ProbeCaller = { userId: string; scope: 'organization' | 'partner'; orgId?: string; partnerId?: string };
+type GateProbe = {
+  path: string;
+  caller: ProbeCaller;
+  gate: MiddlewareHandler;
+  url: string;
+};
+
+const PROBE_ORG = '11111111-1111-4111-8111-111111111111';
+const PROBE_OTHER_ORG = '22222222-2222-4222-8222-222222222222';
+const PROBE_PARTNER = '33333333-3333-4333-8333-333333333333';
+
+const GATE_PROBES: Record<(typeof PERMS_CONTEXT_GATE_FACTORIES)[number], { grants: Record<string, string[]>; cases: GateProbe[] }> = {
+  requireOrgReadOrOwnOrgRead: {
+    grants: {
+      [`partner-reader:${PROBE_PARTNER}`]: ['organizations:read'],
+      [`org-reader:${PROBE_ORG}`]: ['organizations:read'],
+      [`backup-reader:${PROBE_ORG}`]: ['backup:read'],
+      [`any-role:${PROBE_ORG}`]: ['devices:read'],
+    },
+    cases: [
+      {
+        path: 'partner scope, organizations:read (strict gate)',
+        caller: { userId: 'partner-reader', scope: 'partner', partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' }, orgScopeGrant: { resource: 'backup', action: 'read' } }),
+        url: `/probe?orgId=${PROBE_ORG}`,
+      },
+      {
+        path: 'organization user naming another org (strict gate)',
+        caller: { userId: 'org-reader', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' } }),
+        url: `/probe?orgId=${PROBE_OTHER_ORG}`,
+      },
+      {
+        path: 'organization user holding organizations:read, own org',
+        caller: { userId: 'org-reader', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' }, orgScopeGrant: { resource: 'backup', action: 'read' } }),
+        url: `/probe?orgId=${PROBE_ORG}`,
+      },
+      {
+        path: 'organization user admitted by the named grant, own org',
+        caller: { userId: 'backup-reader', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' }, orgScopeGrant: { resource: 'backup', action: 'read' } }),
+        url: `/probe?orgId=${PROBE_ORG}`,
+      },
+      {
+        path: 'organization user admitted by any role (no grant named), own org',
+        caller: { userId: 'any-role', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead(),
+        url: '/probe',
+      },
+    ],
+  },
+};
+
+describe('site-scope coverage — shared gates counted as a live permissions source', () => {
+  it('every listed gate has a probe', () => {
+    expect(Object.keys(GATE_PROBES).sort()).toEqual([...PERMS_CONTEXT_GATE_FACTORIES].sort());
+  });
+
+  for (const [name, { grants, cases }] of Object.entries(GATE_PROBES)) {
+    for (const probe of cases) {
+      it(`${name} sets permissions when it admits: ${probe.path}`, async () => {
+        probeGrants.clear();
+        for (const [key, value] of Object.entries(grants)) probeGrants.set(key, value);
+
+        const app = new Hono();
+        app.onError((err, c) => {
+          if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+          throw err;
+        });
+        app.use('*', async (c, next) => {
+          c.set('auth' as never, {
+            principal: { kind: 'user_session' },
+            user: { id: probe.caller.userId },
+            scope: probe.caller.scope,
+            orgId: probe.caller.orgId ?? null,
+            partnerId: probe.caller.partnerId ?? null,
+          } as never);
+          await next();
+        });
+        app.get('/probe', probe.gate, (c) =>
+          c.json({ permissionsSet: c.get('permissions' as never) !== undefined }),
+        );
+
+        const res = await app.request(probe.url);
+        expect(res.status, `${name} should admit: ${probe.path}`).toBe(200);
+        expect(await res.json()).toEqual({ permissionsSet: true });
+      });
+    }
+  }
 });

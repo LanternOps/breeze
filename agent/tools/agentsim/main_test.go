@@ -99,3 +99,18 @@ func TestPrintStormDryRun(t *testing.T) {
 		t.Fatalf("dry run output:\n%s", out)
 	}
 }
+
+func TestParseFlagsCadenceProfile(t *testing.T) {
+	env := func(string) string { return "" }
+	cfg, err := parseFlags([]string{"--server", "http://localhost:8080"}, env)
+	if err != nil || cfg.CadenceProfile != sim.ProfileCurrent || cfg.Cadence.UnifiIdle == 0 || !cfg.Cadence.CrawlConfigFromServer {
+		t.Fatalf("default must be the current agent: %v %+v", err, cfg.Cadence)
+	}
+	cfg, err = parseFlags([]string{"--server", "http://localhost:8080", "--cadence-profile", "legacy", "--cadence", "heartbeat=30s"}, env)
+	if err != nil || cfg.Cadence.UnifiIdle != 0 || cfg.Cadence.CrawlConfigFromServer || cfg.Cadence.Heartbeat != 30*time.Second {
+		t.Fatalf("legacy profile with an override: %v %+v", err, cfg.Cadence)
+	}
+	if _, err := parseFlags([]string{"--server", "http://localhost:8080", "--cadence-profile", "nope"}, env); err == nil {
+		t.Fatal("an unknown profile must be rejected")
+	}
+}

@@ -15,6 +15,7 @@ import { runLogoutHooks } from './logoutHooks';
 export { registerLogoutHook } from './logoutHooks';
 import { resetPartnerCurrencyCache } from '@/lib/partnerCurrencyCache';
 import { resetEntitlementsCache } from '@/lib/entitlementsCache';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '@/lib/partnerPreviewsCache';
 import { AUTH_BINDING_BOOTSTRAP_PATH, ensureBrowserAuthBinding, resetBrowserAuthBindingBootstrap } from '@/lib/authBinding';
 import { resetApproximateTotalCache } from '@/lib/approximateTotalCache';
 import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
@@ -191,7 +192,7 @@ let sessionExpiryInFlight = false;
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: null,
       tokens: null,
       isAuthenticated: false,
@@ -203,13 +204,17 @@ export const useAuthStore = create<AuthState>()(
       authReconnectAt: null,
       sessionGeneration: 0,
 
-      setUser: (user) => set((state) => ({
-        user,
-        isAuthenticated: !!user,
-        sessionGeneration: state.user?.id === user?.id
-          ? state.sessionGeneration
-          : state.sessionGeneration + 1,
-      })),
+      setUser: (user) => {
+        // Another user on this document: the previous partner's previews go now.
+        if (get().user?.id !== user?.id) resetPartnerPreviewsCache();
+        set((state) => ({
+          user,
+          isAuthenticated: !!user,
+          sessionGeneration: state.user?.id === user?.id
+            ? state.sessionGeneration
+            : state.sessionGeneration + 1,
+        }));
+      },
 
       setAuthThrottledUntil: (until) => set({ authThrottledUntil: until }),
 
@@ -233,6 +238,9 @@ export const useAuthStore = create<AuthState>()(
         // the session is already restored, don't reload out from under it.
         cancelThrottleReload();
         stopSessionReconnect();
+        // Preview features switched on for the previous partner never carry
+        // into this session, even before its own read answers.
+        resetPartnerPreviewsCache();
         set((state) => ({
           user,
           tokens,
@@ -257,6 +265,8 @@ export const useAuthStore = create<AuthState>()(
         resetPartnerCurrencyCache();
         // Same for the partner's plan entitlements (hooks/useEntitlement).
         resetEntitlementsCache();
+        // And the preview features switched on for this partner (#13604).
+        resetPartnerPreviewsCache();
         // #13084: sign-out does not reload the page; the next sign-in on this
         // document sets up a binding again instead of trusting the old one.
         resetBrowserAuthBindingBootstrap();
@@ -414,6 +424,12 @@ export const useAuthStore = create<AuthState>()(
     }
   )
 );
+
+// The features store reads the signed-in state from lib/partnerPreviewsCache
+// (#13604), so it never requests GET /config/preview-features while signed out
+// and never imports this store. Covers rehydration, login, logout and setUser.
+setPartnerPreviewsSignedIn(useAuthStore.getState().isAuthenticated);
+useAuthStore.subscribe((state) => setPartnerPreviewsSignedIn(state.isAuthenticated));
 
 // Org-context injection — orgStore registers a provider to avoid circular imports
 let _getOrgId: (() => string | null) | null = null;
@@ -2519,9 +2535,17 @@ export async function apiForgotPassword(email: string): Promise<{
   }
 }
 
+// The code the API puts on its one body for a reset link it will not honour
+// (unknown, used, expired, superseded or not issued by it). The body is kept
+// identical across those cases on purpose, so the page can only learn "this
+// link is dead". Keyed on the code, not the English wording.
+const RESET_LINK_INVALID_CODE = 'reset_link_invalid';
+
 export async function apiResetPassword(token: string, password: string): Promise<{
   success: boolean;
   error?: string;
+  /** The link itself was refused: the user needs a new one, not a new password. */
+  linkInvalid?: boolean;
 }> {
   try {
     const response = await fetch(buildApiUrl('/auth/reset-password'), {
@@ -2535,7 +2559,14 @@ export async function apiResetPassword(token: string, password: string): Promise
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      return { success: false, error: extractApiError(data, 'Failed to reset password') };
+      const error = extractApiError(data, 'Failed to reset password');
+      return {
+        success: false,
+        error,
+        linkInvalid: response.status === 400
+          && typeof data === 'object' && data !== null
+          && (data as { code?: unknown }).code === RESET_LINK_INVALID_CODE,
+      };
     }
 
     return { success: true };

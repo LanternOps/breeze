@@ -108,6 +108,7 @@
     "securityScans": "IOC Taramaları",
     "system": "Sistem",
     "monitorConversion": "İzleyici Dönüşümü",
+    "previewFeatures": "Önizleme özellikleri",
     "timeSync": "Saat eşitleme",
     "aiModels": "Yapay zeka modelleri",
     "autopay": "Autopay",
@@ -2498,7 +2499,8 @@
         "errors": {
           "requestFailed": "İstek başarısız oldu ({{status}})",
           "submissionFailed": "Gönderim başarısız oldu ({{status}})",
-          "network": "Ağ hatası"
+          "network": "Ağ hatası",
+          "notThisBrowser": "Bu yetkilendirme isteği bu tarayıcıda tamamlanamıyor. İstek başka bir tarayıcıda başlatıldı, bu tarayıcıda başlatılan daha yeni bir istekle değiştirildi ya da başlatıldığı oturum sona erdi veya değişti. Bağlantıyı bu tarayıcıdan yeniden başlatın."
         },
         "loading": "Yetkilendirme isteği yükleniyor…",
         "signInTitle": "Devam etmek için oturum açın",
@@ -2522,6 +2524,8 @@
         "approving": "Onaylanıyor…",
         "approve": "Onayla",
         "deny": "Reddet",
+        "mfaNextStep": "Onaylamak için ikinci faktörünüzle yeniden oturum açın veya önce bir tane ayarlayın:",
+        "mfaSetupAction": "İkinci faktör ayarlayın",
         "revokeHint": "Bu erişimi istediğiniz zaman Ayarlar → Bağlı uygulamalar'dan iptal edebilirsiniz.",
         "scopeIntro": "Bu, uygulamanın şunları yapmasına olanak tanır:",
         "scopes": {

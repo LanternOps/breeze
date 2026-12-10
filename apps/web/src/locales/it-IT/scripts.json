@@ -704,7 +704,8 @@
         "device_pending_assignment": "Il dispositivo è in attesa di assegnazione a un'organizzazione; script non messo in coda",
         "maintenance_check_failed": "Il server non ha potuto controllare le finestre di manutenzione di questo dispositivo; script non messo in coda",
         "insert_failed": "Il server non ha potuto registrare questa esecuzione dello script; script non messo in coda",
-        "delivery_cancelled_recorded": "Il dispositivo non è più idoneo a ricevere questo script; esecuzione annullata"
+        "delivery_cancelled_recorded": "Il dispositivo non è più idoneo a ricevere questo script; esecuzione annullata",
+        "requester_no_authority": "Il tuo account non ha alcuna appartenenza a un partner o a un’organizzazione che gli consenta di eseguire script su questo dispositivo"
       }
     },
     "confirm": {

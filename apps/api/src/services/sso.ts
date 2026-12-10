@@ -448,7 +448,7 @@ export interface VerifyIdTokenOptions {
    */
   clockToleranceSeconds?: number;
   /** Callback mode, recorded in the failure log only. */
-  mode?: 'login' | 'link' | 'reauth';
+  mode?: 'login' | 'link' | 'reauth' | 'test';
 }
 
 /**

@@ -20,6 +20,7 @@ import { join } from 'node:path';
 
 import { jobInstances, workflowJobsOf } from '../../.github/scripts/ci-gate.mjs';
 import { parseFailures } from '../../.github/scripts/retry-shard.mjs';
+import { processGroups } from '../../.github/scripts/test-timings.mjs';
 import { GitHubError } from './github.mjs';
 
 export const CI_WORKFLOW = '.github/workflows/ci.yml';
@@ -338,9 +339,13 @@ export function processLog(text, runner) {
   const lines = cleanLog(text);
   const logTail = lines.slice(-LOG_TAIL_LINES).join('\n');
   if (runner !== 'vitest' && runner !== 'go') return { logTail, logAttempts: null };
+  return { logTail, logAttempts: attemptsFromLines(lines, runner) };
+}
+
+function attemptsFromLines(lines, runner) {
   const cut = lines.findIndex((l) => RETRY_MARKER.test(l));
   const segments = cut === -1 ? [lines] : [lines.slice(0, cut), lines.slice(cut + 1)];
-  return { logTail, logAttempts: segments.map((seg) => attemptFromText(runner, seg.join('\n'))) };
+  return segments.map(seg => attemptFromText(runner, seg.join('\n')));
 }
 
 // ── Flake reports ────────────────────────────────────────────────────────
@@ -442,6 +447,29 @@ async function flakeReport(gh, repo, artifacts, label, ctx) {
   const read = readReportZip(zip.bytes);
   const stale = read.report && staleReason(read.report, a, ctx);
   return stale ? { report: null, reportError: stale } : read;
+}
+
+// A matrix job can have one successful retry and one terminal failure. Keep
+// their attempts separate for classification and for flake sightings.
+async function integrationProcessFacts(gh, repo, artifacts, fact, groups, ctx) {
+  const children = [];
+  for (const suffix of ['a', 'b']) {
+    const label = `${fact.label}-${suffix}`;
+    const group = groups.find(g => g.label === label);
+    const { report, reportError } = await flakeReport(gh, repo, artifacts, label, ctx);
+    if (reportError && reportError !== 'not_uploaded') fact.errors.push(`${label}: ${reportError}`);
+    const code = group?.code ?? report?.exitCode;
+    if (code == null) continue;
+    const child = { ...fact, name: `${fact.name} [${label}]`, label, report, reportError,
+      conclusion: code === 0 ? 'success' : 'failure' };
+    if (group) {
+      const lines = group.lines.map(l => l.body);
+      child.logAttempts = attemptsFromLines(lines, fact.runner);
+      child.logTail = lines.slice(-LOG_TAIL_LINES).join('\n');
+    }
+    children.push(child);
+  }
+  return children;
 }
 
 // ── Run facts ────────────────────────────────────────────────────────────
@@ -615,6 +643,9 @@ export async function runFacts(gh, { repo, runId, ciYml, withGate = true, labell
       reportError: null,
       errors: [],
     };
+    // Use the recorded steps: old runs with the same matrix name had one report.
+    const paired = ident.jobId === 'integration-test' && j.steps?.some(s => s.name === 'Upload flake report b');
+    let groups = [];
     const failed = isFailedConclusion(j.conclusion) && j.name !== CI_SUCCESS;
     if (failed && (!labelledOnly || ident.label)) {
       const ann = await annotationsOf(gh, repo, j.id);
@@ -622,16 +653,28 @@ export async function runFacts(gh, { repo, runId, ciYml, withGate = true, labell
       if (ann.error) fact.errors.push(ann.error);
       const log = await gh.raw(`repos/${repo}/actions/jobs/${j.id}/logs`);
       fact.logStatus = log.status;
-      if (log.text !== null) Object.assign(fact, processLog(log.text, ident.runner));
+      if (log.text !== null) {
+        Object.assign(fact, processLog(log.text, paired ? null : ident.runner));
+        if (paired) groups = processGroups(cleanLog(log.text));
+      }
     }
     // A job that failed then passed on the retry succeeded, and its report is
     // the only record of that flake, so a passed job's report is read too when
     // one was uploaded (retry-shard writes one only after a failed attempt 1).
     if (ident.label) {
       artifacts ??= await listArtifacts(gh, repo, runId);
-      const uploaded = artifacts.list.some((a) => a.name === `flake-report-${ident.label}`);
       const ctx = { runId: r.id, jobAttempt: fact.attempt, jobStartedAt: j.started_at };
-      if (failed || uploaded || artifacts.error) Object.assign(fact, await flakeReport(gh, repo, artifacts, ident.label, ctx));
+      if (paired) {
+        const children = await integrationProcessFacts(gh, repo, artifacts, fact, groups, ctx);
+        jobs.push(...children);
+        // Keep the job itself for a runner loss, a failure outside the pair,
+        // or an incomplete log that does not fully account for the failure.
+        if ((!failed && children.length) || (fact.failedStep === 'Run integration tests'
+            && children.length === 2 && children.some(c => c.conclusion === 'failure'))) continue;
+      } else {
+        const uploaded = artifacts.list.some(a => a.name === `flake-report-${ident.label}`);
+        if (failed || uploaded || artifacts.error) Object.assign(fact, await flakeReport(gh, repo, artifacts, ident.label, ctx));
+      }
     }
     jobs.push(fact);
   }

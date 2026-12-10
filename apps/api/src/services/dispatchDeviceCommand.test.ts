@@ -45,6 +45,13 @@ vi.mock('../db', () => ({
   getCurrentDbAccessContext: vi.fn(),
 }));
 vi.mock('../db/schema', () => ({ devices: { id: 'devices.id' } }));
+// #13624 — the requester-authority rule itself is covered in
+// scriptRequesterAuthority.test.ts; here only the wiring is under test.
+const outsideAuthorityMock = vi.hoisted(() => vi.fn());
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: (...a: unknown[]) => outsideAuthorityMock(...a),
+}));
 vi.mock('./commandQueue', () => ({
   queueCommand: (...a: unknown[]) => queueCommandMock(...(a as [])),
 }));
@@ -92,6 +99,7 @@ vi.mock('./partnerTrust.commands', () => ({
 
 import { dispatchDeviceCommand, dispatchDeviceCommandWithSystemPrecheck } from './dispatchDeviceCommand';
 import { getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const DEVICE = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -108,6 +116,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
     vi.mocked(withSystemDbAccessContext).mockImplementation(async (fn) => fn());
     assertAllowedMock.mockResolvedValue(undefined);
     refreshMock.mockImplementation(async (_t: string, p: unknown) => p);
@@ -116,6 +125,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       sendMock(agentId, frame) ? { status: 'sent', via: 'local' } : { status: 'offline' }
     ));
     decryptMock.mockImplementation((c: unknown) => c);
+    outsideAuthorityMock.mockResolvedValue(new Set());
     queueCommandMock.mockImplementation(async (_d, type, _p, _u, opts) => ({
       id: 'cmd-1',
       type,
@@ -138,6 +148,31 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(res).toMatchObject({ ok: false, code: 'bitlocker_suspend_not_allowed' });
     expect(queueCommandMock).not.toHaveBeenCalled();
     expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  // #13624 — a `script` command whose requester the delivery check would cancel
+  // for is refused here, before the row exists (fleet remediation script runs).
+  it('#13624: refuses a script command whose requester holds no authority over the device; writes no row', async () => {
+    selectReturning(deviceRow('online'));
+    outsideAuthorityMock.mockResolvedValueOnce(new Set([DEVICE]));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'script', payload: {}, userId: 'user-1' });
+    expect(res).toEqual({
+      ok: false,
+      code: 'requester_no_authority',
+      error: expect.stringMatching(/no partner or organization membership/),
+    });
+    expect(outsideAuthorityMock).toHaveBeenCalledWith('user-1', [expect.objectContaining({ id: DEVICE, orgId: ORG })]);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a script command with no requester', 'script', undefined],
+    ['a non-script command', 'reboot', 'user-1'],
+  ])('#13624: does not ask about %s', async (_label, type, userId) => {
+    selectReturning(deviceRow('online'));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload: {}, userId, deferDelivery: true });
+    expect(res).toMatchObject({ ok: true });
+    expect(outsideAuthorityMock).not.toHaveBeenCalled();
   });
 
   it('#12321: dispatches a restart without the key as before', async () => {
@@ -833,5 +868,38 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
 
     expect(result).toMatchObject({ ok: true });
     expect(queueCommandMock).toHaveBeenCalledWith(DEVICE, 'self_uninstall', expect.anything(), undefined, expect.anything());
+  });
+
+  it.each([null, 'draining'] as const)(
+    'refuses a device whose tenant state is %s with tenant_inactive, before trust or persistence',
+    async (state) => {
+      tenantStateByDevice.set(DEVICE, state);
+      selectReturning(deviceRow('online'));
+
+      const result = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+
+      expect(result).toMatchObject({ ok: false, code: 'tenant_inactive' });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+      expect(assertAllowedMock).not.toHaveBeenCalled();
+      expect(sendMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('lets a failed tenant read reject, as a failed device or holding-org read does, before trust or persistence', async () => {
+    tenantReadErrorByDevice.set(DEVICE, new Error('status read failed'));
+    selectReturning(deviceRow('online'));
+
+    await expect(dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' })).rejects.toThrow('status read failed');
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(assertAllowedMock).not.toHaveBeenCalled();
+  });
+
+  it('still queues removal for a device whose tenant is not active', async () => {
+    tenantStateByDevice.set(DEVICE, null);
+    selectReturning(deviceRow('offline'));
+
+    const result = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'self_uninstall' });
+
+    expect(result).toMatchObject({ ok: true });
   });
 });

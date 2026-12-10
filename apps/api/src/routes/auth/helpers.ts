@@ -386,12 +386,16 @@ export async function requireFreshMfaStepUp(
   userId: string,
   code: string,
   keyPrefix = 'auth:mfa-stepup',
+  /**
+   * Status for a rejected code. Defaults to 401 for the approval and
+   * elevation re-auth callers, whose client contract keys on it.
+   * `checkProvenSecondFactor` passes 400 so a mistyped code is not read as
+   * an expired session (#4470). The BODY is uniform with the siblings so a
+   * client sees one shape.
+   */
+  opts: { rejectionStatus?: ProofRejectionStatus } = {},
 ): Promise<Response | null> {
-  // #4470: no `rejectionStatus` opt-in here — unlike its siblings this helper
-  // has no factor-management caller (only approvals/PAM L4 re-auth), so an
-  // unused knob would just be untested dead code. Add it when a caller needs
-  // it. The BODY is uniform with the siblings so a client sees one shape.
-  const rejectionStatus: ProofRejectionStatus = 401;
+  const rejectionStatus: ProofRejectionStatus = opts.rejectionStatus ?? 401;
   const redis = getRedis();
   if (!redis) {
     return c.json({ error: STEP_UP_UNAVAILABLE_MESSAGE, message: STEP_UP_UNAVAILABLE_MESSAGE, code: MFA_CHECK_UNAVAILABLE_CODE }, 503);
@@ -1682,17 +1686,8 @@ export function evaluatePendingMfaMethod(
 // Invite token helpers
 // ============================================
 
-export function hashInviteToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-export function inviteRedisKey(tokenHash: string): string {
-  return `invite:${tokenHash}`;
-}
-
-export function inviteUserRedisKey(userId: string): string {
-  return `invite-user:${userId}`;
-}
+// The staff invite grant service owns these keys (services/staffInviteGrant.ts).
+export { hashInviteToken, inviteRedisKey, inviteUserRedisKey } from '../../services/staffInviteGrant';
 
 // ============================================
 // Error response helpers

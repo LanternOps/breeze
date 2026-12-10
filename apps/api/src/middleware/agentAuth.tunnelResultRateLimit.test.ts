@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 // Route-level proof (#11464) that the agent's HTTP acknowledgement of a Network
 // Proxy `http_request` command is metered apart from the agent's general
@@ -40,8 +40,16 @@ vi.mock('../services', async () => {
   return {
     getRedis: vi.fn(() => redisHolder.current),
     rateLimiter: actual.rateLimiter,
+    refundRateLimitEntries: actual.refundRateLimitEntries,
   };
 });
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn(async () => undefined) }));
 
@@ -67,6 +75,16 @@ vi.mock('../services/agentOrgRateLimit', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/agentOrgRateLimit')>();
   return { ...actual, resolveOrgRateLimit: vi.fn(async () => actual.DEFAULT_AGENT_ORG_RATE_LIMIT) };
 });
+
+// The certificate binding gate's decision, per test: a refused request gives
+// back what it was charged to the device's and org's buckets.
+const binding = vi.hoisted(() => ({ allowed: true }));
+vi.mock('../services/agentCertificateBinding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/agentCertificateBinding')>()),
+  enforceAgentCertificateBinding: vi.fn(async () => (binding.allowed
+    ? { allowed: true, mode: 'enforce' }
+    : { allowed: false, mode: 'enforce', reason: 'serial_mismatch' })),
+}));
 
 import { createHash, randomUUID } from 'crypto';
 import { Hono } from 'hono';
@@ -183,5 +201,37 @@ describe('agentAuthMiddleware — Network Proxy result acknowledgements (#11464)
       if ((await result(app, id(), suffix)).status === 429) refused += 1;
     }
     expect(refused).toBe(10);
+  });
+});
+
+describe('agentAuthMiddleware — proxy result buckets and the certificate binding gate', () => {
+  let fake: SortedSetRedisFake;
+
+  beforeEach(() => {
+    fake = new SortedSetRedisFake();
+    redisHolder.current = fake;
+    binding.allowed = true;
+    mockDeviceLookup();
+  });
+
+  afterEach(() => {
+    binding.allowed = true;
+  });
+
+  const resultKeys = ['agent_tunnel_result_rate:device:device-1', 'agent_tunnel_result_rate:org:org-1'];
+
+  it('a request the binding gate refuses gives back its device and org slots', async () => {
+    const app = buildApp();
+    binding.allowed = false;
+    for (let i = 0; i < 40; i += 1) expect((await result(app, proxyCommandId())).status).toBe(401);
+    for (const key of resultKeys) expect(await fake.zcard(key)).toBe(0);
+    binding.allowed = true;
+    expect((await result(app, proxyCommandId())).status).toBe(200);
+  });
+
+  it('an admitted request stays charged to both', async () => {
+    const app = buildApp();
+    for (let i = 0; i < 3; i += 1) expect((await result(app, proxyCommandId())).status).toBe(200);
+    for (const key of resultKeys) expect(await fake.zcard(key)).toBe(3);
   });
 });

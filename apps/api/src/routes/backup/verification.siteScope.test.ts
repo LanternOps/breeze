@@ -47,10 +47,24 @@ vi.mock('./helpers', () => ({
   resolveScopedOrgId: (auth: { orgId?: string }) => auth.orgId,
   toDateOrNull: () => null,
 }));
-vi.mock('./verificationService', () => ({
+vi.mock('./verificationService', () => {
+  class BackupVerificationDispatchError extends Error {
+    statusCode: number;
+    constructor(message: string, statusCode: number) {
+      super(message);
+      this.statusCode = statusCode;
+    }
+  }
+  class BackupVerificationTenantInactiveError extends BackupVerificationDispatchError {
+    constructor(message: string) {
+      super(message, 409);
+    }
+  }
+  return {
   BACKUP_HIGH_READINESS_THRESHOLD: 85,
   BACKUP_LOW_READINESS_THRESHOLD: 60,
-  BackupVerificationDispatchError: class BackupVerificationDispatchError extends Error {},
+  BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   getBackupHealthSummary: (...args: unknown[]) => getBackupHealthSummaryMock(...args),
   listBackupVerifications: (...args: unknown[]) => listBackupVerificationsMock(...args),
   listRecoveryReadiness: (...args: unknown[]) => listRecoveryReadinessMock(...args),
@@ -73,16 +87,28 @@ vi.mock('./verificationService', () => ({
     }
     return { ...row, details: Object.keys(details).length > 0 ? details : null };
   },
-}));
+  };
+});
 
 vi.mock('./deviceNames', () => ({
   attachDeviceNames: async (_orgId: string, rows: unknown[]) => rows,
 }));
 
 import { backupVerificationRoutes } from './verification';
+import { BackupVerificationDispatchError, BackupVerificationTenantInactiveError, runBackupVerification } from './verificationService';
+import { db } from '../../db';
+import { canAccessSite } from '../../services/permissions';
 
 describe('backup verification read site scope', () => {
-  const app = new Hono().route('/backup', backupVerificationRoutes);
+  // The read gate (#13578) needs an authenticated caller before it probes
+  // organizations:read; the requirePermission mock above then sets the full
+  // auth and permissions the routes read.
+  const app = new Hono()
+    .use('*', async (c, next) => {
+      c.set('auth', { orgId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', scope: 'organization', user: { id: 'user-1' } } as never);
+      await next();
+    })
+    .route('/backup', backupVerificationRoutes);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -236,5 +262,55 @@ describe('backup verification read site scope', () => {
     expect(JSON.stringify(body)).not.toContain('command-internal');
     expect(JSON.stringify(body)).not.toContain('command-timeout');
     expect(JSON.stringify(body)).not.toContain('agent-controlled output');
+  });
+});
+
+describe('POST /backup/verify for a device whose organization or partner is not active', () => {
+  const app = new Hono().route('/backup', backupVerificationRoutes);
+  const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const post = () => app.request('/backup/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId: DEVICE_ID }),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.allowedSiteIds = undefined;
+    state.ceilingSource = 'both';
+  });
+
+  it('answers 409 TENANT_INACTIVE with the shared body', async () => {
+    const message = 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
+    vi.mocked(runBackupVerification).mockRejectedValueOnce(new BackupVerificationTenantInactiveError(message));
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: message, message, code: 'TENANT_INACTIVE' });
+  });
+
+  it('keeps any other dispatch failure as before', async () => {
+    vi.mocked(runBackupVerification).mockRejectedValueOnce(new BackupVerificationDispatchError('Failed to queue command', 502));
+
+    const res = await post();
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'Failed to queue command' });
+  });
+
+  it('a caller denied the device\'s site still gets 403, and nothing is dispatched', async () => {
+    state.allowedSiteIds = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'];
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: async () => [{ siteId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }] }) }),
+    } as never);
+    vi.mocked(canAccessSite).mockReturnValueOnce(false);
+    vi.mocked(runBackupVerification).mockRejectedValue(new BackupVerificationTenantInactiveError('not active'));
+
+    const res = await post();
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+    expect(runBackupVerification).not.toHaveBeenCalled();
   });
 });

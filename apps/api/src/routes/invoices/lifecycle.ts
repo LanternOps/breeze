@@ -8,10 +8,7 @@ import { voidInvoiceSchema } from '@breeze/shared';
 import { issueInvoice, voidInvoice, requireOrgAccess, requireSiteAccess } from '../../services/invoiceService';
 import { getOrMintInvoiceLink, resetInvoiceLink, buildPublicInvoiceUrl } from '../../services/invoiceLinkToken';
 import { InvoiceServiceError } from '../../services/invoiceTypes';
-import {
-  assertInvoiceSessionsRevoked,
-  requestInvoiceSessionRevocation,
-} from '../../services/stripeSessionRevocation';
+import { requestInvoiceSessionRevocation } from '../../services/stripeSessionRevocation';
 import { db } from '../../db';
 import { invoices, invoiceDocuments } from '../../db/schema';
 import { enqueueInvoicePdfRender } from '../../jobs/invoiceWorker';
@@ -173,7 +170,8 @@ invoiceLifecycleRoutes.post('/:id/reset-link', scopes, sendPerm, zValidator('par
     await requestInvoiceSessionRevocation({
       invoiceId: inv.id, reason: 'link_reset', requestedByUserId: invoiceActorFrom(c).userId,
     });
-    await assertInvoiceSessionsRevoked(inv.id);
+    // Locks the invoice row, refuses while a session is still open, then
+    // replaces the link under that lock (see resetInvoiceLink).
     const link = await resetInvoiceLink({ id: inv.id, dueDate: inv.dueDate });
     // The stored PDF prints the OLD link ("Pay online: …"), and both re-send
     // and download reuse the artifact without re-rendering — purge it so the

@@ -49,6 +49,7 @@ type ReportConfig struct {
 	WSEnabled         bool               `json:"wsEnabled"`
 	AgentVersion      string             `json:"agentVersion"`
 	OSType            string             `json:"osType"`
+	CadenceProfile    string             `json:"cadenceProfile"`
 	CadenceSeconds    map[string]float64 `json:"cadenceSeconds"`
 	CommandsPerMinute float64            `json:"commandsPerMinute"`
 	Retry             RetryReport        `json:"retry"`
@@ -206,7 +207,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		Config: ReportConfig{
 			Agents: cfg.Agents, RampPerSecond: cfg.RampPerSecond, DurationSeconds: cfg.Duration.Seconds(),
 			WarmupSeconds: cfg.Warmup.Seconds(), StartMode: cfg.StartMode, WSEnabled: cfg.WSEnabled,
-			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceSeconds: cfg.Cadence.Seconds(),
+			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceProfile: cfg.CadenceProfile, CadenceSeconds: cfg.Cadence.Seconds(),
 			CommandsPerMinute: cfg.Commander.PerMinute,
 			Retry:             RetryReport{MaxRetries: cfg.Retry.MaxRetries, InitialDelaySeconds: cfg.Retry.InitialDelay.Seconds(), MaxDelaySeconds: cfg.Retry.MaxDelay.Seconds()},
 			StormFile:         cfg.StormPath, LegacyRetryFraction: cfg.LegacyRetryFraction, PreW09Fraction: cfg.PreW09Fraction, Gates: cfg.Gates.asMap(),

@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "The consent session expired. Start consent again.",
-      "consent_state_mismatch": "The consent session could not be verified. Start consent again.",
+      "consent_state_mismatch": "The consent session could not be verified. If the Microsoft sign-in for this connection is still open in another tab, finish it there; otherwise start consent again.",
       "consent_cancelled": "Microsoft consent was cancelled.",
       "conditional_access_blocked": "Microsoft blocked this sign-in: the tenant's Conditional Access policy interrupted it (for example a device check). Try again from a browser the tenant trusts, or ask the tenant admin.",
       "consent_provider_error": "Microsoft returned an error during sign-in. Try again; if it repeats, check the tenant's sign-in logs.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "The consent session expired. Start consent again.",
-      "consent_state_mismatch": "The consent session could not be verified. Start consent again.",
+      "consent_state_mismatch": "The consent session could not be verified. If the Microsoft sign-in for this connection is still open in another tab, finish it there; otherwise start consent again.",
       "consent_cancelled": "Microsoft consent was cancelled.",
       "conditional_access_blocked": "Microsoft blocked this sign-in: the tenant's Conditional Access policy interrupted it (for example a device check). Try again from a browser the tenant trusts, or ask the tenant admin.",
       "consent_provider_error": "Microsoft returned an error during sign-in. Try again; if it repeats, check the tenant's sign-in logs.",
@@ -1010,6 +1010,9 @@
     "notMapped": "— Not mapped —",
     "saveMappings": "Save mappings",
     "mapEachDiscoveredUniFiSiteToABreeze": "Map each discovered UniFi site to a Breeze site. Devices synced from it appear in the chosen site's Discovered Assets.",
+    "restrictedKeyNoticeTitle": "Use a key that can see every site",
+    "restrictedKeyNoticeBody": "Do not restrict a Site Manager API key to only some sites of a multi-site console. Use a key that can see every site of each console you map. Devices from sites the key cannot see may be attributed to the mapped site's organization.",
+    "restrictedKeyNoticeLink": "Read more",
     "loadingUniFiSites": "Loading UniFi sites…",
     "noUniFiHostsOrSitesWereDiscoveredFor": "No UniFi hosts or sites were discovered for this account yet.",
     "unifiHost": "UniFi host",

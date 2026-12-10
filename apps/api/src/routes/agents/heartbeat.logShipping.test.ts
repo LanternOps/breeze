@@ -271,7 +271,7 @@ vi.mock('./helpers', () => ({
   // Mirrors the real helper: only a flip INTO 'server' from a different role
   // is withheld from auto-apply; every other transition passes through.
   shouldAutoApplyAgentReportedDeviceRole: vi.fn((current: string | null | undefined, reported: string) =>
-    reported !== 'server' || current === 'server'),
+    current === reported || (current !== 'server' && reported !== 'server')),
 }));
 
 const refreshReadinessMock = vi.hoisted(() => vi.fn());
@@ -284,7 +284,9 @@ vi.mock('../../services/auditEvents', () => ({
 }));
 
 vi.mock('../../services/deviceIpHistory', () => ({
-  processDeviceIPHistoryUpdate: vi.fn(),
+  processDeviceIPHistoryUpdate: vi.fn(async () => ({ insertedRows: 0 })),
+  checkIpHistoryNewRowBudget: vi.fn(async () => true),
+  recordIpHistoryNewRows: vi.fn(async () => undefined),
 }));
 
 const claimPendingCommandsForDeviceMock = vi.fn(async (): Promise<unknown[]> => []);

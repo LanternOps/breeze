@@ -209,8 +209,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyOnlyToTheSelectedRestore": "Queste azioni si applicano solo al punto di ripristino selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisRestorePoint": "per questo punto di ripristino.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "immutableForDays": "Immutabile per (giorni)",
@@ -665,8 +663,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Queste azioni si applicano solo allo snapshot selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisSnapshot": "per questo snapshot.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "applicationImmutabilityDays": "Giorni di immutabilità applicativa",
@@ -1052,6 +1048,7 @@
     "hypervMethodOffNote": "È impostato il metodo checkpoint, ma il server lo ha disattivato per questa organizzazione. L'impostazione viene conservata e i backup Hyper-V usano il metodo di esportazione finché non viene attivato.",
     "hypervMethodCheckFailedNote": "Impossibile verificare se il metodo checkpoint è disponibile. L'impostazione salvata viene conservata; riapri questa pagina per riprovare.",
     "hypervConsistencyCheckpointNote": "Il metodo checkpoint tenta sempre per primo un checkpoint coerente con le applicazioni.",
+    "hypervConsistencyExportHelp": "Coerente con l'applicazione mette il guest in stato di quiete tramite il suo servizio di integrazione per il backup (copia shadow del volume in Windows, hv_vss_daemon in Linux) e copia la VM senza la sua memoria. Se il guest non può essere messo in quiete, o la VM è salvata o in pausa, il backup non riesce e ne indica il motivo invece di ripiegare su un'altra modalità. Coerente dopo arresto anomalo salva una VM in esecuzione per la copia e poi la riavvia.",
     "hypervExcludeVmsLabel": "Escludi VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Nessuna VM esclusa.",
@@ -1366,5 +1363,12 @@
     "explainer": "Vengono caricati solo i file nuovi o modificati. I file invariati vengono riutilizzati dai backup precedenti eseguiti da questo dispositivo verso la stessa destinazione.",
     "learnMore": "Come funzionano i backup incrementali",
     "resumedAt": "Questa esecuzione ha ripreso un backup interrotto il {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "La pulizia di conservazione è bloccata dal blocco legale di questo snapshot.",
+    "policyLegalHold": "La pulizia di conservazione è bloccata da un blocco legale impostato in un criterio che si applica a questo dispositivo. Rilasciare il blocco solo su questo snapshot non lo rimuove.",
+    "immutable": "La pulizia di conservazione è bloccata dalla finestra di immutabilità di questo snapshot.",
+    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza perché è l’ultimo punto di ripristino per questo dispositivo e questa configurazione.",
+    "unknown": "La pulizia di conservazione è attualmente bloccata per questo snapshot."
   }
 }

@@ -185,7 +185,7 @@ describe('resolveAndMintClientSession — contact linkage (#3258)', () => {
     // stays inside the tenant the Entra tenant mapping resolved to.
     expect(linkLoginToContactMock).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ orgId: ORG_ID, email: EMAIL, name: 'Jane Client', actor: { userId: null } }),
+      expect.objectContaining({ orgId: ORG_ID, email: EMAIL, name: 'Jane Client', actor: { userId: null, seriesRecipientGrowth: 'login_self_provisioned_address' } }),
     );
     expect(outcome.kind).toBe('resolved');
     // Written by a follow-up UPDATE, not the INSERT: the link is only made once

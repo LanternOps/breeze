@@ -136,6 +136,7 @@ import {
   recordEpisodeResponse,
 } from './episodeService';
 import { monitorEpisodes } from '../../db/schema';
+import { trackAlertOutboxStaging } from '../alertOutboxStaging';
 
 const MONITOR = '11111111-1111-4111-8111-111111111111';
 const DEVICE = '22222222-2222-4222-8222-222222222222';
@@ -360,6 +361,36 @@ describe('recordMonitorEvaluation', () => {
     expect(updateSets().some((s) => s.escalatedAt instanceof Date && s.responsesPaused === true)).toBe(true);
   });
 
+  // #13616 — a latch leaves its escalation alert to the outbox drain, so the
+  // evaluate-device job must know to drain.
+  it('reports outbox staging when it latches, and not when it does not', async () => {
+    state.selectRows = [
+      [stateRow()],
+      [{ startedAt: new Date() }, { startedAt: new Date() }, { startedAt: new Date() }],
+    ];
+    state.insertRows = [[], [{ id: EPISODE, startedAt: new Date() }]];
+    const latching = await trackAlertOutboxStaging(() => recordMonitorEvaluation({
+      monitor: monitor({ recurrenceThreshold: 3, recurrenceWindowHours: 24 }),
+      deviceId: DEVICE,
+      orgId: ORG,
+      observation: 'breach',
+    }));
+    expect(latching.result.latched).toBe(true);
+    expect(latching.staged).toBe(true);
+
+    state.selectRows = [[stateRow()], [{ startedAt: new Date() }]];
+    state.insertRows = [[], [{ id: EPISODE, startedAt: new Date() }]];
+    const quiet = await trackAlertOutboxStaging(() => recordMonitorEvaluation({
+      monitor: monitor({ recurrenceThreshold: 3, recurrenceWindowHours: 24 }),
+      deviceId: DEVICE,
+      orgId: ORG,
+      observation: 'breach',
+    }));
+    expect(quiet.result.latched).toBe(false);
+    expect(quiet.result.needsEscalationAlert).toBe(false);
+    expect(quiet.staged).toBe(false);
+  });
+
   it('does not re-latch when escalated_at is already set', async () => {
     state.selectRows = [
       [stateRow({ escalatedAt: new Date('2026-09-01T00:00:00Z'), responsesPaused: true })],
@@ -512,6 +543,24 @@ describe('recordMonitorEvaluation', () => {
     // never got created, so the sweep must retry it.
     expect(result.latched).toBe(false);
     expect(result.needsEscalationAlert).toBe(true);
+  });
+
+  it('reports outbox staging when the latch still needs its alert (#13616)', async () => {
+    state.selectRows = [
+      [stateRow({ escalatedAt: new Date('2026-09-13T11:00:00Z'), escalationAlertId: null, responsesPaused: true })],
+      [{ startedAt: new Date() }, { startedAt: new Date() }, { startedAt: new Date() }],
+    ];
+    state.insertRows = [[], [{ id: EPISODE, startedAt: new Date() }]];
+
+    const { result, staged } = await trackAlertOutboxStaging(() => recordMonitorEvaluation({
+      monitor: monitor({ recurrenceThreshold: 3, recurrenceWindowHours: 24 }),
+      deviceId: DEVICE,
+      orgId: ORG,
+      observation: 'breach',
+    }));
+
+    expect(result.needsEscalationAlert).toBe(true);
+    expect(staged).toBe(true);
   });
 
   it('asks for the escalation alert on a CONTINUING breach too, not just a new episode', async () => {

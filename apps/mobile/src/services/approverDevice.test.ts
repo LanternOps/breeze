@@ -8,6 +8,7 @@ import {
   type MobileApprovalProof,
 } from './approverDevice';
 import type { HardwareSigner } from './hardwareSigner';
+import { advanceSessionGeneration } from './sessionGeneration';
 
 vi.mock('./serverConfig', () => ({
   getServerUrl: vi.fn().mockResolvedValue('https://api.test'),
@@ -21,8 +22,19 @@ const secureStore = {
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
 };
+// The signed-in user and the owner the approver record names. Unless a test
+// changes them, the signed-in user owns whatever record the test seeds, so the
+// per-test getItemAsync mocks below only describe the record itself.
+const OWNER_KEY = 'breeze_approver_owner_user_id';
+const USER_KEY = 'breeze_user';
+const session: Record<string, string | null> = {};
+function signIn(userId: string | null, owner: string | null = userId) {
+  session[USER_KEY] = userId ? JSON.stringify({ id: userId, email: `${userId}@example.test` }) : null;
+  session[OWNER_KEY] = owner;
+}
 vi.mock('expo-secure-store', () => ({
-  getItemAsync: (...a: unknown[]) => secureStore.getItemAsync(...a),
+  getItemAsync: (k: string, ...a: unknown[]) =>
+    k in session ? Promise.resolve(session[k]) : secureStore.getItemAsync(k, ...a),
   setItemAsync: (...a: unknown[]) => secureStore.setItemAsync(...a),
   deleteItemAsync: (...a: unknown[]) => secureStore.deleteItemAsync(...a),
 }));
@@ -79,6 +91,7 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   secureStore.getItemAsync.mockReset().mockResolvedValue('test-token');
+  signIn('user-1');
   secureStore.setItemAsync.mockReset().mockResolvedValue(undefined);
   secureStore.deleteItemAsync.mockReset().mockResolvedValue(undefined);
   (globalThis as unknown as { fetch: typeof fetchMock }).fetch = fetchMock;
@@ -218,6 +231,40 @@ describe('ensureApproverDevice', () => {
 
     expect(signer.createKeys).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('registers nothing, and keeps the existing key, when an older record\'s owner cannot be checked', async () => {
+    // A record left by an older build names no owner; the server is asked
+    // whose it is, and that request fails. The phone's key may still be the
+    // one the server holds, so it must not be replaced.
+    signIn('user-1', null);
+    const signer = fakeSigner();
+    secureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (k === 'breeze_approver_credential_id') return 'dev-legacy';
+      return 'test-token';
+    });
+    fetchMock.mockResolvedValue(json({ error: 'unavailable' }, 503));
+
+    await expect(ensureApproverDevice(signer, 'grant-1')).resolves.toEqual({
+      status: 'failed',
+      reason: 'ownership_unavailable',
+    });
+    expect(signer.createKeys).not.toHaveBeenCalled();
+    expect(signer.deleteKeys).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes('/me/approver-devices'))).toBe(true);
+  });
+
+  it('without a grant, an unconfirmed older record defers quietly as any grant-less attempt does', async () => {
+    signIn('user-1', null);
+    const signer = fakeSigner();
+    secureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (k === 'breeze_approver_credential_id') return 'dev-legacy';
+      return 'test-token';
+    });
+    fetchMock.mockResolvedValue(json({ error: 'unavailable' }, 503));
+
+    await expect(ensureApproverDevice(signer)).resolves.toEqual({ status: 'deferred', reason: 'no_reauth_grant' });
+    expect(signer.createKeys).not.toHaveBeenCalled();
   });
 
   it('reports unsupported (not failed) when there is no biometric hardware', async () => {
@@ -893,5 +940,232 @@ describe('gatherApprovalProof — signer selection', () => {
     await expect(gatherApprovalProof('appr-1', fakeSigner(), attesting)).rejects.toThrow(
       /invalidated/i,
     );
+  });
+});
+
+describe('registration held across a sign-out', () => {
+  function holdRegistration() {
+    secureStore.getItemAsync.mockImplementation(async (k: string) =>
+      k === 'breeze_approver_credential_id' ? null : 'test-token',
+    );
+    let release: (value: unknown) => void = () => undefined;
+    fetchMock.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const pending = ensureApproverDevice(fakeSigner(), 'grant-1');
+    return { pending, release: (value: unknown) => release(value) };
+  }
+
+  it('writes nothing when the session ended before the server answered', async () => {
+    const { pending, release } = holdRegistration();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    advanceSessionGeneration(); // sign-out while the registration is in flight
+    release(json({ device: { id: 'dev-previous-account' } }));
+
+    await expect(pending).resolves.toEqual({ status: 'failed', reason: 'session_ended' });
+    expect(secureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('still writes the record when the session is unchanged', async () => {
+    const { pending, release } = holdRegistration();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    release(json({ device: { id: 'dev-same-session' } }));
+
+    await expect(pending).resolves.toEqual({ status: 'registered', attested: false });
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith('breeze_approver_credential_id', 'dev-same-session');
+  });
+});
+
+describe('approver record owner', () => {
+  function withRecord(credentialId: string, attested = false) {
+    secureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (k === 'breeze_approver_credential_id') return credentialId;
+      if (k === 'breeze_approver_attested') return attested ? '1' : null;
+      return 'test-token';
+    });
+  }
+
+  it('records the signed-in user as the owner of a new registration', async () => {
+    secureStore.getItemAsync.mockImplementation(async (k: string) =>
+      k === 'breeze_approver_credential_id' ? null : 'test-token',
+    );
+    fetchMock.mockResolvedValueOnce(json({ device: { id: 'dev-1' } }));
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'registered',
+      attested: false,
+    });
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith(OWNER_KEY, 'user-1');
+    // The owner lands before the credential id, so a record is never readable
+    // without the user it belongs to.
+    const writes = secureStore.setItemAsync.mock.calls.map((c) => c[0]);
+    expect(writes.indexOf(OWNER_KEY)).toBeLessThan(writes.indexOf('breeze_approver_credential_id'));
+  });
+
+  it('the same user signing back in keeps the record: no new key, no registration', async () => {
+    const signer = fakeSigner();
+    withRecord('cred-1', true);
+
+    await expect(ensureApproverDevice(signer, 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: true,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(signer.createKeys).not.toHaveBeenCalled();
+    expect(attesting.createAttestedKey).not.toHaveBeenCalled();
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('another user signing in clears the record and registers its own key', async () => {
+    const signer = fakeSigner();
+    withRecord('cred-1');
+    signIn('user-2', 'user-1');
+    fetchMock.mockResolvedValueOnce(json({ device: { id: 'dev-user-2' } }));
+
+    await expect(ensureApproverDevice(signer, 'grant-2')).resolves.toEqual({
+      status: 'registered',
+      attested: false,
+    });
+    const deleted = secureStore.deleteItemAsync.mock.calls.map((c) => c[0]);
+    expect(deleted).toEqual(expect.arrayContaining(['breeze_approver_credential_id', OWNER_KEY]));
+    expect(signer.createKeys).toHaveBeenCalledTimes(1);
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith(OWNER_KEY, 'user-2');
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith('breeze_approver_credential_id', 'dev-user-2');
+  });
+
+  it('another user cannot approve with the first user\'s key', async () => {
+    const signer = fakeSigner();
+    withRecord('cred-1');
+    signIn('user-2', 'user-1');
+
+    await expect(gatherApprovalProof('approval-1', signer)).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(signer.sign).not.toHaveBeenCalled();
+    expect(secureStore.deleteItemAsync).toHaveBeenCalledWith('breeze_approver_credential_id');
+  });
+
+  it('with nobody signed in, the record is neither used nor cleared', async () => {
+    const signer = fakeSigner();
+    withRecord('cred-1');
+    signIn(null, 'user-1');
+
+    await expect(gatherApprovalProof('approval-1', signer)).resolves.toBeNull();
+    expect(signer.sign).not.toHaveBeenCalled();
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('approver record written by an older build (no owner)', () => {
+  const LIST_URL = 'https://api.test/api/v1/me/approver-devices';
+  function withOwnerlessRecord(credentialId: string, attested = false) {
+    secureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (k === 'breeze_approver_credential_id') return credentialId;
+      if (k === 'breeze_approver_attested') return attested ? '1' : null;
+      return 'test-token';
+    });
+    signIn('user-1', null);
+  }
+
+  it('is kept and recorded for the signed-in user when the server lists it as theirs', async () => {
+    const signer = fakeSigner();
+    withOwnerlessRecord('cred-old', true);
+    fetchMock.mockResolvedValueOnce(json({ devices: [{ id: 'cred-other' }, { id: 'cred-old' }] }));
+
+    await expect(ensureApproverDevice(signer, undefined)).resolves.toEqual({
+      status: 'already_registered',
+      attested: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(LIST_URL);
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith(OWNER_KEY, 'user-1');
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(signer.createKeys).not.toHaveBeenCalled();
+  });
+
+  it('is cleared when the server does not list it for the signed-in user', async () => {
+    const signer = fakeSigner();
+    withOwnerlessRecord('cred-old');
+    fetchMock.mockResolvedValueOnce(json({ devices: [{ id: 'cred-other' }] }));
+
+    await expect(gatherApprovalProof('approval-1', signer)).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(LIST_URL);
+    expect(signer.sign).not.toHaveBeenCalled();
+    expect(secureStore.setItemAsync).not.toHaveBeenCalledWith(OWNER_KEY, expect.anything());
+    expect(secureStore.deleteItemAsync).toHaveBeenCalledWith('breeze_approver_credential_id');
+  });
+
+  it.each([
+    ['the server refuses the request', () => fetchMock.mockResolvedValueOnce(json({ error: 'nope' }, 500))],
+    ['the request fails', () => fetchMock.mockRejectedValueOnce(new Error('offline'))],
+    ['the answer is not a device list', () => fetchMock.mockResolvedValueOnce(json({ devices: 'cred-old' }))],
+  ])('is kept, unused, for the next read to ask again when %s', async (_label, arrange) => {
+    const signer = fakeSigner();
+    withOwnerlessRecord('cred-old');
+    arrange();
+
+    await expect(gatherApprovalProof('approval-1', signer)).resolves.toBeNull();
+    expect(fetchMock.mock.calls[0][0]).toBe(LIST_URL);
+    expect(signer.sign).not.toHaveBeenCalled();
+    expect(secureStore.setItemAsync).not.toHaveBeenCalledWith(OWNER_KEY, expect.anything());
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  function holdList() {
+    let release: (value: unknown) => void = () => undefined;
+    fetchMock.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    return (value: unknown) => release(value);
+  }
+
+  it('nothing uses the record before the server answers', async () => {
+    const signer = fakeSigner();
+    withOwnerlessRecord('cred-old');
+    const release = holdList();
+    let settled = false;
+    const pending = gatherApprovalProof('approval-1', signer).finally(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(settled).toBe(false);
+    expect(signer.sign).not.toHaveBeenCalled();
+    expect(secureStore.setItemAsync).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(json({ mobileNonce: 'approval-nonce' }));
+    release(json({ devices: [{ id: 'cred-old' }] }));
+
+    await expect(pending).resolves.toEqual({
+      type: 'mobile_hw_key',
+      credentialId: 'cred-old',
+      nonce: 'approval-nonce',
+      signature: 'SIG-B64',
+    });
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith(OWNER_KEY, 'user-1');
+  });
+
+  it('a sign-out while the server is asked leaves the record unrecorded and unused', async () => {
+    const signer = fakeSigner();
+    withOwnerlessRecord('cred-old');
+    const release = holdList();
+    const pending = gatherApprovalProof('approval-1', signer);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    advanceSessionGeneration();
+    release(json({ devices: [{ id: 'cred-old' }] }));
+
+    await expect(pending).resolves.toBeNull();
+    expect(signer.sign).not.toHaveBeenCalled();
+    expect(secureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
   });
 });

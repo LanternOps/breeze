@@ -567,7 +567,8 @@ describe('partner desired-configuration material watermarks', () => {
       schedule: {}, retention: {}, paths: [], backupMode: 'file', targets: {},
     });
     expect(settings.remote_access).toEqual({
-      sessionPromptMode: 'notify', consentUnavailableBehavior: 'proceed',
+      // Column defaults: a row inserted with no values blocks on no answer.
+      sessionPromptMode: 'notify', consentUnavailableBehavior: 'block',
       notifyOnSessionEnd: true, showActiveIndicator: true,
       technicianIdentityLevel: 'name_email',
       // #10190 W06: from the normalized column (default ON), not the mirror.

@@ -118,7 +118,11 @@ const candidateColumns = {
  * `devices.org_id` (#3954). Exported so a unit test can pin the compiled SQL;
  * a Drizzle mock that ignores `.where()` cannot catch that regression.
  */
-export function buildPartnerLevelCondition(partnerTargetId: string, policyOrgId: string | null): SQL {
+export function buildPartnerLevelCondition(
+  partnerTargetId: string,
+  policyOrgId: string | null,
+  policyPartnerId: string | null = null,
+): SQL {
   const conditions: SQL[] = [
     eq(organizations.partnerId, partnerTargetId),
     eq(devices.isEphemeral, false),
@@ -128,6 +132,11 @@ export function buildPartnerLevelCondition(partnerTargetId: string, policyOrgId:
   // Legacy backstop: an org-owned policy carrying a partner-level assignment
   // clamps to its own org.
   if (policyOrgId) conditions.push(eq(devices.orgId, policyOrgId));
+  // A partner-owned policy reaches only its own partner's devices, whatever
+  // partner id the stored assignment names. Both write paths derive the target
+  // from the policy, so this only matters for a row written some other way;
+  // the subset levels carry the same clamp (subsetClampConditions).
+  else if (policyPartnerId) conditions.push(eq(organizations.partnerId, policyPartnerId));
   return and(...conditions)!;
 }
 
@@ -164,7 +173,7 @@ async function selectCandidates(
       .select(candidateColumns)
       .from(devices)
       .innerJoin(organizations, eq(devices.orgId, organizations.id))
-      .where(buildPartnerLevelCondition(targetId, scope.policyOrgId));
+      .where(buildPartnerLevelCondition(targetId, scope.policyOrgId, scope.policyPartnerId ?? null));
     return { rows, refusedGroups: [] };
   }
 
@@ -188,7 +197,7 @@ async function selectCandidates(
       const { refusedGroups } = judge ? await resolveExecutionSafeGroupIds([targetId], { members: { scope: 'group', scan: options.scan } }) : { refusedGroups: [] };
       if (refusedGroups.length > 0) {
         if (options.auditAction !== null) {
-          auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups);
+          auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups, { partnerId: scope.policyPartnerId });
         }
         if (options.refusedGroups === 'exclude') return { rows: [], refusedGroups };
       }

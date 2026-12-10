@@ -191,6 +191,7 @@ export * from './vulnerabilityManagement';
 export * from './partnerLoginBranding';
 export * from './recoveryKeys';
 export * from './abuseSignals';
+export * from './systemOneTimeTasks';
 export * from './servicePrincipals';
 export * from './partnerServicePrincipals';
 export * from './partnerApiIdempotencyKeys';
@@ -256,6 +257,7 @@ export * from './endpointMessages';
 export * from './emailOptouts';
 export * from './endpointConversations';
 export * from './partnerEntitlements';
+export * from './partnerFeaturePreviews';
 export * from './wisp';
 export * from './wispThreads';
 export * from './wispConcerns';
@@ -266,3 +268,5 @@ export * from './wispOperationPromotions';
 export * from './aiMemoryBlocks';
 
 export * from './deviceWake';
+
+export * from './orgJobRequests';

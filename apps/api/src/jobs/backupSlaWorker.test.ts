@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const selectMock = vi.fn();
 const insertMock = vi.fn();
+const setMock = vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) }));
+const updateMock = vi.fn(() => ({ set: setMock }));
 
 vi.mock('../db', () => ({
   db: {
     select: (...args: unknown[]) => selectMock(...(args as [])),
     insert: (...args: unknown[]) => insertMock(...(args as [])),
+    update: (...args: unknown[]) => updateMock(...(args as [])),
   },
   withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => any) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -22,6 +26,7 @@ vi.mock('../db/schema', () => ({
     isActive: 'backup_sla_configs.is_active',
     rpoTargetMinutes: 'backup_sla_configs.rpo_target_minutes',
     name: 'backup_sla_configs.name',
+    lastEvaluatedAt: 'backup_sla_configs.last_evaluated_at',
   },
   backupSlaEvents: {
     id: 'backup_sla_events.id',
@@ -155,6 +160,9 @@ describe('backupSlaWorker.checkCompliance', () => {
     expect(result.checked).toBe(1);
     expect(result.breaches).toBe(0);
     expect(insertMock).not.toHaveBeenCalled();
+    // A clean pass still stamps the config as evaluated, so the dashboard can
+    // tell "checked, compliant" from "never checked".
+    expect(setMock).toHaveBeenCalledWith({ lastEvaluatedAt: expect.any(Date) });
   });
 
   it('treats failed jobs as missed backups when no completed job exists in-window', async () => {

@@ -4,12 +4,13 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { devices, organizations } from '../db/schema';
-import { getRedis, rateLimiter } from '../services';
+import { getRedis, rateLimiter, refundRateLimitEntries } from '../services';
+import { AGENT_LANE_SOURCE_LIMIT, chargeCredentialLookupSource } from '../services/credentialLookupSourceLimit';
 import { isolationBlocksTokenSuspension, type AgentTokenSuspendReason } from '../services/agentTokenSuspension';
 import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolationUnresolvedError, type UnresolvedIsolation } from '../services/networkIsolation/lifecycle';
 import { captureMessage } from '../services/sentry';
 import { enforceAgentCertificateBinding, readAgentCertificateAssertion } from '../services/agentCertificateBinding';
-import { createAuditLogAsync } from '../services/auditService';
+import { claimLastSeenIpWrite, recordAgentSourceAddressChange } from '../services/agentSourceAddressChange';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import {
   checkDeviceStatus,
@@ -29,6 +30,7 @@ import { staleAgentCredentialRejection, terminalAgentAuthRejection } from './age
 
 export { staleAgentCredentialRejection };
 import { bufferAgentRequestBody } from './agentRequestBody';
+import { agentOrgDbContext } from './agentOrgDbContext';
 import {
   AGENT_ORG_RATE_WINDOW_SECONDS,
   computeReservedIngestLimit,
@@ -133,12 +135,38 @@ export interface AgentAuthContext {
 
 export type AgentCredentialRole = 'agent' | 'watchdog';
 
+/**
+ * #13615 — a read a caller asks agent auth to run inside the system
+ * transaction it already opens for the device lookup, so a per-request read
+ * the caller needs costs neither a transaction nor a pooled connection of its
+ * own. The extension gateway uses it for `installed_extensions.enabled`.
+ *
+ * The middleware stays generic: it never interprets the value. It runs
+ * `read` once, only when the device row was found, in a savepoint inside the
+ * lookup transaction, and stores the outcome on `agentAuthLookupReadOutcome`.
+ * A failed read is captured (the catch sits outside the savepoint, so the
+ * lookup itself still commits) and is the caller's to act on after
+ * authentication passes; it never changes what authentication answers. It
+ * runs before the token is checked, so a caller that names an existing agent
+ * ID with a wrong token also pays the savepoint and the read. Core agent
+ * routes supply no read and pay nothing.
+ */
+export type AgentAuthLookupRead = () => Promise<unknown>;
+
+export type AgentAuthLookupReadOutcome =
+  | { ok: true; value: unknown }
+  | { ok: false; error: unknown };
+
 declare module 'hono' {
   interface ContextVariableMap {
     agent: AgentAuthContext;
     agentTokenRotationRequired: boolean;
     /** Issue #2621 — caller authenticated with a staged (pending) rotation credential. */
     agentPendingTokenPresented: boolean;
+    /** #13615 — set by a caller BEFORE agent auth runs; see {@link AgentAuthLookupRead}. */
+    agentAuthLookupRead: AgentAuthLookupRead;
+    /** #13615 — written by agent auth; absent when no read was supplied or no device was found. */
+    agentAuthLookupReadOutcome: AgentAuthLookupReadOutcome;
   }
 }
 
@@ -149,11 +177,9 @@ export const AGENT_RATE_WINDOW_SECONDS = 60;
 // IP can no longer eat the legit agent's 120/min budget — it has its own
 // smaller 30/min ceiling, and the legit agent keeps its own.
 const AGENT_PER_IP_RATE_LIMIT = 30;
+/** The per-(agent, source) bucket's source when the client address cannot be resolved. */
+const UNRESOLVED_AGENT_SOURCE = 'unresolved';
 export const AGENT_PER_IP_RATE_WINDOW_SECONDS = 60;
-// Dedup TTL for `agent.source.ip.changed` audits: log a given (device, IP)
-// pair at most once per day so noisy mobile/roaming agents don't drown ops
-// in events.
-const AGENT_IP_CHANGE_AUDIT_DEDUP_SECONDS = 24 * 60 * 60;
 // Per-org budget. Previously a flat 600/min for every tenant regardless of
 // fleet size, which silently dropped patch inventory on any org past ~100-300
 // devices (#2728). Now scaled by enrolled device count between a floor and a
@@ -396,6 +422,35 @@ export async function suspendAgentToken(
 }
 
 /**
+ * #13612 — the agent report routes (inventory, state and posture uploads).
+ * Each opens ONE short org-scoped context of its own (agentOrgDbContext) around
+ * its database work only: body parsing and validation run before it, and
+ * event publishing, audit writes and the response after it commits. Under the
+ * request-long wrap each upload held a pooled connection idle-in-transaction
+ * across all of that (#13031). Unlike the routes that were already
+ * self-managed, these keep the #8839 body buffer: the middleware still reads
+ * the whole body under its receive deadlines before the handler runs.
+ *
+ * Merged into SELF_MANAGED_DB_CONTEXT_ACTIONS /
+ * SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS below, so the same absolute
+ * anchoring applies.
+ */
+const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
+  'process-sample',
+  'sessions',
+  'software',
+  'disks',
+  'network',
+  'connections',
+  'config-state',
+  'registry-state',
+]);
+const SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['security', 'status'],
+  ['management', 'posture'],
+];
+
+/**
  * Action segment of the CORE `/api/v1/agents/<agentId>/<action>` routes that
  * open their own withDbAccessContext around their DB work instead of relying
  * on the request-long wrap in agentAuthMiddleware. Matched through
@@ -446,7 +501,7 @@ export async function suspendAgentToken(
  * context for the device read + insert and runs the Redis work after it has
  * been released (see routes/agents/heartbeat.ts).
  */
-const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
+export const SELF_MANAGED_DB_CONTEXT_ACTIONS: ReadonlySet<string> = new Set([
   'assist-credentials',
   'heartbeat',
   'reliability',
@@ -467,6 +522,7 @@ const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
   // its own system transactions (routes/agents/rebind.ts); none of that may
   // run inside a request-long org transaction (#1105).
   'rebind',
+  ...SELF_MANAGED_REPORT_ACTIONS,
 ]);
 
 /**
@@ -480,7 +536,7 @@ const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
  * the request-long wrap, the same #1105 shape as elevation-requests. The
  * handler now opens its own org-scoped context after the limiter decides.
  */
-const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
+export const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ['assist-credentials', 'revoke'],
   ['pam', 'reconciliation-bindings'],
   // #9517: the elevation-unable report runs its per-device rate limit (a Redis
@@ -506,6 +562,7 @@ const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [strin
   // Redis round-trip may run inside the request-long wrap (#1105).
   ['attestation', 'challenge'],
   ['attestation', 'complete'],
+  ...SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS,
 ];
 
 /**
@@ -693,6 +750,18 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     return terminalAgentAuthRejection(kind);
   };
 
+  // `/api/v1/agents/` is outside the global per-IP limiter and the per-device
+  // buckets below run only after the lookup, so meter the source before the
+  // system-context lookup a presented token triggers. A cached rejection above
+  // costs neither. The slot is given back once every gate admits the request
+  // (below), so the budget counts refused requests and agents behind one
+  // address are not refused for their own traffic.
+  const sourceCharge = await chargeCredentialLookupSource(c, 'agent-auth', AGENT_LANE_SOURCE_LIMIT);
+  if (sourceCharge.refusal) return sourceCharge.refusal;
+
+  // #13615 — a caller-supplied read that shares the lookup's transaction.
+  const lookupRead = c.get('agentAuthLookupRead');
+
   // Authentication must work even when tenant RLS is deny-by-default.
   // Use system DB context for lookup, then scope all downstream queries to the device org.
   const device = await withSystemDbAccessContext(async () => {
@@ -733,6 +802,16 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       .innerJoin(organizations, eq(organizations.id, devices.orgId))
       .where(eq(devices.agentId, agentId))
       .limit(1);
+    if (row && lookupRead) {
+      // The savepoint keeps a failed read from aborting the lookup
+      // transaction; the catch must stay outside it (docs/agents/tenancy-rls.md).
+      try {
+        const value = await withDbTransaction(lookupRead);
+        c.set('agentAuthLookupReadOutcome', { ok: true, value });
+      } catch (error) {
+        c.set('agentAuthLookupReadOutcome', { ok: false, error });
+      }
+    }
     return row ?? null;
   });
 
@@ -824,6 +903,17 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   }
 
   const redis = getRedis();
+  // The shared buckets this request was charged (per agent, org, reserved
+  // lane, or the storage-session and proxy-result windows that meter their
+  // paths instead), so a request the certificate binding gate refuses below gives them
+  // back: a bearer holder that fails binding must not spend the budget the
+  // device's own traffic and its org depend on. The per-(device, source)
+  // bucket of a resolved address is the caller's own and stays charged, so a
+  // refused caller is still held to its 30 a minute per address.
+  const chargedBuckets: Array<{ key: string; entries: readonly string[] }> = [];
+  const noteCharge = (key: string, result: { entries?: readonly string[] }): void => {
+    if (result.entries && result.entries.length > 0) chargedBuckets.push({ key, entries: result.entries });
+  };
 
   const pathSegments = (c.req.path ?? '').split('/').filter(Boolean);
   // Brokered storage sessions (`storage-sessions/<sessionId>/<op>` and the
@@ -852,6 +942,8 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       c.header('Retry-After', String(storageCheck.retryAfterSeconds));
       return c.json({ error: 'storage_session_rate_limit_exceeded' }, 429);
     }
+    // Given back, like the general buckets below, if a later gate refuses the request.
+    for (const bucket of storageCheck.charged ?? []) noteCharge(bucket.key, bucket);
   }
 
   // #11464 — an older agent's REST acknowledgement of a Network Proxy
@@ -872,6 +964,7 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       c.header('Retry-After', String(tunnelResultCheck.retryAfterSeconds));
       return c.json({ error: 'tunnel_result_rate_limit_exceeded' }, 429);
     }
+    for (const bucket of tunnelResultCheck.charged ?? []) noteCharge(bucket.key, bucket);
   }
   /** Metered above by a dedicated limiter, so it skips the general agent buckets below. */
   const meteredSeparately = isStorageSessionPath || isTunnelResultPath;
@@ -881,93 +974,37 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // its own 30/min bucket. Runs BEFORE the per-agent limit so a spraying
   // attacker doesn't also charge the per-agent bucket on rejected requests.
   const sourceIp = getTrustedClientIp(c);
-  if (sourceIp && sourceIp !== 'unknown') {
-    // Bucket identity, not the address: rateLimitIpKey folds IPv6 to its /64
-    // so a stolen token can't mint a fresh per-IP bucket per request by walking
-    // the low 64 bits of a subnet it already owns. `sourceIp` below stays raw —
-    // the IP-change audit signal needs the real address.
-    if (!meteredSeparately) {
-      const perIpKey = `agent_rate_ip:${device.id}:${rateLimitIpKey(sourceIp)}`;
-      // refundOnReject: a refused request is taken back out of the window, so
-      // an agent that retries while throttled does not keep itself throttled
-      // and the Retry-After below is when room actually returns. Admitted
-      // volume per (agent, IP) is still capped at the limit.
-      const perIpCheck = await rateLimiter(
-        redis,
-        perIpKey,
-        AGENT_PER_IP_RATE_LIMIT,
-        AGENT_PER_IP_RATE_WINDOW_SECONDS,
-        1,
-        { refundOnReject: true },
-      );
-      if (!perIpCheck.allowed) {
-        c.header('Retry-After', String(Math.ceil((perIpCheck.resetAt.getTime() - Date.now()) / 1000)));
-        throw new HTTPException(429, { message: 'Agent per-source-IP rate limit exceeded' });
-      }
+  // Bucket identity, not the address: rateLimitIpKey folds IPv6 to its /64
+  // so a token presented from elsewhere can't mint a fresh per-IP bucket per
+  // request by walking the low 64 bits of a subnet its holder already owns. `sourceIp` below stays raw —
+  // the IP-change audit signal needs the real address. A client address that
+  // cannot be resolved (a proxy the deployment does not trust) is metered as
+  // one fixed source per device rather than not at all: every caller of the
+  // device then shares the one bucket its own traffic would use from one
+  // address.
+  const sourceResolved = Boolean(sourceIp) && sourceIp !== 'unknown';
+  if (!meteredSeparately) {
+    const perIpKey = `agent_rate_ip:${device.id}:${sourceResolved ? rateLimitIpKey(sourceIp) : UNRESOLVED_AGENT_SOURCE}`;
+    // refundOnReject: a refused request is taken back out of the window, so
+    // an agent that retries while throttled does not keep itself throttled
+    // and the Retry-After below is when room actually returns. Admitted
+    // volume per (agent, IP) is still capped at the limit.
+    const perIpCheck = await rateLimiter(
+      redis,
+      perIpKey,
+      AGENT_PER_IP_RATE_LIMIT,
+      AGENT_PER_IP_RATE_WINDOW_SECONDS,
+      1,
+      { refundOnReject: true },
+    );
+    if (!perIpCheck.allowed) {
+      c.header('Retry-After', String(Math.ceil((perIpCheck.resetAt.getTime() - Date.now()) / 1000)));
+      throw new HTTPException(429, { message: 'Agent per-source-IP rate limit exceeded' });
     }
-
-    // Task 19: detect source-IP changes. The legit agent typically lives at
-    // one fairly stable IP, so a sudden change is a compromise signal worth
-    // a security audit. Dedup at one event / device / IP / 24h so noisy
-    // mobile or roaming agents don't drown the audit log.
-    if (device.lastSeenIp && device.lastSeenIp !== sourceIp) {
-      const dedupKey = `agent_ip_change:${device.id}:${sourceIp}`;
-      let shouldAudit = false;
-      try {
-        const result = await redis?.set(
-          dedupKey,
-          '1',
-          'EX',
-          AGENT_IP_CHANGE_AUDIT_DEDUP_SECONDS,
-          'NX',
-        );
-        shouldAudit = result === 'OK';
-      } catch (err) {
-        // Dedup-lookup failure: skip the audit rather than risk a flood.
-        // The next request from this IP will retry.
-        console.error('[agentAuth] ip-change dedup lookup failed:', err);
-      }
-
-      if (shouldAudit) {
-        void createAuditLogAsync({
-          orgId: device.orgId,
-          actorType: 'agent',
-          actorId: device.id,
-          action: 'agent.source.ip.changed',
-          resourceType: 'device',
-          resourceId: device.id,
-          resourceName: device.hostname ?? undefined,
-          details: { previousIp: device.lastSeenIp, newIp: sourceIp },
-          ipAddress: sourceIp,
-          result: 'success',
-        });
-      }
-    }
-
-    // Persist the new IP fire-and-forget so the request path is never
-    // blocked on a write. The next authenticated request will see the
-    // updated value. Note: we update even on the first request (when
-    // lastSeenIp is NULL) so the first IP-change comparison has something
-    // to compare to.
-    //
-    // #3986 — this runs BEFORE the drain route gate below, so a device inside
-    // the device-remove uninstall drain does update `last_seen_ip`. Kept
-    // deliberately: the column means "the last source IP we saw this token
-    // used from", and that stays literally true (and forensically useful) for
-    // a machine collecting its own uninstall. It is NOT a liveness signal —
-    // `last_seen_at` is, and that one is guarded on terminal status in the
-    // heartbeat handler, so the device still reads as Removed in the UI.
-    //
-    // #8318 §6.4: bound to the identity that authenticated (id + agent_id), so
-    // a request the previous install authenticated just before a reattach
-    // confirm matches 0 rows instead of stamping the new install's row.
-    if (device.lastSeenIp !== sourceIp) {
-      void withSystemDbAccessContext(async () => {
-        await updateOwnDeviceRow(db, { deviceId: device.id, agentId: device.agentId }, { lastSeenIp: sourceIp });
-      }).catch((err) => {
-        console.error('[agentAuth] last_seen_ip update failed:', err);
-      });
-    }
+    // The fixed bucket is the one the device's own traffic uses too, so a
+    // request the binding gate refuses gives it back like the shared buckets;
+    // a resolved caller's own address bucket stays charged.
+    if (!sourceResolved) noteCharge(perIpKey, perIpCheck);
   }
 
   // General agent buckets (per agent, then per org). Storage-session calls and
@@ -990,6 +1027,7 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       c.header('Retry-After', String(Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000)));
       throw new HTTPException(429, { message: 'Agent rate limit exceeded' });
     }
+    noteCharge(rateKey, rateCheck);
 
     // Rate limiting per org (applied AFTER per-agent so we don't bill the org bucket
     // for requests that already failed the per-agent check). Protects against a
@@ -1002,6 +1040,11 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       orgLimit,
       AGENT_ORG_RATE_WINDOW_SECONDS,
     );
+    // Noted even when over the limit: the limiter still recorded this request
+    // in the org bucket, so an upload the reserved lane admits and the
+    // certificate binding then refuses gives that entry back too. A request
+    // refused with 429 below never reaches the refund.
+    noteCharge(orgRateKey, orgRateCheck);
 
     if (!orgRateCheck.allowed) {
       // #2728 — reserved lane. The org bucket is shared with no per-device
@@ -1012,14 +1055,16 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       // reserved bucket. Only consulted on the overflow path, so the steady-state
       // request path pays no extra Redis round-trip.
       const reserved = isReservedIngestPath(c.req.path);
+      const reservedKey = `agent_org_rate_reserved:${device.orgId}`;
       const reservedCheck = reserved
         ? await rateLimiter(
             redis,
-            `agent_org_rate_reserved:${device.orgId}`,
+            reservedKey,
             computeReservedIngestLimit(orgLimit),
             AGENT_ORG_RATE_WINDOW_SECONDS,
           )
         : null;
+      if (reservedCheck?.allowed) noteCharge(reservedKey, reservedCheck);
 
       if (!reservedCheck?.allowed) {
         // Per-device detail so a stale-posture report is diagnosable from logs
@@ -1143,7 +1188,62 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     pathClass: 'rest',
   });
   if (!bindingDecision.allowed) {
+    await Promise.all(chargedBuckets.map(({ key, entries }) => refundRateLimitEntries(redis, key, entries)));
     throw new HTTPException(401, { message: 'Invalid agent credentials' });
+  }
+  // Admitted by every gate above: give the pre-lookup source slot back, so
+  // the source budget counts only refused requests.
+  await sourceCharge.refund();
+
+  // Source-address bookkeeping runs only for a request every gate above
+  // admitted (rate buckets, tenant, drain, parked, certificate binding), so a
+  // refused request writes no change record, key or address update. The change
+  // records themselves have a per-device daily ceiling
+  // (services/agentSourceAddressChange.ts); `last_seen_ip` is updated so it
+  // stays correct for a device that moves networks.
+  if (sourceIp && sourceIp !== 'unknown') {
+    // Detect source-address changes. An agent typically lives at one fairly
+    // stable address, so a change is worth an audit row; repeats are grouped
+    // the way the per-source bucket groups addresses.
+    if (device.lastSeenIp && device.lastSeenIp !== sourceIp) {
+      await recordAgentSourceAddressChange(redis, {
+        id: device.id,
+        orgId: device.orgId,
+        hostname: device.hostname ?? null,
+        lastSeenIp: device.lastSeenIp,
+      }, sourceIp);
+    }
+
+    // Persist the new IP fire-and-forget so the request path is never
+    // blocked on a write. The next authenticated request will see the
+    // updated value. Note: we update even on the first request (when
+    // lastSeenIp is NULL) so the first IP-change comparison has something
+    // to compare to.
+    //
+    // #3986 — a device inside the device-remove uninstall drain still updates
+    // `last_seen_ip` on the routes the drain admits. The column means "the
+    // last source IP we saw this token used from", which stays literally true
+    // (and forensically useful) for a machine collecting its own uninstall. It
+    // is NOT a liveness signal — `last_seen_at` is, and that one is guarded on
+    // terminal status in the heartbeat handler, so the device still reads as
+    // Removed in the UI.
+    //
+    // Calls metered separately (storage sessions, proxy results) run at a far
+    // higher rate than the general buckets admit, so there the update is
+    // limited to one per device per LAST_SEEN_IP_WRITE_INTERVAL_SECONDS; a
+    // later request writes the address once the interval has passed.
+    //
+    // #8318 §6.4: bound to the identity that authenticated (id + agent_id), so
+    // a request the previous install authenticated just before a reattach
+    // confirm matches 0 rows instead of stamping the new install's row.
+    if (device.lastSeenIp !== sourceIp
+      && (!meteredSeparately || await claimLastSeenIpWrite(redis, device.id))) {
+      void withSystemDbAccessContext(async () => {
+        await updateOwnDeviceRow(db, { deviceId: device.id, agentId: device.agentId }, { lastSeenIp: sourceIp });
+      }).catch((err) => {
+        console.error('[agentAuth] last_seen_ip update failed:', err);
+      });
+    }
   }
 
   if (match.tokenRotationRequired) {
@@ -1166,10 +1266,10 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     orgId: device.orgId,
     siteId: device.siteId,
     installIncarnation: device.installIncarnation,
-    // #4673 W02 — surfaced here (not just baked into the wrap below) because
-    // the three SELF_MANAGED_DB_CONTEXT_ACTIONS routes skip that wrap and
-    // hand-build their own org context; they read this to populate
-    // `currentPartnerId` themselves.
+    // #4673 W02 — surfaced here because the self-managed routes skip the
+    // request-long wrap below and open their own org context; they read this
+    // to populate `currentPartnerId` (the report routes through
+    // agentOrgDbContext, the same builder the wrap uses).
     partnerId: device.partnerId,
     role: match.role,
     // The exact hash that authenticated this request (current token). For a
@@ -1207,9 +1307,9 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // depends on the ambient context), but it is the same shape as the real hole
   // fixed above, and the failure mode is the worse direction: a handler that
   // ASSUMED the ambient context would run contextless, which under RLS means a
-  // silent zero-row read rather than an error. Now only the three core routes
-  // that genuinely self-manage their context opt out; everything else,
-  // extension routes included, keeps the wrap.
+  // silent zero-row read rather than an error. Now only the core routes listed
+  // in SELF_MANAGED_DB_CONTEXT_ACTIONS / SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS
+  // opt out; everything else, extension routes included, keeps the wrap.
   //
   // #6260 — the two-segment counterpart. Same ABSOLUTE anchoring: exact
   // length AND both segments must match, so a crafted extension tail
@@ -1230,15 +1330,24 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // no database access (routes/agents/commands.ts answerRowlessCommandResult),
   // so it needs no request-long transaction — otherwise one BEGIN/COMMIT per
   // proxied request from an older agent.
-  if (
-    (
-      isCoreAgentPath(pathSegments, agentId, CORE_AGENT_ACTION_INDEX + 1)
-      && SELF_MANAGED_DB_CONTEXT_ACTIONS.has(pathSegments[CORE_AGENT_ACTION_INDEX] ?? '')
-    )
+  const isSelfManagedSingleSegmentAction = isCoreAgentPath(pathSegments, agentId, CORE_AGENT_ACTION_INDEX + 1)
+    && SELF_MANAGED_DB_CONTEXT_ACTIONS.has(pathSegments[CORE_AGENT_ACTION_INDEX] ?? '');
+  const isSelfManaged = isSelfManagedSingleSegmentAction
     || isSelfManagedTwoSegmentAction
     || isStorageSessionPath
-    || isTunnelResultPath
-  ) {
+    || isTunnelResultPath;
+  // #13612 — the report routes are self-managed but keep the #8839 body
+  // buffer below (see SELF_MANAGED_REPORT_ACTIONS).
+  const isSelfManagedReportAction = (
+    isSelfManagedSingleSegmentAction
+    && SELF_MANAGED_REPORT_ACTIONS.has(pathSegments[CORE_AGENT_ACTION_INDEX] ?? '')
+  ) || SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS.some(
+    ([segment0, segment1]) =>
+      isCoreAgentPath(pathSegments, agentId, CORE_AGENT_ACTION_INDEX + 2)
+      && pathSegments[CORE_AGENT_ACTION_INDEX] === segment0
+      && pathSegments[CORE_AGENT_ACTION_INDEX + 1] === segment1,
+  );
+  if (isSelfManaged && !isSelfManagedReportAction) {
     await next();
     return;
   }
@@ -1249,42 +1358,21 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // a pooled connection idle-in-transaction for as long as a stalled upload
   // took to arrive — one tenant's misbehaving proxy drained the whole pool for
   // everyone (2026-10-15). The auth SELECT above stays first: it is short and
-  // rejects unauthenticated uploads before any body is read. Self-managed and
-  // storage-session routes (returned above) read their own bodies, unbuffered.
+  // rejects unauthenticated uploads before any body is read. The self-managed
+  // report routes (#13612) are buffered here too, so they keep the same
+  // receive deadlines; every other self-managed and storage-session route
+  // (returned above) reads its own body, unbuffered.
   const bodyRefusal = await bufferAgentRequestBody(c, { agentId: device.agentId, orgId: device.orgId });
   if (bodyRefusal) return bodyRefusal;
 
+  if (isSelfManaged) {
+    // A report route: its handler opens its own short org context.
+    await next();
+    return;
+  }
+
   await withDbAccessContext(
-    {
-      scope: 'organization',
-      orgId: device.orgId,
-      accessibleOrgIds: [device.orgId],
-      // Agents have no partner-AXIS access: this array gates
-      // `breeze_has_partner_access`, which admits WRITES to partner-owned rows.
-      // It stays empty. `currentPartnerId` below is a strictly separate,
-      // read-only axis — do not merge the two.
-      accessiblePartnerIds: [],
-      // #4673 W02 — the device org's owning MSP, from the `organizations` join
-      // in the auth select above. Feeds the `breeze.current_partner_id` GUC,
-      // which Wave 1's SELECT-ONLY branches
-      // (`org_id IS NULL AND partner_id = breeze_current_partner_id()`) read
-      // across the configuration-policy chain, plus the pre-existing catalog /
-      // cis_baselines / tenant_variables branches.
-      //
-      // This lets an agent SEE its own MSP's partner-wide config directly. Wave
-      // 3 then deleted the nested system-context escapes on the agent paths
-      // that used to compensate, so this field is now LOAD-BEARING: drop it and
-      // partner-wide event-log / monitoring / PAM / patch-source / CIS config
-      // silently stops reaching agents, with no error. Because every consuming
-      // policy is FOR SELECT, it grants no write targeting: a foreign partner's
-      // rows stay invisible, and UPDATE/DELETE still see only the org-owned
-      // rows they saw before.
-      //
-      // A parked device receives no configuration at all, so it does not get
-      // this read axis either: its allowed wrapped routes (token rotation,
-      // uninstall-intent) touch only its own device row.
-      currentPartnerId: isPreAssignment ? null : device.partnerId
-    },
+    agentOrgDbContext({ orgId: device.orgId, partnerId: device.partnerId, isPreAssignment }),
     async () => {
       await next();
     }

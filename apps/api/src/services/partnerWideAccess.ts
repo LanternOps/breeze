@@ -60,13 +60,21 @@ export const PARTNER_WIDE_READ_DENIED_MESSAGE =
  *   (an org-scope caller is refused too, by scope or by the gate).
  * - `partner_scope`: the gate applies only at partner scope; an org-scope
  *   caller has its own path through the tool.
+ * - `partner_key_or_full_access`: a partner-scoped API key (including a
+ *   partner service principal) may use the tool; any other caller needs full
+ *   partner access. A signed-in person limited to selected organizations, an
+ *   MCP sign-in (it carries no organization access) and every
+ *   organization-scoped caller are refused. Over MCP the tool stays listed
+ *   for a partner-scoped key only.
  *
  * A tool with only SOME partner-wide actions or rows (manage_patches approve,
  * manage_update_rings create) is not listed here: its other actions work.
  * partnerWideOnlyTools.contract.test.ts runs every registered handler and
  * fails when this list and the handlers disagree, in either direction.
  */
-export const PARTNER_WIDE_ONLY_TOOLS: ReadonlyMap<string, 'any_scope' | 'partner_scope'> = new Map([
+export type PartnerWideToolClass = 'any_scope' | 'partner_scope' | 'partner_key_or_full_access';
+
+export const PARTNER_WIDE_ONLY_TOOLS: ReadonlyMap<string, PartnerWideToolClass> = new Map<string, PartnerWideToolClass>([
   ['get_partner_settings_inheritance', 'any_scope'],
   ['get_pax8_status', 'any_scope'],
   ['manage_pax8_subscriptions', 'any_scope'],
@@ -78,15 +86,27 @@ export const PARTNER_WIDE_ONLY_TOOLS: ReadonlyMap<string, 'any_scope' | 'partner
   ['manage_ticket_response_templates', 'any_scope'],
   ['sync_edr_data', 'any_scope'],
   ['manage_access_reviews', 'partner_scope'],
+  ['delete_tenant', 'partner_key_or_full_access'],
 ]);
 
-/** True when this caller can never get past `toolName`'s partner-wide gate (see {@link PARTNER_WIDE_ONLY_TOOLS}). */
+/** True for a partner-scoped API key caller (a human-minted partner key or a partner service principal). */
+function isPartnerScopedApiKey(auth: Pick<AuthContext, 'scope' | 'principal'>): boolean {
+  return auth.scope === 'partner' && auth.principal?.kind === 'api_key';
+}
+
+/**
+ * True when this caller can never get past `toolName`'s partner-wide gate (see
+ * {@link PARTNER_WIDE_ONLY_TOOLS}). A `partner_key_or_full_access` tool's
+ * handler calls this as its own check, so the listing and the handler read
+ * the same entry.
+ */
 export function partnerWideGateRefusesTool(
   toolName: string,
-  auth: Pick<AuthContext, 'scope' | 'partnerOrgAccess'>,
+  auth: Pick<AuthContext, 'scope' | 'partnerOrgAccess' | 'principal'>,
 ): boolean {
   const applies = PARTNER_WIDE_ONLY_TOOLS.get(toolName);
   if (!applies || canManagePartnerWidePolicies(auth)) return false;
+  if (applies === 'partner_key_or_full_access') return !isPartnerScopedApiKey(auth);
   return applies === 'any_scope' || auth.scope === 'partner';
 }
 
@@ -181,6 +201,23 @@ export const PARTNER_SCOPE_REQUIRED_OVER_MCP_MESSAGE =
 export const PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE =
   'Partner-wide state is not available over MCP or API-key connections: they never carry full partner org access, '
   + 'whatever access your own account has. Use the Breeze web app AI assistant, signed in as a user with full partner org access.';
+
+/**
+ * The pre-handler MCP refusal of a `partner_key_or_full_access` tool
+ * ({@link PARTNER_WIDE_ONLY_TOOLS}): the caller is an organization-scoped
+ * credential or an MCP sign-in, and only a partner-scoped API key can use the
+ * tool over MCP.
+ */
+export const PARTNER_KEY_OR_FULL_ACCESS_OVER_MCP_MESSAGE =
+  'This tool needs a partner-scoped API key; an organization-scoped key or an MCP sign-in cannot use it. '
+  + 'Connect with a partner-scoped API key, or use the Breeze web app AI assistant signed in as a user with full partner org access.';
+
+/** The MCP refusal for a tool {@link partnerWideGateRefusesTool} refuses: the partner-key wording for that class, else the shared one. */
+export function partnerWideOverMcpRefusalMessage(toolName: string): string {
+  return PARTNER_WIDE_ONLY_TOOLS.get(toolName) === 'partner_key_or_full_access'
+    ? PARTNER_KEY_OR_FULL_ACCESS_OVER_MCP_MESSAGE
+    : PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE;
+}
 
 /** Thrown by service mutators when a partner-wide row is visible to the caller but not administrable. Routes map it to 403. */
 export class PartnerWideWriteDeniedError extends Error {

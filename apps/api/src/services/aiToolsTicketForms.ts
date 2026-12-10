@@ -115,7 +115,7 @@ export function registerTicketFormTools(aiTools: Map<string, AiTool>): void {
             .where(formAccessCondition(auth))
             .orderBy(asc(ticketForms.sortOrder), asc(ticketForms.name));
           const window = rows.slice(page.offset, page.offset + page.limit);
-          const linkMap = await getTicketFormOrgLinkMap(window.map((r) => r.id));
+          const linkMap = await getTicketFormOrgLinkMap(window.map((r) => r.id), auth);
           const items = window.map((r) => ({ ...r, visibleOrgIds: linkMap.get(r.id) ?? null }));
           return json(pageEnvelope({ key: 'forms', items, limit: page.limit, offset: page.offset, fingerprint: page.fingerprint, total: rows.length }));
         }
@@ -187,7 +187,7 @@ export function registerTicketFormTools(aiTools: Map<string, AiTool>): void {
           const visibleOrgIds = normalizeVisibleOrgIds(payload.visibleOrgIds);
           if (payload.ownerScope === 'partner') {
             try {
-              await syncTicketFormOrgLinks(row.id, visibleOrgIds, auth.partnerId!);
+              await syncTicketFormOrgLinks(row.id, visibleOrgIds, auth.partnerId!, auth);
             } catch (err) {
               // No orphaned half-created form; the rollback must not mask the original error.
               try { await db.delete(ticketForms).where(eq(ticketForms.id, row.id)); } catch { /* original error wins */ }
@@ -219,7 +219,7 @@ export function registerTicketFormTools(aiTools: Map<string, AiTool>): void {
         }
         // Sync BEFORE the column update, so a rejected sync leaves the form row untouched.
         if (payload.visibleOrgIds !== undefined) {
-          await syncTicketFormOrgLinks(row.id, normalizeVisibleOrgIds(payload.visibleOrgIds), row.partnerId!);
+          await syncTicketFormOrgLinks(row.id, normalizeVisibleOrgIds(payload.visibleOrgIds), row.partnerId!, auth);
         }
         const { visibleOrgIds: _links, ...columns } = payload;
         const bumpVersion = payload.fields !== undefined || payload.titleTemplate !== undefined;

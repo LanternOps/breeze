@@ -42,8 +42,10 @@ import {
   testSftpConnection,
   listSftpPriceRows,
   getSftpIntegrationId,
+  acceptSftpHostKey,
   TdSynnexSftpError,
 } from '../../services/tdSynnexSftpSync';
+import { writeRouteAudit } from '../../services/auditEvents';
 import { enqueueTdSynnexSftpSync } from '../../jobs/tdSynnexSftpSyncWorker';
 
 export const catalogDistributorRoutes = new Hono();
@@ -392,6 +394,28 @@ catalogDistributorRoutes.put('/distributors/td-synnex-sftp/config', scopes, writ
 catalogDistributorRoutes.post('/distributors/td-synnex-sftp/test', scopes, writePerm, partnerWideGate, requireMfa(), async (c) => {
   try {
     return c.json({ data: await testSftpConnection(catalogActorFrom(c), catalogDbContextFrom(c)) });
+  } catch (err) { return handleSftpError(c, err); }
+});
+
+const sftpHostKeyAcceptSchema = z.object({
+  // OpenSSH SHA256 fingerprint: 32 bytes, unpadded base64.
+  fingerprint: z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/),
+});
+
+// Accept the server key a refused connection reported. Only the exact
+// fingerprint the server presented can be accepted (service enforces it).
+catalogDistributorRoutes.post('/distributors/td-synnex-sftp/host-key/accept', scopes, writePerm, partnerWideGate, requireMfa(), zValidator('json', sftpHostKeyAcceptSchema), async (c) => {
+  try {
+    const { fingerprint } = c.req.valid('json');
+    const { status, previousFingerprint } = await acceptSftpHostKey(catalogActorFrom(c), fingerprint);
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'catalog.td_synnex_sftp.host_key_accepted',
+      resourceType: 'td_synnex_sftp_integration',
+      resourceId: status.id,
+      details: { host: status.host, fingerprint, previousFingerprint },
+    });
+    return c.json({ data: status });
   } catch (err) { return handleSftpError(c, err); }
 });
 

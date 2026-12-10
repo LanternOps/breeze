@@ -13,6 +13,7 @@ vi.mock('./commandQueueInsert', () => ({
 vi.mock('./sentry', () => ({ captureException: mocks.captureException }));
 
 import { ParkedDeviceCommandRefusedError } from './unassignedPool/deliveryEligibility';
+import { TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
 import {
   PAM_REQUEST_NOTIFY_DELIVER_MS,
   PAM_USER_REASON_MAX,
@@ -207,6 +208,26 @@ describe('enqueuePamRequestNotify (#8928)', () => {
     expect(mocks.captureException).not.toHaveBeenCalled();
     info.mockRestore();
     error.mockRestore();
+  });
+
+  it('a device of a tenant that is not active is skipped quietly: the decision commits, nothing is reported', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { tx } = makeTx({ orgId: ORG_ID, pamUserNotifyProtocolVersion: 1 });
+    mocks.insertQueuedCommandInTransaction.mockRejectedValueOnce(new TenantInactiveCommandRefusedError(DEVICE_ID, 'pam_request_notify'));
+    try {
+      await expect(enqueuePamRequestNotify(tx as never, { id: REQUEST_ID, deviceId: DEVICE_ID }, 'denied', 'x'))
+        .resolves.toBe('skipped');
+      expect(debug).toHaveBeenCalledTimes(1);
+      expect(info).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(mocks.captureException).not.toHaveBeenCalled();
+    } finally {
+      debug.mockRestore();
+      info.mockRestore();
+      error.mockRestore();
+    }
   });
 
   it('any other enqueue failure is skipped (never thrown to the deciding transaction) but logged as an error and sent to Sentry', async () => {

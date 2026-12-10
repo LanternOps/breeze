@@ -1079,6 +1079,57 @@
       "more_specific_level": "sie ist auf einer spezifischeren Ebene festgelegt",
       "lower_priority_number": "gleiche Ebene, niedrigere Prioritätszahl",
       "assigned_earlier": "gleiche Ebene und Priorität, früher zugewiesen"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} wird eingeschränkt durch",
+      "throughGroup": "über die Gruppe „{{group}}“.",
+      "explain": "Die Gruppe richtet sich nach Angaben, die das Gerät selbst meldet, daher kann diese Richtlinie Einstellungen nur verschärfen. Das Gerät erhält jeweils den strengeren Wert:",
+      "promptUnreadable": "Die Einstellungen für die Sitzungsabfrage konnten nicht gelesen werden. Fernsitzungen starten erst, wenn die Richtlinie erneut gespeichert wird.",
+      "restrictionUnreadable": "Die Einstellungen der einschränkenden Richtlinie konnten nicht gelesen werden. Das Gerät erhält während der Isolierung keine zusätzlichen Ziele.",
+      "remoteRestrictionUnreadable": "Die Einstellungen der einschränkenden Richtlinie konnten nicht gelesen werden. Alle Fernzugriffsfunktionen sind für dieses Gerät deaktiviert, bis die Richtlinie erneut gespeichert wird.",
+      "value": {
+        "minutes": "{{value}} Min.",
+        "hours": "{{value}} Std.",
+        "none": "Keine",
+        "never": "Nie"
+      },
+      "on": "Ein",
+      "off": "Aus",
+      "settings": {
+        "webrtcDesktop": "Remotedesktop",
+        "vncRelay": "VNC-Relay",
+        "remoteTools": "Remote-Tools",
+        "enableProxy": "Netzwerk-Proxy",
+        "clipboardHostToViewer": "Zwischenablage vom Gerät",
+        "clipboardViewerToHost": "Zwischenablage zum Gerät",
+        "sessionPromptMode": "Sitzungsabfrage",
+        "consentUnavailableBehavior": "Wenn niemand antwortet",
+        "requireSignedReleaseToken": "Signiertes Freigabe-Token erforderlich",
+        "autoEnableProxy": "Proxy für erkannte Geräte automatisch aktivieren",
+        "defaultAllowedPorts": "Standardmäßig zulässige Ports",
+        "maxConcurrentTunnels": "Max. gleichzeitige Tunnel",
+        "idleTimeoutMinutes": "Leerlauf-Timeout",
+        "maxSessionDurationHours": "Max. Sitzungsdauer",
+        "notifyOnSessionEnd": "Hinweis bei Sitzungsende",
+        "showActiveIndicator": "Anzeige aktiver Sitzungen",
+        "technicianIdentityLevel": "Techniker-Identität",
+        "allowUserEndSession": "Benutzer darf die Sitzung beenden",
+        "deadManMinutes": "Dead-Man-Freigabe"
+      },
+      "promptMode": {
+        "off": "Aus",
+        "notify": "Benachrichtigen",
+        "consent": "Zustimmung einholen"
+      },
+      "noAnswer": {
+        "block": "Sitzung blockieren",
+        "proceed": "Sitzung starten"
+      },
+      "identity": {
+        "name_email": "Name und E-Mail",
+        "name": "Nur Name",
+        "generic": "Generisch"
+      }
     }
   },
   "deviceEventLogViewer": {
@@ -2250,6 +2301,7 @@
       "pending": "Genehmigung ausstehend",
       "needsApprovalRingTitle": "Der Update-Ring {{ring}} genehmigt diesen Patch nicht automatisch. Genehmigen Sie ihn manuell, um ihn zu installieren.",
       "needsApprovalNoRingTitle": "Mit der Patch-Richtlinie dieses Geräts ist kein Update-Ring verknüpft, daher wird dieser Patch nur nach manueller Genehmigung installiert.",
+      "needsApprovalDeviceReportTitle": "Wartet darauf, dass dieses Gerät das Update erneut meldet: Seine Kategorie ist noch nicht bekannt, daher gelten Kategorieregeln und die automatische Genehmigung nicht. Nach einer manuellen Genehmigung installiert „Installieren“ auf diesem Gerät es sofort. Geplante Installationen lassen es aus, wenn der Update-Ring des Geräts Kategorielisten hat oder Funktionsupdates blockiert oder fixiert sind (blockiert ist der Standard, auch für ein Gerät ohne Ring) und es sich um ein Windows-Update handelt, dessen Titel dieses Gerät nicht gemeldet hat oder das eine Windows-Version nennt. Die erste geplante Ausführung nach dem nächsten Scan des Geräts schließt es ein, wenn die gemeldete Kategorie zugelassen ist.",
       "unnamedRing": "der verknüpfte Update-Ring",
       "ringLine": "Genehmigungen folgen dem Update-Ring: {{ring}}",
       "noRingLine": "Für dieses Gerät gilt kein Update-Ring. Patches werden nur nach manueller Genehmigung installiert.",
@@ -4833,6 +4885,7 @@
       "cap_exceeded": "Dieser Versand überschreitet das zulässige Limit.",
       "feature_disabled": "Endpunkt-Nachrichten sind für diese Organisation nicht aktiviert.",
       "queue_failed": "Die Nachricht konnte für dieses Gerät nicht eingereiht werden.",
+      "TENANT_INACTIVE": "Die Organisation oder der Partner dieses Geräts ist nicht aktiv, daher wurde die Nachricht nicht gesendet.",
       "in_progress": "Diese Nachricht wird bereits gesendet. Warten Sie einen Moment und prüfen Sie dann das Ergebnis.",
       "unavailable": "Das Senden von Nachrichten ist vorübergehend nicht verfügbar. Versuchen Sie es in Kürze erneut.",
       "no_devices_resolved": "Für diese Auswahl wurden keine Geräte gefunden.",

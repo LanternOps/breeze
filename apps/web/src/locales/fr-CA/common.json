@@ -108,6 +108,7 @@
     "securityScans": "Balayages IOC",
     "system": "Système",
     "monitorConversion": "Conversion des moniteurs",
+    "previewFeatures": "Fonctionnalités en aperçu",
     "timeSync": "Synchronisation de l’heure",
     "aiModels": "Modèles d'IA",
     "autopay": "Autopay",
@@ -2498,7 +2499,8 @@
         "errors": {
           "requestFailed": "Demande échouée ({{status}})",
           "submissionFailed": "Soumission échouée ({{status}})",
-          "network": "Erreur réseau"
+          "network": "Erreur réseau",
+          "notThisBrowser": "Cette demande d'autorisation ne peut pas être terminée dans ce navigateur. Elle a été lancée dans un autre navigateur, remplacée par une demande plus récente lancée dans ce navigateur, ou la session dans laquelle elle a été lancée a pris fin ou a changé. Relancez la connexion à partir de ce navigateur."
         },
         "loading": "Demande d’autorisation de chargement...",
         "signInTitle": "Connectez-vous pour continuer",
@@ -2522,6 +2524,8 @@
         "approving": "Approuvant...",
         "approve": "Approuver",
         "deny": "Refuser",
+        "mfaNextStep": "Pour approuver, reconnectez-vous avec votre second facteur, ou configurez-en un d’abord :",
+        "mfaSetupAction": "Configurer un second facteur",
         "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis les paramètres → les applications connectées.",
         "scopeIntro": "Cela permettra à l’application de :",
         "scopes": {

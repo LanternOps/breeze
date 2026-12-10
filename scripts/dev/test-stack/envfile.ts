@@ -36,7 +36,7 @@ export function renderEnvTest(opts: { pgPort: number; redisPort: number; project
     `DATABASE_URL_APP=postgresql://breeze_app:breeze_test@localhost:${pgPort}/breeze_test`,
     'BREEZE_APP_DB_PASSWORD=breeze_test',
     'POSTGRES_PASSWORD=breeze_test',
-    `REDIS_URL=redis://localhost:${redisPort}`,
+    `REDIS_URL=redis://:breeze_test@localhost:${redisPort}`,
     '',
   ].join('\n');
 }

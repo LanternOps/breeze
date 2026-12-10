@@ -39,7 +39,8 @@ vi.mock('../../db/schema', () => ({
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../../services/delivery/routingRuleWrites', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/delivery/routingRuleWrites')>();
-  return { ...actual, escalationPolicyCompatible: vi.fn(async () => true), upsertDefaultRow: upsertMock };
+  // The channel check is covered against real rows in channelWriteScope.test.ts.
+  return { ...actual, escalationPolicyCompatible: vi.fn(async () => true), upsertDefaultRow: upsertMock, assertChannelsWritable: vi.fn(async () => undefined) };
 });
 
 import { routingRoutes } from './routing';

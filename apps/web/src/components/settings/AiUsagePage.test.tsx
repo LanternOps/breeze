@@ -297,6 +297,24 @@ describe('AiUsagePage effective budget panel (#6004)', () => {
     expect(chip.textContent).toContain('Default');
     expect(chip.tagName).not.toBe('A');
   });
+
+  // #13578 — an organization user without organizations:read gets only the
+  // session timeout from effective-settings. No aiBudgets is not "every value
+  // is the default": the panel says the budget is unavailable.
+  it('an answer without aiBudgets reads as unavailable, never as the defaults', async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/ai/usage') return Promise.resolve(jsonRes(usageBody('platform')));
+      if (url.startsWith('/ai/admin/sessions')) return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/orgs/organizations/org-1/effective-settings') {
+        return Promise.resolve(jsonRes({ effective: { security: { sessionTimeout: 45 } } }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    const { findByTestId, queryByTestId } = renderPage();
+
+    expect(await findByTestId('ai-effective-budget-unavailable')).toBeTruthy();
+    expect(queryByTestId('ai-effective-budget-source-messagesPerHourPerOrg')).toBeNull();
+  });
 });
 
 describe('AiUsagePage with the switcher on All organizations (#6004)', () => {

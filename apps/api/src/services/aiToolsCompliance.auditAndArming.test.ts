@@ -83,7 +83,7 @@ function makeAuth(): AuthContext {
 /** Generic chainable query mock that resolves to `result`. */
 function chain(result: unknown): any {
   const p: any = Promise.resolve(result);
-  for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'groupBy', 'offset', 'set', 'values', 'returning']) {
+  for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'groupBy', 'offset', 'set', 'values', 'returning', 'for']) {
     p[m] = () => p;
   }
   return p;

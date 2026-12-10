@@ -256,7 +256,7 @@ Breeze includes policy-driven USB/peripheral controls for data-exfiltration resi
 
 ### Secret Encryption Details
 
-Breeze uses versioned, prefixed ciphertext formats so that the storage format is self-describing and rotation is a per-row operation, never a global re-encrypt-or-fail event.
+Breeze uses versioned, prefixed ciphertext formats so that the storage format is self-describing. Rotation adds a key to the keyring; old keys stay configured.
 
 #### Application secrets — `enc:v1:` / `enc:v2:`
 
@@ -270,7 +270,7 @@ Breeze uses versioned, prefixed ciphertext formats so that the storage format is
 - `isEncryptedSecret()` guard prevents double-encryption when the same value is rewritten
 - Active key may carry an `APP_ENCRYPTION_KEY_ID` so future writes are tagged with `enc:v2:`; the keyring lets multiple key versions coexist while migration runs
 
-**Dual-decrypt fallback chain (v0.65.0).** Earlier versions of Breeze derived the secret-encryption key from `JWT_SECRET` (and at one point `SESSION_SECRET`). v0.65.0 made `APP_ENCRYPTION_KEY` mandatory in production but adds a read-only fallback chain so existing rows decrypt transparently after upgrade: a primary-key decrypt failure on an `enc:v1:` row triggers a retry against any `JWT_SECRET` / `SESSION_SECRET` values present in the environment. Successful fallback decryption emits a one-time `[secretCrypto] Decrypted enc:v1: row with legacy fallback key` warning so operators can run `scripts/re-encrypt-secrets.ts` to re-encrypt the row under the dedicated key. New writes always use the active `APP_ENCRYPTION_KEY` — the legacy keys are never used for encryption.
+**Dual-decrypt fallback chain (v0.65.0).** Earlier versions of Breeze derived the secret-encryption key from `JWT_SECRET` (and at one point `SESSION_SECRET`). v0.65.0 made `APP_ENCRYPTION_KEY` mandatory in production but adds a read-only fallback chain so existing rows decrypt transparently after upgrade: a primary-key decrypt failure on an `enc:v1:` row triggers a retry against any `JWT_SECRET` / `SESSION_SECRET` values present in the environment. Successful fallback decryption logs a `[secretCrypto] Decrypted enc:v1: row with legacy fallback key` warning on each such read. `scripts/re-encrypt-secrets.ts` moves only the columns it covers (see [SECRET_ROTATION.md](SECRET_ROTATION.md)). New writes always use the active encryption key — the legacy keys are never used for encryption.
 
 #### MFA secrets — `mfa:v1:`
 
@@ -289,7 +289,7 @@ Enrollment keys and MFA recovery codes are SHA-256 hashed with a server-side pep
 - **Enrollment keys**: peppered with `ENROLLMENT_KEY_PEPPER` (`apps/api/src/services/enrollmentKeySecurity.ts`)
 - **MFA recovery codes**: peppered with `MFA_RECOVERY_CODE_PEPPER`
 
-Each pepper has a **primary + legacy fallback list**: new writes use the primary value, but lookups also try every legacy pepper in the candidate list (e.g. older deployments that derived the pepper from `APP_ENCRYPTION_KEY` / `JWT_SECRET` before dedicated peppers were required). This lets operators promote a fresh dedicated pepper to primary without invalidating any existing enrollment keys or recovery codes already in the database.
+Only the enrollment-key pepper has a **primary + legacy fallback list**: new writes use the primary value, and lookups also try `APP_ENCRYPTION_KEY` (and its aliases), `JWT_SECRET` and `SESSION_SECRET`, which older deployments hashed with. A previous dedicated pepper is not retried. The recovery-code pepper has no fallback: changing it invalidates existing recovery codes.
 
 #### Rotation
 

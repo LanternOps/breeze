@@ -38,6 +38,8 @@ Save sends the version you loaded. If someone else saved first, you keep your ch
 
 **Save and enable** opens the enable dialog. If you tick pre-approval on a script step, you must enter a maximum number of target devices (1 to 500) before **Confirm** is active.
 
+If your access is limited to some sites, a draft can name only devices and device groups at those sites. A group that has no site is outside them. This applies when you save a draft and when you check one, in the editor, over the API and from Breeze AI. When an AI agent run that is limited to specific devices checks a draft, the draft can name only those devices, and no device group.
+
 For a webhook-triggered flow, use **Save** only in the editor, then create the secret and enable the flow on the flow's **Webhook** tab. Saving a draft again after you create a secret invalidates that secret at the next enable.
 
 ### Editing, disabling and deleting

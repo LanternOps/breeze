@@ -79,6 +79,25 @@ describe('policyEvaluationService — device_group compliance/remediation target
         'org-1',
         'policy_evaluation.execution_target_refused_agent_reported_fields',
         [{ id: 'grp-1', refusedFields: ['hostname'] }],
+        { partnerId: null },
+      );
+    });
+
+    it('attributes the refusal audit of a partner-wide policy to its partner (#13521)', async () => {
+      mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({
+        allowedGroupIds: [],
+        refusedGroups: [{ id: 'grp-1', refusedFields: ['hostname'] }],
+      });
+      vi.mocked(db.select).mockReturnValue(selectChain([{ id: 'org-1' }]) as any);
+      const policy: any = { orgId: null, partnerId: 'partner-p', targets: { groupIds: ['grp-1'] } };
+
+      await __resolveTargetDevices(policy);
+
+      expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
+        null,
+        'policy_evaluation.execution_target_refused_agent_reported_fields',
+        [{ id: 'grp-1', refusedFields: ['hostname'] }],
+        { partnerId: 'partner-p' },
       );
     });
   });
@@ -90,21 +109,38 @@ describe('policyEvaluationService — device_group compliance/remediation target
         refusedGroups: [{ id: 'grp-1', refusedFields: ['hostname'] }],
       });
 
-      const ids = await __resolveDevicesForAssignmentTarget('device_group', 'grp-1');
+      const ids = await __resolveDevicesForAssignmentTarget('device_group', 'grp-1', { orgId: 'org-1', partnerId: null });
 
       expect(ids).toEqual([]);
+      expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
+        'org-1',
+        'policy_evaluation.execution_target_refused_agent_reported_fields',
+        [{ id: 'grp-1', refusedFields: ['hostname'] }],
+        { partnerId: null },
+      );
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('attributes the refusal audit of a partner-wide policy to its partner (#13521)', async () => {
+      mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({
+        allowedGroupIds: [],
+        refusedGroups: [{ id: 'grp-1', refusedFields: ['hostname'] }],
+      });
+
+      await __resolveDevicesForAssignmentTarget('device_group', 'grp-1', { orgId: null, partnerId: 'partner-p' });
+
       expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
         null,
         'policy_evaluation.execution_target_refused_agent_reported_fields',
         [{ id: 'grp-1', refusedFields: ['hostname'] }],
+        { partnerId: 'partner-p' },
       );
-      expect(db.select).not.toHaveBeenCalled();
     });
 
     it('still resolves an allowed device_group target', async () => {
       vi.mocked(db.select).mockReturnValue(selectChain([{ deviceId: 'dev-1' }]) as any);
 
-      const ids = await __resolveDevicesForAssignmentTarget('device_group', 'grp-1');
+      const ids = await __resolveDevicesForAssignmentTarget('device_group', 'grp-1', { orgId: 'org-1', partnerId: null });
 
       expect(ids).toEqual(['dev-1']);
     });

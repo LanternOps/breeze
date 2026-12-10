@@ -14,7 +14,7 @@ import { refuseReservedBrandName } from '../lib/reservedBrandName';
 import { z } from 'zod';
 import { and, eq, ilike, inArray, isNull, ne, not, notInArray, or, sql } from 'drizzle-orm';
 import { scheduleServingRefreshForPartner } from '../services/trustPage/servingSet';
-import { db, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextExit, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { resolveAuditOrgIdForPartner } from '../services/auditOrgResolver';
 import { deleteSiteOwnedTopologyAlerts, lockSiteForDelete } from '../services/siteOwnedAlerts';
 import { partners, organizations, sites, devices, agentVersions, partnerUsers } from '../db/schema';
@@ -31,6 +31,7 @@ import { psaConnections } from '../db/schema/integrations';
 import { authMiddleware, requireMfa, requirePermission, requireScope, requirePartner, type AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { markPermissionGate } from '../middleware/permissionGate';
+import { isOwnOrgOnlyRead, requireOrgReadOrOwnOrgRead } from '../middleware/orgReadOrOwnOrgRead';
 import { wispEnabled } from '../config/env';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { getEffectiveOrgSettings, assertNotLocked } from '../services/effectiveSettings';
@@ -43,9 +44,10 @@ import { normalizeAlertThresholds } from '../services/aiBudgetAlerts';
 import { enqueueAiBudgetEvaluationForPartner } from '../jobs/aiBudgetAlertDelivery';
 import { clearPartnerScopePolicyCache } from '../oauth/partnerScopePolicy';
 import { invalidateAgentOrgSettingsCaches } from '../services/agentOrgSettingsCache';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
+import { PERMISSIONS, canAccessSite, getUserPermissions, type UserPermissions } from '../services/permissions';
 import { defaultAssigneeSettingsError, isAssignableInboundDefaultUser, listAssignableInboundDefaultUsers } from '../services/inboundEmail/defaultAssigneeEligibility';
 import {
+  closeAgentConnectionsForInactivePartner,
   restoreOrganizationTenantAccess,
   restorePartnerTenantAccess,
   revokeOrganizationTenantAccess,
@@ -54,8 +56,10 @@ import {
 import {
   abortOrganizationOffboardingAroundStatusChange,
   abortPartnerOffboardingAroundStatusChange,
-  beginOrganizationOffboarding,
-  beginPartnerOffboarding,
+  queueOrganizationOffboardingDrain,
+  queuePartnerOffboardingDrain,
+  revokeOrganizationAccessForOffboarding,
+  revokePartnerAccessForOffboarding,
 } from '../services/tenantOffboarding';
 import { sanitizeOrganizationOrder } from '../services/orgOrdering';
 import { buildOrganizationListQuery } from './orgs.listQuery';
@@ -82,7 +86,14 @@ import {
 } from '../services/settingsSecretMasking';
 import { settingsSecretWouldFollowNewOrigin } from '../services/credentialOriginBinding';
 import { isMaskedIntegrationSecret } from '../services/notificationChannelSecrets';
-import { syncBillingContactRow, syncSiteContactRow } from '../services/contacts/compat';
+import {
+  lockOrganizationForProjection,
+  refuseBillingContactAddressChange,
+  refuseSiteContactAddressChange,
+  syncBillingContactRow,
+  syncSiteContactRow,
+} from '../services/contacts/compat';
+import { updateSiteInOrg } from '../services/siteRowUpdate';
 import { escapeLike } from '../utils/sql';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { isPgUniqueViolation } from '../utils/pgErrors';
@@ -127,8 +138,7 @@ import { registerOrgBillingProfileRoutes } from './orgBillingProfile';
 import { registerOrgAuditRetentionSettingsRoutes } from './orgAuditRetentionSettings';
 import { TOPOLOGY_FLAG_KEYS } from '../services/topology/flags';
 import { toolRateLimitMultiplierSchema } from '../services/aiToolRateLimits';
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 import { partnerVisibleOrgConditions } from '../services/partnerVisibleOrgs';
@@ -550,12 +560,24 @@ orgRoutes.route('/', siteLocationRoutes);
 orgRoutes.route('/', partnerSettingsInheritanceRoutes);
 
 // GET / - List organizations accessible to the current user
-orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrgRead, async (c) => {
+orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrgReadOrOwnOrgRead(), async (c) => {
   const auth = c.get('auth') as AuthContext;
 
   // The per-partner 'quick_support' org stays inside accessibleOrgIds so RLS
   // lets a tech reach their own support session — it must never be enumerated.
   const conditions = [isNull(organizations.deletedAt), notHiddenOrgType()];
+
+  // #13578 — an organization user admitted without organizations:read (the
+  // built-in org roles) gets its own org as a name-level row, the same
+  // projection GET /organizations gives it. Devices names orgs from this list.
+  if (isOwnOrgOnlyRead(c)) {
+    const data = await db
+      .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, status: organizations.status })
+      .from(organizations)
+      .where(and(...conditions, eq(organizations.id, auth.orgId as string)))
+      .orderBy(organizations.name);
+    return c.json({ data });
+  }
 
   if (auth.scope === 'organization' && auth.orgId) {
     conditions.push(eq(organizations.id, auth.orgId));
@@ -1724,9 +1746,39 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
   const statusEndsPartnerDrain =
     'status' in data
     && (data.status === 'suspended' || data.status === 'churned' || data.status === 'active');
-  const partner = statusEndsPartnerDrain
-    ? (await abortPartnerOffboardingAroundStatusChange(id, runPartnerUpdate)).statusChange
-    : await runPartnerUpdate();
+  // A suspension or churn cuts the partner's credentials, and offboarding
+  // entry runs its drain revocation, only once the status write has matched
+  // the partner, inside that write's transaction (the org update route
+  // explains why): a cut that fails rolls the status back, and a write that
+  // misses cuts nothing. Offboarding stamps and queues the drain only after.
+  const statusRevokesPartnerAccess = 'status' in data
+    && (data.status === 'suspended' || data.status === 'churned');
+  let offboardingRevocation = null as Awaited<ReturnType<typeof revokePartnerAccessForOffboarding>> | null;
+  // A cut, a drain revocation or a reactivation's restore runs in a second
+  // transaction while this request holds the partner row it wrote. The slug
+  // is a key column of that row (a plain unique constraint), so a write that
+  // changes it takes the row FOR UPDATE, which blocks the KEY SHARE an org
+  // merge's event insert takes on its partner: a merge that already holds
+  // this partner's devices would wait on this request while the second
+  // transaction waits on the merge. The status is therefore written without
+  // the slug, and the slug in its own statement once that step is done.
+  const slugAfterStatus = 'status' in data
+    && (data.status === 'active' || data.status === 'offboarding' || statusRevokesPartnerAccess)
+    && data.slug !== undefined
+    ? data.slug
+    : undefined;
+  if (slugAfterStatus !== undefined) delete updates.slug;
+  const writeThenCut = async () => {
+    const row = await runPartnerUpdate();
+    if (row && statusRevokesPartnerAccess) await revokePartnerTenantAccess(id);
+    if (row && 'status' in data && data.status === 'offboarding') {
+      offboardingRevocation = await revokePartnerAccessForOffboarding(id);
+    }
+    return row;
+  };
+  let partner = statusEndsPartnerDrain
+    ? (await withDbTransaction(() => abortPartnerOffboardingAroundStatusChange(id, writeThenCut))).statusChange
+    : await withDbTransaction(writeThenCut);
 
   if (!partner) {
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
@@ -1746,22 +1798,50 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
     invalidateAgentOrgSettingsCaches();
   }
   // Only the terminal-ish states sever the fleet. `pending` is reversible
-  // (signup/billing limbo) and is already blocked for agents by the live
-  // tenant cascade (getActivePartner is strict) — severing here would expire
-  // enrollment keys irreversibly on a transient state.
-  if ('status' in data && data.status === 'offboarding') {
+  // (signup/billing limbo): severing would expire enrollment keys
+  // irreversibly on a transient state, so it keeps every credential and only
+  // closes the open agent connections under the partner (the tenant gate
+  // refuses their reconnect until the partner is active again).
+  let slugFailure: 'conflict' | 'error' | null = null;
+  let drainSkipped = false;
+  if ('status' in data && data.status === 'pending') {
+    await closeAgentConnectionsForInactivePartner(partner.id);
+  } else if (offboardingRevocation) {
     // #2774 — terminal-intent drain across every org under the partner:
     // users out now, agents narrowed to self_uninstall delivery until the
-    // drain reaper severs and flips to churned.
-    await beginPartnerOffboarding(partner.id, auth.user?.id ?? null);
-  } else if ('status' in data && (data.status === 'suspended' || data.status === 'churned')) {
-    // In-flight drain uninstalls were cancelled with the status write above
-    // (#3996; no-op unless offboarding) — an uncollected self_uninstall must
-    // not survive into a later reactivation of a suspended partner.
-    await revokePartnerTenantAccess(partner.id);
+    // drain reaper severs and flips to churned. The queue step re-reads the
+    // partner under its row lock and does nothing if it is not offboarding.
+    drainSkipped = !(await queuePartnerOffboardingDrain(partner.id, auth.user?.id ?? null, offboardingRevocation));
   } else if ('status' in data && data.status === 'active') {
-    // Reactivation: restore agent tokens this partner's revoke suspended.
+    // Reactivation: restore agent tokens this partner's revoke suspended. A
+    // restore that fails answers 500 with the active status written and the
+    // agents still locked out; asking again re-runs the restore.
     await restorePartnerTenantAccess(partner.id);
+  }
+  if (slugAfterStatus !== undefined) {
+    // Only a slug claimed between the pre-check above and this statement
+    // refuses here (409); any other failure of it answers 500. Either way
+    // the status change and the step beside it are done, so the answer says
+    // so instead of rolling the request back.
+    try {
+      const renamed = await withDbTransaction(async () => {
+        const [row] = await db
+          .update(partners)
+          .set({ slug: slugAfterStatus, updatedAt: new Date() })
+          .where(and(eq(partners.id, partner!.id), isNull(partners.deletedAt)))
+          .returning(partnerPublicColumns());
+        return row;
+      });
+      if (renamed) partner = renamed;
+    } catch (error) {
+      if (isPgUniqueViolation(error, 'partners_slug_unique')) {
+        slugFailure = 'conflict';
+      } else {
+        console.error('[orgs] partner slug write after the status change failed:', error);
+        captureException(error, c);
+        slugFailure = 'error';
+      }
+    }
   }
 
   const auditOrgId = auth.orgId ?? await resolveAuditOrgIdForPartner(id);
@@ -1774,10 +1854,28 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
     resourceId: partner.id,
     resourceName: partner.name,
     details: {
-      changedFields: Object.keys(data)
+      changedFields: Object.keys(data).filter((field) => !(slugFailure && field === 'slug')),
+      ...(drainSkipped ? { offboardingDrainSkipped: true } : {})
     }
   });
 
+  if (slugFailure === 'conflict') {
+    return c.json({
+      error: 'That partner identifier is already in use; the other changes were applied',
+      code: ERROR_CODES.CONFLICT,
+    }, 409);
+  }
+  if (slugFailure === 'error') {
+    return c.json({
+      error: 'The partner identifier could not be saved; the other changes were applied',
+    }, 500);
+  }
+  if (drainSkipped) {
+    return c.json({
+      error: 'The partner changed status before its offboarding could start; nothing was queued',
+      code: ERROR_CODES.CONFLICT,
+    }, 409);
+  }
   return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
@@ -1788,7 +1886,10 @@ orgRoutes.delete('/partners/:id', requireScope('system'), requireOrgWrite, requi
   // Hard delete keeps the immediate-sever semantics; if a drain was in
   // progress, cancel its uninstalls so nothing lingers (no-op otherwise) —
   // locked and committed with the status write, never after it (#3996).
-  const { statusChange: partner } = await abortPartnerOffboardingAroundStatusChange(
+  // Credentials are cut once the delete has matched the partner, inside its
+  // transaction, so a cut that fails leaves the partner undeleted and a
+  // delete that misses cuts nothing (see the org update route).
+  const { statusChange: partner } = await withDbTransaction(() => abortPartnerOffboardingAroundStatusChange(
     id,
     async () => {
       const [row] = await db
@@ -1796,15 +1897,15 @@ orgRoutes.delete('/partners/:id', requireScope('system'), requireOrgWrite, requi
         .set({ status: 'churned', deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(partners.id, id), isNull(partners.deletedAt)))
         .returning();
+      if (row) await revokePartnerTenantAccess(id);
       return row;
     }
-  );
+  ));
 
   if (!partner) {
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  await revokePartnerTenantAccess(partner.id);
   scheduleServingRefreshForPartner(partner.id, 'partner.delete');
 
   const auditOrgId = auth.orgId ?? await resolveAuditOrgIdForPartner(id);
@@ -2373,7 +2474,9 @@ orgRoutes.post('/organizations', requireScope('partner', 'system'), requireOrgWr
       // org's billing contact and re-projects the column from that contact,
       // and the response carries what was actually stored.
       if (created[0] && data.billingContact) {
-        created[0].billingContact = await syncBillingContactRow(db, created[0].id, data.billingContact, 'staff', auth.user?.id ?? null);
+        created[0].billingContact = await syncBillingContactRow(
+          db, created[0].id, data.billingContact, 'staff', auth.user?.id ?? null, { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+        );
       }
       // Race-free quota enforcement, same trick `POST /partner-api/organizations`
       // uses: the insert's own AFTER trigger takes the partner discovery lock
@@ -2573,7 +2676,7 @@ orgRoutes.get('/organizations/:id', requireScope('partner', 'system'), requireOr
 
 orgRoutes.get('/organizations/:id/effective-settings',
   requireScope('organization', 'partner', 'system'),
-  requireOrgRead,
+  requireOrgReadOrOwnOrgRead({ orgIdFrom: { param: 'id' } }),
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const id = c.req.param('id')!;
@@ -2586,6 +2689,15 @@ orgRoutes.get('/organizations/:id/effective-settings',
     }
 
     const result = await getEffectiveOrgSettings(id);
+    // #13578 — an organization user admitted without organizations:read gets
+    // only what the shell needs from its own org: the effective idle sign-out
+    // timeout it is already subject to. Not the rest of the security policy
+    // (IP allowlist), notifications, defaults, branding, AI budget, locks or
+    // the approval timeout, which stay behind organizations:read.
+    if (isOwnOrgOnlyRead(c)) {
+      const security = result.effective.security as Record<string, unknown> | undefined;
+      return c.json({ effective: { security: { sessionTimeout: security?.sessionTimeout } } });
+    }
     // #6475 — the interactive AI approval timeout is inherit-with-override
     // (org wins), so it is resolved by its own resolver rather than through
     // getEffectiveOrgSettings' partner-locks merge, and reported separately:
@@ -2741,6 +2853,17 @@ async function readOrgLifecycleStatus(orgId: string): Promise<string | null> {
 const requireOrgWriteOrPlatformAdmin = markPermissionGate(async (c: Context, next: Next) => {
   const auth = c.get('auth') as AuthContext | undefined;
   if (auth?.scope === 'system' && auth.user?.isPlatformAdmin === true) {
+    // requirePermission is skipped here, and with it the `permissions` it
+    // stores; checks further in (the billing contact's report-recipient rule)
+    // read them, so resolve them the way requirePermission does.
+    if (!c.get('permissions')) {
+      const userPerms = await getUserPermissions(auth.user.id, {
+        partnerId: auth.partnerId || undefined,
+        orgId: auth.orgId || undefined,
+        scope: auth.scope
+      });
+      if (userPerms) c.set('permissions', userPerms);
+    }
     return next();
   }
   return requireOrgWrite(c, next);
@@ -2765,9 +2888,11 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     }
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(id)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(id);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   if (data.settings !== undefined) {
@@ -2991,6 +3116,20 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   const notLifecycleFrozen = data.status === undefined
     ? undefined
     : notInArray(organizations.status, [...LIFECYCLE_FROZEN_ORG_STATUS_VALUES]);
+  // The caller's tenant scope, carried in the UPDATE itself: the drain abort
+  // runs this UPDATE in a fresh system context when the org is outside the
+  // request's accessible set (inCallerOrSystemDbContext), outside the
+  // request's RLS context, so the WHERE must refuse an org the caller could
+  // not write under that context (0 rows, and writeThenCut cuts nothing).
+  // System scope needs none. The override branch pins its partner below.
+  const callerOrgScope = auth.scope === 'system'
+    ? undefined
+    : and(
+        auth.partnerId ? eq(organizations.partnerId, auth.partnerId) : sql`false`,
+        auth.accessibleOrgIds && auth.accessibleOrgIds.length > 0
+          ? inArray(organizations.id, auth.accessibleOrgIds)
+          : sql`false`
+      );
   const conditions = suspendedLifecycleOverride
     ? and(
         eq(organizations.id, id),
@@ -2998,7 +3137,7 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
         eq(organizations.status, 'suspended'),
         isNull(organizations.deletedAt)
       )
-    : and(eq(organizations.id, id), isNull(organizations.deletedAt), notLifecycleFrozen);
+    : and(eq(organizations.id, id), isNull(organizations.deletedAt), notLifecycleFrozen, callerOrgScope);
 
   const runUpdate = async () => {
     const rows = await db
@@ -3012,7 +3151,9 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     // breeze_has_org_access(org_id), so it could not see the row either.
     if (rows[0] && data.billingContact !== undefined) {
       // Answer with the re-projected column, not the pre-sync RETURNING row.
-      rows[0].billingContact = await syncBillingContactRow(db, rows[0].id, data.billingContact, 'staff', auth.user?.id ?? null);
+      rows[0].billingContact = await syncBillingContactRow(
+        db, rows[0].id, data.billingContact, 'staff', auth.user?.id ?? null, { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+      );
     }
     return rows;
   };
@@ -3020,25 +3161,12 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   // See the create path: the slug pre-check above cannot close the race, so the
   // index's 23505 gets the same 409 treatment here too.
   //
-  // #3982 — one asymmetry with the create path, load-bearing for anyone editing
-  // below this line. The create path runs its insert in its OWN transaction
-  // (`runOutsideDbContext(() => withSystemDbAccessContext(...))`), so a 23505
-  // there poisons only that inner tx. The non-override branch here does NOT:
-  // `runUpdate()` executes on the request's ambient context, and
-  // `withDbAccessContext` is a real `baseDb.transaction(...)` — so the moment
-  // Postgres raises the 23505 the REQUEST's transaction is aborted, and every
-  // subsequent statement in it fails with 25P02 ("current transaction is
-  // aborted") regardless of what it does.
-  //
-  // That is benign today for exactly one reason: the catch below returns the
-  // 409 immediately and nothing after it touches the database on that path. It
-  // stops being benign the instant a DB write is added between here and the
-  // response — an audit row, a lifecycle event, a cache invalidation — because
-  // that write would fail with an unrelated-looking 25P02 rather than the 409.
-  // If a follow-up write ever has to happen here, move `runUpdate` into its own
-  // transaction (matching the create path) instead of adding statements after
-  // this catch. The suspendedLifecycleOverride branch is already immune: it
-  // opens a fresh system-scoped tx of its own.
+  // #3982 — like the create path, the write runs in a transaction of its own
+  // (a savepoint of the request transaction via `withDbTransaction`, or the
+  // override's fresh system transaction), with the catch below OUTSIDE it, so
+  // a 23505 rolls back only that transaction and the request transaction is
+  // not left aborted (25P02) for whatever runs after the 409. Keep any new
+  // write that belongs with this one inside `writeThenCut`, not after it.
   // #3996 — a status write that ENDS a drain must not become visible before
   // the drain's queued `self_uninstall` rows are locked and cancelled: the
   // instant the tenant stops reading as `offboarding`, every agent under it
@@ -3055,18 +3183,55 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   // The branch condition must stay in lockstep with the abort branches below:
   // every defined status other than `offboarding` ends a drain.
   const statusEndsDrain = data.status !== undefined && data.status !== 'offboarding';
+  // A billing contact blob that would move the address of a contact who
+  // receives a scheduled report is refused here, before this handler's first
+  // write, so a refusal does not leave the rest of the form saved.
+  // The org row is locked first: the preflight locks report rows, and a
+  // contact create locks the org before those same report rows, so taking the
+  // report rows first here would wait on each other in the opposite order.
+  // The override branch writes from its own system transaction, so the lock
+  // is not taken in the request transaction there (it would block that write).
+  if (data.billingContact !== undefined) {
+    if (!suspendedLifecycleOverride) await lockOrganizationForProjection(db, id);
+    await refuseBillingContactAddressChange(db, id, data.billingContact, { auth, permissions: c.get('permissions') as UserPermissions | undefined });
+  }
+  // A suspension or churn cuts the org's credentials, and offboarding entry
+  // runs its drain revocation, only once the status write (and the billing
+  // contact mirror with it) has matched the org, and inside the transaction
+  // of that write: the cut commits in its own retried transaction beside it,
+  // so a cut that fails rolls the status write back, and a status write that
+  // misses, loses the slug race or is refused by the mirror cuts nothing (a
+  // cut is one-way: API keys and OAuth grants are not restored). The org row
+  // is held FOR NO KEY UPDATE while the cut runs, as on reactivation's
+  // restore; no column this route writes is a key column.
+  const statusRevokesAccess = data.status !== undefined
+    && data.status !== 'offboarding' && data.status !== 'active' && data.status !== 'trial';
+  // The drain is stamped and queued below only once the status write matched
+  // a row: uninstalls queued on an org whose status write missed would be
+  // ordinary claimable commands.
+  let offboardingRevocation = null as Awaited<ReturnType<typeof revokeOrganizationAccessForOffboarding>> | null;
+  const writeThenCut = async () => {
+    const rows = await runUpdate();
+    if (rows[0] && statusRevokesAccess) await revokeOrganizationTenantAccess(id);
+    if (rows[0] && data.status === 'offboarding') {
+      offboardingRevocation = await revokeOrganizationAccessForOffboarding(id);
+    }
+    return rows;
+  };
   let organization: Awaited<ReturnType<typeof runUpdate>>[number] | undefined;
   try {
     if (statusEndsDrain) {
-      const composed = await abortOrganizationOffboardingAroundStatusChange(
+      // The abort reuses the request transaction when the org is visible to
+      // it; the savepoint makes a throw inside it roll the status write back.
+      const composed = await withDbTransaction(() => abortOrganizationOffboardingAroundStatusChange(
         id,
-        async () => (await runUpdate())[0]
-      );
+        async () => (await writeThenCut())[0]
+      ));
       organization = composed.statusChange;
     } else {
       [organization] = suspendedLifecycleOverride
-        ? await runOutsideDbContext(() => withSystemDbAccessContext(runUpdate))
-        : await runUpdate();
+        ? await runOutsideDbContext(() => withSystemDbAccessContext(writeThenCut))
+        : await withDbTransaction(writeThenCut);
     }
   } catch (error) {
     if (isPgUniqueViolation(error, ORG_SLUG_UNIQUE_INDEX)) {
@@ -3105,21 +3270,23 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     scheduleServingRefreshForPartner(organization.partnerId, 'organization.update');
   }
 
-  if (data.status === 'offboarding') {
+  let drainSkipped = false;
+  if (offboardingRevocation) {
     // #2774 — terminal-intent drain: users/API keys/OAuth out now, agents kept
     // authenticated (narrowed to self_uninstall delivery) until the fleet
     // drains or the window closes; the offboarding drain reaper then severs
-    // and flips to churned with a never-drained report.
-    await beginOrganizationOffboarding(organization.id, auth.user?.id ?? null);
-  } else if (data.status !== undefined && data.status !== 'active' && data.status !== 'trial') {
-    // Leaving a drain for suspended/churned must not leave uncollected
-    // self_uninstalls behind: a later reactivation would deliver them to the
-    // reinstated fleet. The cancel already ran in the same transaction as the
-    // status UPDATE above (#3996) — no-op when the org wasn't offboarding.
-    await revokeOrganizationTenantAccess(organization.id);
+    // and flips to churned with a never-drained report. The queue step
+    // re-reads the org under its row lock and does nothing if it is not
+    // offboarding: on the suspended-org override the status write committed
+    // in its own transaction, so a reactivation can land in between.
+    drainSkipped = !(await queueOrganizationOffboardingDrain(organization.id, auth.user?.id ?? null, offboardingRevocation));
   } else if (data.status === 'active' || data.status === 'trial') {
     // Reactivation: the in-flight drain uninstalls were cancelled with the
     // status write (#3996); restore agent tokens this org's revoke suspended.
+    // The org row has no key column this route can change (its slug index is
+    // an expression index), so the status write never takes the row FOR
+    // UPDATE. A restore that fails answers 500 with the active status written
+    // and the agents still locked out; asking again re-runs the restore.
     await restoreOrganizationTenantAccess(organization.id);
   }
 
@@ -3133,10 +3300,17 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
       changedFields: Object.keys(data),
       // #2879 — flag transitions that used the suspended-org escape hatch so
       // forensic review of override usage is a single audit-log filter.
-      ...(suspendedLifecycleOverride ? { suspendedLifecycleOverride: true } : {})
+      ...(suspendedLifecycleOverride ? { suspendedLifecycleOverride: true } : {}),
+      ...(drainSkipped ? { offboardingDrainSkipped: true } : {})
     }
   });
 
+  if (drainSkipped) {
+    return c.json({
+      error: 'The organization changed status before its offboarding could start; nothing was queued',
+      code: ERROR_CODES.CONFLICT,
+    }, 409);
+  }
   return c.json(withMaskedSettings(organization));
 }] as const;
 
@@ -3179,9 +3353,11 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
     return c.json({ error: 'Organization not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(id)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(id);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const conditions = and(eq(organizations.id, id), isNull(organizations.deletedAt));
@@ -3190,7 +3366,10 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
   // progress, cancel its uninstalls so nothing lingers (no-op otherwise).
   // #3996 — `churned` is not a draining status either, so the cancel has to be
   // locked and committed with the status write, not after it.
-  const { statusChange: organization } = await abortOrganizationOffboardingAroundStatusChange(
+  // Credentials are cut once the delete has matched the org, inside its
+  // transaction, so a cut that fails leaves the org undeleted and a delete
+  // that misses cuts nothing (see the update route).
+  const { statusChange: organization } = await withDbTransaction(() => abortOrganizationOffboardingAroundStatusChange(
     id,
     async () => {
       const [row] = await db
@@ -3198,15 +3377,15 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
         .set({ status: 'churned', deletedAt: new Date(), updatedAt: new Date() })
         .where(conditions)
         .returning();
+      if (row) await revokeOrganizationTenantAccess(id);
       return row;
     }
-  );
+  ));
 
   if (!organization) {
     return c.json({ error: 'Organization not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  await revokeOrganizationTenantAccess(organization.id);
   if (organization.partnerId) scheduleServingRefreshForPartner(organization.partnerId, 'organization.delete');
 
   writeRouteAudit(c, {
@@ -3456,9 +3635,11 @@ orgRoutes.post('/sites', requireScope('organization', 'partner', 'system'), requ
     return c.json({ error: 'Access to this organization denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(data.orgId)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(data.orgId);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const createSecrets = resolveIncomingSettingsSecrets(data.settings, undefined);
@@ -3573,9 +3754,11 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
     return c.json({ error: 'Access to this site denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(site.orgId)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(site.orgId);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const permissions = c.get('permissions') as UserPermissions | undefined;
@@ -3603,25 +3786,38 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
     writeData.settings = encryptColumnValueForWrite('sites', 'settings', resolvedSecrets.settings);
   }
 
-  const [updated] = await db
-    .update(sites)
-    .set(writeData)
-    .where(eq(sites.id, id))
-    .returning();
-
-  // A 0-row write here means the RLS UPDATE policy rejected it even though the
-  // prior SELECT + ensureOrgAccess passed (RLS/app mismatch or a race). Surface
-  // it instead of returning 200 + null, which reads to the client as a success.
-  if (!updated) {
-    return c.json({ error: 'Failed to update site' }, 500);
+  // A contact blob that would move the address of a contact who receives a
+  // scheduled report is refused before the site row is written, so a
+  // refusal does not leave the rest of the form (or the blob) saved.
+  if (data.contact !== undefined) {
+    await refuseSiteContactAddressChange(db, site.orgId, site.id, data.contact);
   }
 
-  // `contact` reaches the UPDATE above through the `{ ...data }` spread, with
-  // no literal `contact:` token at the write site — which is why this mirror
-  // has to be wired deliberately rather than found by grep. Runs only after
-  // the 0-row RLS check, so a rejected write never mirrors.
-  if (data.contact !== undefined) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
+  // The site row and its contact mirror are one transaction: the mirror's
+  // locked guard can still refuse (a report recipient added on that contact
+  // since the check above), and its error then rolls the site row back with
+  // it instead of leaving the form and the legacy blob saved.
+  const updated = await withDbTransaction(async () => {
+    // Keyed by the site id AND the org access was checked for: a site that
+    // moved org after the read above (an org merge) is not written.
+    const [row] = await updateSiteInOrg(db, site.orgId, id, writeData).returning();
+
+    // `contact` reaches the UPDATE above through the `{ ...data }` spread, with
+    // no literal `contact:` token at the write site — which is why this mirror
+    // has to be wired deliberately rather than found by grep. Runs only after
+    // a matched write, so a rejected write never mirrors.
+    if (row && data.contact !== undefined) {
+      await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
+    }
+    return row;
+  });
+
+  // A 0-row write here means the RLS UPDATE policy rejected it even though the
+  // prior SELECT + ensureOrgAccess passed (RLS/app mismatch), or the site left
+  // that org in between. Surface it instead of returning 200 + null, which
+  // reads to the client as a success.
+  if (!updated) {
+    return c.json({ error: 'Failed to update site' }, 500);
   }
 
   writeRouteAudit(c, {
@@ -3664,9 +3860,11 @@ orgRoutes.delete('/sites/:id', requireScope('organization', 'partner', 'system')
     return c.json({ error: 'Access to this site denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(site.orgId)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(site.orgId);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const permissions = c.get('permissions') as UserPermissions | undefined;

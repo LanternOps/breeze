@@ -209,8 +209,6 @@
     "reason": "Razón:",
     "protectionControls": "Controles de protección",
     "theseActionsApplyOnlyToTheSelectedRestore": "Estas acciones se aplican solo al punto de restauración seleccionado. La protección de la aplicación se aplica mediante la limpieza de retención Breeze. La liberación de la protección puede hacer que una instantánea caducada sea elegible para su eliminación inmediata.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La limpieza de retención está actualmente bloqueada por",
-    "forThisRestorePoint": "para este punto de restauración.",
     "reason2": "Razón",
     "reasonForApplyingOrReleasingProtection": "Razón para aplicar o liberar la protección",
     "immutableForDays": "Inmutable durante (días)",
@@ -665,8 +663,6 @@
     "reason": "Razón:",
     "protectionControls": "Controles de protección",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Estas acciones se aplican únicamente a la instantánea seleccionada. La protección de la aplicación se aplica mediante la limpieza de retención Breeze. La liberación de la protección puede hacer que una instantánea caducada sea elegible para su eliminación inmediata.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La limpieza de retención está actualmente bloqueada por",
-    "forThisSnapshot": "para esta instantánea.",
     "reason2": "Razón",
     "reasonForApplyingOrReleasingProtection": "Razón para aplicar o liberar la protección",
     "applicationImmutabilityDays": "Días de inmutabilidad de la aplicación.",
@@ -1052,6 +1048,7 @@
     "hypervMethodOffNote": "Está configurado el método de punto de control, pero el servidor lo tiene desactivado para esta organización. La configuración se conserva y los respaldos de Hyper-V usan el método de exportación hasta que se active.",
     "hypervMethodCheckFailedNote": "No se pudo comprobar si el método de punto de control está disponible. La configuración guardada se conserva; vuelva a abrir esta página para comprobarlo de nuevo.",
     "hypervConsistencyCheckpointNote": "El método de punto de control siempre intenta primero un punto de control consistente con las aplicaciones.",
+    "hypervConsistencyExportHelp": "Consistente con la aplicación pone al invitado en reposo mediante su servicio de integración de copia de seguridad (instantáneas de volumen en Windows, hv_vss_daemon en Linux) y copia la VM sin su memoria. Si el invitado no puede ponerse en reposo, o la VM está guardada o en pausa, la copia de seguridad falla e indica el motivo en lugar de recurrir a otro modo. Consistente ante fallos guarda una VM en ejecución durante la copia y luego la vuelve a iniciar.",
     "hypervExcludeVmsLabel": "Excluir VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "No hay VM excluidas.",
@@ -1366,5 +1363,12 @@
     "explainer": "Solo se suben los archivos nuevos o modificados. Los archivos sin cambios se reutilizan de copias anteriores hechas por este dispositivo en el mismo destino.",
     "learnMore": "Cómo funcionan las copias incrementales",
     "resumedAt": "Esta ejecución reanudó una copia interrumpida el {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "La limpieza de retención está bloqueada por la retención legal de esta instantánea.",
+    "policyLegalHold": "La limpieza de retención está bloqueada por una retención legal establecida en una política que se aplica a este dispositivo. Liberar la retención solo en esta instantánea no la levanta.",
+    "immutable": "La limpieza de retención está bloqueada por la ventana de inmutabilidad de esta instantánea.",
+    "lastRestorePoint": "La retención conserva esta instantánea después de su vencimiento porque es el último punto de restauración de este dispositivo y configuración.",
+    "unknown": "La limpieza de retención está bloqueada actualmente para esta instantánea."
   }
 }

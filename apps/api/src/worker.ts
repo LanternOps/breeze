@@ -139,7 +139,7 @@ import {
   resolveMetricsScrapeToken,
 } from './services/metricsScrapeAuth';
 import { createReadinessEvaluator, type WorkerInitPhase } from './services/readiness';
-import { runShutdownPhases } from './services/shutdownPhases';
+import { runShutdownPhases, workersShutdownPhase } from './services/shutdownPhases';
 import {
   setWorkerReadinessTransitionHandler,
   summarizeConsumerReadiness,
@@ -789,7 +789,7 @@ export async function bootWorker(): Promise<void> {
       { name: 'drain', tasks: [boundedAuditDrainTask] },
       // 2. Every worker/consumer close — concurrent, guaranteed to fully
       //    settle before shared infrastructure goes away.
-      { name: 'workers', tasks: workerShutdownTasks },
+      workersShutdownPhase(workerShutdownTasks),
       // 3. Producer queues + dispatchers. No relay shutdown — never started here.
       {
         name: 'queues',

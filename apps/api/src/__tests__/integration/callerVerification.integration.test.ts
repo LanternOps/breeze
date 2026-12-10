@@ -55,6 +55,8 @@ vi.mock('../../services/m365ControlPlane/readActionService', () => ({ executeM36
 let partner: string, A: string, B: string, user: string, ca: string, cb: string, ca2: string, ba: string, bb: string, ba2: string, da: string, dbb: string;
 const tenant = '11111111-1111-4111-8111-111111111111';
 const oid = '22222222-2222-4222-8222-222222222222';
+// The device a session report comes from.
+const reporter = { id: '33333333-3333-4333-8333-333333333333', hostname: 'front-desk-01' };
 const sys = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn, 'callerVerification.integration');
 const org = (id: string) => ({ scope: 'organization' as const, orgId: id, accessibleOrgIds: [id], accessiblePartnerIds: [], currentPartnerId: partner, userId: user });
 function values(orgId = A, contactId = ca) {
@@ -484,7 +486,7 @@ it.each(['organization', 'system'] as const)('observation failure rolls back dec
     await db.update(deviceCommands).set({ result: { receipt: 'handled' } }).where(eq(deviceCommands.id, command!.id));
     expect((await applyDecision(decision)).status).toBe('verified');
     // Real database failure in the observation write, after the decision succeeded.
-    await observeLogin({ orgId: own.orgId, contactId: own.contact.id, osPrincipal: own.binding.osPrincipal!, osUsername: 'x'.repeat(256), upn: own.binding.upnSnapshot });
+    await observeLogin({ orgId: own.orgId, contactId: own.contact.id, osPrincipal: own.binding.osPrincipal!, osUsername: 'x'.repeat(256), upn: own.binding.upnSnapshot, reportedBy: { deviceId: device.id, hostname: device.hostname } });
   };
   await code(scope === 'system' ? sys(attempt) : withDbAccessContext(context, attempt), '22001');
   expect((await sys(() => db.select().from(v).where(eq(v.id, own.verification.id))))[0]).toMatchObject({ status: 'pending', decidedAt: null });
@@ -496,7 +498,7 @@ it.each(['organization', 'system'] as const)('observation failure rolls back dec
   await withDbAccessContext(context, async () => {
     await db.update(deviceCommands).set({ result: { receipt: 'handled' } }).where(eq(deviceCommands.id, command!.id));
     await applyDecision(decision);
-    await observeLogin({ orgId: own.orgId, contactId: own.contact.id, ...decision.principal });
+    await observeLogin({ orgId: own.orgId, contactId: own.contact.id, ...decision.principal, reportedBy: { deviceId: device.id, hostname: device.hostname } });
   });
   expect((await sys(() => db.select().from(v).where(eq(v.id, own.verification.id))))[0]!.status).toBe('verified');
   expect((await sys(() => db.select().from(deviceCommands).where(eq(deviceCommands.id, command!.id))))[0]!.result).toEqual({ receipt: 'handled' });
@@ -509,18 +511,37 @@ it('independent login resolves only a unique existing binding in its own org', a
   // ba starts with no os principal on file so this is a legitimate first observation.
   await sys(() => db.update(b).set({ upnSnapshot: upn, osPrincipal: null }).where(eq(b.id, ba)));
   await sys(() => db.update(b).set({ upnSnapshot: upn }).where(eq(b.id, bb)));
-  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, 'host', 'alex', principal));
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'alex', principal));
   expect((await sys(() => db.select().from(b).where(eq(b.id, ba))))[0]!.osPrincipal).toBe(principal.sid);
   expect((await sys(() => db.select().from(b).where(eq(b.id, bb))))[0]!.osPrincipal).toBe('sid:collision');
   // Same UPN in another org alone must never create or update a local binding.
   await sys(() => db.update(b).set({ upnSnapshot: 'different@example.com', osPrincipal: null }).where(eq(b.id, ba)));
-  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, 'host', 'alex', principal));
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'alex', principal));
   expect((await sys(() => db.select().from(b).where(eq(b.id, ba))))[0]!.osPrincipal).toBeNull();
   // Two canonical identities in the same org sharing a UPN are ambiguous.
   await sys(() => db.update(b).set({ upnSnapshot: upn }).where(sql`${b.id} IN (${ba}::uuid, ${ba2}::uuid)`));
-  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, 'host', 'alex', principal));
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'alex', principal));
   expect((await sys(() => db.select().from(b).where(eq(b.id, ba))))[0]!.osPrincipal).toBeNull();
   expect((await sys(() => db.select().from(b).where(eq(b.id, ba2))))[0]!.osPrincipal).toBeNull();
+});
+
+it('a first principal bound from a session report writes one audit row; a repeat report writes none', async () => {
+  const upn = 'first-bind@example.com';
+  const principal = { sid: 'S-1-5-21-777', username: 'alex', upn };
+  await sys(() => db.update(b).set({ upnSnapshot: upn, osPrincipal: null }).where(eq(b.id, ba)));
+  const observed = () => sys(() => db.select().from(auditLogs)
+    .where(and(eq(auditLogs.resourceId, ba), eq(auditLogs.action, 'caller_verification.binding_observed'))));
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'alex', principal));
+  expect((await sys(() => db.select().from(b).where(eq(b.id, ba))))[0]!).toMatchObject({ osPrincipal: principal.sid, source: 'observed_login' });
+  const rows = await observed();
+  expect(rows).toHaveLength(1);
+  // The row names the reporting device and what was bound, so a wrong binding can be traced afterwards.
+  expect(rows[0]!).toMatchObject({
+    orgId: A, actorType: 'agent', actorId: reporter.id, resourceType: 'caller_verification', result: 'success',
+    details: { deviceId: reporter.id, hostname: reporter.hostname, osPrincipal: principal.sid, osUsername: 'alex' },
+  });
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'alex', principal));
+  expect(await observed()).toHaveLength(1);
 });
 
 it('independent login never overwrites an already-observed os principal and quarantines a conflicting claim instead of revoking established bindings', async () => {
@@ -528,7 +549,7 @@ it('independent login never overwrites an already-observed os principal and quar
   const principal = { sid: 'S-1-5-21-501', username: 'alex', upn };
   // ba already carries a directory_sync os principal distinct from what this login reports.
   await sys(() => db.update(b).set({ upnSnapshot: upn, osPrincipal: 'sid:established', source: 'directory_sync' }).where(eq(b.id, ba)));
-  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, 'host', 'alex', principal));
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'alex', principal));
   // A self-reported session must never rewrite identity evidence already on file for this contact.
   expect((await sys(() => db.select().from(b).where(eq(b.id, ba))))[0]!).toMatchObject({ osPrincipal: 'sid:established', source: 'directory_sync' });
 
@@ -538,7 +559,7 @@ it('independent login never overwrites an already-observed os principal and quar
   const principal2 = { sid: 'S-1-5-21-502', username: 'sam', upn: upn2 };
   await sys(() => db.update(b).set({ upnSnapshot: upn2, osPrincipal: null }).where(eq(b.id, ba2)));
   await sys(() => db.update(b).set({ osPrincipal: principal2.sid, source: 'directory_sync' }).where(eq(b.id, ba)));
-  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, 'host', 'sam', principal2));
+  await withDbAccessContext(org(A), () => observeSessionPrincipal(A, reporter, 'sam', principal2));
   // The established binding (ba, a different contact) must survive unrevoked, and its grants intact.
   expect((await sys(() => db.select().from(b).where(eq(b.id, ba))))[0]!).toMatchObject({ revokedAt: null, osPrincipal: principal2.sid });
   // The new claim (ba2) must not be silently accepted either — it stays unset, quarantined for review.

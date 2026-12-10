@@ -209,8 +209,6 @@
     "reason": "Reason:",
     "protectionControls": "Protection Controls",
     "theseActionsApplyOnlyToTheSelectedRestore": "These actions apply only to the selected restore point. Application protection is enforced by Breeze retention cleanup. Releasing protection can make an expired snapshot eligible for deletion immediately.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Retention cleanup is currently blocked by",
-    "forThisRestorePoint": "for this restore point.",
     "reason2": "Reason",
     "reasonForApplyingOrReleasingProtection": "Reason for applying or releasing protection",
     "immutableForDays": "Immutable for (days)",
@@ -665,8 +663,6 @@
     "reason": "Reason:",
     "protectionControls": "Protection Controls",
     "theseActionsApplyToTheSelectedSnapshotOnly": "These actions apply to the selected snapshot only. Application protection is enforced by Breeze retention cleanup. Releasing protection can make an expired snapshot eligible for deletion immediately.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Retention cleanup is currently blocked by",
-    "forThisSnapshot": "for this snapshot.",
     "reason2": "Reason",
     "reasonForApplyingOrReleasingProtection": "Reason for applying or releasing protection",
     "applicationImmutabilityDays": "Application immutability days",
@@ -1052,6 +1048,7 @@
     "hypervMethodOffNote": "This is set to the checkpoint method, but the server has that method turned off for this organization. The setting is kept, and Hyper-V backups use the export method until it is turned on.",
     "hypervMethodCheckFailedNote": "Could not check whether the checkpoint method is available. The stored setting is kept; reopen this page to check again.",
     "hypervConsistencyCheckpointNote": "The checkpoint method always tries an application-consistent checkpoint first.",
+    "hypervConsistencyExportHelp": "Application-consistent quiesces the guest through its backup integration service (Volume Shadow Copy in Windows, hv_vss_daemon in Linux) and copies the VM without its memory. If the guest cannot be quiesced, or the VM is Saved or Paused, the backup fails with the reason instead of falling back. Crash-consistent saves a running VM for the copy, then starts it again.",
     "hypervExcludeVmsLabel": "Exclude VMs",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "No VMs excluded.",
@@ -1366,5 +1363,12 @@
     "explainer": "Only new or changed files are uploaded. Unchanged files are reused from earlier backups made by this device to the same destination.",
     "learnMore": "How incremental backups work",
     "resumedAt": "This run resumed an interrupted backup at {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "Retention cleanup is blocked by this snapshot's legal hold.",
+    "policyLegalHold": "Retention cleanup is blocked by a legal hold set in a policy that applies to this device. Releasing the hold on this snapshot alone does not lift it.",
+    "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
+    "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
+    "unknown": "Retention cleanup is currently blocked for this snapshot."
   }
 }

@@ -54,6 +54,35 @@ export class TokenBucket {
 
 export interface WsSetupSlot {
   release(): void;
+  /** Run `fn` once when the slot is released, whichever way; at once if it already is. */
+  onRelease?(fn: () => void): void;
+}
+
+/** The Node socket under an upgrade request, as far as slot release needs it. */
+export interface UpgradeSocket {
+  readonly destroyed?: boolean;
+  once(event: 'close', listener: () => void): unknown;
+  off(event: 'close', listener: () => void): unknown;
+}
+
+/**
+ * Return `slot` when the upgrade socket closes. An accepted upgrade whose
+ * handshake the ws library then aborts (bad Sec-WebSocket-Key or Version, peer
+ * gone) destroys the socket without running onOpen, onClose or onError, so
+ * without this the slot would wait out the hold-limit backstop. Release is
+ * idempotent: a socket that did open returns its slot when onOpen finishes,
+ * and the later close changes nothing. Whichever way the slot is returned, the
+ * close listener added here is removed with it, so none outlives the slot.
+ */
+export function releaseSetupSlotOnClose(slot: WsSetupSlot, socket: UpgradeSocket | null | undefined): void {
+  if (!socket || typeof socket.once !== 'function' || typeof socket.off !== 'function') return;
+  if (socket.destroyed) {
+    slot.release();
+    return;
+  }
+  const onClose = () => slot.release();
+  socket.once('close', onClose);
+  slot.onRelease?.(() => socket.off('close', onClose));
 }
 
 export class SetupSlots {
@@ -72,16 +101,23 @@ export class SetupSlots {
     if (this.count >= this.max) return null;
     this.count += 1;
     let released = false;
-    // Backstop: a slot handed to WS handlers that never run (no upgrade
-    // header, socket died before open) must not be lost forever.
+    // Backstop: a slot handed to WS handlers that never run must not be lost
+    // forever. Normally returned sooner: when onOpen finishes, or when the
+    // upgrade socket closes (releaseSetupSlotOnClose).
     const timer = setTimeout(() => slot.release(), this.holdLimitMs);
     timer.unref?.();
+    const onRelease: Array<() => void> = [];
     const slot: WsSetupSlot = {
       release: () => {
         if (released) return;
         released = true;
         clearTimeout(timer);
         this.count -= 1;
+        for (const fn of onRelease.splice(0)) fn();
+      },
+      onRelease: (fn) => {
+        if (released) fn();
+        else onRelease.push(fn);
       },
     };
     return slot;

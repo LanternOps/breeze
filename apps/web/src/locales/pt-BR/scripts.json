@@ -704,7 +704,8 @@
         "device_pending_assignment": "O dispositivo aguarda atribuição a uma organização; script não colocado na fila",
         "maintenance_check_failed": "O servidor não conseguiu verificar as janelas de manutenção deste dispositivo; script não colocado na fila",
         "insert_failed": "O servidor não conseguiu registrar esta execução do script; script não colocado na fila",
-        "delivery_cancelled_recorded": "O dispositivo não está mais apto a receber este script; execução cancelada"
+        "delivery_cancelled_recorded": "O dispositivo não está mais apto a receber este script; execução cancelada",
+        "requester_no_authority": "Sua conta não tem nenhuma associação a um parceiro ou organização que permita executar scripts neste dispositivo"
       }
     },
     "confirm": {

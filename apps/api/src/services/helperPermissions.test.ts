@@ -149,6 +149,50 @@ describe('resolveHelperPermissionLevelForDevice — device_group gated by field 
   });
 });
 
+// A group keyed on fields the device reports about itself may restrict the
+// helper but never raise it: dropping its row would hand the device the
+// broader assignment's (or the default's) level, which can only be higher.
+describe('resolveHelperPermissionLevelForDevice — a self-reported-field group restricts only', () => {
+  beforeEach(() => {
+    joined.length = 0;
+    vi.mocked(db.select).mockReset();
+    mockResolveExecutionSafeGroupIds.mockImplementation(async () => ({
+      allowedGroupIds: [],
+      refusedGroups: [{ id: 'grp-1', refusedFields: ['tags'] }],
+    }));
+  });
+
+  const groupRow = (permissionLevel: string) => ({
+    level: 'device_group', targetId: 'grp-1', assignmentPriority: 0, inlineSettings: { permissionLevel },
+  });
+  const orgRow = (permissionLevel: string) => ({
+    level: 'organization', targetId: 'org-1', assignmentPriority: 0, inlineSettings: { permissionLevel },
+  });
+
+  it('keeps a lower level from such a group over a higher broader one', async () => {
+    queue([DEVICE], [{ partnerId: 'ptr-1' }], [{ groupId: 'grp-1' }], [orgRow('extended'), groupRow('basic')]);
+    expect(await resolveHelperPermissionLevelForDevice('dev-1')).toBe('basic');
+  });
+
+  it('keeps a lower level from such a group over the default when nothing else applies', async () => {
+    queue([DEVICE], [{ partnerId: 'ptr-1' }], [{ groupId: 'grp-1' }], [groupRow('basic')]);
+    expect(await resolveHelperPermissionLevelForDevice('dev-1', 'standard')).toBe('basic');
+  });
+
+  it('never raises the level: a higher level from such a group changes nothing', async () => {
+    queue([DEVICE], [{ partnerId: 'ptr-1' }], [{ groupId: 'grp-1' }], [orgRow('basic'), groupRow('extended')]);
+    expect(await resolveHelperPermissionLevelForDevice('dev-1')).toBe('basic');
+  });
+
+  it('ignores such a group when a trusted closer assignment outranks it', async () => {
+    queue([DEVICE], [{ partnerId: 'ptr-1' }], [{ groupId: 'grp-1' }], [
+      { level: 'device', targetId: 'dev-1', assignmentPriority: 0, inlineSettings: { permissionLevel: 'extended' } },
+      groupRow('basic'),
+    ]);
+    expect(await resolveHelperPermissionLevelForDevice('dev-1')).toBe('extended');
+  });
+});
+
 describe('helper permission level coercion', () => {
   it('accepts only the three known levels', () => {
     expect(normalizeHelperPermissionLevel('basic')).toBe('basic');

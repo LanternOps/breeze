@@ -4,11 +4,20 @@
  * Before W1-B the delivery worker kept pending retries only in the Redis list
  * `breeze:webhooks:delivery` and moved exhausted jobs to `breeze:webhooks:dlq`.
  * Retry state now lives on the `webhook_deliveries` row, so on the first boot
- * after the upgrade this drains both lists; recovery resumes unfinished entries: queued deliveries are
- * re-driven through the BullMQ wake-up by delivery id, and DLQ entries become
- * `failed` rows (which the manual-retry route can replay) when their webhook
- * still exists. The DLQ held org payloads that org erasure could not reach;
- * after this runs they live only in Postgres, where erasure does reach them.
+ * after the upgrade this drains both lists; recovery resumes unfinished entries.
+ *
+ * Only the database is trusted. A queued entry names a delivery by id; when
+ * that stored row is still waiting (or failed on the attempt the entry
+ * recorded) it is re-driven through the BullMQ wake-up with its stored
+ * generation, never one the entry carries. A dead-letter entry is dropped: the
+ * old worker recorded every fan-out delivery as a row before sending, so its
+ * failed row is already there for the manual-retry route, and nothing is
+ * created from an entry's payload. The DLQ held org payloads that org erasure
+ * could not reach; once drained they are gone from Redis.
+ *
+ * The cut-over runs to completion once. When a pass leaves no legacy list or
+ * processing list behind, a completion marker is written and later boots and
+ * recovery sweeps never read those list names again.
  * Safe to delete one release after it ships.
  */
 import { and, eq, sql } from 'drizzle-orm';
@@ -18,34 +27,23 @@ import { webhookDeliveries, webhooks } from '../db/schema';
 import { getRedisConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { enqueueWebhookAttempt } from './webhookDeliveryQueue';
+import { webhookEditedSinceRecorded } from '../services/webhookDeliveryEditedSince';
 
 const LEGACY_DELIVERY_LIST = 'breeze:webhooks:delivery';
 const LEGACY_DLQ_LIST = 'breeze:webhooks:dlq';
 const DRAIN_LIMIT = 100_000;
+/** Written when a pass leaves no legacy list behind; the cut-over never runs again. */
+const CUTOVER_COMPLETE_KEY = 'breeze:webhooks:legacy-cutover:complete';
+// Only the fields that locate a stored delivery and its recorded attempt are
+// read from an entry; its payload, generation and webhook config never are.
 const legacyJobSchema = z.object({
   id: z.string().uuid(),
   webhookId: z.string().uuid(),
-  generation: z.number().int().min(0).optional(),
   attempts: z.number().int().min(0),
   nextRetryAt: z.string().optional(),
-  payloadVersion: z.number().optional(),
-  replayOf: z.string().nullable().optional(),
-  createdAt: z.string().optional(),
-  event: z.object({
-    id: z.string(), type: z.string(), payload: z.unknown(),
-    metadata: z.object({ timestamp: z.unknown().optional() }).optional(),
-  }).optional(),
 });
 type LegacyJob = z.infer<typeof legacyJobSchema>;
-const dlqSchema = z.object({
-  job: legacyJobSchema,
-  lastResult: z.object({
-    attempts: z.number().int().nullable().optional(),
-    responseStatus: z.number().int().nullable().optional(),
-    errorMessage: z.string().nullable().optional(),
-  }).optional(),
-  movedAt: z.string().optional(),
-});
+const dlqSchema = z.object({ job: legacyJobSchema });
 
 function parseEntry<T>(raw: string, schema: z.ZodType<T>): T | null {
   try {
@@ -74,6 +72,7 @@ async function redriveLegacyJob(job: LegacyJob, now: Date): Promise<DrainCause> 
       nextRetryAt: webhookDeliveries.nextRetryAt,
       webhookGeneration: webhookDeliveries.webhookGeneration,
       approvalGeneration: webhooks.approvalGeneration,
+      webhookEditedSinceRecorded: webhookEditedSinceRecorded,
     }).from(webhookDeliveries)
       .innerJoin(webhooks, eq(webhooks.id, webhookDeliveries.webhookId))
       .where(and(eq(webhookDeliveries.id, job.id), eq(webhookDeliveries.webhookId, job.webhookId)))
@@ -82,15 +81,23 @@ async function redriveLegacyJob(job: LegacyJob, now: Date): Promise<DrainCause> 
     if (row.status !== 'pending' && row.status !== 'scheduled'
       && (row.status !== 'failed' || row.attempts !== job.attempts || job.attempts < 1
         || row.errorMessage?.startsWith('superseded_by_edit:'))) return 'drainResolved' as const;
+    // A row recorded without a generation is never sent to a configuration it
+    // was not recorded for: once its webhook changed after the row was
+    // recorded, it stays as it is (the upgrade backfill closes the unsent ones
+    // the same way). Rows that are still waiting carry a generation by now.
+    if (row.webhookGeneration === null && row.webhookEditedSinceRecorded) return 'drainResolved' as const;
 
     const runAt = row.status === 'pending' ? now : new Date(Math.max(
       (row.status === 'scheduled' ? row.nextRetryAt?.getTime() : parsedDate(job.nextRetryAt)?.getTime()) ?? now.getTime(),
       now.getTime()
     ));
+    // A row recorded before deliveries carried a generation, on a webhook not
+    // changed since, takes the webhook's current one: the one it was recorded for.
+    const generation = row.webhookGeneration ?? row.approvalGeneration;
     const written = await db.update(webhookDeliveries)
       .set({
         ...(row.status === 'failed' ? { status: 'scheduled' as const, failedAt: null, nextRetryAt: runAt } : {}),
-        webhookGeneration: sql`COALESCE(${webhookDeliveries.webhookGeneration}, ${job.generation ?? null})`,
+        webhookGeneration: sql`COALESCE(${webhookDeliveries.webhookGeneration}, ${generation})`,
       })
       .where(and(eq(webhookDeliveries.id, job.id), eq(webhookDeliveries.status, row.status), eq(webhookDeliveries.attempts, row.attempts)))
       .returning({ id: webhookDeliveries.id });
@@ -99,9 +106,7 @@ async function redriveLegacyJob(job: LegacyJob, now: Date): Promise<DrainCause> 
       data: {
         deliveryId: job.id,
         webhookId: job.webhookId,
-        // First preserve the row/job generation. Legacy NULL rows fall back to
-        // the current webhook generation (the old behaviour).
-        generation: row.webhookGeneration ?? job.generation ?? row.approvalGeneration,
+        generation,
         attemptsMade: row.attempts,
       },
       runAt,
@@ -114,53 +119,39 @@ async function redriveLegacyJob(job: LegacyJob, now: Date): Promise<DrainCause> 
   return 'drained';
 }
 
-async function ingestLegacyDlq(entry: z.infer<typeof dlqSchema>, now: Date): Promise<'dlqInserted' | 'dlqAlreadyPresent' | 'dlqWebhookGone' | 'malformed'> {
-  const { job, lastResult } = entry;
+/** A dead-letter entry is dropped; only whether its delivery is stored is counted. */
+async function dropLegacyDlqEntry(entry: z.infer<typeof dlqSchema>): Promise<'dlqAlreadyPresent' | 'dlqDropped'> {
   return withSystemDbAccessContext(async () => {
-    const [webhook] = await db.select({ id: webhooks.id }).from(webhooks)
-      .where(eq(webhooks.id, job.webhookId)).limit(1);
-    if (!webhook) return 'dlqWebhookGone';
     const [existing] = await db.select({ id: webhookDeliveries.id }).from(webhookDeliveries)
-      .where(eq(webhookDeliveries.id, job.id)).limit(1);
-    if (existing) return 'dlqAlreadyPresent';
-    if (!job.event || job.event.payload === undefined) return 'malformed';
-    const inserted = await db.insert(webhookDeliveries).values({
-      id: job.id,
-      webhookId: job.webhookId,
-      eventType: job.event.type,
-      eventId: job.event.id,
-      payload: job.event.payload ?? {},
-      payloadVersion: job.payloadVersion === 2 ? 2 : 1,
-      eventTimestamp: parsedDate(job.event.metadata?.timestamp),
-      replayRootEventId: job.replayOf ?? null,
-      status: 'failed',
-      failedAt: parsedDate(entry.movedAt) ?? parsedDate(job.createdAt) ?? now,
-      webhookGeneration: job.generation ?? null,
-      attempts: Math.max(1, lastResult?.attempts ?? job.attempts + 1),
-      responseStatus: lastResult?.responseStatus ?? null,
-      errorMessage: lastResult?.errorMessage ?? 'Moved to the retired Redis dead-letter queue',
-      createdAt: parsedDate(job.createdAt) ?? parsedDate(entry.movedAt) ?? now,
-    }).onConflictDoNothing({ target: [webhookDeliveries.webhookId, webhookDeliveries.eventId] })
-      .returning({ id: webhookDeliveries.id });
-    return inserted.length ? 'dlqInserted' : 'dlqAlreadyPresent';
-  }, 'webhookLegacyQueueCutover.ingestDlq');
+      .where(and(eq(webhookDeliveries.id, entry.job.id), eq(webhookDeliveries.webhookId, entry.job.webhookId))).limit(1);
+    return existing ? 'dlqAlreadyPresent' : 'dlqDropped';
+  }, 'webhookLegacyQueueCutover.dropDlq');
 }
 
 const LEGACY_LISTS = [LEGACY_DELIVERY_LIST, LEGACY_DLQ_LIST] as const;
 const processingKey = (key: string) => `${key}:cutover-processing`;
 
-/** Redis deletes empty lists; include in-flight entries left by an interrupted boot. */
-export async function legacyWebhookQueuesPending(): Promise<boolean> {
+async function legacyListsExist(): Promise<boolean> {
+  // Redis deletes empty lists; include in-flight entries left by an interrupted pass.
   return (await getRedisConnection().exists(...LEGACY_LISTS.flatMap(key => [key, processingKey(key)]))) > 0;
+}
+
+async function cutoverComplete(): Promise<boolean> {
+  return (await getRedisConnection().get(CUTOVER_COMPLETE_KEY)) !== null;
+}
+
+/** True while the cut-over has not finished and a legacy list still holds entries. */
+export async function legacyWebhookQueuesPending(): Promise<boolean> {
+  if (await cutoverComplete()) return false;
+  return legacyListsExist();
 }
 
 export interface LegacyWebhookQueueDrainSummary {
   drained: number;
   drainRowGone: number;
   drainResolved: number;
-  dlqInserted: number;
   dlqAlreadyPresent: number;
-  dlqWebhookGone: number;
+  dlqDropped: number;
   malformed: number;
   failed: number;
   truncated: boolean;
@@ -174,9 +165,10 @@ export interface LegacyWebhookQueueDrainSummary {
 export async function drainLegacyWebhookQueues(): Promise<LegacyWebhookQueueDrainSummary> {
   const counts: LegacyWebhookQueueDrainSummary = {
     drained: 0, drainRowGone: 0, drainResolved: 0,
-    dlqInserted: 0, dlqAlreadyPresent: 0, dlqWebhookGone: 0,
+    dlqAlreadyPresent: 0, dlqDropped: 0,
     malformed: 0, failed: 0, truncated: false,
   };
+  if (await cutoverComplete()) return counts;
   const redis = getRedisConnection();
   let consecutiveFailures = 0;
   lists: for (const key of LEGACY_LISTS) {
@@ -193,7 +185,7 @@ export async function drainLegacyWebhookQueues(): Promise<LegacyWebhookQueueDrai
       const entry = key === LEGACY_DLQ_LIST ? parseEntry(raw, dlqSchema) : null;
       try {
         const cause = job ? await redriveLegacyJob(job, new Date())
-          : entry ? await ingestLegacyDlq(entry, new Date()) : 'malformed';
+          : entry ? await dropLegacyDlqEntry(entry) : 'malformed';
         await redis.lrem(processing, 1, raw);
         counts[cause] += 1;
         consecutiveFailures = 0;
@@ -220,5 +212,6 @@ export async function drainLegacyWebhookQueues(): Promise<LegacyWebhookQueueDrai
   if (Object.values(counts).some(Boolean)) {
     console.warn(`[WebhookCutover] legacy-queues-drained ${JSON.stringify({ errorId: 'WEBHOOK_LEGACY_QUEUE_CUTOVER', ...counts })}`);
   }
+  if (!await legacyListsExist()) await redis.set(CUTOVER_COMPLETE_KEY, new Date().toISOString());
   return counts;
 }

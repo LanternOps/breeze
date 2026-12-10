@@ -209,8 +209,6 @@
     "reason": "Grund:",
     "protectionControls": "Schutzkontrollen",
     "theseActionsApplyOnlyToTheSelectedRestore": "Diese Aktionen gelten nur für den ausgewählten Wiederherstellungspunkt. Der Schutz auf Anwendungsebene wird durch die Breeze-Aufbewahrungsbereinigung erzwungen. Durch das Aufheben des Schutzes kann ein abgelaufener Snapshot sofort zur Löschung freigegeben werden.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Die Aufbewahrungsbereinigung wird derzeit blockiert durch",
-    "forThisRestorePoint": "für diesen Wiederherstellungspunkt.",
     "reason2": "Grund",
     "reasonForApplyingOrReleasingProtection": "Grund für das Anwenden oder Aufheben des Schutzes",
     "immutableForDays": "Unveränderlich für (Tage)",
@@ -665,8 +663,6 @@
     "reason": "Grund:",
     "protectionControls": "Schutzkontrollen",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Diese Aktionen gelten nur für den ausgewählten Snapshot. Der Schutz auf Anwendungsebene wird durch die Breeze-Aufbewahrungsbereinigung erzwungen. Durch das Aufheben des Schutzes kann ein abgelaufener Snapshot sofort zur Löschung freigegeben werden.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Die Aufbewahrungsbereinigung wird derzeit blockiert durch",
-    "forThisSnapshot": "für diesen Snapshot.",
     "reason2": "Grund",
     "reasonForApplyingOrReleasingProtection": "Grund für das Anwenden oder Aufheben des Schutzes",
     "applicationImmutabilityDays": "Unveränderlichkeit auf Anwendungsebene (Tage)",
@@ -1052,6 +1048,7 @@
     "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
     "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
     "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
+    "hypervConsistencyExportHelp": "Anwendungskonsistent bringt den Gast über seinen Sicherungs-Integrationsdienst (Volumeschattenkopie unter Windows, hv_vss_daemon unter Linux) in einen konsistenten Ruhezustand und kopiert die VM ohne ihren Arbeitsspeicher. Gelingt das nicht oder ist die VM gespeichert oder angehalten, schlägt die Sicherung mit dem Grund fehl, statt auf ein anderes Verfahren auszuweichen. Absturzkonsistent speichert eine laufende VM für die Kopie und startet sie danach wieder.",
     "hypervExcludeVmsLabel": "VMs ausschließen",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Keine VMs ausgeschlossen.",
@@ -1366,5 +1363,12 @@
     "explainer": "Nur neue oder geänderte Dateien werden hochgeladen. Unveränderte Dateien werden aus früheren Sicherungen dieses Geräts am selben Ziel wiederverwendet.",
     "learnMore": "So funktionieren inkrementelle Sicherungen",
     "resumedAt": "Dieser Lauf hat am {{time}} eine unterbrochene Sicherung fortgesetzt."
+  },
+  "retentionBlocked": {
+    "legalHold": "Die Aufbewahrungsbereinigung ist durch die Aufbewahrungssperre dieses Snapshots blockiert.",
+    "policyLegalHold": "Die Aufbewahrungsbereinigung ist durch eine Aufbewahrungssperre in einer Richtlinie blockiert, die für dieses Gerät gilt. Das Aufheben der Sperre nur für diesen Snapshot hebt sie nicht auf.",
+    "immutable": "Die Aufbewahrungsbereinigung ist durch das Unveränderlichkeitsfenster dieses Snapshots blockiert.",
+    "lastRestorePoint": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, weil er der letzte Wiederherstellungspunkt für dieses Gerät und diese Konfiguration ist.",
+    "unknown": "Die Aufbewahrungsbereinigung ist für diesen Snapshot derzeit blockiert."
   }
 }

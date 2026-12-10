@@ -78,18 +78,7 @@ export async function findPolicyBackupLegalHoldInContext(
   // Cheap superset first: is there ANY active org-owned or partner-wide policy
   // whose backup settings set a hold? Almost always no, and then no per-device
   // resolution runs.
-  const [candidate] = rowsOf<{ id: string }>(await dbModule.db.execute(sql`
-    SELECT fl.id
-      FROM config_policy_effective_feature_links fl
-      JOIN configuration_policies cp ON cp.id = fl.config_policy_id
-      JOIN config_policy_backup_settings s ON s.feature_link_id = fl.id
-     WHERE fl.feature_type = 'backup'
-       AND cp.status = 'active'
-       AND (cp.org_id = ${orgId}::uuid ${partnerId ? sql`OR (cp.org_id IS NULL AND cp.partner_id = ${partnerId}::uuid)` : sql``})
-       AND s.retention -> 'legalHold' = 'true'::jsonb
-     LIMIT 1
-  `));
-  if (!candidate) return null;
+  if (!(await heldConfigurationPolicyCandidateExists(orgId, partnerId))) return null;
 
   // Exact: the hold applies only where the policy is effective for a device
   // (assignment level/target, role/OS filters, hierarchy precedence).
@@ -106,6 +95,62 @@ export async function findPolicyBackupLegalHoldInContext(
     if (resolved?.legalHold) return 'configuration_policy';
   }
   return null;
+}
+
+/** Whether any active org-owned or partner-wide configuration policy's backup settings set a hold. */
+async function heldConfigurationPolicyCandidateExists(orgId: string, partnerId: string | null): Promise<boolean> {
+  const [candidate] = rowsOf<{ id: string }>(await dbModule.db.execute(sql`
+    SELECT fl.id
+      FROM config_policy_effective_feature_links fl
+      JOIN configuration_policies cp ON cp.id = fl.config_policy_id
+      JOIN config_policy_backup_settings s ON s.feature_link_id = fl.id
+     WHERE fl.feature_type = 'backup'
+       AND cp.status = 'active'
+       AND (cp.org_id = ${orgId}::uuid ${partnerId ? sql`OR (cp.org_id IS NULL AND cp.partner_id = ${partnerId}::uuid)` : sql``})
+       AND s.retention -> 'legalHold' = 'true'::jsonb
+     LIMIT 1
+  `));
+  return candidate !== undefined;
+}
+
+/**
+ * `findPolicyBackupLegalHoldInContext(orgId, { deviceId })` for many devices of
+ * the org at once: the devices among `deviceIds` with a backup-policy or
+ * configuration-policy legal hold in effect now. A fixed number of statements
+ * however many devices (the snapshot list resolves a whole page with it).
+ * Takes no locks. Runs in the caller's DB context: under a request's
+ * row-level security it sees the org's policies and the partner-wide ones
+ * through their read-only partner-wide branch.
+ */
+export async function findPolicyBackupLegalHeldDeviceIds(
+  orgId: string,
+  deviceIds: readonly string[],
+): Promise<Set<string>> {
+  const held = new Set<string>();
+  const devices = [...new Set(deviceIds)];
+  if (devices.length === 0) return held;
+  const [org] = rowsOf<{ partner_id: string | null }>(await dbModule.db.execute(sql`
+    SELECT partner_id FROM organizations WHERE id = ${orgId}::uuid
+  `));
+
+  // A held backup policy of the org that one of the device's backup jobs ran
+  // under (the device-scoped rule above).
+  const ranUnderHeldPolicy = rowsOf<{ device_id: string }>(await dbModule.db.execute(sql`
+    SELECT DISTINCT bj.device_id
+      FROM backup_jobs bj
+      JOIN backup_policies bp ON bp.id = bj.policy_id
+     WHERE bp.org_id = ${orgId}::uuid
+       AND bp.legal_hold = true
+       AND bj.device_id IN (${sql.join(devices.map((id) => sql`${id}::uuid`), sql`, `)})
+  `));
+  for (const row of ranUnderHeldPolicy) held.add(row.device_id);
+
+  if (!(await heldConfigurationPolicyCandidateExists(orgId, org?.partner_id ?? null))) return held;
+  const rest = devices.filter((id) => !held.has(id));
+  if (rest.length === 0) return held;
+  const { resolveBackupLegalHeldDeviceIds } = await import('./featureConfigResolver');
+  for (const id of await resolveBackupLegalHeldDeviceIds(rest)) held.add(id);
+  return held;
 }
 
 /** Any active backup legal hold on the org, from any source. Opens its own system context. */

@@ -136,6 +136,13 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     requesterActiveMock.mockResolvedValue([{ active: true }]);
     __resetTypeHoldsForTests();
     __resetEligibilityFaultThrottleForTests();
+    // Power-state and containment rows carry a registered requester re-check in
+    // production (deviceActionCommandRevalidation.ts); these cases are about the
+    // barrier and the other gates, so it passes here.
+    __resetCommandRevalidationsForTests();
+    for (const type of ['reboot', 'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install']) {
+      registerCommandRevalidation(type, async () => null);
+    }
   });
 
   it('#12169: a queued update_agent / update_watchdog above the Mac\'s minimum OS is cancelled at delivery', async () => {

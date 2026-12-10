@@ -283,7 +283,9 @@ describe('featuresStore previewFeatures (feature maturity registry)', () => {
   it('reads the hidden keys the server previews from /config', async () => {
     fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits', 'c2c_backup'] }));
     await useFeaturesStore.getState().load();
-    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits', 'c2c_backup']);
+    // The effective list is in registry order; the server's own list keeps its order.
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(useFeaturesStore.getState().serverPreviewFeatures).toEqual(['asset_circuits', 'c2c_backup']);
   });
 
   it('drops unknown, beta and non-string entries', async () => {

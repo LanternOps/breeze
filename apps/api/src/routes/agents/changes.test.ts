@@ -656,6 +656,42 @@ describe('changes routes', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    it('a device past its own budget charges nothing to the org budget', async () => {
+      mockDeviceFound();
+      mockInsertSuccess(1);
+      vi.mocked(checkAndConsumeIngestQuota).mockResolvedValueOnce({
+        allowed: false,
+        rowsUsed: 500_100,
+        bytesUsed: 1000,
+      });
+
+      const res = await app.request(`/agents/${AGENT_ID}/changes`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: [makeChangePayload()] }),
+      });
+
+      expect(res.status).toBe(429);
+      expect(db.insert).not.toHaveBeenCalled();
+      const scopes = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => p.scope);
+      expect(scopes).toEqual(['device']);
+    });
+
+    it('a device within its own budget is charged to the org budget as well', async () => {
+      mockDeviceFound();
+      mockInsertSuccess(1);
+
+      const res = await app.request(`/agents/${AGENT_ID}/changes`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: [makeChangePayload()] }),
+      });
+
+      expect(res.status).toBe(200);
+      const calls = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => [p.scope, p.id]);
+      expect(calls).toEqual([['device', DEVICE_ID], ['org', ORG_ID]]);
+    });
+
     it('drops the batch with 429 once the per-org quota is exceeded', async () => {
       mockDeviceFound();
       mockInsertSuccess(1);

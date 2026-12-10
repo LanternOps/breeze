@@ -108,6 +108,7 @@
     "securityScans": "IOC-Scans",
     "system": "System",
     "monitorConversion": "Monitor-Konvertierung",
+    "previewFeatures": "Vorschaufunktionen",
     "timeSync": "Zeitsynchronisierung",
     "aiModels": "KI-Modelle",
     "autopay": "Autopay",
@@ -2498,7 +2499,8 @@
         "errors": {
           "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
           "submissionFailed": "Übermittlung fehlgeschlagen ({{status}})",
-          "network": "Netzwerkfehler"
+          "network": "Netzwerkfehler",
+          "notThisBrowser": "Diese Autorisierungsanfrage kann in diesem Browser nicht abgeschlossen werden. Sie wurde in einem anderen Browser gestartet, durch eine neuere Anfrage in diesem Browser ersetzt, oder die Sitzung, in der sie gestartet wurde, ist beendet oder hat sich geändert. Starten Sie die Verbindung in diesem Browser erneut."
         },
         "loading": "Autorisierungsanfrage wird geladen…",
         "signInTitle": "Melden Sie sich an, um fortzufahren",
@@ -2522,6 +2524,8 @@
         "approving": "Genehmigen…",
         "approve": "Genehmigen",
         "deny": "Ablehnen",
+        "mfaNextStep": "Melden Sie sich zum Genehmigen erneut mit Ihrem zweiten Faktor an oder richten Sie zuerst einen ein:",
+        "mfaSetupAction": "Zweiten Faktor einrichten",
         "revokeHint": "Sie können diesen Zugriff jederzeit über Einstellungen → Verbundene Apps widerrufen.",
         "scopeIntro": "Dadurch kann die App:",
         "scopes": {

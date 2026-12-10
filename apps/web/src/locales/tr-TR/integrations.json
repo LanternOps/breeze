@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "İzin oturumunun süresi doldu. Onaylamayı yeniden başlatın.",
-      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Onaylamayı yeniden başlatın.",
+      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Bu bağlantı için Microsoft oturum açma işlemi başka bir sekmede hâlâ açıksa orada tamamlayın; aksi halde onaylamayı yeniden başlatın.",
       "consent_cancelled": "Microsoft onayı iptal edildi.",
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "İzin oturumunun süresi doldu. Onaylamayı yeniden başlatın.",
-      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Onaylamayı yeniden başlatın.",
+      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Bu bağlantı için Microsoft oturum açma işlemi başka bir sekmede hâlâ açıksa orada tamamlayın; aksi halde onaylamayı yeniden başlatın.",
       "consent_cancelled": "Microsoft onayı iptal edildi.",
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
@@ -1031,6 +1031,9 @@
     "notMapped": "— Eşlenmemiş —",
     "saveMappings": "Eşlemeleri kaydet",
     "mapEachDiscoveredUniFiSiteToABreeze": "Keşfedilen her UniFi sitesini bir Breeze sitesiyle eşleştirin. Buradan senkronize edilen cihazlar, seçilen sitenin Keşfedilen Varlıklar'da görünür.",
+    "restrictedKeyNoticeTitle": "Tüm siteleri görebilen bir anahtar kullanın",
+    "restrictedKeyNoticeBody": "Bir Site Manager API anahtarını, çok siteli bir konsolun yalnızca bazı siteleriyle sınırlamayın. Eşleştirdiğiniz her konsolun tüm sitelerini görebilen bir anahtar kullanın. Anahtarın göremediği sitelerdeki cihazlar, eşlenen sitenin kuruluşuna atfedilebilir.",
+    "restrictedKeyNoticeLink": "Daha fazla bilgi",
     "loadingUniFiSites": "UniFi site yükleniyor…",
     "noUniFiHostsOrSitesWereDiscoveredFor": "Bu hesap için henüz UniFi ana bilgisayar veya site bulunamadı.",
     "unifiHost": "UniFi ana bilgisayar",

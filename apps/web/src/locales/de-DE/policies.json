@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
+        "executeRequired": "Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, wirken auf jedes Gerät, das diese Richtlinie erreicht. Deshalb erfordert das Hinzufügen oder Ändern die Berechtigung devices:execute und MFA. Umbenennen, Deaktivieren oder Entfernen ist weiterhin möglich, ebenso das Bearbeiten von Automatisierungen, die nur benachrichtigen oder Warnungen auslösen. Bitten Sie jemanden mit dieser Berechtigung, die Änderung zu speichern.",
+        "revertExecuteRequired": "Beim Zurücksetzen auf die übergeordnete Richtlinie würden deren Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten dieser Richtlinie laufen. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, das Zurücksetzen vorzunehmen.",
         "schedule": "Zeitplan",
         "event": "Ereignis",
         "manual": "Manuell",
@@ -173,6 +175,8 @@
         "selectAChannel": "Wählen Sie einen Kanal...",
         "selectSoftware": "Software auswählen...",
         "installsTheLatestVersionOfTheSelected": "Installiert die neueste Version der ausgewählten Software; überspringt Geräte, die es bereits haben.",
+        "actionFieldRequired": "{{field}} ist erforderlich",
+        "actionsRequired": "Fügen Sie mindestens eine Aktion hinzu.",
         "onFailure": "Beim Scheitern",
         "untitledAutomation": "Automatisierung ohne Titel",
         "schedule2": "Zeitplan",
@@ -238,6 +242,7 @@
         "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
         "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
         "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
+        "hypervConsistencyExportHelp": "Anwendungskonsistent bringt den Gast über seinen Sicherungs-Integrationsdienst (Volumeschattenkopie unter Windows, hv_vss_daemon unter Linux) in einen konsistenten Ruhezustand und kopiert die VM ohne ihren Arbeitsspeicher. Gelingt das nicht oder ist die VM gespeichert oder angehalten, schlägt die Sicherung mit dem Grund fehl, statt auf ein anderes Verfahren auszuweichen. Absturzkonsistent speichert eine laufende VM für die Kopie und startet sie danach wieder.",
         "stagingLocation": "Staging-Speicherort",
         "stagingLocationHelp": "Optional. Der Ort, an dem der Hyper-V-Host vor dem Hochladen eine temporäre Kopie jeder VM ablegt. Leer lassen, damit Breeze ein lokales Volume mit genügend Platz wählt. Verwenden Sie einen lokalen Pfad wie D:\\BackupStaging; Netzwerkpfade werden nicht unterstützt. Ist an diesem Ort nicht genug Platz, schlägt die Sicherung fehl, statt an einem anderen Ort zwischenzuspeichern.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -319,12 +324,12 @@
         "yearly": "Jährlich",
         "weeklyBackupDay": "Wöchentlicher Backup-Tag",
         "snapshotProtection": "Snapshot-Schutz",
-        "theseSettingsStampFutureSnapshotsAtCreation": "Diese Einstellungen versehen zukünftige Snapshots bei der Erstellung mit dem Schutzstatus. Rechtliche Aufbewahrungssperren werden über alle anwendbaren Backup-Richtlinien hinweg konservativ zusammengeführt; das längste Unveränderlichkeitsfenster hat Vorrang. Der Schutz auf Anwendungsebene wird durch Breeze-Bereinigungsaufgaben erzwungen, sofern nicht ausdrücklich eine vom Speicheranbieter erzwungene WORM-Sperre verifiziert wurde.",
+        "legalHoldCoversExistingAndFutureSnapshots": "Eine rechtliche Aufbewahrungssperre gilt für alle bestehenden und künftigen Snapshots der Geräte, für die diese Richtlinie gilt, und wird über alle anwendbaren Backup-Richtlinien hinweg konservativ zusammengeführt. Snapshots, die während einer Sperre erstellt wurden, behalten sie auch nach deren Aufhebung. Jeder neue Snapshot erhält sein Unveränderlichkeitsfenster bei der Erstellung; das längste Fenster hat Vorrang. Der Schutz auf Anwendungsebene wird durch Breeze-Bereinigungsaufgaben erzwungen, sofern nicht ausdrücklich eine vom Speicheranbieter erzwungene WORM-Sperre verifiziert wurde.",
         "providerImmutabilityIsConfiguredButTheSelected": "Vom Speicheranbieter erzwungene Unveränderlichkeit ist konfiguriert, aber die ausgewählte Speicherkonfiguration unterstützt derzeit keine verifizierte Objektsperre.",
         "retestConfig": "Konfiguration erneut testen",
         "saveWithApplicationProtection": "Mit Schutz auf Anwendungsebene speichern",
         "legalHoldReason": "Grund der rechtlichen Aufbewahrungssperre",
-        "reasonForPreservingFutureSnapshots": "Grund für die Aufbewahrung zukünftiger Snapshots",
+        "legalHoldReasonPlaceholder": "Warum diese Snapshots aufbewahrt werden",
         "immutability": "Unveränderlichkeit",
         "applicationLevelProtection": "Schutz auf Anwendungsebene",
         "providerEnforcedWORM": "Vom Speicheranbieter erzwungene WORM-Sperre",
@@ -383,7 +388,7 @@
         "gfsYearlyRetention": "gfsYearlyRetention",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Rechtliche Aufbewahrungssperre",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Verhindert, dass die Aufbewahrungsbereinigung zukünftige Snapshots löscht, bis ein Operator die Aufbewahrungssperre ausdrücklich aufhebt.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Verhindert, dass die Aufbewahrungsbereinigung bestehende und künftige Snapshots dieser Geräte löscht, bis ein Operator die Aufbewahrungssperre ausdrücklich aufhebt.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "Unveränderlichkeitsmodus",
@@ -798,7 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "Der Agent erkennt UAC-Zustimmungsaufforderungen und zeichnet sie als Rechteerhöhungsanfragen für die PAM-Prüfung auf. Die Erfassung ist standardmäßig deaktiviert; hier kann der Gerätebereich für PAM aktiviert werden.",
         "approvalRulesLiveInThePAMConsole": "Genehmigungsregeln sind live in der PAM-Konsole verfügbar",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "Diese Richtlinie steuert nur, ob Geräte Aufforderungen zur Rechteerhöhung erfassen. Entscheidungen (automatisch genehmigen, ablehnen oder Genehmigung anfordern), die Anforderungswarteschlange und der Auditverlauf werden in der",
-        "privilegedAccessConsole": "Konsole für privilegierten Zugriff"
+        "privilegedAccessConsole": "Konsole für privilegierten Zugriff",
+        "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können diese Einstellungen ändern."
       },
       "patchTab": {
         "daily": "Täglich",
@@ -981,7 +987,7 @@
         "promptNotify": "Benachrichtigen — Verbindungshinweis anzeigen",
         "promptConsent": "Zustimmung erforderlich — der Benutzer muss genehmigen",
         "consentUnavailable": "Wenn niemand antworten kann",
-        "consentUnavailableHelp": "Gilt, wenn niemand angemeldet ist, wenn die Zustimmungsabfrage nicht angezeigt werden kann (zum Beispiel, weil Breeze Assist nicht läuft oder nicht reagiert) oder wenn der angemeldete Benutzer nicht innerhalb von 30 Sekunden antwortet.",
+        "consentUnavailableHelp": "Gilt, wenn niemand angemeldet ist oder der angemeldete Benutzer nicht innerhalb von 30 Sekunden antwortet. Standard ist Blockieren; wählen Sie Fortfahren nur, wo eine Sitzung ohne Antwort starten muss. Ist jemand angemeldet, kann die Abfrage ihm aber nicht angezeigt werden (zum Beispiel, weil Breeze Assist nicht läuft), wird die Sitzung unabhängig von dieser Einstellung abgelehnt.",
         "consentVncNote": "VNC kann keine Zustimmung einholen. Daher werden VNC-Sitzungen auf Geräten, die eine Zustimmung erfordern, abgelehnt. Verwenden Sie stattdessen den Remotedesktop-Viewer.",
         "unavailableProceed": "Sitzung fortsetzen",
         "unavailableBlock": "Sitzung blockieren",
@@ -1530,6 +1536,7 @@
       "precedenceLegend": "Das Spezifischste gewinnt, je Funktion: Gerät › Gerätegruppe › Standort › Organisation › Alle Organisationen. Eine näher liegende Richtlinie ersetzt die gesamte Funktion; sie wird nicht zusammengeführt.",
       "reload": "Neu laden",
       "zeroMatching": "0 passende Geräte. Nach dieser Änderung erreicht die Richtlinie kein Gerät, das Sie sehen können.",
+      "selfReportedGroupWarningHeading": "Einige Funktionen dieser Richtlinie wirken über diese Gerätegruppen anders",
       "counting": "Geräte werden gezählt…",
       "countUnavailable": "Die von dieser Änderung betroffenen Geräte konnten nicht gezählt werden.",
       "estimateNote": "Schätzung: zu viele Ziele für eine genaue Zählung.",
@@ -1542,7 +1549,14 @@
       "applyWithDelta_one": "Anwenden · fügt {{added}} Gerät hinzu, entfernt {{removed}}",
       "applyWithDelta_other": "Anwenden · fügt {{added}} Geräte hinzu, entfernt {{removed}}",
       "applyWithEstimate_one": "Anwenden · fügt etwa {{added}} Gerät hinzu, entfernt etwa {{removed}}",
-      "applyWithEstimate_other": "Anwenden · fügt etwa {{added}} Geräte hinzu, entfernt etwa {{removed}}"
+      "applyWithEstimate_other": "Anwenden · fügt etwa {{added}} Geräte hinzu, entfernt etwa {{removed}}",
+      "selfReportedGroup": {
+        "intro": "Die Gruppe „{{group}}“ richtet sich nach Angaben, die das Gerät selbst meldet ({{fields}}).",
+        "restrictOnly": "Über diese Gruppe kann {{features}} ein Gerät nur einschränken: Jede Einstellung gilt nur dort, wo sie strenger ist als das, was das Gerät sonst erhält.",
+        "helperCeiling": "Über diese Gruppe gilt vom Helper nur die Berechtigungsstufe, und nur dort, wo sie niedriger ist als das, was das Gerät sonst erhält.",
+        "notApplied": "{{features}} gilt über diese Gruppe nicht für Geräte.",
+        "advice": "Richten Sie die Gruppe nach Angaben aus, die Breeze verwaltet (Standort, Organisation, Betriebssystem), damit diese Funktionen vollständig gelten."
+      }
     },
     "targetPicker": {
       "levelGroupLabel": "Zielebene",
@@ -1657,6 +1671,7 @@
       "deactivateImpactNoneVisible": "Sie richtet sich direkt an keine Geräte, die Sie sehen können.",
       "deactivateImpactChildren": "Richtlinien, die auf ihr basieren, behalten ihre Einstellungen: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Das Aktivieren dieser Richtlinie schaltet Herstellerupdates auf den Geräten ein, für die sie gilt. Dafür sind die Berechtigung devices.execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
+      "activateAutomationExecuteRequired": "Das Aktivieren dieser Richtlinie startet ihre Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten, für die sie gilt. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
       "changeFailed": "Der Richtlinienstatus wurde nicht geändert.",
       "activatedToast": "Richtlinie aktiviert",
       "deactivatedToast": "Richtlinie deaktiviert",
@@ -1707,6 +1722,11 @@
       "capped": "Zu viele Geräte, um zu zählen, wo sich eine andere Richtlinie für diese Funktion durchsetzt.",
       "openDevice": "Öffnen Sie auf einem Gerät den Tab „Konfiguration“, um zu sehen, welche Richtlinie dort gilt."
     },
+    "restricting": {
+      "line_one": "Gilt als Einschränkung auf {{count}} Gerät",
+      "line_other": "Gilt als Einschränkung auf {{count}} Geräten",
+      "detail": "Sie erreicht sie über {{groups}}, eine Gruppe, die sich nach Angaben des Geräts selbst richtet. Hier kann sie Einstellungen nur verschärfen: Jedes Gerät erhält den strengeren Wert dieser Richtlinie und der sonst geltenden."
+    },
     "copyPolicy": {
       "action": "Kopieren",
       "title": "Richtlinie kopieren",
@@ -1719,7 +1739,8 @@
       "reasons": {
         "org_only_feature": "nur eine von einer einzelnen Organisation verwaltete Richtlinie kann diese Funktion festlegen.",
         "linked_item_unavailable": "sie verwendet ein Element, das der neue Eigentümer nicht nutzen kann.",
-        "settings_not_valid": "die gespeicherten Einstellungen bestehen die heutigen Prüfungen nicht mehr."
+        "settings_not_valid": "die gespeicherten Einstellungen bestehen die heutigen Prüfungen nicht mehr.",
+        "protected_values_withheld": "der MSP hält seine Befehle, Skriptparameter und Zustellungseinstellungen privat, daher wird diese Funktion nicht kopiert."
       },
       "noticesHeading": "Mit Änderung kopiert",
       "notices": {
@@ -1733,6 +1754,7 @@
       "previewFailed": "Die Prüfung, was kopiert werden kann, ist fehlgeschlagen. Versuchen Sie es erneut.",
       "invalidParent": "Diese übergeordnete Richtlinie kann für den gewählten Eigentümer nicht verwendet werden. Wählen Sie eine andere übergeordnete Richtlinie oder keine.",
       "executeRequired": "Diese Richtlinie aktiviert Funktionen, die Software installieren oder Dateien auf Geräten verschieben. Zum Kopieren ist daher die Berechtigung devices:execute erforderlich.",
+      "automationExecuteRequired": "Diese Richtlinie oder die gewählte übergeordnete Richtlinie hat Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen. Zum Kopieren sind daher die Berechtigung devices:execute und MFA erforderlich.",
       "mfaRequired": "Bestätigen Sie Ihre Identität mit MFA, um diese Richtlinie zu kopieren.",
       "copyToOrganization": "In eine Organisation kopieren",
       "changeWithCopy": "Mit anderem Eigentümer oder anderer übergeordneter Richtlinie kopieren",
@@ -2349,7 +2371,8 @@
       "policyWouldNotApply": "„{{policy}}“ würde für kein Gerät in dieser Organisation gelten, daher wurde nichts geändert. Jedes Gerät folgt genau einer Softwarerichtlinie, und auf allen Geräten gilt {{winners}}. Ändern oder entfernen Sie unter „Konfigurationsrichtlinien“ die Zuweisung von {{configPolicy}} und versuchen Sie es erneut.",
       "policyWouldNotApplySameMode": "„{{policy}}“ würde für kein Gerät in dieser Organisation gelten, daher wurde nichts geändert. Jedes Gerät folgt genau einer Softwarerichtlinie, und auf allen Geräten gilt {{winners}}. Fügen Sie den Titel stattdessen unter „Softwarerichtlinien“ zu {{winner}} hinzu.",
       "theWinningConfigPolicy": "die geltende Konfigurationsrichtlinie",
-      "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}."
+      "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}.",
+      "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Das Abrufen des Softwareinventars ist fehlgeschlagen",

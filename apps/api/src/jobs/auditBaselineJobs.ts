@@ -46,7 +46,7 @@ export function getAuditBaselineQueue(): Queue<AuditBaselineJobData> {
   return auditBaselineQueue;
 }
 
-async function processCollectAuditPolicy(
+export async function processCollectAuditPolicy(
   data: CollectAuditPolicyJobData
 ): Promise<{ attempted: number; queued: number; skipped: number }> {
   // Quick Support exclusion (both sweeps in this file): ephemeral devices
@@ -83,7 +83,12 @@ async function processCollectAuditPolicy(
     if (result.command) {
       queued++;
     } else {
-      console.warn(`[AuditBaselineJobs] skipped device ${row.id}: ${result.error ?? 'unknown reason'}`);
+      // A tenant that is not active is an expected skip on every run.
+      if (result.refusal === 'tenant_inactive') {
+        console.debug(`[AuditBaselineJobs] skipped device ${row.id}: organization or partner not active`);
+      } else {
+        console.warn(`[AuditBaselineJobs] skipped device ${row.id}: ${result.error ?? 'unknown reason'}`);
+      }
       skipped++;
     }
   }

@@ -132,10 +132,56 @@ function non2xxNotes(report) {
   return notes;
 }
 
+/** How many labels `dbTxByLabel` lists, and how many label moves the comparator shows (#13611). */
+export const TOP_LABELS = 15;
+export const TOP_MOVES = 10;
+const MOVE_EPSILON = 0.005;
+
+/**
+ * Transactions per agent-minute by DB context label (#13611), from the
+ * `breeze_db_contexts_total` counters sampled next to xact_commit. A label's
+ * count is summed across scopes; one absent from a sample reads 0 there (a
+ * counter exists only after its first increment). Returns {} when there is
+ * nothing to report.
+ *
+ * Informational: a counter that went backwards or an uncovered window edge
+ * throws InvalidRunError here, and the caller drops the breakdown instead of
+ * failing the run (xact_commit and CPU already police restarts and coverage).
+ *
+ * contexts: [{ ts: Date, label, scope, count }]
+ */
+function contextBreakdown(samples, contexts, start, end, agentMinutes, dbTxPerAgentMin) {
+  const times = samples.filter((s) => s.scrapeOk).map((s) => toMs(s.ts));
+  const known = new Set(times);
+  const byLabel = new Map();
+  for (const c of contexts) {
+    const t = toMs(c.ts);
+    if (!known.has(t) || !isFiniteNumber(c.count)) continue;
+    let perTs = byLabel.get(c.label);
+    if (!perTs) byLabel.set(c.label, (perTs = new Map()));
+    perTs.set(t, (perTs.get(t) ?? 0) + c.count);
+  }
+  const rates = [];
+  for (const [label, perTs] of byLabel) {
+    const series = times.map((t) => ({ ts: new Date(t), scrapeOk: true, v: perTs.get(t) ?? 0 }));
+    const rate = counterDelta(series, 'v', start, end) / agentMinutes;
+    if (rate > 0) rates.push([label, rate]);
+  }
+  if (rates.length === 0) return {};
+  rates.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const labelled = rates.reduce((sum, [, r]) => sum + r, 0);
+  return {
+    dbTxByLabel: Object.fromEntries(rates.slice(0, TOP_LABELS)),
+    // Never clamped: a negative value (more labelled than committed) is a finding too.
+    dbTxUnattributedPerAgentMin: dbTxPerAgentMin - labelled,
+  };
+}
+
 /**
  * samples/idle: [{ ts: Date, cpuSeconds, xactCommit, wsConnections, elu, lagMax, poolWaiting, scrapeOk }]
+ * contexts (optional): per-label counter rows, see contextBreakdown.
  */
-export function buildKpiRecord({ report, samples, idle, hardware, stack, gitSha, profile, measuredAt, sources }) {
+export function buildKpiRecord({ report, samples, idle, contexts, contextsNote, hardware, stack, gitSha, profile, measuredAt, sources }) {
   if (!report || report.schema !== AGENTSIM_SCHEMA) {
     throw new InvalidRunError(`unsupported agentsim report schema ${JSON.stringify(report?.schema)}; expected ${AGENTSIM_SCHEMA}`);
   }
@@ -181,6 +227,26 @@ export function buildKpiRecord({ report, samples, idle, hardware, stack, gitSha,
     if (!isFiniteNumber(kpis[name])) throw new InvalidRunError(`gated KPI ${name} is not a finite number: ${kpis[name]}`);
   }
 
+  // Informational: when the breakdown cannot be produced, say so in `notes`
+  // (printed by compare) instead of failing the run or leaving it unexplained.
+  const contextNotes = [];
+  if (contextsNote) {
+    contextNotes.push(`dbTxByLabel omitted: ${contextsNote}`);
+  } else if (Array.isArray(contexts)) {
+    if (contexts.length === 0) {
+      contextNotes.push('dbTxByLabel omitted: no per-label counter rows were sampled');
+    } else {
+      try {
+        const breakdown = contextBreakdown(samples, contexts, start, end, agentMinutes, kpis.dbTxPerAgentMin);
+        Object.assign(kpis, breakdown);
+        if (!breakdown.dbTxByLabel) contextNotes.push('dbTxByLabel omitted: no label had a positive rate in the window');
+      } catch (e) {
+        if (!(e instanceof InvalidRunError)) throw e;
+        contextNotes.push(`dbTxByLabel omitted: ${e.message}`);
+      }
+    }
+  }
+
   return {
     schema: KPI_SCHEMA,
     profile,
@@ -196,7 +262,7 @@ export function buildKpiRecord({ report, samples, idle, hardware, stack, gitSha,
       agentMinutes,
     },
     kpis,
-    notes: non2xxNotes(report),
+    notes: [...non2xxNotes(report), ...contextNotes],
     sources: sources ?? {},
   };
 }
@@ -252,7 +318,27 @@ export function compare(baseline, candidate) {
       improved: rel < -THRESHOLD,
     };
   });
-  return { verdict: rows.some((r) => r.regressed) ? 'regression' : 'pass', rows };
+  return { verdict: rows.some((r) => r.regressed) ? 'regression' : 'pass', rows, labelMoves: labelMoves(baseline, candidate) };
+}
+
+const isLabelMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Labels whose transactions-per-agent-minute moved most (#13611), biggest
+ * absolute change first. Informational: null when either record lacks the
+ * breakdown, and it never feeds the verdict. Each record lists only its top
+ * labels, so a label outside one list reads as 0 there.
+ */
+function labelMoves(baseline, candidate) {
+  const b = baseline.kpis?.dbTxByLabel;
+  const c = candidate.kpis?.dbTxByLabel;
+  if (!isLabelMap(b) || !isLabelMap(c)) return null;
+  const num = (v) => (isFiniteNumber(v) ? v : 0);
+  const moves = [...new Set([...Object.keys(b), ...Object.keys(c)])]
+    .map((label) => ({ label, baseline: num(b[label]), candidate: num(c[label]), delta: num(c[label]) - num(b[label]) }))
+    .filter((m) => Math.abs(m.delta) >= MOVE_EPSILON);
+  moves.sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta) || (x.label < y.label ? -1 : 1));
+  return moves.slice(0, TOP_MOVES);
 }
 
 /** D5: fail only if the confirm run regresses on at least one KPI that regressed first. */
