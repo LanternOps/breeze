@@ -17,7 +17,9 @@
  *   - in-place re-enrollment onto a parked row writes a second `enrolled` row
  *     with the new key, and revoking either key expires the device;
  *   - a customer-org row or an expired parked row with the same hostname is
- *     never re-enrolled through a deploy key.
+ *     never re-enrolled through a deploy key;
+ *   - both a fresh and an in-place enrollment request the device's group
+ *     evaluation, like the org-key path (#13430).
  *
  * Run (needs `pnpm test-stack up`):
  *   cd apps/api && npx vitest run --config vitest.integration.config.ts --maxWorkers 1 \
@@ -30,7 +32,8 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { and, eq, sql } from 'drizzle-orm';
 
-const { clientIpState, redisState } = vi.hoisted(() => ({
+const { clientIpState, redisState, reevaluateMock } = vi.hoisted(() => ({
+  reevaluateMock: vi.fn(),
   clientIpState: { ip: '203.0.113.10' },
   // Calls of getRedis() in the current request after which it returns null.
   redisState: { nullAfterCalls: Number.POSITIVE_INFINITY, calls: 0 },
@@ -51,6 +54,11 @@ vi.mock('../../services/redis', async (importOriginal) => {
     }),
   };
 });
+
+vi.mock('../../jobs/deviceGroupJobs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../jobs/deviceGroupJobs')>()),
+  requestDeviceGroupReevaluation: reevaluateMock,
+}));
 
 import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -93,6 +101,7 @@ beforeEach(async () => {
   clientIpState.ip = '203.0.113.10';
   redisState.nullAfterCalls = Number.POSITIVE_INFINITY;
   redisState.calls = 0;
+  reevaluateMock.mockReset();
   process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
   delete process.env.AGENT_ENROLLMENT_SECRET;
   const partner = await createPartner({ status: 'active' });
@@ -217,6 +226,7 @@ describe('happy path', () => {
 
     const parked = await listParkedDevices(partnerId);
     expect(parked).toEqual([expect.objectContaining({ id: body.deviceId, hostname: 'kiosk-01', deployKeyName: 'Lobby kiosk image', serialNumber: 'SN-kiosk-01', primaryMacAddress: '00:11:22:33:44:55' })]);
+    expect(reevaluateMock).toHaveBeenCalledWith({ deviceId: body.deviceId, orgId: pool!.id, eventType: 'device.created', reason: 'device_enrolled' });
   });
 
   it('accepts an enrollment from inside the key\'s source CIDRs (IPv4-mapped too)', async () => {
@@ -394,6 +404,9 @@ describe('in-place re-enrollment onto a parked row', () => {
     expect(device!.agentTokenHash).toBe(createHash('sha256').update(second.body.authToken).digest('hex'));
     expect(await partnerDeviceCount()).toBe(1);
     expect((await listParkedDevices(partnerId))[0]!.deployKeyName).toBe('Image B');
+    // The re-enroll set status back to `pending`; dynamic groups must see it (#13430).
+    expect(reevaluateMock).toHaveBeenCalledTimes(2);
+    expect(reevaluateMock).toHaveBeenLastCalledWith({ deviceId: first.body.deviceId, orgId: device!.orgId, eventType: 'device.created', reason: 'device_enrolled' });
   });
 
   it.each(['first', 'second'] as const)('revoking the %s key expires the device', async (which) => {

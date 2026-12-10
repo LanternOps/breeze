@@ -28,8 +28,6 @@ function productionFiles(dir: string): string[] {
 /** Writers that do not request re-evaluation, and why. The answer for a new writer is a call, not an entry. */
 const EXEMPT_WRITERS: Record<string, string> = {
   'services/agentOwnDeviceRow.ts': 'generic own-row update helper; each caller requests re-evaluation for its own status change',
-  'services/quickSupportEnd.ts': 'known gap (#13430): support-session end decommissions without re-evaluation',
-  'routes/agents/enrollmentDeployKey.ts': 'known gap (#13430): deploy-key re-enroll of a parked row sets status without re-evaluation',
 };
 
 const REEVALUATION = /\brequest(?:StatusTransitionReevaluation|DeviceGroupReevaluation\w*)\b/;
