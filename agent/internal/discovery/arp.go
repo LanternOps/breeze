@@ -85,24 +85,26 @@ func scanARPOnInterface(iface net.Interface, ifaceSubnet *net.IPNet, matchingSub
 			}
 			break
 		}
-		packet := gopacket.NewPacket(data, layers.LayerTypeEthernet, gopacket.NoCopy)
-		if arpLayer := packet.Layer(layers.LayerTypeARP); arpLayer != nil {
-			arp, _ := arpLayer.(*layers.ARP)
-			if arp.Operation != layers.ARPReply {
-				continue
-			}
-			ip := net.IP(arp.SourceProtAddress)
-			mac := net.HardwareAddr(arp.SourceHwAddress)
-			if ip == nil || mac == nil {
-				continue
-			}
-			if _, excluded := exclude[ip.String()]; excluded {
-				continue
-			}
-			results[ip.String()] = mac.String()
+		ip, mac, ok := parseARPReply(data)
+		if !ok {
+			continue
 		}
+		if _, excluded := exclude[ip]; excluded {
+			continue
+		}
+		results[ip] = mac
 	}
 	return nil
+}
+
+// parseARPReply returns the sender of an Ethernet ARP reply frame.
+func parseARPReply(data []byte) (ip, mac string, ok bool) {
+	packet := gopacket.NewPacket(data, layers.LayerTypeEthernet, gopacket.NoCopy)
+	arp, _ := packet.Layer(layers.LayerTypeARP).(*layers.ARP)
+	if arp == nil || arp.Operation != layers.ARPReply || len(arp.SourceProtAddress) == 0 || len(arp.SourceHwAddress) == 0 {
+		return "", "", false
+	}
+	return net.IP(arp.SourceProtAddress).String(), net.HardwareAddr(arp.SourceHwAddress).String(), true
 }
 
 func interfaceSubnets(iface net.Interface) ([]*net.IPNet, error) {
@@ -139,12 +141,6 @@ func sendARPRequests(handle *pcap.Handle, iface net.Interface, sourceIP net.IP, 
 		return
 	}
 
-	ethernet := layers.Ethernet{
-		SrcMAC:       iface.HardwareAddr,
-		DstMAC:       net.HardwareAddr{0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
-		EthernetType: layers.EthernetTypeARP,
-	}
-
 	for ip := subnet.IP.Mask(subnet.Mask); subnet.Contains(ip); incIP(ip) {
 		ipCopy := make(net.IP, len(ip))
 		copy(ipCopy, ip)
@@ -158,26 +154,39 @@ func sendARPRequests(handle *pcap.Handle, iface net.Interface, sourceIP net.IP, 
 			continue
 		}
 
-		arp := layers.ARP{
-			AddrType:          layers.LinkTypeEthernet,
-			Protocol:          layers.EthernetTypeIPv4,
-			HwAddressSize:     6,
-			ProtAddressSize:   4,
-			Operation:         layers.ARPRequest,
-			SourceHwAddress:   []byte(iface.HardwareAddr),
-			SourceProtAddress: []byte(sourceIP.To4()),
-			DstHwAddress:      []byte{0, 0, 0, 0, 0, 0},
-			DstProtAddress:    []byte(ipCopy.To4()),
-		}
-
-		buffer := gopacket.NewSerializeBuffer()
-		opts := gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}
-		if err := gopacket.SerializeLayers(buffer, opts, &ethernet, &arp); err != nil {
+		frame, err := arpRequestFrame(iface.HardwareAddr, sourceIP, ipCopy)
+		if err != nil {
 			continue
 		}
 
-		if err := handle.WritePacketData(buffer.Bytes()); err != nil {
+		if err := handle.WritePacketData(frame); err != nil {
 			slog.Debug("Failed to send ARP request", "error", err)
 		}
 	}
+}
+
+// arpRequestFrame builds a broadcast Ethernet ARP request asking who has dstIP.
+func arpRequestFrame(srcMAC net.HardwareAddr, srcIP, dstIP net.IP) ([]byte, error) {
+	ethernet := layers.Ethernet{
+		SrcMAC:       srcMAC,
+		DstMAC:       net.HardwareAddr{0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		EthernetType: layers.EthernetTypeARP,
+	}
+	arp := layers.ARP{
+		AddrType:          layers.LinkTypeEthernet,
+		Protocol:          layers.EthernetTypeIPv4,
+		HwAddressSize:     6,
+		ProtAddressSize:   4,
+		Operation:         layers.ARPRequest,
+		SourceHwAddress:   []byte(srcMAC),
+		SourceProtAddress: []byte(srcIP.To4()),
+		DstHwAddress:      []byte{0, 0, 0, 0, 0, 0},
+		DstProtAddress:    []byte(dstIP.To4()),
+	}
+	buffer := gopacket.NewSerializeBuffer()
+	opts := gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}
+	if err := gopacket.SerializeLayers(buffer, opts, &ethernet, &arp); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
 }
