@@ -96,6 +96,25 @@ describe('CopyPolicyDialog', () => {
     ]);
   });
 
+  it('says why a feature whose MSP-kept values were withheld is not copied', async () => {
+    route = (url, body) =>
+      url.endsWith('/copy') && body?.dryRun
+        ? res(200, {
+            dryRun: true,
+            carried: ['patch'],
+            dropped: [{ featureType: 'automation', reason: 'protected_values_withheld' }],
+          })
+        : undefined;
+
+    open({ source: { id: 'pol-1', name: 'Workstations', orgId: null, parentPolicyId: null }, creator: 'organization' } as never);
+
+    const dropped = await screen.findByTestId('config-policy-copy-dropped');
+    const text = i18n.t('policies:configurationPolicies.copyPolicy.reasons.protected_values_withheld');
+    expect(text).not.toBe('policies:configurationPolicies.copyPolicy.reasons.protected_values_withheld');
+    expect(text).not.toBe(i18n.t('policies:configurationPolicies.copyPolicy.reasons.settings_not_valid'));
+    expect(dropped).toHaveTextContent(text);
+  });
+
   it('says before copying that HP\'s licence must be accepted again', async () => {
     route = (url, body) =>
       url.endsWith('/copy') && body?.dryRun

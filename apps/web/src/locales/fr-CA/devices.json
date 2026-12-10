@@ -1079,6 +1079,57 @@
       "more_specific_level": "elle est définie à un niveau plus précis",
       "lower_priority_number": "même niveau, numéro de priorité plus bas",
       "assigned_earlier": "même niveau et même priorité, attribuée plus tôt"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} est restreint par",
+      "throughGroup": "par le groupe « {{group}} ».",
+      "explain": "Le groupe se fonde sur des données que l’appareil signale lui-même; cette politique peut donc seulement rendre les paramètres plus stricts. L’appareil reçoit la valeur la plus stricte de chaque paramètre :",
+      "promptUnreadable": "Les paramètres d’invite de session n’ont pas pu être lus; les sessions à distance ne démarreront pas tant que la politique n’aura pas été enregistrée de nouveau.",
+      "restrictionUnreadable": "Les paramètres de la politique restrictive n’ont pas pu être lus; l’appareil ne reçoit aucune destination supplémentaire pendant l’isolement.",
+      "remoteRestrictionUnreadable": "Les paramètres de la politique restrictive n’ont pas pu être lus; toutes les fonctions à distance sont désactivées pour cet appareil jusqu’à ce que la politique soit enregistrée de nouveau.",
+      "value": {
+        "minutes": "{{value}} minutes",
+        "hours": "{{value}} heures",
+        "none": "Aucun",
+        "never": "Jamais"
+      },
+      "on": "Activé",
+      "off": "Désactivé",
+      "settings": {
+        "webrtcDesktop": "Bureau à distance",
+        "vncRelay": "Relais VNC",
+        "remoteTools": "Outils à distance",
+        "enableProxy": "Proxy réseau",
+        "clipboardHostToViewer": "Presse-papiers depuis l’appareil",
+        "clipboardViewerToHost": "Presse-papiers vers l’appareil",
+        "sessionPromptMode": "Invite de session",
+        "consentUnavailableBehavior": "Quand personne ne répond",
+        "requireSignedReleaseToken": "Jeton de libération signé requis",
+        "autoEnableProxy": "Activer automatiquement le proxy pour les appareils découverts",
+        "defaultAllowedPorts": "Ports autorisés par défaut",
+        "maxConcurrentTunnels": "Tunnels simultanés maximaux",
+        "idleTimeoutMinutes": "Délai d’inactivité",
+        "maxSessionDurationHours": "Durée maximale de session",
+        "notifyOnSessionEnd": "Avis de fin de session",
+        "showActiveIndicator": "Indicateur de session active",
+        "technicianIdentityLevel": "Identité du technicien",
+        "allowUserEndSession": "Permettre à l’utilisateur de mettre fin à la session",
+        "deadManMinutes": "Libération automatique (dead-man)"
+      },
+      "promptMode": {
+        "off": "Désactivé",
+        "notify": "Aviser",
+        "consent": "Demander le consentement"
+      },
+      "noAnswer": {
+        "block": "Bloquer la session",
+        "proceed": "Démarrer la session"
+      },
+      "identity": {
+        "name_email": "Nom et courriel",
+        "name": "Nom uniquement",
+        "generic": "Générique"
+      }
     }
   },
   "deviceEventLogViewer": {
@@ -2250,6 +2301,7 @@
       "pending": "Approbation en attente",
       "needsApprovalRingTitle": "L'anneau de mise à jour {{ring}} n'approuve pas automatiquement ce correctif. Approuvez-le manuellement pour l'installer.",
       "needsApprovalNoRingTitle": "Aucun anneau de mise à jour n'est lié à la politique de correctifs de cet appareil, alors ce correctif ne s'installe qu'après une approbation manuelle.",
+      "needsApprovalDeviceReportTitle": "En attente d'un nouveau signalement de cette mise à jour par l'appareil : sa catégorie n'est pas encore connue, donc les règles de catégorie et l'approbation automatique ne s'appliquent pas. Après une approbation manuelle, Installer sur cet appareil l'installe maintenant. Les installations planifiées l'omettent si l'anneau de mises à jour de l'appareil a des listes de catégories, ou si les mises à jour de fonctionnalités sont bloquées ou épinglées (le blocage est la valeur par défaut, y compris pour un appareil sans anneau) et qu'il s'agit d'une mise à jour Windows dont cet appareil n'a pas signalé le titre ou dont le titre nomme une version de Windows. La première exécution planifiée après la prochaine analyse de l'appareil l'inclut si la catégorie signalée est autorisée.",
       "unnamedRing": "l'anneau de mise à jour lié",
       "ringLine": "Les approbations suivent l'anneau de mise à jour : {{ring}}",
       "noRingLine": "Aucun anneau de mise à jour ne s'applique à cet appareil. Les correctifs ne s'installent qu'après une approbation manuelle.",
@@ -4833,6 +4885,7 @@
       "cap_exceeded": "Cet envoi dépasse la limite autorisée.",
       "feature_disabled": "La messagerie des terminaux n'est pas activée pour cette organisation.",
       "queue_failed": "Le message n'a pas pu être mis en file pour cet appareil.",
+      "TENANT_INACTIVE": "L'organisation ou le partenaire de cet appareil n'est pas actif ; le message n'a donc pas été envoyé.",
       "in_progress": "Ce message est déjà en cours d'envoi. Patientez un instant, puis vérifiez le résultat.",
       "unavailable": "L'envoi de messages est temporairement indisponible. Réessayez dans un instant.",
       "no_devices_resolved": "Aucun appareil ne correspond à cette sélection.",

@@ -59,6 +59,15 @@ vi.mock('../db/schema', () => ({
 vi.mock('../services', () => ({
   getRedis: vi.fn(),
   rateLimiter: vi.fn(),
+  refundRateLimitEntries: vi.fn(async () => true),
+}));
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+const { sourceChargeRefund } = vi.hoisted(() => ({ sourceChargeRefund: vi.fn(async () => undefined) }));
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: sourceChargeRefund })),
 }));
 
 // Storage-session calls are metered by their own limiter (its semantics are
@@ -133,7 +142,8 @@ import { createHash } from 'crypto';
 
 import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
-import { getRedis, rateLimiter } from '../services';
+import { getRedis, rateLimiter, refundRateLimitEntries } from '../services';
+import { AGENT_LANE_SOURCE_LIMIT, chargeCredentialLookupSource } from '../services/credentialLookupSourceLimit';
 import { createAuditLogAsync } from '../services/auditService';
 import { getTrustedClientIp, trustsForwardedHeadersFrom } from '../services/clientIp';
 import { getAgentTenantState } from '../services/tenantStatus';
@@ -157,6 +167,9 @@ import {
 function sha(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
+
+/** The per-(device, source) bucket admitting a request (charged before the per-agent and org buckets). */
+const SOURCE_BUCKET_ADMITTED = { allowed: true, remaining: 29, resetAt: new Date(Date.now() + 60_000) };
 
 describe('matchAgentTokenHash', () => {
   it('matches the current token hash without rotation requirement', () => {
@@ -385,6 +398,101 @@ function createContext(
     _getResponse: () => response,
   } as unknown as TestContext;
 }
+
+describe('agentAuthMiddleware - per-source budget before the device lookup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getRedis).mockReturnValue({} as any);
+    vi.mocked(getAgentTenantState).mockResolvedValue('active');
+    vi.mocked(rateLimiter).mockResolvedValue({
+      allowed: true,
+      remaining: 100,
+      resetAt: new Date(Date.now() + 60_000),
+    });
+    vi.mocked(chargeCredentialLookupSource).mockResolvedValue({ refusal: null, refund: sourceChargeRefund });
+  });
+
+  it('a source over its budget gets the budget\'s 429 and the device table is never read', async () => {
+    const refusal = { status: 429, body: { error: 'Too many requests from this address; retry later' } };
+    vi.mocked(chargeCredentialLookupSource).mockResolvedValueOnce({ refusal: refusal as never, refund: sourceChargeRefund });
+    buildSelectMock([makeDevice()]);
+
+    const c = createContext({ token: VALID_TOKEN });
+    const next = vi.fn();
+    const result = await agentAuthMiddleware(c, next);
+
+    expect(result).toBe(refusal);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(rateLimiter).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('a source within its budget is charged once, before the device lookup, and proceeds', async () => {
+    const order: string[] = [];
+    vi.mocked(chargeCredentialLookupSource).mockImplementationOnce(async () => {
+      order.push('budget');
+      return { refusal: null, refund: sourceChargeRefund };
+    });
+    buildSelectMock([makeDevice()]);
+    vi.mocked(db.select).mockImplementationOnce(((...args: unknown[]) => {
+      order.push('lookup');
+      const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeDevice()]) }) };
+      void args;
+      return { from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal), ...terminal }) };
+    }) as never);
+
+    const c = createContext({ token: VALID_TOKEN });
+    const next = vi.fn().mockResolvedValue(undefined);
+    await agentAuthMiddleware(c, next);
+
+    expect(chargeCredentialLookupSource).toHaveBeenCalledTimes(1);
+    expect(chargeCredentialLookupSource).toHaveBeenCalledWith(c, 'agent-auth', AGENT_LANE_SOURCE_LIMIT);
+    expect(order).toEqual(['budget', 'lookup']);
+    expect(next).toHaveBeenCalledTimes(1);
+    // An authenticated request gives the source slot back: only failed
+    // lookups spend the budget agents behind one address share.
+    expect(sourceChargeRefund).toHaveBeenCalledTimes(1);
+  });
+
+  it('a token that does not match keeps its source charge', async () => {
+    buildSelectMock([makeDevice({ agentTokenHash: sha('brz_other_token') })]);
+    const c = createContext({ token: VALID_TOKEN });
+    await expect(agentAuthMiddleware(c, vi.fn())).rejects.toMatchObject({ status: 401 });
+    expect(chargeCredentialLookupSource).toHaveBeenCalledTimes(1);
+    expect(sourceChargeRefund).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a quarantined device', { status: 'quarantined' }],
+    ['a suspended token', { agentTokenSuspendedAt: new Date() }],
+  ])('%s with a matching token keeps its source charge', async (_label, overrides) => {
+    buildSelectMock([makeDevice(overrides)]);
+    const c = createContext({ token: VALID_TOKEN });
+    await expect(agentAuthMiddleware(c, vi.fn())).rejects.toMatchObject({ status: expect.any(Number) });
+    expect(sourceChargeRefund).not.toHaveBeenCalled();
+  });
+
+  it('a request the binding gate refuses keeps its source charge', async () => {
+    process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
+    try {
+      const terminal = (rows: unknown[]) => ({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal([makeDevice()])), ...terminal([makeDevice()]) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue(terminal([{ serialNumber: 'AA01', state: 'active' }])) } as any);
+      const c = createContext({ token: VALID_TOKEN });
+      await expect(agentAuthMiddleware(c, vi.fn())).rejects.toMatchObject({ status: 401 });
+      expect(sourceChargeRefund).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.AGENT_MTLS_BINDING_MODE;
+    }
+  });
+
+  it('a malformed header is refused before the budget is charged', async () => {
+    const c = createContext({});
+    await expect(agentAuthMiddleware(c, vi.fn())).rejects.toMatchObject({ status: 401 });
+    expect(chargeCredentialLookupSource).not.toHaveBeenCalled();
+  });
+});
 
 describe('agentAuthMiddleware - tenant-status gate', () => {
   beforeEach(() => {
@@ -1070,6 +1178,8 @@ describe('agentAuthMiddleware - certificate/device binding (Wave 5 Task 6)', () 
 
   afterEach(() => {
     delete process.env.AGENT_MTLS_BINDING_MODE;
+    vi.mocked(getTrustedClientIp).mockReset().mockReturnValue('unknown');
+    vi.mocked(rateLimiter).mockReset();
   });
 
   it('mode off (default): never queries the certificate identity table', async () => {
@@ -1140,6 +1250,113 @@ describe('agentAuthMiddleware - certificate/device binding (Wave 5 Task 6)', () 
     const next = vi.fn().mockResolvedValue(undefined);
     await expect(agentAuthMiddleware(c, next)).rejects.toMatchObject({ status: 401, message: 'Invalid agent credentials' });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('mode enforce: a request refused by binding gives back the shared buckets and keeps its own source bucket charged', async () => {
+    process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    vi.mocked(rateLimiter).mockImplementation(async (_redis, key) => ({
+      allowed: true,
+      remaining: 10,
+      resetAt: new Date(Date.now() + 60_000),
+      entries: [`member-of:${key}`],
+    }));
+    queueSelectOnce([makeDevice()]);
+    queueSelectOnce([{ serialNumber: ACTIVE_SERIAL, state: 'active' }]);
+
+    const c = createContext({ token: VALID_TOKEN });
+    const next = vi.fn().mockResolvedValue(undefined);
+    await expect(agentAuthMiddleware(c, next)).rejects.toMatchObject({ status: 401 });
+
+    const charged = vi.mocked(rateLimiter).mock.calls.map((call) => call[1]);
+    expect(charged).toEqual(['agent_rate_ip:device-1:198.51.100.7', 'agent_rate:agent-1', 'agent_org_rate:org-1']);
+    // The per-agent and org buckets are shared with the device's own traffic
+    // and are given back; the per-(device, source) bucket stays charged, so
+    // the refused caller's address is still held to its 30 a minute.
+    expect(refundRateLimitEntries).toHaveBeenCalledTimes(2);
+    for (const key of ['agent_rate:agent-1', 'agent_org_rate:org-1']) {
+      expect(refundRateLimitEntries).toHaveBeenCalledWith(expect.anything(), key, [`member-of:${key}`]);
+    }
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('mode enforce: an upload admitted from the reserved lane and refused by binding also gives back its entry in the full org bucket', async () => {
+    process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    vi.mocked(rateLimiter).mockImplementation(async (_redis, key) => ({
+      allowed: key !== 'agent_org_rate:org-1',
+      remaining: key === 'agent_org_rate:org-1' ? 0 : 10,
+      resetAt: new Date(Date.now() + 60_000),
+      entries: [`member-of:${key}`],
+    }));
+    queueSelectOnce([makeDevice()]);
+    queueSelectOnce([{ serialNumber: ACTIVE_SERIAL, state: 'active' }]);
+
+    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/patches/pending' });
+    const next = vi.fn().mockResolvedValue(undefined);
+    await expect(agentAuthMiddleware(c, next)).rejects.toMatchObject({ status: 401 });
+
+    const charged = vi.mocked(rateLimiter).mock.calls.map((call) => call[1]);
+    expect(charged).toEqual([
+      'agent_rate_ip:device-1:198.51.100.7',
+      'agent_rate:agent-1',
+      'agent_org_rate:org-1',
+      'agent_org_rate_reserved:org-1',
+    ]);
+    for (const key of ['agent_rate:agent-1', 'agent_org_rate:org-1', 'agent_org_rate_reserved:org-1']) {
+      expect(refundRateLimitEntries).toHaveBeenCalledWith(expect.anything(), key, [`member-of:${key}`]);
+    }
+    expect(refundRateLimitEntries).toHaveBeenCalledTimes(3);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('mode enforce: with no resolved client address, a request refused by binding also gives back the fixed source bucket', async () => {
+    // That bucket is the one the device's own traffic uses too, so keeping a
+    // refused request in it would let a caller without the certificate lock
+    // the device out.
+    process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
+    vi.mocked(getTrustedClientIp).mockReturnValue('unknown');
+    vi.mocked(rateLimiter).mockImplementation(async (_redis, key) => ({
+      allowed: true,
+      remaining: 10,
+      resetAt: new Date(Date.now() + 60_000),
+      entries: [`member-of:${key}`],
+    }));
+    queueSelectOnce([makeDevice()]);
+    queueSelectOnce([{ serialNumber: ACTIVE_SERIAL, state: 'active' }]);
+
+    const c = createContext({ token: VALID_TOKEN });
+    const next = vi.fn().mockResolvedValue(undefined);
+    await expect(agentAuthMiddleware(c, next)).rejects.toMatchObject({ status: 401 });
+
+    const charged = vi.mocked(rateLimiter).mock.calls.map((call) => call[1]);
+    expect(charged).toEqual(['agent_rate_ip:device-1:unresolved', 'agent_rate:agent-1', 'agent_org_rate:org-1']);
+    expect(refundRateLimitEntries).toHaveBeenCalledTimes(3);
+    for (const key of charged) {
+      expect(refundRateLimitEntries).toHaveBeenCalledWith(expect.anything(), key, [`member-of:${key}`]);
+    }
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('mode enforce: a request admitted by binding keeps its rate buckets charged', async () => {
+    process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
+    vi.mocked(trustsForwardedHeadersFrom).mockReturnValue(true);
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    vi.mocked(rateLimiter).mockImplementation(async (_redis, key) => ({
+      allowed: true,
+      remaining: 10,
+      resetAt: new Date(Date.now() + 60_000),
+      entries: [`member-of:${key}`],
+    }));
+    queueSelectOnce([makeDevice()]);
+    queueSelectOnce([{ serialNumber: ACTIVE_SERIAL, state: 'active' }]);
+
+    const c = createContext({ token: VALID_TOKEN, headers: assertionHeaders(ACTIVE_SERIAL) });
+    const next = vi.fn().mockResolvedValue(undefined);
+    await agentAuthMiddleware(c, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(refundRateLimitEntries).not.toHaveBeenCalled();
   });
 
   it('mode enforce: ignores a verified claim from an untrusted source (spoofed header) and denies', async () => {
@@ -2105,6 +2322,9 @@ describe('agentAuthMiddleware - core agent path anchoring (#3986)', () => {
 describe('agentAuthMiddleware - per-org rate limit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // No client address resolves in these tests, so the fixed per-device
+    // source bucket is charged first; these tests are about the buckets after it.
+    vi.mocked(rateLimiter).mockResolvedValueOnce(SOURCE_BUCKET_ADMITTED);
     vi.unstubAllEnvs();
     vi.mocked(getRedis).mockReturnValue({} as any);
     vi.mocked(getAgentTenantState).mockResolvedValue('active');
@@ -2132,7 +2352,7 @@ describe('agentAuthMiddleware - per-org rate limit', () => {
     expect(headers['Retry-After']).toBe('60');
 
     // Verify the org rate limiter was called with the expected key + default 600/60
-    expect(rateLimiter).toHaveBeenNthCalledWith(2, expect.anything(), 'agent_org_rate:org-1', 600, 60);
+    expect(rateLimiter).toHaveBeenNthCalledWith(3, expect.anything(), 'agent_org_rate:org-1', 600, 60);
 
     // Ordering invariant: the tenant-status gate runs AFTER the rate limiters,
     // so an org-limit-exceeded request short-circuits to 429 WITHOUT driving an
@@ -2158,7 +2378,7 @@ describe('agentAuthMiddleware - per-org rate limit', () => {
     await agentAuthMiddleware(c, next);
 
     expect(resolveOrgRateLimit).toHaveBeenCalledWith(expect.anything(), 'org-1');
-    expect(rateLimiter).toHaveBeenNthCalledWith(2, expect.anything(), 'agent_org_rate:org-1', 900, 60);
+    expect(rateLimiter).toHaveBeenNthCalledWith(3, expect.anything(), 'agent_org_rate:org-1', 900, 60);
   });
 
   it('triggers per-agent limit independently of per-org (does not increment org bucket)', async () => {
@@ -2180,7 +2400,7 @@ describe('agentAuthMiddleware - per-org rate limit', () => {
     });
 
     // Only the per-agent limiter should have been called
-    expect(rateLimiter).toHaveBeenCalledTimes(1);
+    expect(rateLimiter).toHaveBeenCalledTimes(2);
     expect(rateLimiter).toHaveBeenCalledWith(expect.anything(), 'agent_rate:agent-1', 120, 60, 1, { refundOnReject: true });
     expect(next).not.toHaveBeenCalled();
   });
@@ -2199,7 +2419,7 @@ describe('agentAuthMiddleware - per-org rate limit', () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(c._getResponse()).toBeNull();
-    expect(rateLimiter).toHaveBeenCalledTimes(2);
+    expect(rateLimiter).toHaveBeenCalledTimes(3);
     expect(c.get('agent')).toMatchObject({
       deviceId: 'device-1',
       agentId: 'agent-1',
@@ -2244,6 +2464,9 @@ describe('agentAuthMiddleware - per-org rate limit', () => {
 describe('agentAuthMiddleware - reserved ingest lane (#2728)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // No client address resolves in these tests, so the fixed per-device
+    // source bucket is charged first; these tests are about the buckets after it.
+    vi.mocked(rateLimiter).mockResolvedValueOnce(SOURCE_BUCKET_ADMITTED);
     vi.unstubAllEnvs();
     vi.mocked(getRedis).mockReturnValue({} as any);
     vi.mocked(getAgentTenantState).mockResolvedValue('active');
@@ -2265,7 +2488,7 @@ describe('agentAuthMiddleware - reserved ingest lane (#2728)', () => {
     await agentAuthMiddleware(c, vi.fn().mockResolvedValue(undefined));
 
     expect(rateLimiter).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.anything(),
       'agent_org_rate:org-1',
       20_000,
@@ -2289,7 +2512,7 @@ describe('agentAuthMiddleware - reserved ingest lane (#2728)', () => {
 
     // 20% of 20000.
     expect(rateLimiter).toHaveBeenNthCalledWith(
-      3,
+      4,
       expect.anything(),
       'agent_org_rate_reserved:org-1',
       4_000,
@@ -2326,7 +2549,7 @@ describe('agentAuthMiddleware - reserved ingest lane (#2728)', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(c._getResponse()).toBeNull();
     expect(rateLimiter).toHaveBeenNthCalledWith(
-      3,
+      4,
       expect.anything(),
       'agent_org_rate_reserved:org-1',
       120, // 20% of the 600 floor
@@ -2372,7 +2595,7 @@ describe('agentAuthMiddleware - reserved ingest lane (#2728)', () => {
     expect((result as any).status).toBe(429);
     // Only per-agent + per-org — the reserved bucket must not be spent by the
     // very traffic class it exists to protect against.
-    expect(rateLimiter).toHaveBeenCalledTimes(2);
+    expect(rateLimiter).toHaveBeenCalledTimes(3);
   });
 
   it('costs no extra Redis round-trip when the org bucket is not exhausted', async () => {
@@ -2390,7 +2613,7 @@ describe('agentAuthMiddleware - reserved ingest lane (#2728)', () => {
     await agentAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalledTimes(1);
-    expect(rateLimiter).toHaveBeenCalledTimes(2);
+    expect(rateLimiter).toHaveBeenCalledTimes(3);
   });
 
   // Regression guard: an earlier revision of this fix derived Retry-After from
@@ -2469,6 +2692,7 @@ describe('Task 18 — agentAuthMiddleware rejects suspended tokens', () => {
 
   it('proceeds normally when agentTokenSuspendedAt is null', async () => {
     buildSelectMock([makeDevice({ agentTokenSuspendedAt: null })]);
+    vi.mocked(rateLimiter).mockResolvedValueOnce(SOURCE_BUCKET_ADMITTED);
     vi.mocked(rateLimiter)
       .mockResolvedValueOnce({ allowed: true, remaining: 119, resetAt: new Date(Date.now() + 60_000) })
       .mockResolvedValueOnce({ allowed: true, remaining: 599, resetAt: new Date(Date.now() + 60_000) });
@@ -2705,10 +2929,13 @@ describe('Task 19 — per-source-IP rate limit', () => {
     expect(rateLimiter).toHaveBeenNthCalledWith(3, expect.anything(), 'agent_org_rate:org-1', 600, 60);
   });
 
-  it('skips the per-IP check entirely when the trusted client IP is unknown', async () => {
+  it('charges one fixed per-device source bucket when the client address cannot be resolved', async () => {
+    // A deployment whose proxy is not trusted resolves no client address: every
+    // caller of the device is metered as one source, never skipped.
     vi.mocked(getTrustedClientIp).mockReturnValue('unknown');
     buildSelectMock([makeDevice()]);
     vi.mocked(rateLimiter)
+      .mockResolvedValueOnce({ allowed: true, remaining: 29, resetAt: new Date(Date.now() + 60_000) })
       .mockResolvedValueOnce({ allowed: true, remaining: 119, resetAt: new Date(Date.now() + 60_000) })
       .mockResolvedValueOnce({ allowed: true, remaining: 599, resetAt: new Date(Date.now() + 60_000) });
 
@@ -2717,18 +2944,37 @@ describe('Task 19 — per-source-IP rate limit', () => {
 
     await agentAuthMiddleware(c, next);
 
-    expect(rateLimiter).toHaveBeenCalledTimes(2);
-    expect(rateLimiter).toHaveBeenNthCalledWith(1, expect.anything(), 'agent_rate:agent-1', 120, 60, 1, { refundOnReject: true });
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(rateLimiter).toHaveBeenCalledTimes(3);
+    expect(rateLimiter).toHaveBeenNthCalledWith(1, expect.anything(), 'agent_rate_ip:device-1:unresolved', 30, 60, 1, { refundOnReject: true });
+    expect(rateLimiter).toHaveBeenNthCalledWith(2, expect.anything(), 'agent_rate:agent-1', 120, 60, 1, { refundOnReject: true });
     expect(createAuditLogAsync).not.toHaveBeenCalled();
+  });
+
+  it('refuses past the fixed source bucket when the client address cannot be resolved', async () => {
+    vi.mocked(getTrustedClientIp).mockReturnValue('unknown');
+    buildSelectMock([makeDevice()]);
+    vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: new Date(Date.now() + 30_000) });
+
+    const c = createContext({ token: VALID_TOKEN });
+    const next = vi.fn();
+    await expect(agentAuthMiddleware(c, next)).rejects.toMatchObject({ status: 429 });
+    expect(rateLimiter).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
   });
 });
 
 describe('Task 19 — agent source-IP change audit', () => {
-  let redisMock: { set: ReturnType<typeof vi.fn> };
+  let redisMock: { set: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; eval: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    redisMock = { set: vi.fn(async () => 'OK') };
+    redisMock = {
+      set: vi.fn(async () => 'OK'),
+      // Per-device change counter: below the daily ceiling, nothing carried over.
+      get: vi.fn(async () => null),
+      eval: vi.fn(async (script: string) => (script.includes('INCR') ? 2 : 0)),
+    };
     vi.mocked(getRedis).mockReturnValue(redisMock as any);
     vi.mocked(db.update).mockReturnValue({
       set: vi.fn().mockReturnValue({
@@ -2823,5 +3069,240 @@ describe('Task 19 — agent source-IP change audit', () => {
       expect.anything(),
     );
     errSpy.mockRestore();
+  });
+});
+
+describe('agent source-address change records are bounded per device', () => {
+  type RedisFake = {
+    set: ReturnType<typeof vi.fn>;
+    get: ReturnType<typeof vi.fn>;
+    eval: ReturnType<typeof vi.fn>;
+  };
+  let redisMock: RedisFake;
+
+  const allow = { allowed: true, remaining: 99, resetAt: new Date(Date.now() + 60_000) };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    redisMock = {
+      set: vi.fn(async () => 'OK'),
+      get: vi.fn(async () => null),
+      // The per-device change counter (INCR + first-write EXPIRE in one script).
+      eval: vi.fn(async () => 1),
+    };
+    vi.mocked(getRedis).mockReturnValue(redisMock as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue(undefined),
+      }),
+    } as any);
+    vi.mocked(rateLimiter).mockResolvedValue(allow);
+  });
+
+  it('writes no change record, key or address update when the per-agent bucket refuses', async () => {
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    vi.mocked(rateLimiter)
+      .mockResolvedValueOnce(allow) // per (device, source) bucket
+      .mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: new Date(Date.now() + 30_000) }); // per agent
+
+    const c = createContext({ token: VALID_TOKEN });
+    await expect(agentAuthMiddleware(c, vi.fn())).rejects.toMatchObject({ status: 429 });
+
+    expect(redisMock.set).not.toHaveBeenCalled();
+    expect(redisMock.eval).not.toHaveBeenCalled();
+    expect(createAuditLogAsync).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('groups IPv6 addresses by /64 in the repeat-prevention key, as the source bucket does', async () => {
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    for (const address of ['2001:db8:1:2::abcd', '2001:db8:1:2:ffff:0:0:1']) {
+      vi.mocked(getTrustedClientIp).mockReturnValue(address);
+      await agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn().mockResolvedValue(undefined));
+    }
+
+    const changeKeys = redisMock.set.mock.calls
+      .map((call) => call[0] as string)
+      .filter((key) => key.startsWith('agent_ip_change:'));
+    // Both addresses sit in 2001:db8:1:2::/64, so both map to one key.
+    expect(changeKeys).toEqual([
+      'agent_ip_change:device-1:2001:db8:1:2::',
+      'agent_ip_change:device-1:2001:db8:1:2::',
+    ]);
+  });
+
+  it('writes one summary row when the daily ceiling is crossed, then stops writing rows', async () => {
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    // This change is the first one past the ceiling of 24.
+    redisMock.get.mockResolvedValue('24');
+    redisMock.eval.mockResolvedValueOnce(25);
+
+    await agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn().mockResolvedValue(undefined));
+
+    expect(createAuditLogAsync).toHaveBeenCalledTimes(1);
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'agent.source.ip.change_limit_reached',
+      resourceId: 'device-1',
+      details: expect.objectContaining({ limit: 24 }),
+    }));
+  });
+
+  it('counts further changes past the ceiling without a row or a per-address key, and still updates the last-seen address', async () => {
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.9');
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    redisMock.get.mockResolvedValue('25');
+    redisMock.eval.mockResolvedValue(26);
+
+    await agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn().mockResolvedValue(undefined));
+
+    expect(createAuditLogAsync).not.toHaveBeenCalled();
+    expect(redisMock.set.mock.calls.filter((call) => String(call[0]).startsWith('agent_ip_change:'))).toEqual([]);
+    expect(redisMock.eval).toHaveBeenCalled();
+    expect(db.update).toHaveBeenCalled();
+  });
+
+  it('reports the count of changes left unwritten in the previous window on the first change row of the next', async () => {
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    redisMock.get.mockResolvedValue(null);
+    redisMock.eval
+      .mockResolvedValueOnce(1) // first counted change of a new window
+      .mockResolvedValueOnce(7); // unwritten changes carried from the previous window (read and cleared)
+
+    await agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn().mockResolvedValue(undefined));
+
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'agent.source.ip.changed',
+      details: { previousIp: '203.0.113.1', newIp: '198.51.100.7', unwrittenChangesPreviousWindow: 7 },
+    }));
+  });
+});
+
+describe('agent source-address bookkeeping runs only for a request every gate admits', () => {
+  let redisMock: { set: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; eval: ReturnType<typeof vi.fn> };
+  const allow = { allowed: true, remaining: 99, resetAt: new Date(Date.now() + 60_000) };
+  const changeKeys = () => redisMock.set.mock.calls
+    .map((call) => String(call[0]))
+    .filter((key) => key.startsWith('agent_ip_change:'));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    delete process.env.AGENT_MTLS_BINDING_MODE;
+    redisMock = {
+      set: vi.fn(async () => 'OK'),
+      get: vi.fn(async () => null),
+      eval: vi.fn(async () => 1),
+    };
+    vi.mocked(getRedis).mockReturnValue(redisMock as any);
+    vi.mocked(getAgentTenantState).mockResolvedValue('active');
+    vi.mocked(rateLimiter).mockResolvedValue(allow);
+    vi.mocked(trustsForwardedHeadersFrom).mockReturnValue(false);
+    vi.mocked(getTrustedClientIp).mockReturnValue('198.51.100.7');
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+  });
+
+  afterEach(() => {
+    delete process.env.AGENT_MTLS_BINDING_MODE;
+  });
+
+  it('a request the tenant gate refuses writes no change record and no address update', async () => {
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    vi.mocked(getAgentTenantState).mockResolvedValue(null);
+
+    await expect(agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn()))
+      .rejects.toMatchObject({ status: 401 });
+
+    expect(changeKeys()).toEqual([]);
+    expect(createAuditLogAsync).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('a request the parked gate refuses writes no change record and no address update', async () => {
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1', status: 'online', organizationType: 'unassigned_pool' })]);
+
+    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/software' });
+    const res = await agentAuthMiddleware(c, vi.fn());
+
+    expect((res as Response).status).toBe(403);
+    expect(changeKeys()).toEqual([]);
+    expect(createAuditLogAsync).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('a request the certificate binding refuses writes no change record and no address update', async () => {
+    process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
+    queueSelectOnce([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+    queueSelectOnce([{ serialNumber: ACTIVE_SERIAL, state: 'active' }]);
+
+    await expect(agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn()))
+      .rejects.toMatchObject({ status: 401, message: 'Invalid agent credentials' });
+
+    expect(changeKeys()).toEqual([]);
+    expect(createAuditLogAsync).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('control: an admitted request records the change and updates the address', async () => {
+    buildSelectMock([makeDevice({ lastSeenIp: '203.0.113.1' })]);
+
+    await agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn().mockResolvedValue(undefined));
+
+    expect(changeKeys()).toEqual(['agent_ip_change:device-1:198.51.100.7']);
+    expect(db.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('last-seen address updates on separately metered storage-session calls are bounded per device', () => {
+  const STORAGE_PATH = '/api/v1/agents/agent-1/storage-sessions/0b6f0c7e-3d2a-4f5b-9e1c-8a7d6c5b4a39/object';
+  let lastSeenWriteKeys: Set<string>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lastSeenWriteKeys = new Set();
+    vi.mocked(getRedis).mockReturnValue({
+      // SET NX: OK the first time a key is set, null while it exists.
+      set: vi.fn(async (key: string, _v: string, ...args: unknown[]) => {
+        if (!args.includes('NX')) return 'OK';
+        if (lastSeenWriteKeys.has(key)) return null;
+        lastSeenWriteKeys.add(key);
+        return 'OK';
+      }),
+      get: vi.fn(async () => null),
+      eval: vi.fn(async () => 1),
+    } as any);
+    vi.mocked(getAgentTenantState).mockResolvedValue('active');
+    vi.mocked(rateLimiter).mockResolvedValue({ allowed: true, remaining: 99, resetAt: new Date(Date.now() + 60_000) });
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+  });
+
+  it('alternating source addresses on storage-session calls update the address at most once per period', async () => {
+    const addresses = ['198.51.100.1', '198.51.100.2', '198.51.100.3', '198.51.100.4'];
+    for (const [i, address] of addresses.entries()) {
+      vi.mocked(getTrustedClientIp).mockReturnValue(address);
+      buildSelectMock([makeDevice({ lastSeenIp: addresses[(i + 3) % 4] })]);
+      await agentAuthMiddleware(createContext({ token: VALID_TOKEN, path: STORAGE_PATH }), vi.fn().mockResolvedValue(undefined));
+    }
+
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect([...lastSeenWriteKeys].filter((key) => key.startsWith('agent_last_seen_ip_write:')))
+      .toEqual(['agent_last_seen_ip_write:device-1']);
+  });
+
+  it('control: general-path requests still update the address on every change', async () => {
+    const addresses = ['198.51.100.1', '198.51.100.2', '198.51.100.3'];
+    for (const [i, address] of addresses.entries()) {
+      vi.mocked(getTrustedClientIp).mockReturnValue(address);
+      buildSelectMock([makeDevice({ lastSeenIp: addresses[(i + 2) % 3] })]);
+      await agentAuthMiddleware(createContext({ token: VALID_TOKEN }), vi.fn().mockResolvedValue(undefined));
+    }
+
+    expect(db.update).toHaveBeenCalledTimes(3);
   });
 });

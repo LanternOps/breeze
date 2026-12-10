@@ -1825,6 +1825,42 @@ describe('POST /tickets/bulk', () => {
     );
   });
 
+  it('a mixed-org bulk action writes one audit row per org, each with only that org\'s ids and counts', async () => {
+    const T3 = 'cccccccc-1111-4222-8333-444455556666';
+    const T4 = 'dddddddd-1111-4222-8333-444455556666';
+    dbSelectMock
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T1, orgId: 'org-a' }])
+      .mockResolvedValueOnce([]) // T3: out of scope or missing
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T2, orgId: 'org-b' }])
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T4, orgId: 'org-a' }]);
+    serviceMocks.changeTicketStatus
+      .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
+      .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
+      .mockRejectedValueOnce(new TicketServiceError('Cannot transition ticket from closed to pending', 409, 'INVALID_TRANSITION'));
+
+    const res = await post({ ticketIds: [T1, T3, T2, T4], action: 'status', status: 'pending' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data).toEqual({ updated: 2, skipped: 2, failed: 0, skippedReasons: { OUT_OF_SCOPE: 1, INVALID_TRANSITION: 1 }, total: 4 });
+
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(2);
+    const rows = writeRouteAuditMock.mock.calls.map(([, row]) => row);
+    const byOrg = new Map(rows.map((r: any) => [r.orgId, r]));
+    expect(byOrg.get('org-a')).toMatchObject({
+      action: 'ticket.bulk_status',
+      resourceType: 'ticket',
+      resourceId: T1,
+      details: { ticketIds: [T1, T4], updated: 1, skipped: 1, failed: 0, skippedReasons: { INVALID_TRANSITION: 1 } },
+    });
+    expect(byOrg.get('org-b')).toMatchObject({
+      action: 'ticket.bulk_status',
+      resourceId: T2,
+      details: { ticketIds: [T2], updated: 1, skipped: 0, failed: 0, skippedReasons: {} },
+    });
+    // An id no org could account for (out of scope or missing) is in no row.
+    for (const r of rows as any[]) expect(r.details.ticketIds).not.toContain(T3);
+  });
+
   it('bulk assign with null assigneeId (unassign) passes null to the service', async () => {
     dbSelectMock.mockResolvedValue([STUB_TICKET]);
     serviceMocks.assignTicket.mockResolvedValue({ ...STUB_TICKET, assignedTo: null });

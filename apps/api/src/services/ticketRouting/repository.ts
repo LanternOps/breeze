@@ -3,9 +3,10 @@
  * CALLER's connection (the ambient DB context), so RLS decides what each
  * statement can see or target; service.ts adds every app-layer gate (writer
  * scope, the partner-wide capability check, canAccessOrg, references).
+ * The exceptions are allLinksOf and deleteLinksAsSystem, which run in the system context.
  */
 import { and, asc, eq, inArray, isNull, max, or, sql, type SQL } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { organizations, ticketRoutingRuleOrgLinks, ticketRoutingRules } from '../../db/schema';
 
 export type RuleRow = typeof ticketRoutingRules.$inferSelect;
@@ -106,6 +107,50 @@ export async function replaceLinks(ruleId: string, orgIds: string[]): Promise<vo
   if (orgIds.length > 0) {
     await db.insert(ticketRoutingRuleOrgLinks).values(orgIds.map((orgId) => ({ ruleId, orgId })));
   }
+}
+
+/**
+ * Every link of a rule (row id and organization), including links the
+ * caller's row-level security hides (organizations outside its access).
+ * System-context read on its own connection. Used before a write that would
+ * otherwise act on the visible links alone.
+ */
+export async function allLinksOf(ruleId: string): Promise<Array<{ id: string; orgId: string }>> {
+  return runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ id: ticketRoutingRuleOrgLinks.id, orgId: ticketRoutingRuleOrgLinks.orgId })
+        .from(ticketRoutingRuleOrgLinks)
+        .where(eq(ticketRoutingRuleOrgLinks.ruleId, ruleId)),
+    ),
+  );
+}
+
+/**
+ * Delete the given link rows of a rule in the system context, on its own
+ * connection. For links the caller's row-level security hides but the service
+ * has established the caller may remove (an all-organization member clearing
+ * a rule that also links an inactive organization of its partner). The
+ * service runs this only after the clear has committed. It deletes by link
+ * row id, read before the clear: a later save that limited the rule again
+ * cannot see these rows (so they would otherwise outlive the clear), and any
+ * link that save added is a new row, which stays.
+ */
+export async function deleteLinksAsSystem(ruleId: string, linkIds: string[]): Promise<void> {
+  if (linkIds.length === 0) return;
+  await runOutsideDbContext(() =>
+    withSystemDbAccessContext(async () => {
+      const [rule] = await db
+        .select({ orgScoped: ticketRoutingRules.orgScoped })
+        .from(ticketRoutingRules)
+        .where(eq(ticketRoutingRules.id, ruleId))
+        .for('update');
+      if (!rule) return;
+      await db
+        .delete(ticketRoutingRuleOrgLinks)
+        .where(and(eq(ticketRoutingRuleOrgLinks.ruleId, ruleId), inArray(ticketRoutingRuleOrgLinks.id, linkIds)));
+    }),
+  );
 }
 
 /** positions 0..n-1 in the given order. */

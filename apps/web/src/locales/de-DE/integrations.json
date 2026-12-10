@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "Die Zustimmungssitzung ist abgelaufen. Starten Sie die Zustimmung erneut.",
-      "consent_state_mismatch": "Die Zustimmungssitzung konnte nicht verifiziert werden. Starten Sie die Zustimmung erneut.",
+      "consent_state_mismatch": "Die Zustimmungssitzung konnte nicht verifiziert werden. Wenn die Microsoft-Anmeldung für diese Verbindung noch in einem anderen Tab geöffnet ist, schließen Sie sie dort ab; andernfalls starten Sie die Zustimmung erneut.",
       "consent_cancelled": "Die Microsoft-Zustimmung wurde abgebrochen.",
       "conditional_access_blocked": "Microsoft hat diese Anmeldung blockiert: Die Richtlinie für bedingten Zugriff des Mandanten hat sie unterbrochen (zum Beispiel eine Geräteprüfung). Versuchen Sie es erneut in einem Browser, dem der Mandant vertraut, oder wenden Sie sich an den Mandantenadministrator.",
       "consent_provider_error": "Microsoft hat bei der Anmeldung einen Fehler zurückgegeben. Versuchen Sie es erneut; falls er erneut auftritt, prüfen Sie die Anmeldeprotokolle des Mandanten.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "Die Zustimmungssitzung ist abgelaufen. Starten Sie die Zustimmung erneut.",
-      "consent_state_mismatch": "Die Zustimmungssitzung konnte nicht verifiziert werden. Starten Sie die Zustimmung erneut.",
+      "consent_state_mismatch": "Die Zustimmungssitzung konnte nicht verifiziert werden. Wenn die Microsoft-Anmeldung für diese Verbindung noch in einem anderen Tab geöffnet ist, schließen Sie sie dort ab; andernfalls starten Sie die Zustimmung erneut.",
       "consent_cancelled": "Die Microsoft-Zustimmung wurde abgebrochen.",
       "conditional_access_blocked": "Microsoft hat diese Anmeldung blockiert: Die Richtlinie für bedingten Zugriff des Mandanten hat sie unterbrochen (zum Beispiel eine Geräteprüfung). Versuchen Sie es erneut in einem Browser, dem der Mandant vertraut, oder wenden Sie sich an den Mandantenadministrator.",
       "consent_provider_error": "Microsoft hat bei der Anmeldung einen Fehler zurückgegeben. Versuchen Sie es erneut; falls er erneut auftritt, prüfen Sie die Anmeldeprotokolle des Mandanten.",

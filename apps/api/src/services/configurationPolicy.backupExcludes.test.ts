@@ -43,7 +43,8 @@ function selectChain(rows: unknown[]) {
   chain.from = vi.fn(() => chain);
   chain.innerJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
-  chain.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  chain.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   return chain;
 }
 

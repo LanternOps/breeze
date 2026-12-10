@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // The holding-org refusal reads the org; the positional db mocks below do not model it.
-vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 
 const PARTNER_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_ID = '22222222-2222-2222-2222-222222222222';
@@ -157,7 +157,7 @@ import * as keySvc from '../../services/unifi/unifiKeyService';
 import * as collectorSvc from '../../services/unifi/unifiCollectorService';
 import { db, runOutsideDbContext } from '../../db';
 import * as topologyAuthority from '../../services/topology/unifiAuthority';
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 import { writeRouteAudit } from '../../services/auditEvents';
 
 function cloudConn() {
@@ -604,7 +604,7 @@ describe('unifi routes', () => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(async () => [{ id: SITE_ID, orgId: ORG_ID, partnerId: PARTNER_ID }]) })) })),
     } as any);
-    vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
 
     const res = await unifiRoutes.request('/mappings', {
       method: 'PUT',
@@ -613,7 +613,7 @@ describe('unifi routes', () => {
     });
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ success: false, code: 'ORG_PROTECTED' });
-    expect(isHoldingOrg).toHaveBeenCalledWith(ORG_ID);
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
     expect(db.insert).not.toHaveBeenCalled();
   });
 
@@ -1487,7 +1487,7 @@ describe('unifi routes', () => {
     it('a PUT /mappings refused for a holding org writes no audit', async () => {
       vi.mocked(svc.getConnection).mockResolvedValue(CLOUD_CONN as any);
       vi.mocked(db.select).mockReturnValueOnce(rowLookup({ id: SITE_ID, orgId: ORG_ID, partnerId: PARTNER_ID }));
-      vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
 
       const res = await putMappings({ mappings: [{ unifiHostId: 'host-1', unifiSiteId: 'site-1', siteId: SITE_ID }] });
 

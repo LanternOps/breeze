@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { captureException } from './sentry';
+import { matchesRuleName } from './softwareRuleNameMatch';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
   devices,
@@ -97,10 +98,6 @@ function readOptionalString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function compareVersionTokens(left: string, right: string): number {
@@ -394,9 +391,9 @@ export function matchesSoftwareRule(
     return false;
   }
 
-  const pattern = `^${escapeRegExp(rule.name).replace(/\\\*/g, '.*')}$`;
-  const nameRegex = new RegExp(pattern, 'i');
-  if (!nameRegex.test(installed.name)) {
+  // Bounded wildcard match: rule names are tenant-written with any number
+  // of `*`, and this runs for every installed row in a shared worker.
+  if (!matchesRuleName(rule.name, installed.name)) {
     return false;
   }
 

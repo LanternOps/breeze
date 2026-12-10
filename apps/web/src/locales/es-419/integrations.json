@@ -90,7 +90,7 @@
     },
     "errors": {
       "consent_expired": "La sesión de consentimiento venció. Inicia el consentimiento nuevamente.",
-      "consent_state_mismatch": "No se pudo verificar la sesión de consentimiento. Iníciala nuevamente.",
+      "consent_state_mismatch": "No se pudo verificar la sesión de consentimiento. Si el inicio de sesión de Microsoft para esta conexión sigue abierto en otra pestaña, termínalo allí; de lo contrario, inicia el consentimiento nuevamente.",
       "consent_cancelled": "Se canceló el consentimiento de Microsoft.",
       "conditional_access_blocked": "Microsoft bloqueó este inicio de sesión: la directiva de acceso condicional del inquilino lo interrumpió (por ejemplo, una comprobación del dispositivo). Vuelva a intentarlo desde un navegador en el que confíe el inquilino o consulte al administrador del inquilino.",
       "consent_provider_error": "Microsoft devolvió un error durante el inicio de sesión. Vuelva a intentarlo; si se repite, revise los registros de inicio de sesión del inquilino.",
@@ -179,7 +179,7 @@
     },
     "errors": {
       "consent_expired": "La sesión de consentimiento venció. Inicia el consentimiento nuevamente.",
-      "consent_state_mismatch": "No se pudo verificar la sesión de consentimiento. Iníciala nuevamente.",
+      "consent_state_mismatch": "No se pudo verificar la sesión de consentimiento. Si el inicio de sesión de Microsoft para esta conexión sigue abierto en otra pestaña, termínalo allí; de lo contrario, inicia el consentimiento nuevamente.",
       "consent_cancelled": "Se canceló el consentimiento de Microsoft.",
       "conditional_access_blocked": "Microsoft bloqueó este inicio de sesión: la directiva de acceso condicional del inquilino lo interrumpió (por ejemplo, una comprobación del dispositivo). Vuelva a intentarlo desde un navegador en el que confíe el inquilino o consulte al administrador del inquilino.",
       "consent_provider_error": "Microsoft devolvió un error durante el inicio de sesión. Vuelva a intentarlo; si se repite, revise los registros de inicio de sesión del inquilino.",

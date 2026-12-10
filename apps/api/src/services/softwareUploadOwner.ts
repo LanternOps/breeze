@@ -11,7 +11,8 @@
  * "Plan D<n>" refers to the design decisions in
  * docs/superpowers/plans/integrations/2026-11-08-partner-wide-package-upload.md.
  */
-import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { db } from '../db';
 import { softwareUploadSessions } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import { authorizeCatalogItemWrite } from './softwareCatalogOps';
@@ -45,6 +46,25 @@ export function uploadOwnerSessionCondition(owner: UploadOwner): SQL {
   return owner.kind === 'organization'
     ? eq(softwareUploadSessions.orgId, owner.orgId)
     : and(isNull(softwareUploadSessions.orgId), eq(softwareUploadSessions.partnerId, owner.partnerId))!;
+}
+
+/**
+ * Transaction-scoped advisory lock for one owner's session creates. The cap
+ * read and the session insert both run after it, so two concurrent creates
+ * for the same owner are serialized and the second sees the first's row. The
+ * lock is held until the caller's transaction ends (the request transaction
+ * for the create route), which is after the insert.
+ */
+export function uploadOwnerSessionCreateLockSql(owner: UploadOwner): SQL {
+  const key = owner.kind === 'organization'
+    ? `software-upload-session-create:org:${owner.orgId}`
+    : `software-upload-session-create:partner:${owner.partnerId}`;
+  return sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+}
+
+/** Take {@link uploadOwnerSessionCreateLockSql} on the current transaction. */
+export async function lockUploadOwnerForSessionCreate(owner: UploadOwner): Promise<void> {
+  await db.execute(uploadOwnerSessionCreateLockSql(owner));
 }
 
 /**

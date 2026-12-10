@@ -8,7 +8,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { OEM_VENDOR_NAMES } from './vendorUpdatesApi';
-import '../../lib/i18n';
+import { i18n } from '../../lib/i18n';
 
 type RebootChoice = 'when_finished' | 'leave_to_me';
 
@@ -52,6 +52,11 @@ function refusalMessage(code: string, t: TFunction<'devices'>, minAgentVersion: 
       return t('runVendorUpdatesDialog.refusal.decommissioned');
     case 'cancelled_at_claim':
       return t('runVendorUpdatesDialog.refusal.cancelledAtClaim');
+    // The route sends the shared wire code; the same words as every other
+    // refusal of a command for a tenant that is not active.
+    case 'tenant_inactive':
+    case 'TENANT_INACTIVE':
+      return i18n.t('errors:TENANT_INACTIVE');
     default:
       return undefined;
   }

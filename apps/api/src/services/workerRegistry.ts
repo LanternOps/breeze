@@ -887,6 +887,16 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // Deletes expired device-provisioning credential handles and retires the
+    // pending device credentials they carry. DB only, no socket dispatch.
+    name: 'provisionCredentialHandleSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/provisionCredentialHandleSweep');
+      return { init: m.initializeProvisionCredentialHandleSweepWorker, shutdown: m.shutdownProvisionCredentialHandleSweepWorker };
+    },
+  },
+  {
     // Global since #4142 W3: its closure no longer reaches agentWs
     // (workerEntrypointClosure.contract.test.ts). Session end evicts the agent
     // socket through the relay facade (services/quickSupportEnd.ts).
@@ -908,8 +918,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // socket-owner for a recorded process-local reason (KEEP_SOCKET_OWNER in
+    // workerEntrypointClosure.contract.test.ts): upload session temp files live
+    // under tmpdir()/breeze-uploads on the api container that received the
+    // chunks, and the api and worker containers each mount their own /tmp
+    // tmpfs. Run from the worker container, the reap's unlinks and the orphan
+    // sweep would see an empty directory.
     name: 'softwareUploadSessionCleanup',
-    placement: 'global',
+    placement: 'socket-owner',
     load: async () => {
       const m = await import('../jobs/softwareUploadSessionCleanup');
       return { init: m.initializeSoftwareUploadSessionCleanupWorker, shutdown: m.shutdownSoftwareUploadSessionCleanupWorker };

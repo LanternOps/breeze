@@ -50,7 +50,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 const { permissionGate, mfaGate } = vi.hoisted(() => ({
-  permissionGate: { deny: false },
+  permissionGate: { deny: false, missing: new Set<string>() },
   mfaGate: { deny: false },
 }));
 
@@ -66,8 +66,10 @@ vi.mock('../middleware/auth', () => ({
     return next();
   }),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
-  requirePermission: vi.fn(() => async (c: any, next: any) => {
-    if (permissionGate.deny) return c.json({ error: 'Permission denied' }, 403);
+  requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
+    if (permissionGate.deny || permissionGate.missing.has(`${resource}:${action}`)) {
+      return c.json({ error: 'Permission denied' }, 403);
+    }
     return next();
   }),
   requireMfa: vi.fn(() => async (c: any, next: any) => {
@@ -847,6 +849,112 @@ describe('softwareInstallMethodRoutes', () => {
 });
 
 // Sanity-check the exported regexes directly, since Tasks 3/4 import them.
+describe('install-method writes change what armed auto-install runs', () => {
+  // The auto-install resolver takes an enabled install method before the
+  // latest version, so adding, editing or removing one needs devices:execute
+  // and is refused for a site-restricted caller, as a version change is.
+  let app: Hono;
+  const SITE = '66666666-6666-4666-8666-666666666666';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionGate.deny = false;
+    permissionGate.missing = new Set();
+    mfaGate.deny = false;
+    app = new Hono();
+    app.route('/software', softwareInstallMethodRoutes);
+  });
+
+  afterEach(() => {
+    permissionGate.missing = new Set();
+    vi.mocked(db.select).mockReset().mockImplementation(() => chainMock([]));
+    vi.mocked(db.insert).mockReset().mockImplementation(() => chainMock([]));
+    vi.mocked(db.update).mockReset().mockImplementation(() => chainMock([]));
+    vi.mocked(db.delete).mockReset().mockImplementation(() => chainMock(undefined));
+  });
+
+  const siteRestricted = () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+        userId: 'user-123',
+        scope: 'organization',
+        orgId: 'org-123',
+        partnerId: null,
+        allowedSiteIds: [SITE],
+      });
+      return next();
+    });
+  };
+  const primeWrites = () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chainMock([ownedCatalogItem()]) as any)
+      .mockReturnValueOnce(chainMock([installedMethod()]) as any);
+    vi.mocked(db.insert).mockReturnValueOnce(chainMock([installedMethod()]) as any);
+    vi.mocked(db.update).mockReturnValueOnce(chainMock([installedMethod({ enabled: false })]) as any);
+    vi.mocked(db.delete).mockReturnValueOnce(chainMock(undefined) as any);
+  };
+  const writes = {
+    POST: () => app.request(`/software/catalog/${CATALOG_ID}/install-methods`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ platform: 'windows', kind: 'winget', packageId: 'Vendor.App' }),
+    }),
+    PATCH: () => app.request(`/software/catalog/${CATALOG_ID}/install-methods/${METHOD_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ packageId: 'Other.App' }),
+    }),
+    DELETE: () => app.request(`/software/catalog/${CATALOG_ID}/install-methods/${METHOD_ID}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer token' },
+    }),
+  } as const;
+  const expectNoWrite = () => {
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  };
+
+  for (const method of ['POST', 'PATCH', 'DELETE'] as const) {
+    it(`${method} without devices:execute is refused with no write`, async () => {
+      permissionGate.missing = new Set(['devices:execute']);
+      primeWrites();
+      const res = await writes[method]();
+      expect(res.status).toBe(403);
+      expectNoWrite();
+    });
+
+    it(`${method} from a site-restricted caller is refused with no write`, async () => {
+      siteRestricted();
+      primeWrites();
+      const res = await writes[method]();
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/Site-restricted users/);
+      expectNoWrite();
+    });
+
+    it(`${method} from an unrestricted caller holding devices:execute is written`, async () => {
+      primeWrites();
+      const res = await writes[method]();
+      expect(res.status).toBe(method === 'POST' ? 201 : 200);
+      expect(writeRouteAudit).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('reading install methods still needs only devices:read', async () => {
+    permissionGate.missing = new Set(['devices:execute', 'devices:write']);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chainMock([ownedCatalogItem()]) as any)
+      .mockReturnValueOnce(chainMock([installedMethod()]) as any);
+    const res = await app.request(`/software/catalog/${CATALOG_ID}/install-methods`, {
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(200);
+  });
+});
+
 describe('exported regexes', () => {
   it('WINGET_PACKAGE_ID_RE matches typical winget ids', () => {
     expect(WINGET_PACKAGE_ID_RE.test('Microsoft.VisualStudioCode')).toBe(true);

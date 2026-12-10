@@ -39,7 +39,7 @@ import {
   PAM_MOVE_OPEN_ACTUATION_CONSTRAINT,
   PamDeviceMoveBlockedError,
 } from '../../services/pamDeviceMoveGuard';
-import { pgErrorNode } from '../../utils/pgErrors';
+import { isTransientLockError, pgErrorNode, retryOnTransientLockError } from '../../utils/pgErrors';
 import { invalidateDevicePolicyCaches } from '../../services/devicePolicyCache';
 import { checkPoolMembershipTransition } from '../../services/unassignedPool/orgType';
 import { TicketServiceError } from '../../services/ticketService';
@@ -54,6 +54,8 @@ import {
 } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 
 const STEP_UP_REQUIRED_BODY = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' } as const;
+/** Attempts at a move transaction that keeps losing lock races (first try included). */
+export const MOVE_ORG_LOCK_ATTEMPTS = 3;
 
 export const moveOrgRoutes = new Hono();
 
@@ -246,8 +248,18 @@ moveOrgRoutes.post(
     // route keeps its pre-checks, the step-up validation above, HTTP mapping,
     // post-commit side effects and audit.
     let moved: MoveDeviceOrgResult | undefined;
+    // One grant per move, however many attempts it takes (see the engine's
+    // `stepUp.consumption`).
+    const grantConsumption = { consumed: false };
     try {
-      await db.transaction(async (tx) => {
+      // A move that loses a lock race (deadlock 40P01, serialization failure
+      // 40001, lock_timeout 55P03) rolled back whole: its savepoint undoes
+      // every write, and nothing outside the transaction has run yet (the
+      // post-commit work and audit below run once, after the loop). It is
+      // re-run up to MOVE_ORG_LOCK_ATTEMPTS times in all, immediately: Postgres
+      // has already waited deadlock_timeout before choosing a victim, and the
+      // winner commits right after.
+      await retryOnTransientLockError('devices.moveOrg', () => db.transaction(async (tx) => {
         // Keep the engine's actor/org/device lock order. The existing W1a
         // BEFORE org_id trigger fences a racing isolation under the device lock.
         await assertNoUnresolvedIsolation(tx, { deviceId }, 'move_device_org', { lockDevices: false });
@@ -260,11 +272,20 @@ moveOrgRoutes.post(
           deviceLinkGroupId: device.linkGroupId ?? null,
           acceptCurrencyMismatch,
           actor: { userId: auth.user.id, allowedSiteIds: auth.allowedSiteIds },
-          stepUp: grantBinding ? { grantId: stepUpGrant!, binding: grantBinding, auth } : null,
+          stepUp: grantBinding
+            ? { grantId: stepUpGrant!, binding: grantBinding, auth, consumption: grantConsumption }
+            : null,
           via: 'generic_move',
         });
-      });
+      }), { attempts: MOVE_ORG_LOCK_ATTEMPTS });
     } catch (err) {
+      // Every attempt lost a lock race: nothing was applied. Same answer as a
+      // permanent delete that cannot get the device row.
+      if (isTransientLockError(err)) {
+        return c.json({
+          error: 'Device is busy: another operation is currently modifying it. Try again in a moment.',
+        }, 409);
+      }
       const pgNode = pgErrorNode(err);
       if (err instanceof NetworkIsolationUnresolvedError
         // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node unwrapped by the existing cause-chain mapper.

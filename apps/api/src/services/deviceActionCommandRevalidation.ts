@@ -1,0 +1,61 @@
+/**
+ * Delivery-time authority re-derivation for device actions and software
+ * installs.
+ *
+ * Reboot, shutdown, safe-mode and forced reboot, incident containment,
+ * software install, uninstall and update, and service restart are queued on
+ * `devices:execute` (the device command, force-reboot, device software,
+ * software deployment, software policy and remediation routes, and the AI
+ * tools' permission map). Such a row can wait for an offline device, and a scheduled
+ * software deployment writes its rows under its creator when it fires. At
+ * claim the requester-active check alone accepted a requester who had since
+ * lost `devices:execute`, the device's org or its site. This registers the same
+ * live re-check scripts have (scriptCommandRevalidation.ts), with
+ * `devices:execute` as the grant. An automation's install carries the
+ * automation's creator as requester, so it is re-checked the same way. A row
+ * with no requester (the maintenance reboot sweep, a policy-owned or
+ * configuration-policy automation install, an automatic software policy
+ * uninstall) is left alone.
+ */
+import {
+  auditClaimCancels,
+  registerCommandRevalidation,
+  type CommandRevalidationReader,
+  type CommandRevalidationRow,
+  type ClaimCancelReason,
+} from './commandClaimEligibility';
+import { PERMISSIONS } from './permissions';
+import { revalidateRequesterPermission } from './scriptCommandRevalidation';
+
+export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
+  'reboot',
+  'shutdown',
+  'reboot_safe_mode',
+  'force_reboot',
+  'execute_containment',
+  'software_install',
+  // The device software tab and the assistant's device software tool queue
+  // these on devices:execute, as does a manual software policy remediation
+  // (uninstall); an automatic remediation's uninstall has no requester.
+  'software_uninstall',
+  'software_update',
+  // Fleet remediation's other command, also queued on devices:execute by the
+  // system-tools route, the fix-memory built-in action and the assistant's
+  // service tool. A service monitor's restart runs on the agent's own watch
+  // and queues nothing here.
+  'restart_service',
+];
+
+export async function revalidateDeviceActionAuthority(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<ClaimCancelReason | null> {
+  return revalidateRequesterPermission(reader, row, PERMISSIONS.DEVICES_EXECUTE);
+}
+
+for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
+  registerCommandRevalidation(type, revalidateDeviceActionAuthority);
+}
+// Every claim-time cancel of these types is audited and names its reason on
+// the deployment result or automation action it owned.
+auditClaimCancels(DEVICE_ACTION_REVALIDATED_TYPES);

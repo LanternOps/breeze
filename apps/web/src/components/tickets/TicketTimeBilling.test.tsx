@@ -886,6 +886,30 @@ describe('read-only (merged tombstone)', () => {
   });
 });
 
+// A role that reads tickets but not time entries gets 403 from both time
+// routes: the panel says so instead of rendering an unexplained empty block.
+describe('caller without time-entry read', () => {
+  const forbidden = { ok: false, status: 403, json: async () => ({ error: 'Permission denied' }) } as Response;
+
+  it('shows a no-access note, no totals or entries, and no error toast', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/billing-summary') || url.startsWith('/tickets/tk-1/time-entries')) return forbidden;
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-billing-no-access')).textContent).toBe("You don't have permission to view time entries on this ticket.");
+    expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-entries')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('shows no note for a caller who can read time', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-time-total');
+    expect(screen.queryByTestId('ticket-billing-no-access')).toBeNull();
+  });
+});
+
 describe('TicketTimeBilling scope gating (#13578)', () => {
   afterEach(() => { authToken.value = null; });
 

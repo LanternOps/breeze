@@ -60,6 +60,31 @@ The storage configuration wizard walks you through four steps:
      upload that never finished, or whose record could not be reconciled, is reclaimed once it has sat idle
      for about 9 days — giving Breeze time to recognize and finish adopting it first.
 
+     Retention never leaves a device and configuration without a restore point that can still be restored.
+     When every such restore point has passed its retention window (for example, the device stopped backing
+     up), the newest of them is kept. Otherwise the newest restore point still inside its retention window is
+     the one kept, and retention removes what the retention window and version count say, with one
+     exception: newer restore points that have expired but cannot be removed yet (their immutability window
+     has not ended, or they are in use, for example as the base of an active backup chain or by a restore)
+     keep their places in the version count, and the restore point kept behind them stays as well, even past
+     the version count. That is at most one extra restore point per device and configuration, and only until
+     those newer restore points are removed. An expired restore point kept as the last one takes no place in
+     the version count, and the snapshot list shows it as kept because it is the last restore point. It
+     stays until the device backs up again and a newer restore point replaces it, or until the device is
+     purged or the organization erased (below): there is no per-snapshot delete.
+
+     A restore point that did not match its integrity record, or whose integrity check is still running,
+     cannot be restored. It does not count toward the version count, so it never pushes a usable restore
+     point out, but it is kept only while it is among the newest restore points the version count allows,
+     and it still expires with its retention window. When a device and configuration have no restorable
+     restore point at all, those restore points expire and are pruned by the version count as before.
+
+     A legal hold set on a backup policy or in a configuration policy's backup settings protects every
+     restore point of the devices it covers, including ones taken before the hold was set, for as long as
+     the hold is in place; the snapshot list shows such a restore point as blocked by a policy hold, and
+     releasing the hold on that one snapshot does not lift it. Restore points taken while a hold was set
+     keep it after the hold is removed.
+
      If a device's Breeze backup helper predates version 0.112.0, storage reclamation beyond an expired
      snapshot's own row stays deferred on that device's destination until every device sharing it has
      upgraded — update the agent to enable full reclamation.

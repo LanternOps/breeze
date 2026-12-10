@@ -10,6 +10,7 @@ import { resolveScopedOrgId, toDateOrNull } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { attachDeviceNames } from './deviceNames';
+import { tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import {
   backupHealthQuerySchema,
   recoveryReadinessQuerySchema,
@@ -20,6 +21,7 @@ import {
   BACKUP_HIGH_READINESS_THRESHOLD,
   BACKUP_LOW_READINESS_THRESHOLD,
   BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   getBackupHealthSummary,
   listBackupVerifications,
   listRecoveryReadiness,
@@ -185,6 +187,7 @@ backupVerificationRoutes.post(
       }
     }, 201);
   } catch (error) {
+    if (error instanceof BackupVerificationTenantInactiveError) return tenantInactiveRefusalResponse(c);
     const classified = classifyVerificationRunError(error);
     if (classified.code === 'INTERNAL') {
       console.error('[backupVerification] Unexpected error in POST /verify:', error);

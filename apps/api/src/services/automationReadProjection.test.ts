@@ -23,6 +23,11 @@ function run(id: string) {
     devicesFailed: 99,
     devicesCancelled: 0,
     occurrenceKey: null,
+    targetDeviceIds: null,
+    targetDeviceIncarnations: null,
+    triggerContext: null,
+    executionClaimedBy: null,
+    executionClaimedAt: null,
     startedAt: new Date('2026-09-05T00:00:00Z'),
     completedAt: new Date('2026-09-05T00:01:00Z'),
     logs: [
@@ -82,6 +87,56 @@ describe('projectAutomationRunsToSites', () => {
     });
     expect(JSON.stringify(projected)).not.toContain('hidden output');
     expect(JSON.stringify(projected)).not.toContain('org-wide aggregate');
+  });
+
+  it('carries no target, trigger or claim data of a hidden device to a restricted reader', async () => {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{
+            runId: RUN_A, deviceId: 'device-a', status: 'success',
+            startedAt: new Date('2026-09-05T00:00:10Z'),
+            completedAt: new Date('2026-09-05T00:00:20Z'),
+          }]),
+        }),
+      }),
+    } as any);
+    const wide = {
+      ...run(RUN_A),
+      targetDeviceIds: ['device-b', 'device-a', 'device-c'],
+      targetDeviceIncarnations: [71, 3, 72],
+      triggerContext: { alertId: 'hidden-alert', eventId: 'hidden-event', severity: 'high' as const, ruleId: 'hidden-rule' },
+      executionClaimedBy: 'hidden-claim-job',
+      executionClaimedAt: new Date('2026-09-05T00:00:05Z'),
+    };
+
+    const [projected] = await projectAutomationRunsToSites([wide], [SITE_A]);
+
+    expect(projected).toMatchObject({
+      targetDeviceIds: ['device-a'],
+      targetDeviceIncarnations: [3],
+      triggerContext: null,
+      executionClaimedBy: null,
+      executionClaimedAt: null,
+    });
+    const serialized = JSON.stringify(projected);
+    for (const hidden of ['device-b', 'device-c', '71', '72', 'hidden-alert', 'hidden-event', 'hidden-rule', 'hidden-claim-job']) {
+      expect(serialized).not.toContain(hidden);
+    }
+  });
+
+  it('keeps a legacy run with no recorded target list as no list for a restricted reader', async () => {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{
+            runId: RUN_A, deviceId: 'device-a', status: 'success', startedAt: null, completedAt: null,
+          }]),
+        }),
+      }),
+    } as any);
+    const [projected] = await projectAutomationRunsToSites([run(RUN_A)], [SITE_A]);
+    expect(projected).toMatchObject({ targetDeviceIds: null, targetDeviceIncarnations: null });
   });
 
   it('fails closed for an empty site grant', async () => {

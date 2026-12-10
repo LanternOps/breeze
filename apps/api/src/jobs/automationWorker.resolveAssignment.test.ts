@@ -1,5 +1,5 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
 // Unit coverage for automationWorker's config-policy assignment device
 // resolution (#2286) — the automation-run sibling of the patch-scheduler
@@ -18,6 +18,7 @@ vi.mock('../db', () => ({
 // Thin schema stub — the worker imports many tables but the unit under test
 // only references them as opaque column handles passed to the mocked db chain.
 vi.mock('../db/schema', () => ({
+  configPolicyAssignments: { configPolicyId: 'cpas.configPolicyId', level: 'cpas.level', targetId: 'cpas.targetId' },
   automations: {},
   configPolicyAutomations: {},
   configPolicyEffectiveFeatureLinks: {},
@@ -44,9 +45,10 @@ vi.mock('../services/automationRuntime', () => ({
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
+  recordConfigPolicyAutomationRun: vi.fn(async () => ({ runId: '99999999-9999-4999-8999-999999999999', reused: false })),
   recordConfigPolicyAutomationRunNotStarted: vi.fn(async () => null),
   formatScheduleTriggerKey: vi.fn(),
-  isCronDue: vi.fn(),
+  isCronDue: vi.fn(() => true),
   normalizeAutomationTrigger: vi.fn(),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
@@ -88,6 +90,16 @@ vi.mock('../services/executionTargetGating', () => ({
 import { __testOnly } from './automationWorker';
 import { db } from '../db';
 import { organizations, devices, deviceGroups, deviceGroupMemberships } from '../db/schema';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T10:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 const { resolveDeviceIdsForAssignment, processTriggerConfigPolicySchedule } = __testOnly;
 
@@ -359,7 +371,8 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
   const jobData = {
     type: 'trigger-config-policy-schedule',
     configPolicyAutomationId: 'cp-auto-1',
-    slotKey: '2026-01-01T10:00',
+    slotKey: '202601011000',
+    scanAt: '2026-01-01T10:00:00.000Z',
     // #5080: the assigned policy travels with the dispatch; the run-time clamp
     // reads ownership by THIS id instead of reverse-mapping the feature link.
     configPolicyId: 'policy-x',
@@ -372,7 +385,7 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
     const cpChain: any = {
       from: vi.fn(() => cpChain),
       where: vi.fn(() => cpChain),
-      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1' }])),
+      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1', triggerType: 'schedule', cronExpression: '0 10 * * *', timezone: 'UTC' }])),
     };
     // Chain 2: policy-owner load by assigned id — empty (policy deleted between
     // enqueue and run; race window only, given FK cascades).
@@ -399,7 +412,7 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
     const cpChain: any = {
       from: vi.fn(() => cpChain),
       where: vi.fn(() => cpChain),
-      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1' }])),
+      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1', triggerType: 'schedule', cronExpression: '0 10 * * *', timezone: 'UTC' }])),
     };
     // Partner-owned library policy: orgId null, partnerId set.
     const ownerChain: any = {
@@ -426,6 +439,7 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
       .mockReturnValueOnce(cpChain)
       .mockReturnValueOnce(ownerChain)
       .mockReturnValueOnce(effectiveChain)
+      .mockReturnValueOnce({ from: vi.fn(function (this: unknown) { return this; }), where: vi.fn(() => Promise.resolve([{ level: 'organization', targetId: 'org-x' }])) } as any)
       .mockReturnValueOnce(resolveChain);
 
     const result = await processTriggerConfigPolicySchedule(jobData);

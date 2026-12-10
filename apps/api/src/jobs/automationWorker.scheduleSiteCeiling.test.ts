@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -60,6 +60,8 @@ vi.mock('../services/eventBus', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -100,6 +102,16 @@ vi.mock('../services/auditEvents', () => ({
 
 import { __testOnly, shutdownAutomationWorker } from './automationWorker';
 
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-25T00:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+
 const BASE_AUTOMATION = {
   id: 'auto-sched-1',
   orgId: 'org-1',
@@ -115,7 +127,7 @@ const BASE_AUTOMATION = {
 const BASE_JOB = {
   type: 'trigger-schedule' as const,
   automationId: 'auto-sched-1',
-  slotKey: '2026-09-25T00:00',
+  slotKey: '202609250000',
   scanAt: '2026-09-25T00:00:00.000Z',
 };
 

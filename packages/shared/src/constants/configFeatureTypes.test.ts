@@ -7,6 +7,8 @@ import {
   EXECUTION_GATED_FEATURE_TYPES,
   isExecutionGatedFeatureType,
   ORG_SCOPED_ONLY_FEATURE_TYPES,
+  SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES,
+  isRestrictOnlyFromSelfReportedGroup,
 } from './configFeatureTypes';
 
 describe('config feature types after the alerting consolidation', () => {
@@ -55,6 +57,15 @@ describe('CONFIG_POLICY_FEATURE_TRUST_TIER', () => {
     expect(CONFIG_FEATURE_TYPES).toContain('containment');
     expect(CONFIG_POLICY_FEATURE_TRUST_TIER.containment).toBe('execution_gated');
     expect(ORG_SCOPED_ONLY_FEATURE_TYPES.has('containment')).toBe(false);
+  });
+
+  it('remote access and containment from a group keyed on device-reported fields only restrict; other gated types do not apply', () => {
+    expect(isRestrictOnlyFromSelfReportedGroup('remote_access')).toBe(true);
+    expect(isRestrictOnlyFromSelfReportedGroup('containment')).toBe(true);
+    for (const ft of ['pam', 'software_policy', 'automation', 'helper', 'onedrive_helper', 'maintenance', 'security_agents'] as const) {
+      expect(isRestrictOnlyFromSelfReportedGroup(ft), ft).toBe(false);
+    }
+    for (const ft of SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES) expect(isExecutionGatedFeatureType(ft)).toBe(true);
   });
 
   it('oem_updates is appended last, partner-wide, and protective (#11065, spec 4.1)', () => {

@@ -33,6 +33,7 @@ import {
 } from '../../db/schema';
 import { FOREIGN_KEY_VIOLATION_SQLSTATES, pgErrorCode } from '../../utils/pgErrors';
 import { createOrganization, createPartner, createUser } from './db-utils';
+import { TicketRoutingError, updateRoutingRule, type RoutingAuth } from '../../services/ticketRouting/service';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -239,6 +240,59 @@ describe(`ticket routing rules partner RLS (#8883 W5 Task 5.1, ${MIGRATION})`, (
       const del = await withDbAccessContext(orgSessionContext(orgA1.id), async () =>
         (await db.delete(ticketRoutingRuleOrgLinks).where(eq(ticketRoutingRuleOrgLinks.id, l1.id)).returning()).length);
       expect(del).toBe(0);
+    });
+
+    runDb('clearing a rule\'s org list is refused while it links an org the caller cannot see; links stay intact', async () => {
+      const { partnerA, orgA1, orgA2 } = await fixture();
+      const wide = await seedRule({ orgId: null, partnerId: partnerA.id }, { orgScoped: true });
+      await seedLink(wide.id, orgA1.id);
+      await seedLink(wide.id, orgA2.id);
+      const authFor = (orgIds: string[]): RoutingAuth => ({
+        scope: 'partner', partnerId: partnerA.id, orgId: null, partnerOrgAccess: 'all', accessibleOrgIds: orgIds,
+        canAccessOrg: (id: string) => orgIds.includes(id), user: { id: randomUUID() },
+      });
+      const linkOrgs = async () => (await sys(() => db.select({ orgId: ticketRoutingRuleOrgLinks.orgId })
+        .from(ticketRoutingRuleOrgLinks).where(eq(ticketRoutingRuleOrgLinks.ruleId, wide.id)))).map((r) => r.orgId).sort();
+
+      // An all-org grant whose list leaves orgA2 out (an org that blocked the
+      // caller's OAuth client): RLS hides orgA2's link from it.
+      const err = await withDbAccessContext(partnerContext(partnerA.id, [orgA1.id]), () =>
+        updateRoutingRule(authFor([orgA1.id]), wide.id, { orgIds: null })).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(TicketRoutingError);
+      expect(err).toMatchObject({ status: 403, code: 'ROUTING_RULE_ORG_LIMIT_NOT_CLEARABLE' });
+      expect(await linkOrgs()).toEqual([orgA1.id, orgA2.id].sort());
+      const [kept] = await sys(() => db.select().from(ticketRoutingRules).where(eq(ticketRoutingRules.id, wide.id)));
+      expect(kept?.orgScoped).toBe(true);
+
+      // A caller that sees every link clears them all.
+      await withDbAccessContext(partnerContext(partnerA.id, [orgA1.id, orgA2.id]), () =>
+        updateRoutingRule(authFor([orgA1.id, orgA2.id]), wide.id, { orgIds: null }));
+      expect(await linkOrgs()).toEqual([]);
+      const [cleared] = await sys(() => db.select().from(ticketRoutingRules).where(eq(ticketRoutingRules.id, wide.id)));
+      expect(cleared?.orgScoped).toBe(false);
+    });
+
+    runDb('an all-org member clears a rule that also links a suspended org of its partner; every link is removed', async () => {
+      const { partnerA, orgA1 } = await fixture();
+      const orgS = await createOrganization({ partnerId: partnerA.id, status: 'suspended' });
+      const wide = await seedRule({ orgId: null, partnerId: partnerA.id }, { orgScoped: true });
+      await seedLink(wide.id, orgA1.id);
+      await seedLink(wide.id, orgS!.id);
+      // The member's list holds active and trial orgs only (middleware/auth.ts),
+      // so RLS hides orgS's link from it; orgS is not cut off from this member.
+      const auth: RoutingAuth = {
+        scope: 'partner', partnerId: partnerA.id, orgId: null, partnerOrgAccess: 'all', accessibleOrgIds: [orgA1.id],
+        canAccessOrg: (id: string) => id === orgA1.id, user: { id: randomUUID() },
+      };
+      await withDbAccessContext(partnerContext(partnerA.id, [orgA1.id]), () =>
+        updateRoutingRule(auth, wide.id, { orgIds: null }));
+      // The hidden orgS link is removed by a system-context delete that starts
+      // only after the clear has committed (fire-and-forget), so wait for it.
+      const left = () => sys(() => db.select({ orgId: ticketRoutingRuleOrgLinks.orgId })
+        .from(ticketRoutingRuleOrgLinks).where(eq(ticketRoutingRuleOrgLinks.ruleId, wide.id)));
+      await expect.poll(left, { timeout: 5_000, interval: 50 }).toEqual([]);
+      const [cleared] = await sys(() => db.select().from(ticketRoutingRules).where(eq(ticketRoutingRules.id, wide.id)));
+      expect(cleared?.orgScoped).toBe(false);
     });
 
     runDb('only a partner-wide rule can be org_scoped (ticket_routing_rules_org_scoped_chk, 23514)', async () => {

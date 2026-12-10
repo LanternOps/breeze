@@ -2451,6 +2451,14 @@
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
       "actions": "Eylemler"
+    },
+    "baselineState": {
+      "changed": "Bu istek yapıldıktan sonra temel yapılandırma değişti. Geçerli ayarları uygulamak için yeni bir istek gönderin.",
+      "notRecorded": "Bu istek, kapsadığı temel yapılandırma ayarlarını kaydetmiyor. Yeni bir istek gönderin."
+    },
+    "recordedSettings": {
+      "summary": "Kaydedilen ayarlar ({{count}})",
+      "target": "İşletim sistemi: {{osType}} · Profil: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2873,5 +2881,46 @@
       "deletePolicy": "{{name}} ilkesini sil",
       "togglePolicyActive": "Etkin: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "İkinci faktörünüzü onaylayın",
+    "introRecoveryKeyReveal": "Bu kurtarma anahtarını göstermek için ikinci faktörün yeniden doğrulanması gerekir.",
+    "introRecoveryCredentialMint": "Bu kurtarma kimlik bilgisini oluşturmak için ikinci faktörün yeniden doğrulanması gerekir.",
+    "ssoNote": "Breeze hesabınızdaki bir faktörü kullanın. Çoklu oturum açma ile giriş yapmak bu doğrulama yerine geçmez.",
+    "code": "Kimlik doğrulama kodu",
+    "smsCode": "SMS kodu",
+    "sendSms": "Kod gönder",
+    "smsSent": "Telefonunuza bir kod gönderildi.",
+    "smsSendFailed": "Kod gönderilemedi. Birkaç dakika sonra yeniden deneyin.",
+    "passkey": "Geçiş anahtarınızı kullanmanız istenecek.",
+    "enrollIntro": "Bu işlem hesabınızda ikinci bir faktör gerektirir ve henüz yok. Profilinizde bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın, ardından Tekrar dene'yi seçin.",
+    "noUsableFactor": "Hesabınızda bu istemin kullanabileceği bir ikinci faktör yok. Profilinizde bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın, ardından Tekrar dene'yi seçin.",
+    "enrollLink": "İki faktörlü kimlik doğrulamayı ayarla",
+    "enrollStillRequired": "Hesabınızda hâlâ ikinci bir faktör yok. Bir tane ayarlayın ve yeniden deneyin.",
+    "failed": "Doğrulama kabul edilmedi. Yeniden deneyin.",
+    "unavailable": "Doğrulama başlatılamadı. Yeniden deneyin.",
+    "useAnotherMethod": "Başka bir yöntem kullanın",
+    "methodPasskey": "Geçiş anahtarınızı kullanın",
+    "methodCode": "Kimlik doğrulama uygulaması kodu kullanın",
+    "methodSms": "SMS kodu kullanın"
+  },
+  "pamRemediationApproval": {
+    "device": "Cihaz",
+    "script": "Betik",
+    "action": "Eylem",
+    "runAs": "Şu hesapla çalışır",
+    "parameters": "Parametreler",
+    "variables": "Değişkenler (sürüm)",
+    "variableNotSet": "ayarlanmadı",
+    "coverage": "Onay tam olarak bunu kapsar. Sonraki her değişiklik yeni bir onay gerektirir.",
+    "values": "Betiğin aldığı değerler",
+    "sourceRuntime": "öneri",
+    "sourceTenantVariable": "kiracı değişkeni",
+    "sourceDeviceCustomField": "cihaz özel alanı",
+    "sourceBuiltin": "cihaz bilgisi",
+    "sourceTenantSecret": "gizli değer",
+    "secretHidden": "gizli",
+    "variableWithheld": "kiracı değişkeninden gelir",
+    "stale": "Bu istek artık öneriyle, betiğiyle veya okuduğu bir değerle eşleşmiyor. Onaylamak çalışmasını sağlamaz; yeni bir istek isteyin."
   }
 }

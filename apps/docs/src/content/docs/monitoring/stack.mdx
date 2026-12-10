@@ -30,6 +30,19 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
   All monitoring ports bind to `127.0.0.1` by default. Access Grafana and Prometheus via SSH tunnel or VPN -- they should not be exposed to the public internet.
 </Aside>
 
+### Redis exporter credentials
+
+The Redis exporter reads metrics as its own Redis user, `breeze-metrics`, and the full Redis password is not mounted into its container. That user has no access to keys and may run only the read-only commands the exporter needs (`PING`, `INFO`, `SLOWLOG LEN`, `LATENCY LATEST`/`HISTOGRAM`, `CLUSTER INFO`, `CLIENT SETNAME`/`GETNAME`). `CONFIG` is not among them, so the exporter's configuration scrape is off for this user; memory limits still come from `INFO`. `SLOWLOG GET` is not among them either, because slow-log entries carry command arguments, so the exporter's last-slow-execution metric is not reported.
+
+Guided setup generates `REDIS_METRICS_PASSWORD` on install and adds it to an existing `.env` on `--upgrade`. To turn it on for a deployment you run by hand:
+
+1. Add `REDIS_METRICS_PASSWORD` to `.env` (for example `openssl rand -hex 32`).
+2. Recreate Redis and the exporter so both read the new value: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --force-recreate redis redis-exporter` (use your production Compose file in place of `docker-compose.yml` if that is what you run).
+
+Recreating Redis briefly interrupts the API and workers while it restarts; queued jobs are kept (append-only file).
+
+If `REDIS_METRICS_PASSWORD` is unset or empty, Redis and the rest of the stack start as before and no metrics user is created; the exporter stops with a message naming the setting. To keep the earlier behaviour until you set it, add the override `-f docker-compose.monitoring.legacy-redis.yml` after `docker-compose.monitoring.yml`: it mounts the Redis password into the exporter, which then reads metrics with `REDIS_PASSWORD` and prints a warning at start. Do not use whitespace, quotes or backslashes in the value: Redis then logs a message and creates no metrics user, and the exporter cannot authenticate until the value is fixed.
+
 ### Image versions
 
 From v0.128.0 every image in `docker-compose.monitoring.yml` is pinned by digest, and each can be overridden with its own variable: `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `PROMTAIL_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF` and `POSTGRES_EXPORTER_IMAGE_REF`. Leave them empty to use the pinned defaults.

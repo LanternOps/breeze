@@ -726,6 +726,11 @@ export interface ActiveSession {
   /** Client org policy writeMode, refreshed on every client message; the
    *  client tool handler rejects mutating tools when 'readonly'. */
   clientWriteMode?: 'readonly' | 'readwrite';
+  /** Client org policy writeApproval, refreshed on every client message and
+   *  tool result, and re-read just before each mutating tool_request
+   *  (clientAiTools.ts); carried on each tool_request so an open pane learns
+   *  of a change to 'ask'. The approval itself is a control in the pane. */
+  clientWriteApproval?: 'ask' | 'allow_auto';
   /** client_ai_org_policies.dlp_config (jsonb, unknown — the DLP engine parses
    *  it itself), refreshed on every client message. */
   clientDlpConfig?: unknown;

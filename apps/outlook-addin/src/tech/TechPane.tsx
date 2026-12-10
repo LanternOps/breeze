@@ -85,6 +85,10 @@ export function TechPane({ session: _session }: TechPaneProps) {
 
   const load = useCallback(
     async (generation: number, signal: AbortSignal) => {
+      // Drop the previous item's ready state at once: until this item's
+      // context arrives, nothing from the last email may stay rendered or
+      // clickable (a ticket created in that window would mix the two).
+      setState({ kind: 'loading' });
       setManualOrg(null);
       setContactOverride(null);
       setSelectedTicket(null);
@@ -265,6 +269,14 @@ export function TechPane({ session: _session }: TechPaneProps) {
         // confirm (or a successful retry) — an unacked failure must never
         // silently produce a headers-only ticket comment.
         const bodyActionsBlocked = state.bodyReadFailed && !bodyWarningAcked;
+        // The email these actions were rendered for. A create or link that
+        // completes after the technician moved to another email must not
+        // select a ticket or raise a banner in that email's pane.
+        const renderedGeneration = state.context.itemGeneration;
+        const stillOnRenderedItem = () => renderedGeneration === store.current();
+        const bannerForRenderedItem = (message: string | null) => {
+          if (stillOnRenderedItem()) setBanner(message);
+        };
         return (
           <>
             <ContextCard
@@ -335,29 +347,35 @@ export function TechPane({ session: _session }: TechPaneProps) {
                 bodyText={state.bodyText}
                 orgId={effectiveOrg?.id ?? null}
                 onDone={() => {
+                  if (!stillOnRenderedItem()) return;
                   setBanner(null);
                   setSelectedTicket(null);
                 }}
-                onBanner={setBanner}
+                onBanner={bannerForRenderedItem}
               />
             )}
 
             {showCreateForm && !bodyActionsBlocked && (
               <CreateTicketForm
+                // Keyed to the item: the form's fields are seeded once from
+                // its props, so a different email always gets a fresh form.
+                key={state.context.itemGeneration}
                 context={state.context}
                 identity={state.identity}
                 bodyText={state.bodyText}
                 orgOverride={manualOrg}
                 onDone={(result) => {
+                  if (!stillOnRenderedItem()) return;
                   setBanner(null);
                   setShowCreateForm(false);
                   // Select the created (or already-existing) ticket so the
                   // link/time affordances point at it right away.
                   setSelectedTicket(result.ticket);
                 }}
-                onBanner={setBanner}
+                onBanner={bannerForRenderedItem}
                 onCancel={() => setShowCreateForm(false)}
                 onShowTicket={(ticket) => {
+                  if (!stillOnRenderedItem()) return;
                   setShowCreateForm(false);
                   setSelectedTicket(ticket);
                 }}

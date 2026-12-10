@@ -13,6 +13,7 @@ import {
 import { collectAgentCredentialHashes } from '../../services/agentCredentialHashes';
 import { getActiveOrgTenant } from '../../services/tenantStatus';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import { hashEnrollmentKeyCandidates, hashEnrollmentSecret } from '../../services/enrollmentKeySecurity';
 import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
 import { getRedis } from '../../services/redis';
@@ -28,8 +29,10 @@ import {
   mintEnrollmentCredentials,
   reenrollDeviceSet,
   timingSafeStringEqual,
+  withheldReenrollmentRole,
   writeEnrollmentInventory,
 } from './enrollmentDeviceWrite';
+import { recordWithheldAgentReportedRole } from '../../services/agentReportedDeviceRole';
 import { hasDeployKeyPrefix } from '../../services/deployKeys/keyFormat';
 import { buildEnrollmentResponseBody } from './enrollmentResponse';
 import { recordAgentEnrollment } from '../../services/anomalyMetrics';
@@ -98,15 +101,15 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
   if (!rateCheck.allowed) {
     recordAgentEnrollment('denied');
     c.header('Retry-After', String(Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000)));
-    writeAuditEvent(c, {
-      orgId: null,
-      actorType: 'system',
+    // Counted per source and written once per interval
+    // (services/refusalAuditAggregator.ts): a refused request costs no
+    // database write.
+    recordAggregatedRefusal(c, {
       action: 'agent.enroll',
+      reason: 'rate_limit',
       resourceType: 'device',
-      resourceName: data.hostname,
-      details: { reason: 'rate_limit' },
-      result: 'denied',
       errorMessage: 'Agent enrollment rate limit exceeded',
+      sample: { hostname: data.hostname },
     });
     return c.json({ error: 'Enrollment rate limit exceeded' }, 429);
   }
@@ -149,10 +152,13 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
       }
   > => {
     // Re-validated in the UPDATE WHERE below to close the TOCTOU window between
-    // this initial lookup and the usage_count bump.
+    // this initial lookup and the usage_count bump. The expiry is compared with
+    // clock_timestamp(), not now(): now() is this transaction's start, and a
+    // suspension that expires the key after the enrollment began stamps a
+    // later time, which now() would still accept.
     const validEnrollmentKeyConditions = [
       inArray(enrollmentKeys.key, enrollmentKeyCandidates),
-      sql`(${enrollmentKeys.expiresAt} IS NULL OR ${enrollmentKeys.expiresAt} > NOW())`,
+      sql`(${enrollmentKeys.expiresAt} IS NULL OR ${enrollmentKeys.expiresAt} > (clock_timestamp() AT TIME ZONE 'UTC'))`,
       sql`(${enrollmentKeys.maxUsage} IS NULL OR ${enrollmentKeys.usageCount} < ${enrollmentKeys.maxUsage})`,
     ] as const;
 
@@ -177,15 +183,14 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
       .limit(1);
 
     if (!matchingKey) {
-      writeAuditEvent(c, {
-        orgId: null,
-        actorType: 'system',
+      // No tenant is known yet: aggregated like the limiter refusal above, so
+      // a stream of guessed keys is one audit row per source and interval.
+      recordAggregatedRefusal(c, {
         action: 'agent.enroll',
+        reason: 'enrollment_key_not_found',
         resourceType: 'device',
-        resourceName: data.hostname,
-        details: { reason: 'enrollment_key_not_found' },
-        result: 'denied',
         errorMessage: 'Enrollment key not recognized',
+        sample: { hostname: data.hostname },
       });
       return c.json({
         error: 'Enrollment key not recognized',
@@ -825,7 +830,7 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
         // own-device-row-allowlisted: reenroll-matched-row-agent-id
         [dev] = await tx
           .update(devices)
-          .set(reenrollDeviceSet({ data, credentials, enrollmentIp }))
+          .set(reenrollDeviceSet({ data, credentials, enrollmentIp, existing: existingDevice }))
           .where(and(eq(devices.id, existingDevice.id), eq(devices.agentId, existingDevice.agentId)))
           .returning();
         if (!dev) {
@@ -886,11 +891,16 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
       // Quick Support: bind the session to the device it just enrolled. Inside
       // the SAME transaction as the device write so a rolled-back enrollment
       // can never leave a session pointing at a device row that does not exist.
-      // The status='claimed' guard makes this a no-op if the technician ended
-      // (or the reaper expired) the session while the insert was in flight —
-      // that session must stay terminal rather than be revived by a late agent.
+      // The status='claimed' guard keeps a session the technician ended (or
+      // the reaper expired) while the insert was in flight terminal rather
+      // than revived by a late agent. Such a bind matches no row, and then the
+      // whole enrollment is refused and rolled back: committed, the device
+      // would be an ephemeral row with live credentials that no session links,
+      // so no session end revokes it and no purge removes it. The session row
+      // is locked by the bind (or by the end that beat it), so the end either
+      // sees this device in its compare-and-set or this bind sees the end.
       if (isSupportEnrollment) {
-        await tx
+        const bound = await tx
           .update(supportSessions)
           .set({ deviceId: dev.id })
           .where(
@@ -898,7 +908,33 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
               eq(supportSessions.id, matchingKey.supportSessionId!),
               eq(supportSessions.status, 'claimed')
             )
-          );
+          )
+          .returning({ id: supportSessions.id });
+        if (bound.length === 0) {
+          writeAuditEvent(c, {
+            orgId: matchingKey.orgId,
+            actorType: 'system',
+            action: 'agent.enroll',
+            resourceType: 'device',
+            resourceName: data.hostname,
+            details: {
+              reason: 'support_session_ended_during_enrollment',
+              keyId: matchingKey.id,
+              supportSessionId: matchingKey.supportSessionId,
+            },
+            result: 'denied',
+            errorMessage: 'Quick Support session ended while the enrollment was in progress',
+          });
+          recordAgentEnrollment('error');
+          // Same answer as the claim check above: nothing here confirms to an
+          // anonymous caller that a support session existed.
+          throw new HTTPException(401, {
+            message: JSON.stringify({
+              error: 'Enrollment key has expired — regenerate the key or installer link and retry',
+              reason: 'enrollment_key_expired',
+            }),
+          });
+        }
       }
 
       await writeEnrollmentInventory(tx, dev, data, { freshRow: insertFreshRow });
@@ -1024,6 +1060,14 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
     }
 
     recordAgentEnrollment('success', enrollmentPartnerId);
+
+    // An in-place re-enrollment kept the row's role off the new install's own
+    // report (reenrollDeviceSet): record that report for review, as the
+    // heartbeat does.
+    const withheldRole = !insertFreshRow && existingDevice ? withheldReenrollmentRole(existingDevice, data) : null;
+    if (withheldRole) {
+      recordWithheldAgentReportedRole(c, { orgId: key.orgId, deviceId: device.id, agentId, ...withheldRole });
+    }
 
     writeAuditEvent(c, {
       orgId: key.orgId,

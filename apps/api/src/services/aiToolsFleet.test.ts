@@ -277,6 +277,12 @@ vi.mock('../routes/patches/helpers', () => ({
   MAX_PAGE_LIMIT: 200,
 }));
 
+// Approve/decline/defer only act on catalog rows the caller's devices
+// reported; by default every requested id is visible.
+vi.mock('../routes/patches/catalogVisibility', () => ({
+  visibleCatalogIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => new Set(ids)),
+}));
+
 // #12492: rollback reaches each device through aiDispatch.
 const { mockAiQueue } = vi.hoisted(() => ({ mockAiQueue: vi.fn() }));
 vi.mock('./aiDispatch', async (importOriginal) => ({
@@ -290,6 +296,7 @@ import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiT
 import { MAX_TARGET_DEVICE_IDS } from './deploymentWrites';
 import type { AiTool } from './aiTools';
 import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/helpers';
+import { visibleCatalogIds } from '../routes/patches/catalogVisibility';
 import { listFleetFindings } from './fleetFindings/query';
 import { DeviceGroupDeleteError } from './deviceGroupDelete';
 
@@ -633,7 +640,7 @@ describe('manage_automations managed-row protection', () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([managed]),
+          limit: vi.fn().mockImplementation(() => Object.assign(Promise.resolve([managed]), { for: () => Promise.resolve([managed]) })),
         }),
       }),
     } as any);
@@ -811,7 +818,7 @@ describe('manage_automations managed-by-monitor guard (#5289)', () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([monitorManaged]),
+          limit: vi.fn().mockImplementation(() => Object.assign(Promise.resolve([monitorManaged]), { for: () => Promise.resolve([monitorManaged]) })),
         }),
       }),
     } as any);
@@ -897,7 +904,7 @@ describe('manage_automations on a switched (converted) row (#5221 W06 B7)', () =
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([switched]),
+          limit: vi.fn().mockImplementation(() => Object.assign(Promise.resolve([switched]), { for: () => Promise.resolve([switched]) })),
         }),
       }),
     } as any);
@@ -1206,6 +1213,64 @@ describe('manage_patches handler', () => {
     }
 
     expect(upsertPatchApproval).not.toHaveBeenCalled();
+  });
+
+  it('refuses approve, decline, defer and bulk_approve on a catalog row no caller device reported', async () => {
+    const patchId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    vi.mocked(upsertPatchApproval).mockClear();
+    vi.mocked(declineAllRingApprovals).mockClear();
+    vi.mocked(visibleCatalogIds).mockClear();
+    vi.mocked(visibleCatalogIds).mockImplementation(async () => new Set());
+    try {
+      for (const input of [
+        { action: 'approve', patchId },
+        { action: 'decline', patchId },
+        { action: 'decline', patchId, allRings: true },
+        { action: 'defer', patchId, deferUntil: '2030-01-01T00:00:00.000Z' },
+      ]) {
+        const result = JSON.parse(await tool.handler(input, fullPartnerAuth));
+        expect(result.error, input.action).toMatch(/not found/i);
+      }
+      const bulk = JSON.parse(await tool.handler({ action: 'bulk_approve', patchIds: [patchId] }, fullPartnerAuth));
+      expect(bulk.success).toBe(false);
+      expect(bulk.approved).toBe(0);
+      expect(bulk.failed).toEqual([patchId]);
+
+      expect(visibleCatalogIds).toHaveBeenCalledWith(fullPartnerAuth, [patchId]);
+      expect(upsertPatchApproval).not.toHaveBeenCalled();
+      expect(declineAllRingApprovals).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(visibleCatalogIds).mockImplementation(async (_auth, ids) => new Set(ids));
+    }
+  });
+
+  // Postgres returns uuids lowercase; the tool schema accepts any case. An
+  // uppercase id the caller can see must still be found, and acted on as the
+  // lowercase catalog id.
+  it('approve and bulk_approve accept a patch id in any case', async () => {
+    const lower = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const upper = lower.toUpperCase();
+    vi.mocked(upsertPatchApproval).mockClear();
+    vi.mocked(visibleCatalogIds).mockClear();
+    vi.mocked(visibleCatalogIds).mockImplementation(async (_auth, ids) => new Set(ids.map((id) => id.toLowerCase())));
+    try {
+      const single = JSON.parse(await tool.handler({ action: 'approve', patchId: upper }, fullPartnerAuth));
+      expect(single.error).toBeUndefined();
+      expect(upsertPatchApproval).toHaveBeenCalledTimes(1);
+      expect(upsertPatchApproval).toHaveBeenLastCalledWith(expect.objectContaining({ patchId: lower, status: 'approved' }), fullPartnerAuth);
+
+      vi.mocked(upsertPatchApproval).mockClear();
+      vi.mocked(visibleCatalogIds).mockClear();
+      const bulk = JSON.parse(await tool.handler({ action: 'bulk_approve', patchIds: [upper, lower] }, fullPartnerAuth));
+      expect(bulk.success).toBe(true);
+      expect(bulk.failed).toBeUndefined();
+      expect(bulk.approved).toBe(1);
+      expect(visibleCatalogIds).toHaveBeenCalledWith(fullPartnerAuth, [lower]);
+      expect(upsertPatchApproval).toHaveBeenCalledTimes(1);
+      expect(upsertPatchApproval).toHaveBeenLastCalledWith(expect.objectContaining({ patchId: lower, status: 'approved' }), fullPartnerAuth);
+    } finally {
+      vi.mocked(visibleCatalogIds).mockImplementation(async (_auth, ids) => new Set(ids));
+    }
   });
 
   // #5585: decline must be able to clear every ring approval, not just the

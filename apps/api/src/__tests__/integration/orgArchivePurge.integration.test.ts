@@ -35,6 +35,7 @@ import {
 } from '../../services/tenantOffboarding';
 import { OrgArchiveStateError, restoreOrgFromArchive } from '../../services/orgArchive';
 import { createTenantErasureWorker, enqueueTenantErasure, getTenantErasureQueue } from '../../jobs/tenantErasure';
+import { createOrgJobRequest, ensureSystemErasureRequest } from '../../services/orgJobRequests';
 
 const { sendEmailMock, getEmailServiceMock } = vi.hoisted(() => ({
   sendEmailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => undefined),
@@ -115,11 +116,11 @@ async function erasureJobFor(orgId: string) {
   return getTenantErasureQueue().getJob(`tenant-erasure-${orgId}`);
 }
 
-async function waitForJobState(jobId: string, states: string[], timeoutMs = 15_000) {
+async function waitForJobState(jobId: string, states: string[], requestId?: string, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const job = await getTenantErasureQueue().getJob(jobId);
-    if (job) {
+    if (job && (!requestId || (job.data as { requestId?: string }).requestId === requestId)) {
       const state = await job.getState();
       if (states.includes(state)) return job;
     }
@@ -227,10 +228,16 @@ describe('archive purge sweep + tenant-erasure guard against real Postgres/BullM
       );
 
       worker = createTenantErasureWorker();
-      // A source-less, non-admin-attributed payload — exactly what a
-      // regressed status guard would need to wrongly erase a live org.
-      await enqueueTenantErasure({ orgId: activeOrgId, performedBy: actorId });
-      const job = await waitForJobState(`tenant-erasure-${activeOrgId}`, ['completed', 'failed']);
+      // A job with no request record at all is refused before the guard.
+      await enqueueTenantErasure({ orgId: activeOrgId, performedBy: actorId, source: 'platform_admin' });
+      const noRequest = await waitForJobState(`tenant-erasure-${activeOrgId}`, ['completed', 'failed']);
+      expect(noRequest.returnvalue as { reason?: string } | undefined).toMatchObject({ reason: 'request_missing' });
+
+      // A claimable SYSTEM request (no requester) for a live org — exactly
+      // what a regressed status guard would need to wrongly erase it.
+      const request = await ensureSystemErasureRequest(activeOrgId, 'archive_purge');
+      await enqueueTenantErasure({ orgId: activeOrgId, requestId: request.id, performedBy: actorId });
+      const job = await waitForJobState(`tenant-erasure-${activeOrgId}`, ['completed', 'failed'], request.id);
       expect(await job.getState()).toBe('completed');
       expect((job.returnvalue as { skipped?: boolean; reason?: string } | undefined)).toMatchObject({
         skipped: true,
@@ -247,8 +254,56 @@ describe('archive purge sweep + tenant-erasure guard against real Postgres/BullM
       expect(audits).toHaveLength(1);
       expect(audits[0]!.org_id).toBeNull();
       expect(audits[0]!.result).toBe('failure');
+
+      // The refusal closed the request: a later job with the same job id and
+      // the same request id is refused before the guard.
+      const [closedRow] = await query<{ outcome: string | null; outcome_reason: string | null }>(sql`
+        SELECT outcome, outcome_reason FROM org_job_requests WHERE id = ${request.id}::uuid`);
+      expect(closedRow).toEqual({ outcome: 'refused', outcome_reason: 'status_guard' });
+      await enqueueTenantErasure({ orgId: activeOrgId, requestId: request.id });
+      const replay = await waitForJobState(`tenant-erasure-${activeOrgId}`, ['completed', 'failed'], request.id);
+      expect(replay.returnvalue as { reason?: string } | undefined).toMatchObject({ reason: 'request_not_claimable' });
+      expect((await orgRow(activeOrgId))?.status).toBe('active');
     },
     30_000
+  );
+
+  it(
+    'the real tenant-erasure worker erases a live org on a platform-admin request and closes the request completed',
+    async () => {
+      const { partnerId } = await seedPartnerWithAdmin('honest');
+      const liveOrgId = await insertOrg({ partnerId, status: 'active', purgeAt: null, name: 'Erase On Request' });
+      const adminId = randomUUID();
+      await withSystemDbAccessContext(() =>
+        db.insert(users).values({
+          id: adminId,
+          partnerId,
+          orgId: null,
+          email: `platform-${randomUUID().slice(0, 8)}@x.test`,
+          name: 'Platform Admin',
+          status: 'active',
+          isPlatformAdmin: true,
+        })
+      );
+      const request = await createOrgJobRequest({
+        kind: 'tenant_erasure',
+        subjectOrgId: liveOrgId,
+        requestedBy: adminId,
+        basis: 'platform_admin',
+        confirmation: 'platform@x.test',
+      });
+
+      worker = createTenantErasureWorker();
+      await enqueueTenantErasure({ orgId: liveOrgId, requestId: request.id });
+      const job = await waitForJobState(`tenant-erasure-${liveOrgId}`, ['completed', 'failed'], request.id, 30_000);
+      expect(await job.getState()).toBe('completed');
+      expect(await orgRow(liveOrgId)).toBeNull();
+
+      const [row] = await query<{ outcome: string | null; confirmation: string | null; closed: boolean }>(sql`
+        SELECT outcome, confirmation, closed_at IS NOT NULL AS closed FROM org_job_requests WHERE id = ${request.id}::uuid`);
+      expect(row).toEqual({ outcome: 'completed', confirmation: null, closed: true });
+    },
+    45_000
   );
 
   it(

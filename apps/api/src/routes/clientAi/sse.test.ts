@@ -29,6 +29,16 @@ describe('toClientSseEvent', () => {
     });
   });
 
+  it('tool_request carries the organization\'s current write approval when the session knows it', () => {
+    const out = toClientSseEvent({
+      type: 'tool_request', toolUseId: 'tu-2', toolName: 'write_range',
+      input: { address: 'A1' }, mutating: true, writeApproval: 'ask',
+    });
+    expect(JSON.parse(out!.data)).toEqual({
+      toolUseId: 'tu-2', toolName: 'write_range', input: { address: 'A1' }, mutating: true, writeApproval: 'ask',
+    });
+  });
+
   it('tool_completed carries status, redactions, blockReason', () => {
     const out = toClientSseEvent({
       type: 'tool_completed', toolUseId: 'tu-1', toolName: 'read_range', status: 'success',

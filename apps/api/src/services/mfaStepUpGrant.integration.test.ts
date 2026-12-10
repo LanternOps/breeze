@@ -23,7 +23,7 @@
  * pure Redis-key semantics, so this is scoped to `getRedis()` from
  * `./redis`, which the shared integration `setup.ts` (auto-applied via this
  * config's `setupFiles`) already points at the real test Redis
- * (`REDIS_URL`, defaulting to `redis://localhost:6380` — see
+ * (`REDIS_URL`, defaulting to `redis://:breeze_test@localhost:6380` — see
  * `__tests__/integration/loadEnv.ts`). `setup.ts`'s global `beforeEach` also
  * `flushdb()`s that same Redis before every test in this file, so each test
  * starts from an empty keyspace.

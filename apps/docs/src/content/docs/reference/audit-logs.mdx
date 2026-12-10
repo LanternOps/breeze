@@ -87,7 +87,8 @@ The following actions are flagged as security events and appear in the security 
 - `policy.create`
 - `policy.evaluate`
 - `automation.policy.evaluate`
-- `agent.source.ip.changed` — emitted when an agent's source IP changes between heartbeats; can indicate NAT changes, mobility, or stolen tokens.
+- `agent.source.ip.changed` — emitted when an agent's source IP changes between heartbeats; can indicate NAT changes, mobility, or stolen tokens. Repeats are suppressed for 24 hours per address group (an IPv4 address, or an IPv6 /64), and each device writes at most 24 of these per 24-hour window. The first one of a window carries `unwrittenChangesPreviousWindow` when changes in the previous window went unwritten.
+- `agent.source.ip.change_limit_reached` — emitted once per window when a device reaches that ceiling. Further changes in the window are counted, not written one by one; the device's last-seen IP is still kept current.
 
 ### Remote Session Consent Events
 
@@ -99,9 +100,9 @@ Audit log rows are append-only at the database layer. Postgres triggers refuse `
 
 The hash chain itself lives in a separate `audit_log_chain` table, not in the `checksum`/`prevChecksum` columns on `audit_logs` (those are a legacy, content-only pair kept for backward compatibility — see the field table above). A **deferred, commit-time database trigger** appends one entry per audit row to the chain table — its own content hash, a link to the previous chain entry's hash, and the resulting chain hash — under a per-organization advisory lock, so concurrent writes from agents and users are serialized into the chain and cannot fork it. Verifying the chain end-to-end detects insertion, deletion, or alteration of any audit row.
 
-A daily worker verifies every organization's chain (04:15 UTC) and raises a P1 security incident the moment any org's chain returns a break, so tampering pages an operator instead of sitting silently detectable-but-unobserved. It can be turned off with `AUDIT_CHAIN_VERIFY_ENABLED=false`, which stops the scheduled sweep entirely (manual verification calls still work).
+A daily worker verifies every organization's chain (04:15 UTC) and raises a P1 security incident the moment any org's chain returns a break, so tampering pages an operator instead of sitting silently detectable-but-unobserved. The same sweep verifies the chain of audit rows that belong to no organization (system and platform actions); a break there has no organization to own an incident, so it is reported to error tracking and the API's error log instead. A verify result the worker cannot read counts as an error for that chain, never as an intact chain. It can be turned off with `AUDIT_CHAIN_VERIFY_ENABLED=false`, which stops the scheduled sweep entirely (manual verification calls still work).
 
-A separate `audit_chain_anchors` table adds protection against a chain that is rewritten *after* rows are deleted, which could otherwise reconstruct into something internally consistent: it records periodic, append-only snapshots of each org's chain head (position, hash, entry count), signed with an Ed25519 key when `AUDIT_ANCHOR_SIGNING_KEY` is set. A forged chain that is shorter or older than a previously recorded anchor is caught even if the forged chain passes the ordinary walk on its own.
+A separate `audit_chain_anchors` table adds protection against a chain that is rewritten *after* rows are deleted, which could otherwise reconstruct into something internally consistent: it records periodic, append-only snapshots of each org's chain head (position, hash, entry count), signed with an Ed25519 key when `AUDIT_ANCHOR_SIGNING_KEY` is set. A forged chain that is shorter or older than a previously recorded anchor is caught even if the forged chain passes the ordinary walk on its own. A chain that held rows at its last anchor and is now completely empty is not raised as tampering, because retention can empty the chain of an organization with no activity inside its window, but it raises an operator alert (`audit_chain_emptied`) so someone confirms it.
 
 The anchor check runs inside the database and compares chain heads only, so on its own it guards against the API's database role, not against someone who can write to the database directly. The signature is for anchors you keep **outside** the database: each anchor is also logged to the API's stdout with its signature, and a copy forwarded off the server can be checked against the public key. Setup, the public key, and a verification script are in [Environment → Anchor signing](/deploy/environment/#anchor-signing). Breeze has no built-in off-server store for anchors yet; forwarding the log lines is up to you.
 
@@ -158,6 +159,8 @@ Audit log retention is configured per organization in the `audit_retention_polic
 | `retentionDays` | Integer | `365` | Number of days to retain audit logs |
 | `archiveToS3` | Boolean | `false` | Whether to archive logs to S3 before deletion (not yet implemented — the column is reserved) |
 | `lastCleanupAt` | Timestamp | null | When the last cleanup ran |
+| `pendingRetentionDays` | Integer | null | A shorter window waiting out its seven-day grace period |
+| `pendingEffectiveAt` | Timestamp | null | When `pendingRetentionDays` replaces `retentionDays` |
 
 From v0.110.0, **an organization created on this version or later gets a policy automatically** — 365 days, enforced from the moment the organization exists, whichever way it was created.
 
@@ -174,6 +177,10 @@ Body: { "retentionDays": 365 }
 ```
 
 The `GET` response includes `configured: false` when no row exists yet, so an integration can distinguish "365 days, actively enforced" from "365 shown as a suggested default, not actually pruning anything."
+
+**Shortening retention.** An organization-scoped caller cannot set fewer than 90 days, and its change applies at once. A partner- or system-scoped caller can set any value from 1 to 3650 days, but a value **shorter** than the current one does not apply at once: it is saved as pending and takes effect seven days later, on the retention job's first daily run after that time. Until then the previous window still applies. The partner's admins are notified by email, where one can be sent, when the shorter window is saved and again when it takes effect. A value at least as long as the current one applies at once and cancels a pending reduction. The `GET` and `PUT` responses carry `pendingRetentionDays` and `pendingEffectiveAt` (both `null` when nothing is pending), and `retentionDays` is always the window being enforced now. An organization with no policy row prunes nothing, so a partner- or system-scoped caller's first save for it keeps 3650 days in force during the seven days and then applies the requested value; a first save of 3650 days applies at once.
+
+A partner- or system-scoped change is recorded twice: in the organization's audit log, and at partner level (`organization.audit_retention.update` with no organization), where the organization's retention window does not reach it.
 
 For a self-hosted install running a version without this settings page, set it directly:
 

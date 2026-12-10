@@ -23,6 +23,7 @@ import { CommandTypes } from './commandTypes';
 import { TERMINAL_PAYLOAD_STRIP_KEYS, hasSensitivePayload } from './sensitiveCommandPayload';
 import { bareMetalRebuildPayloadSchema, queueBareMetalRebuild, queueBareMetalRebuildWithSystemPrecheck } from './bareMetalRebuildCommand';
 import { isAbsoluteRebuildPath } from './bareMetalRebuildSchemas';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const HOST_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -203,6 +204,23 @@ describe('queueBareMetalRebuild', () => {
     expect(out).toEqual({ command: null, error: 'Device is offline' });
     expect(createAuditLogAsyncMock).toHaveBeenCalledTimes(1);
     expect(createAuditLogAsyncMock.mock.calls[0]![0]).toMatchObject({ action: 'bmr.rebuild.command', result: 'failure', errorMessage: 'Device is offline' });
+  });
+
+  it("carries the refusal out when the host's organization or partner is not active", async () => {
+    queueCommandForExecutionMock.mockResolvedValue({ error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, refusal: 'tenant_inactive' });
+
+    const out = await queueBareMetalRebuild({ orgId: ORG_ID, hostDeviceId: HOST_ID, payload: validPayload });
+
+    expect(out).toEqual({ command: null, error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, refusal: 'tenant_inactive' });
+    expect(createAuditLogAsyncMock.mock.calls[0]![0]).toMatchObject({ result: 'failure', errorMessage: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE });
+  });
+
+  it('carries no refusal for another dispatch refusal', async () => {
+    queueCommandForExecutionMock.mockResolvedValue({ error: 'Device is not trusted', refusal: 'trust_denied' });
+
+    const out = await queueBareMetalRebuild({ orgId: ORG_ID, hostDeviceId: HOST_ID, payload: validPayload });
+
+    expect(out).toEqual({ command: null, error: 'Device is not trusted' });
   });
 });
 

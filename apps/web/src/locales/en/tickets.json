@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} h included in contract",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Each entry bills its minutes rounded to hours (2 decimals) × its rate.",
+    "noTimeAccess": "You don't have permission to view time entries on this ticket.",
     "missingRateCount_one": "1 entry has no hourly rate — not counted in the amount above",
     "missingRateCount_other": "{{count}} entries have no hourly rate — not counted in the amount above",
     "deleteEntry": "Delete {{duration}} time entry by {{tech}}",

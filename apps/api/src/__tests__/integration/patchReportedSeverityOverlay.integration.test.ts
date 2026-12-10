@@ -87,6 +87,9 @@ async function seedDevicePatch(opts: {
     patchId: opts.patchId,
     status: 'pending',
     reportedSeverity: opts.reportedSeverity as never,
+    // Every agent sends a category with each report; a row without one waits
+    // for its device's next scan (patchApprovalEvaluator.ts).
+    reportedCategory: 'security',
     lastCheckedAt: new Date(),
   });
 }

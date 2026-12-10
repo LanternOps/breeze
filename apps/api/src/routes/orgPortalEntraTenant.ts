@@ -23,7 +23,7 @@ import {
 import { PORTAL_ENTRA_PROOF_RUN_PATH, createPortalEntraProofRun } from '../services/portalOidc/proofRunStore';
 import { parseTenantHint, resolveEntraTenantIdFromDomain } from '../services/portalOidc/tenantHint';
 import { captureException } from '../services/sentry';
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
 import { resolveAccessibleOrg } from './orgPortalSettings';
 
@@ -247,9 +247,11 @@ export function registerPortalEntraTenantRoutes(orgRoutes: Hono): void {
       if (!cfg) return c.json(NOT_CONFIGURED_BODY, 404);
       const org = await resolveAccessibleOrg(c);
       if (org instanceof Response) return org;
-      // canAccessOrg is true for system scope: the holding org is never a target.
-      if (await isHoldingOrg(org.id)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+      // Neither Breeze-managed org is a target: canAccessOrg is true for the
+      // holding org under system scope, and the Quick Support org is in every
+      // partner member's accessible set.
+      const managedOrg = await managedOrgRefusal(org.id);
+      if (managedOrg) return c.json(managedOrg, 409);
       const hintTenantId = await resolveHint(c.req.valid('json').tenant);
       if (hintTenantId === 'lookup_failed') return c.json(HINT_LOOKUP_FAILED_BODY, 503);
       if (hintTenantId === undefined) return c.json(HINT_INVALID_BODY, 422);

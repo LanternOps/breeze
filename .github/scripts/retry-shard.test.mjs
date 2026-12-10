@@ -1162,7 +1162,7 @@ const pairScript = fileURLToPath(new URL('./run-integration-pair.py', import.met
 const stackA = {
   DATABASE_URL: 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test',
   DATABASE_URL_APP: 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test',
-  REDIS_URL: 'redis://localhost:6380',
+  REDIS_URL: 'redis://:breeze_test@localhost:6380',
 };
 
 // Exercise the actual entry point, including the wait status of a signalled child.
@@ -1172,6 +1172,9 @@ test('integration pair exits zero only when both processes succeed', () => {
     const odd = label === 'integration-16-a';
     const urls = ['DATABASE_URL', 'DATABASE_URL_APP', 'REDIS_URL'].map(k => new URL(process.env[k]).port);
     require('node:assert/strict').deepEqual(urls, odd ? ['5433','5433','6380'] : ['5434','5434','6381']);
+    // The second stack keeps the job's credentials (the test Redis has a password).
+    const creds = ['DATABASE_URL', 'DATABASE_URL_APP', 'REDIS_URL'].map(k => { const u = new URL(process.env[k]); return u.username + ':' + u.password; });
+    require('node:assert/strict').deepEqual(creds, ['breeze_test:breeze_test', 'breeze_app:breeze_test', ':breeze_test']);
     require('node:assert/strict').equal(shard, odd ? '--shard=31/32' : '--shard=32/32');
     const mode = process.env[odd ? 'ODD' : 'EVEN'];
     if (mode === 'signal') process.kill(process.pid, 'SIGTERM');

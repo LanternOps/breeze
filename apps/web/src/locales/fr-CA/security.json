@@ -2451,6 +2451,14 @@
       "created": "Création",
       "expires": "Expiration",
       "actions": "Actions"
+    },
+    "baselineState": {
+      "changed": "La référence a changé depuis cette demande. Soumettez une nouvelle demande pour appliquer les paramètres actuels.",
+      "notRecorded": "Cette demande n’enregistre pas les paramètres de référence qu’elle couvre. Soumettez une nouvelle demande."
+    },
+    "recordedSettings": {
+      "summary": "Paramètres enregistrés ({{count}})",
+      "target": "Plateforme : {{osType}} · Profil : {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2873,5 +2881,46 @@
       "deletePolicy": "Supprimer la politique {{name}}",
       "togglePolicyActive": "Active : {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Confirmez votre deuxième facteur",
+    "introRecoveryKeyReveal": "L’affichage de cette clé de récupération nécessite une nouvelle vérification du deuxième facteur.",
+    "introRecoveryCredentialMint": "La création de cet identifiant de récupération nécessite une nouvelle vérification du deuxième facteur.",
+    "ssoNote": "Utilisez un facteur de votre compte Breeze. Une connexion par authentification unique ne compte pas comme cette vérification.",
+    "code": "Code d’authentification",
+    "smsCode": "Code par texto",
+    "sendSms": "Envoyer le code",
+    "smsSent": "Un code a été envoyé à votre téléphone.",
+    "smsSendFailed": "Impossible d’envoyer le code. Réessayez dans quelques minutes.",
+    "passkey": "Vous devrez utiliser votre clé d’accès.",
+    "enrollIntro": "Cette action nécessite un deuxième facteur sur votre compte, et vous n’en avez pas encore. Configurez une application d’authentification ou une clé d’accès dans votre profil, puis sélectionnez Réessayer.",
+    "noUsableFactor": "Votre compte n’a aucun deuxième facteur utilisable ici. Configurez une application d’authentification ou une clé d’accès dans votre profil, puis sélectionnez Réessayer.",
+    "enrollLink": "Configurer l’authentification à deux facteurs",
+    "enrollStillRequired": "Votre compte n’a toujours aucun deuxième facteur. Configurez-en un, puis réessayez.",
+    "failed": "La vérification n’a pas été acceptée. Réessayez.",
+    "unavailable": "Impossible de démarrer la vérification. Réessayez.",
+    "useAnotherMethod": "Utiliser une autre méthode",
+    "methodPasskey": "Utiliser votre clé d’accès",
+    "methodCode": "Utiliser un code de l’application d’authentification",
+    "methodSms": "Utiliser un code par texto"
+  },
+  "pamRemediationApproval": {
+    "device": "Appareil",
+    "script": "Script à exécuter",
+    "action": "Opération",
+    "runAs": "Exécuté en tant que",
+    "parameters": "Paramètres",
+    "variables": "Variables (n° de version)",
+    "variableNotSet": "non défini",
+    "coverage": "L’approbation couvre exactement ceci. Toute modification ultérieure nécessite une nouvelle approbation.",
+    "values": "Valeurs reçues par le script",
+    "sourceRuntime": "proposition",
+    "sourceTenantVariable": "variable du locataire",
+    "sourceDeviceCustomField": "champ personnalisé de l’appareil",
+    "sourceBuiltin": "donnée de l’appareil",
+    "sourceTenantSecret": "valeur secrète",
+    "secretHidden": "masqué (secret)",
+    "variableWithheld": "défini par sa variable du locataire",
+    "stale": "Cette demande ne correspond plus à la suggestion, à son script ou à une valeur qu’il lit. L’approuver ne permettra pas de la lancer; demandez une nouvelle demande."
   }
 }

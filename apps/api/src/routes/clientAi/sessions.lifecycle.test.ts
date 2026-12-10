@@ -273,6 +273,17 @@ describe('GET /client-ai/sessions/:id', () => {
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0].content).toContain('[REDACTED:creditCard]');
   });
+
+  it("reports the org's current write policy so a resumed pane can honour it", async () => {
+    policyState.policy = { ...defaultClientAiPolicy(ORG_ID), enabled: true, writeApproval: 'ask' };
+    let res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
+    expect(res.status).toBe(200);
+    expect((await res.json()).writeApproval).toBe('ask');
+
+    policyState.policy = { ...defaultClientAiPolicy(ORG_ID), enabled: true, writeApproval: 'allow_auto' };
+    res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
+    expect((await res.json()).writeApproval).toBe('allow_auto');
+  });
 });
 
 describe('POST /client-ai/sessions/:id/close', () => {

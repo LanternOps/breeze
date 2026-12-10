@@ -41,8 +41,7 @@ import { resolveScopedOrgId } from './helpers';
 import { canonicalizeS3CredentialFields, configSchema, configUpdateSchema, validateS3Details } from './schemas';
 import { assertSupportedBackupDestination, localDestinationTargetError } from '../../services/localStoreTargets';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 export const configsRoutes = new Hono();
 
 const CONFIG_DELETE_BLOCKERS: Array<[constraint: string, what: string]> = [
@@ -231,9 +230,11 @@ configsRoutes.post(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const payload = c.req.valid('json');
     const details: Record<string, unknown> = { ...(payload.details ?? {}) };
     if (payload.provider === 's3') {
@@ -375,6 +376,8 @@ configsRoutes.patch(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const { id: configId } = c.req.valid('param');
     const payload = c.req.valid('json');

@@ -6,6 +6,7 @@ import {
   type AutoMapNameSuggestion,
 } from '../externalTenantMapping';
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
+import { managedOrgRefusalForType } from '../unassignedPool/protectedOrg';
 import { loadMappableOrgs } from '../mappableOrgs';
 import type { EdrSyncTx, PersistConnection } from './persist';
 
@@ -159,8 +160,14 @@ export async function remapEdrTenant(
     if (!org || org.partnerId !== actor.partnerId) {
       throw new RemapEdrTenantError('ORG_NOT_IN_PARTNER', 'The target organization does not belong to this partner');
     }
-    if (isUnassignedPoolOrgType(org.type)) {
-      throw new RemapEdrTenantError('HOLDING_ORG', 'The unassigned-device holding area cannot be a mapping target');
+    // HOLDING_ORG covers both Breeze-managed org types (the route answers 409).
+    if (managedOrgRefusalForType(org.type)) {
+      throw new RemapEdrTenantError(
+        'HOLDING_ORG',
+        isUnassignedPoolOrgType(org.type)
+          ? 'The unassigned-device holding area cannot be a mapping target'
+          : 'The Quick Support organization cannot be a mapping target',
+      );
     }
   }
 

@@ -324,12 +324,12 @@
         "yearly": "Anual",
         "weeklyBackupDay": "Día de respaldo semanal",
         "snapshotProtection": "Protección de instantáneas",
-        "theseSettingsStampFutureSnapshotsAtCreation": "Estas configuraciones marcan instantáneas futuras en el momento de la creación. La retención legal se fusiona de manera conservadora entre las políticas de respaldo aplicables y gana la ventana de inmutabilidad más larga. La protección de aplicaciones se aplica mediante trabajos de limpieza Breeze a menos que se verifique explícitamente WORM aplicado por el proveedor.",
+        "legalHoldCoversExistingAndFutureSnapshots": "La retención legal cubre todas las instantáneas existentes y futuras de los dispositivos a los que se aplica esta política, y se fusiona de manera conservadora entre las políticas de respaldo aplicables. Las instantáneas creadas mientras había una retención la conservan después de que se quita. Cada instantánea nueva recibe su ventana de inmutabilidad al crearse, y gana la ventana más larga. La protección de aplicaciones se aplica mediante trabajos de limpieza Breeze a menos que se verifique explícitamente WORM aplicado por el proveedor.",
         "providerImmutabilityIsConfiguredButTheSelected": "La inmutabilidad del proveedor está configurada, pero la configuración de almacenamiento seleccionada actualmente no tiene soporte de bloqueo de objetos verificado.",
         "retestConfig": "Volver a probar la configuración",
         "saveWithApplicationProtection": "Guardar con protección de aplicaciones",
         "legalHoldReason": "Motivo de retención legal",
-        "reasonForPreservingFutureSnapshots": "Razón para conservar futuras instantáneas",
+        "legalHoldReasonPlaceholder": "Por qué se conservan estas instantáneas",
         "immutability": "Inmutabilidad",
         "applicationLevelProtection": "Protección a nivel de aplicación",
         "providerEnforcedWORM": "WORM aplicado por el proveedor",
@@ -388,7 +388,7 @@
         "gfsYearlyRetention": "gfsYearlyRetention",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Retención legal",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Evite que la limpieza de retención elimine instantáneas futuras hasta que un operador libere explícitamente la retención.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Evite que la limpieza de retención elimine instantáneas existentes y futuras de estos dispositivos hasta que un operador libere explícitamente la retención.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "immutabilityMode",
@@ -803,7 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "El agente observa las solicitudes de consentimiento de UAC y las registra como solicitudes de elevación para la revisión de PAM. La captura está desactivada de forma predeterminada; habilítela aquí para optar por el alcance de un dispositivo en PAM.",
         "approvalRulesLiveInThePAMConsole": "Las reglas de aprobación se encuentran en la consola PAM.",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "Esta política solo controla si los dispositivos capturan indicaciones de elevación. Los veredictos (aprobar automáticamente, denegar, requerir aprobación), la cola de solicitudes y el historial de auditoría se administran en el",
-        "privilegedAccessConsole": "Consola de acceso privilegiado"
+        "privilegedAccessConsole": "Consola de acceso privilegiado",
+        "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar esta configuración."
       },
       "patchTab": {
         "daily": "A diario",
@@ -986,7 +987,7 @@
         "promptNotify": "Notificar — mostrar un aviso de conexión",
         "promptConsent": "Requerir consentimiento — el usuario debe aprobar",
         "consentUnavailable": "Si nadie puede responder",
-        "consentUnavailableHelp": "Se aplica cuando no hay nadie conectado, cuando no se puede mostrar la solicitud de consentimiento (por ejemplo, Breeze Assist no se está ejecutando o no responde) o cuando el usuario conectado no responde en 30 segundos.",
+        "consentUnavailableHelp": "Se aplica cuando no hay nadie conectado o cuando el usuario conectado no responde en 30 segundos. Bloquear es el valor predeterminado; elija Continuar solo cuando una sesión deba iniciarse sin respuesta. Si hay alguien conectado pero no se le puede mostrar la solicitud (por ejemplo, Breeze Assist no se está ejecutando), la sesión se rechaza sin importar este ajuste.",
         "consentVncNote": "VNC no puede solicitar consentimiento, por lo que se rechazan las sesiones VNC en los dispositivos que requieren consentimiento. Usa el visor de escritorio remoto en su lugar.",
         "unavailableProceed": "Continuar con la sesión",
         "unavailableBlock": "Bloquear la sesión",
@@ -1535,6 +1536,7 @@
       "precedenceLegend": "Gana el más específico, por función: Dispositivo › Grupo de dispositivos › Sitio › Organización › Todas las organizaciones. Una política más cercana reemplaza la función completa; no se combinan.",
       "reload": "Recargar",
       "zeroMatching": "0 dispositivos coincidentes. Después de este cambio, la política no llega a ningún dispositivo que usted pueda ver.",
+      "selfReportedGroupWarningHeading": "Algunas funciones de esta política se aplican de otra forma a través de estos grupos de dispositivos",
       "counting": "Contando dispositivos…",
       "countUnavailable": "No se pudieron contar los dispositivos que afecta este cambio.",
       "estimateNote": "Estimación: hay demasiados destinos para contarlos con exactitud.",
@@ -1547,7 +1549,14 @@
       "applyWithDelta_one": "Aplicar · agrega {{added}} dispositivo, quita {{removed}}",
       "applyWithDelta_other": "Aplicar · agrega {{added}} dispositivos, quita {{removed}}",
       "applyWithEstimate_one": "Aplicar · agrega unos {{added}} dispositivo, quita unos {{removed}}",
-      "applyWithEstimate_other": "Aplicar · agrega unos {{added}} dispositivos, quita unos {{removed}}"
+      "applyWithEstimate_other": "Aplicar · agrega unos {{added}} dispositivos, quita unos {{removed}}",
+      "selfReportedGroup": {
+        "intro": "El grupo \"{{group}}\" se basa en datos que el propio dispositivo informa ({{fields}}).",
+        "restrictOnly": "A través de este grupo, {{features}} solo puede restringir un dispositivo: cada ajuste se aplica solo donde es más estricto que lo que el dispositivo recibe de otro modo.",
+        "helperCeiling": "A través de este grupo, del Helper solo se aplica su nivel de permisos, y solo donde es más bajo que lo que el dispositivo recibe de otro modo.",
+        "notApplied": "{{features}} no se aplicará a los dispositivos a través de este grupo.",
+        "advice": "Base el grupo en datos que controla Breeze (sitio, organización, sistema operativo) para que estas funciones se apliquen por completo."
+      }
     },
     "targetPicker": {
       "levelGroupLabel": "Nivel de destino",
@@ -1713,6 +1722,11 @@
       "capped": "Hay demasiados dispositivos para contar dónde prevalece otra política para esta función.",
       "openDevice": "Abra la pestaña Configuración de un dispositivo para ver qué política se le aplica."
     },
+    "restricting": {
+      "line_one": "Se aplica como restricción en {{count}} dispositivo",
+      "line_other": "Se aplica como restricción en {{count}} dispositivos",
+      "detail": "Los alcanza a través de {{groups}}, que se basa en datos que informa el propio dispositivo, así que aquí solo puede hacer más estrictos los ajustes: cada dispositivo recibe el valor más estricto entre esta política y la que se aplica de otro modo."
+    },
     "copyPolicy": {
       "action": "Copiar",
       "title": "Copiar política",
@@ -1725,7 +1739,8 @@
       "reasons": {
         "org_only_feature": "solo una política administrada por una organización puede configurar esta función.",
         "linked_item_unavailable": "usa un elemento que el nuevo propietario no puede usar.",
-        "settings_not_valid": "su configuración guardada ya no supera las validaciones actuales."
+        "settings_not_valid": "su configuración guardada ya no supera las validaciones actuales.",
+        "protected_values_withheld": "el MSP mantiene privados sus comandos, parámetros de script y ajustes de entrega, por lo que esta función no se copia."
       },
       "noticesHeading": "Copiado con un cambio",
       "notices": {
@@ -2356,7 +2371,8 @@
       "policyWouldNotApply": "\"{{policy}}\" no se aplicaría a ningún dispositivo de esta organización, así que no se cambió nada. Cada dispositivo sigue una sola política de software, y {{winners}} prevalece en todos los dispositivos. Cambie o quite la asignación de {{configPolicy}} en Políticas de configuración y vuelva a intentarlo.",
       "policyWouldNotApplySameMode": "\"{{policy}}\" no se aplicaría a ningún dispositivo de esta organización, así que no se cambió nada. Cada dispositivo sigue una sola política de software, y {{winners}} prevalece en todos los dispositivos. En su lugar, agregue el título a {{winner}} en Políticas de software.",
       "theWinningConfigPolicy": "la política de configuración que prevalece",
-      "nowOverridesPolicies": "\"{{policy}}\" ahora prevalece sobre {{names}} en los dispositivos de esta organización."
+      "nowOverridesPolicies": "\"{{policy}}\" ahora prevalece sobre {{names}} en los dispositivos de esta organización.",
+      "defaultListNotLinked": "\"{{policy}}\" se guardó, pero no se vinculó a la política de configuración predeterminada de esta organización: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "No se pudo recuperar el inventario de software",

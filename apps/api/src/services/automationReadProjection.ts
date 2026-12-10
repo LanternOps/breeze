@@ -3,6 +3,8 @@ import { db } from '../db';
 import { automationRunDeviceResults, automationRuns, devices } from '../db/schema';
 
 type AutomationRun = typeof automationRuns.$inferSelect;
+/** A run as a site-restricted reader sees it: timing is recomputed from visible children, so it can be unknown. */
+export type ProjectedAutomationRun = Omit<AutomationRun, 'startedAt'> & { startedAt: Date | null };
 type DeviceResultStatus = typeof automationRunDeviceResults.$inferSelect.status;
 
 type VisibleRunDevice = {
@@ -36,15 +38,37 @@ function visibleLogs(logs: unknown, visibleDeviceIds: ReadonlySet<string>): unkn
 }
 
 /**
+ * Narrow the recorded target list, and its parallel incarnation list, to the
+ * visible devices. A legacy run with no recorded list keeps NULL.
+ */
+function visibleTargets(
+  run: AutomationRun,
+  visibleDeviceIds: ReadonlySet<string>,
+): { ids: string[] | null; incarnations: number[] | null } {
+  if (!run.targetDeviceIds) return { ids: null, incarnations: null };
+  const ids: string[] = [];
+  const incarnations: number[] = [];
+  let incarnationsComplete = run.targetDeviceIncarnations !== null;
+  run.targetDeviceIds.forEach((deviceId, index) => {
+    if (!visibleDeviceIds.has(deviceId)) return;
+    ids.push(deviceId);
+    const incarnation = run.targetDeviceIncarnations?.[index];
+    if (incarnation === undefined) incarnationsComplete = false;
+    else incarnations.push(incarnation);
+  });
+  return { ids, incarnations: incarnationsComplete ? incarnations : null };
+}
+
+/**
  * Project run history onto the caller's current site grant. Run counters and
  * JSON logs are org-wide snapshots, so restricted readers may only receive
  * values recomputed from currently visible per-device rows. A run with no
  * visible child is omitted rather than becoming an existence oracle.
  */
-export async function projectAutomationRunsToSites<T extends AutomationRun>(
-  runs: readonly T[],
+export async function projectAutomationRunsToSites(
+  runs: readonly AutomationRun[],
   allowedSiteIds: readonly string[] | undefined,
-): Promise<T[]> {
+): Promise<ProjectedAutomationRun[]> {
   if (allowedSiteIds === undefined || runs.length === 0) return [...runs];
 
   const rows: VisibleRunDevice[] = [];
@@ -80,8 +104,23 @@ export async function projectAutomationRunsToSites<T extends AutomationRun>(
     const status = restrictedRunStatus(visible);
     const started = visible.flatMap((row) => row.startedAt ? [row.startedAt.getTime()] : []);
     const completed = visible.flatMap((row) => row.completedAt ? [row.completedAt.getTime()] : []);
-    return [{
-      ...run,
+    const targets = visibleTargets(run, deviceIds);
+    // Explicit column list, no spread: each run column is copied because it is
+    // run-level, or recomputed / withheld because it can carry another site's
+    // device data. A new column must be classified here.
+    const projected: ProjectedAutomationRun = {
+      id: run.id,
+      automationId: run.automationId,
+      configPolicyId: run.configPolicyId,
+      configItemName: run.configItemName,
+      triggeredBy: run.triggeredBy,
+      occurrenceKey: run.occurrenceKey,
+      createdAt: run.createdAt,
+      targetDeviceIds: targets.ids,
+      targetDeviceIncarnations: targets.incarnations,
+      triggerContext: null,
+      executionClaimedBy: null,
+      executionClaimedAt: null,
       status,
       devicesTargeted: visible.length,
       devicesSucceeded: visible.filter((row) => row.status === 'success').length,
@@ -96,12 +135,13 @@ export async function projectAutomationRunsToSites<T extends AutomationRun>(
         ? null
         : new Date(Math.max(...completed)),
       logs: visibleLogs(run.logs, deviceIds),
-    }];
+    };
+    return [projected];
   });
 }
 
 export type ProjectedRunScan = {
-  rows: AutomationRun[];
+  rows: ProjectedAutomationRun[];
   total: number;
   statusCounts: Record<'completed' | 'failed' | 'partial', number>;
 };
@@ -119,7 +159,7 @@ export async function scanProjectedAutomationRuns(input: {
   status?: AutomationRun['status'];
 }): Promise<ProjectedRunScan> {
   const wantedOffset = input.offset ?? 0;
-  const rows: AutomationRun[] = [];
+  const rows: ProjectedAutomationRun[] = [];
   const statusCounts = { completed: 0, failed: 0, partial: 0 };
   let total = 0;
   let databaseOffset = 0;

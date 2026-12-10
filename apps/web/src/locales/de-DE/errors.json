@@ -46,5 +46,6 @@
   "PORTAL_INVITE_USER_DISABLED": "Der Portal-Login dieser Person ist deaktiviert. Aktivieren Sie ihn wieder, statt erneut einzuladen.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Diese E-Mail gehört nur zu einer Microsoft-Entra-Anmeldung. Dafür kann keine Browser-Portaleinladung gesendet werden.",
   "approval_request_missing": "Diese Aktion kann nicht mehr im Chat genehmigt werden. Fragen Sie Breeze AI in einer neuen Nachricht erneut.",
-  "GROUP_REFRESH_RATE_LIMITED": "Diese Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in Kürze erneut."
+  "GROUP_REFRESH_RATE_LIMITED": "Diese Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in Kürze erneut.",
+  "TENANT_INACTIVE": "Die Organisation oder der Partner dieses Geräts ist nicht aktiv. Das Gerät kann nur Entfernungs- und Stoppbefehle empfangen."
 }

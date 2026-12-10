@@ -15,6 +15,11 @@ import {
   type CommandResult,
 } from '../../services/commandQueue';
 import { isAgentCommandErrorCode, type AgentCommandErrorCode } from '../agents/schemas';
+import {
+  TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+  TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  isTenantInactiveRefusal,
+} from '../../services/tenantWorkEligibility';
 
 // True for any agent CommandResult that should map to an HTTP error response.
 // Both 'failed' and 'timeout' must be treated as failures: previously the
@@ -63,7 +68,11 @@ export type CommandFailureKind =
   | typeof ERROR_CODES.PATH_NOT_FOUND
   | typeof ERROR_CODES.PATH_CONFLICT
   | typeof ERROR_CODES.AGENT_COMMAND_REJECTED
-  | typeof ERROR_CODES.AGENT_EXECUTION_FAILED;
+  | typeof ERROR_CODES.AGENT_EXECUTION_FAILED
+  // The server refused to create the command: the device's organization or
+  // partner is not active. Nothing was sent, so it is never unverified, and
+  // retrying does not help until the tenant is active again.
+  | typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE;
 
 export type CommandFailure = {
   kind: CommandFailureKind;
@@ -229,6 +238,17 @@ export function classifyCommandFailure(
   opts: { mutating?: boolean } = {},
 ): CommandFailure {
   const raw = result.error || '';
+
+  // Decided by the refusal code the queue sets, never by the text. First,
+  // because no command was created: it cannot be a timeout or unverified.
+  if (isTenantInactiveRefusal(result)) {
+    return {
+      kind: TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+      message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      status: 409,
+      code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+    };
+  }
 
   if (raw === DEVICE_UNREACHABLE_ERROR) {
     return {

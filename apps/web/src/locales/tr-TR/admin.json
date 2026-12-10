@@ -1210,6 +1210,7 @@
       "sso_provider": "SSO sağlayıcısı",
       "sso_verified_domain": "SSO doğrulanmış alan adı",
       "system": "Sistem",
+      "td_synnex_sftp_integration": "TD SYNNEX SFTP entegrasyonu",
       "tenant_variable": "Kiracı değişkeni",
       "ticket": "Destek talebi",
       "ticket_approval_request": "Talep onay isteği",

@@ -15,6 +15,12 @@ vi.mock('./automationRuntime', () => ({
   resolveAutomationReferencesForOwner: vi.fn(),
 }));
 
+// This suite pins other checks; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -37,7 +43,7 @@ import type { AuthContext } from '../middleware/auth';
 
 function chain(rows: unknown[]) {
   const result: any = { then: (resolve: (rows: unknown[]) => void) => resolve(rows) };
-  for (const method of ['from', 'where', 'limit', 'orderBy', 'values', 'set', 'returning', 'onConflictDoNothing']) {
+  for (const method of ['from', 'where', 'limit', 'for', 'orderBy', 'values', 'set', 'returning', 'onConflictDoNothing']) {
     result[method] = vi.fn(() => result);
   }
   return result;

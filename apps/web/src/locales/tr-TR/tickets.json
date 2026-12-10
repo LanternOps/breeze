@@ -272,6 +272,7 @@
     "includedMinutes": "{{hours}} sa sözleşmeye dahil",
     "laborBreakdown": "{{hours}} sa × {{rate}} = {{amount}}",
     "laborRule": "Her kayıt, saate yuvarlanan dakikaları (2 ondalık) × ücreti üzerinden faturalanır.",
+    "noTimeAccess": "Bu biletin zaman kayıtlarını görüntüleme izniniz yok.",
     "missingRateCount_one": "1 kayıtta saatlik ücret yok — yukarıdaki tutara dahil değil",
     "missingRateCount_other": "{{count}} kayıtta saatlik ücret yok — yukarıdaki tutara dahil değil",
     "deleteEntry": "{{tech}} tarafından girilen {{duration}} zaman girişini sil",

@@ -1,5 +1,36 @@
 import { describe, it, expect } from 'vitest';
-import { buildWsUrl, parseDeepLink } from './protocol';
+import { apiOrigin, buildWsUrl, parseDeepLink } from './protocol';
+// Shared with the Rust tests (src-tauri/src/known_servers.rs): the shell decides
+// which server a link may reach, and both sides must read every api= alike.
+import apiOriginCases from './apiOriginCases.json';
+
+describe('apiOrigin — shared with the Rust shell', () => {
+  it.each(apiOriginCases.cases)('$api → $origin', ({ api, origin }) => {
+    expect(apiOrigin(api)).toBe(origin);
+  });
+
+  it('refuses a link whose api carries a user name or password', () => {
+    for (const api of ['https://user@example.com', 'https://user:pass@example.com']) {
+      const desktop = `breeze://connect?session=s&code=c&api=${encodeURIComponent(api)}`;
+      const vnc = `breeze://vnc?tunnel=t&device=d&code=c&api=${encodeURIComponent(api)}`;
+      expect(parseDeepLink(desktop)).toBeNull();
+      expect(parseDeepLink(vnc)).toBeNull();
+    }
+  });
+
+  it('accepts a link only when its api has an origin', () => {
+    for (const { api, origin } of apiOriginCases.cases) {
+      const link = `breeze://connect?session=s&code=c&api=${encodeURIComponent(api)}`;
+      const parsed = parseDeepLink(link);
+      if (origin === null) {
+        expect(parsed, api).toBeNull();
+      } else {
+        expect(parsed, api).not.toBeNull();
+        expect(apiOrigin(parsed!.apiUrl)).toBe(origin);
+      }
+    }
+  });
+});
 
 describe('parseDeepLink', () => {
   it('parses breeze://connect URLs', () => {

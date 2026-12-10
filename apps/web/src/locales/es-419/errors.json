@@ -46,5 +46,6 @@
   "PORTAL_INVITE_USER_DISABLED": "El acceso al portal de esta persona está deshabilitado. Vuelve a habilitarlo en lugar de invitar de nuevo.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Este correo pertenece solo a un inicio de sesión de Microsoft Entra. No se puede enviar una invitación al portal web para él.",
   "approval_request_missing": "Esta acción ya no se puede aprobar desde el chat. Vuelve a pedírselo a Breeze AI en un mensaje nuevo.",
-  "GROUP_REFRESH_RATE_LIMITED": "Este grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en breve."
+  "GROUP_REFRESH_RATE_LIMITED": "Este grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en breve.",
+  "TENANT_INACTIVE": "La organización o el partner de este dispositivo no está activo. Solo puede recibir comandos de eliminación y de detención."
 }

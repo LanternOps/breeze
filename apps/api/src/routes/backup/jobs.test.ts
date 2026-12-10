@@ -152,6 +152,7 @@ vi.mock('../../services/backupMetrics', () => ({
 import { createManualBackupJobIfIdle } from '../../services/backupJobCreation';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import { jobsRoutes } from './jobs';
+import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 describe('backup jobs routes', () => {
   let app: Hono;
@@ -797,6 +798,34 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(502);
     expect(updateMock).toHaveBeenCalled();
+  });
+
+  it('accepts a manual run without reading the tenant status; delivery is left to the worker', async () => {
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null);
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(makeSelectChain([{ id: 'config-1' }]));
+    vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({
+      created: true,
+      job: {
+        id: 'job-1', orgId: 'org-a', configId: 'config-1', deviceId: 'device-1', featureLinkId: null, policyId: null,
+        snapshotId: null, status: 'pending', type: 'manual', startedAt: null, completedAt: null,
+        createdAt: new Date('2026-04-01T00:00:00Z'), updatedAt: new Date('2026-04-01T00:00:00Z'),
+        totalSize: null, fileCount: null, errorCount: null, errorLog: null,
+      } as any,
+    } as any);
+    enqueueBackupDispatchMock.mockResolvedValueOnce(undefined as never);
+    tenantStateByDevice.set('device-1', null);
+    tenantReads.length = 0;
+    try {
+      const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+
+      expect(res.status).toBe(201);
+      expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('job-1', 'config-1', expect.any(String), 'device-1');
+      expect(tenantReads).toEqual([]);
+    } finally {
+      tenantStateByDevice.delete('device-1');
+    }
   });
 
   it('run-all skips offline devices and marks enqueue failures as failed jobs', async () => {

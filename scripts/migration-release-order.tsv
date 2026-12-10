@@ -1,0 +1,2 @@
+# Migrations that must ship one release after another (scripts/check-migration-release-order.sh).
+# <later migration>	<earlier migration>	<reason>

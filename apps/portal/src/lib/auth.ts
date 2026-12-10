@@ -239,6 +239,8 @@ export async function portalResetPassword(
 ): Promise<{
   success: boolean;
   error?: string;
+  /** The link itself was refused (API code `reset_link_invalid`): the user needs a new one. */
+  linkInvalid?: boolean;
 }> {
   try {
     const response = await fetch(buildPortalApiUrl('/portal/auth/reset-password'), {
@@ -251,7 +253,11 @@ export async function portalResetPassword(
     const data = await response.json();
 
     if (!response.ok) {
-      return { success: false, error: data.error };
+      return {
+        success: false,
+        error: data?.error,
+        linkInvalid: response.status === 400 && data?.code === 'reset_link_invalid'
+      };
     }
 
     return { success: true };

@@ -74,6 +74,7 @@ vi.mock('../db', () => ({
 }));
 
 import { isReusableState } from '../services/bullmqUtils';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 import {
   createSoftwareRemediationWorker,
   processRemediateDevice,
@@ -125,13 +126,13 @@ const COMPLIANCE_ROW = {
  * Drives db.select() through the worker's fixed call order:
  * policy → device → compliance → in-flight uninstall commands.
  */
-function primeDb(policy: unknown, opts: { compliance?: unknown; consumeResult?: unknown[]; deviceOrgId?: string; partnerId?: string } = {}) {
+function primeDb(policy: unknown, opts: { compliance?: unknown; consumeResult?: unknown[]; deviceOrgId?: string; partnerId?: string; inFlight?: unknown[] } = {}) {
   const results = [
     [policy],
     [{ orgId: opts.deviceOrgId ?? ORG_ID, isEphemeral: false }],
     [opts.compliance ?? COMPLIANCE_ROW],
     ...(opts.partnerId !== undefined ? [[{ partnerId: opts.partnerId }]] : []),
-    [], // readInFlightUninstallKeys
+    opts.inFlight ?? [], // readInFlightUninstallKeys
   ];
   let call = 0;
   selectMock.mockImplementation(() => chain(results[Math.min(call++, results.length - 1)]));
@@ -236,6 +237,76 @@ describe('processRemediateDevice — arming gate for automatic jobs (#3543)', ()
   });
 });
 
+describe('processRemediateDevice — tenant that is not active', () => {
+  it('records the skip on the status row without a failed audit row, and stops at the first refusal', async () => {
+    primeDb(policyRow(ARMED), {
+      compliance: {
+        ...COMPLIANCE_ROW,
+        violations: [
+          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
+          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+        ],
+      },
+    });
+    queueCommandMock.mockRejectedValueOnce(new TenantInactiveCommandRefusedError(DEVICE_ID, 'software_uninstall'));
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+      expect(result).toMatchObject({ commandsQueued: 0, errors: 0 });
+      expect(queueCommandMock).toHaveBeenCalledTimes(1);
+      expect(policyAuditActions()).toEqual([]);
+      expect(recordDecisionMock).toHaveBeenCalledWith('tenant_inactive');
+      expect(recordDecisionMock).not.toHaveBeenCalledWith('command_failed');
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({
+        remediationStatus: 'failed',
+        remediationErrors: [{ message: 'Remediation skipped: organization or partner is not active.' }],
+      }));
+    } finally {
+      debug.mockRestore();
+    }
+  });
+
+  it('leaves the row pending, as before, when an earlier uninstall is still in flight', async () => {
+    primeDb(policyRow(ARMED), {
+      compliance: {
+        ...COMPLIANCE_ROW,
+        violations: [
+          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
+          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+        ],
+      },
+      inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } }],
+    });
+    queueCommandMock.mockRejectedValueOnce(new TenantInactiveCommandRefusedError(DEVICE_ID, 'software_uninstall'));
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+      expect(result).toMatchObject({ commandsQueued: 0, errors: 0 });
+      expect(queueCommandMock).toHaveBeenCalledTimes(1);
+      expect(setSpy).not.toHaveBeenCalledWith(expect.objectContaining({ remediationStatus: 'failed' }));
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ remediationStatus: 'pending', remediationErrors: null }));
+      expect(policyAuditActions()).not.toContain('remediation_failed');
+      expect(recordDecisionMock).toHaveBeenCalledWith('tenant_inactive');
+      expect(recordDecisionMock).not.toHaveBeenCalledWith('command_failed');
+    } finally {
+      debug.mockRestore();
+    }
+  });
+
+  it('a different queue failure is still a failed remediation with its audit row', async () => {
+    primeDb(policyRow(ARMED));
+    queueCommandMock.mockRejectedValueOnce(new Error('insert failed'));
+
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    expect(result).toMatchObject({ commandsQueued: 0, errors: 1 });
+    expect(policyAuditActions()).toEqual(['remediation_failed']);
+    expect(recordDecisionMock).toHaveBeenCalledWith('command_failed');
+  });
+});
+
 describe('processRemediateDevice — current device ownership (#5567)', () => {
   it.each(['auto', 'manual'] as const)('refuses a moved device for a %s job even when the old policy is armed', async (trigger) => {
     primeDb(policyRow(ARMED), { deviceOrgId: 'org-new' });
@@ -328,6 +399,38 @@ describe('processRemediateDevice — explicit manual remediation (#3543, verifie
 
     expect(result.commandsQueued).toBe(1);
     expect(recordDecisionMock).not.toHaveBeenCalledWith('cooldown');
+  });
+
+  // The uninstall row carries the requester from the consumed authorization
+  // record, so the claim's requester check applies to it.
+  it('queues a verified manual uninstall under the requester from the authorization record', async () => {
+    primeDb(policyRow(ARMED), { consumeResult: [{ requestedByUserId: 'admin-9' }] });
+
+    await processRemediateDevice({
+      type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID,
+      trigger: 'manual', requestedByUserId: 'forged-requester', manualRequestId: 'req-1',
+    });
+
+    expect(queueCommandMock).toHaveBeenCalledWith(
+      DEVICE_ID,
+      'software_uninstall',
+      expect.objectContaining({ name: 'Unwanted App', policyId: POLICY_ID }),
+      'admin-9',
+      { submittedOrgId: ORG_ID },
+    );
+  });
+
+  it('queues an unverified manual claim (downgraded to auto) with no requester', async () => {
+    primeDb(policyRow(ARMED));
+
+    await processRemediateDevice({
+      type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID,
+      trigger: 'manual', requestedByUserId: 'forged-requester',
+    });
+
+    expect(queueCommandMock).toHaveBeenCalledWith(
+      DEVICE_ID, 'software_uninstall', expect.anything(), undefined, { submittedOrgId: ORG_ID },
+    );
   });
 
   it('does not record a manual_override when the policy is armed anyway', async () => {
@@ -749,6 +852,23 @@ describe('processRemediateDeviceInstall — #5505 W03', () => {
     primeInstallDb(policyRow({ mode: 'allowlist', approvalGeneration: 9, ...INSTALL_ARMED }));
 
     const result = await processRemediateDeviceInstall(installJob({ generation: 7 }));
+
+    expect(result.deploymentsCreated).toBe(0);
+    expect(createPolicyDeploymentMock).not.toHaveBeenCalled();
+    expect(recordDecisionMock).toHaveBeenCalledWith('install_generation_mismatch');
+  });
+
+  // Every producer stamps the policy generation; a job without one cannot show
+  // its premise still holds, so it installs nothing.
+  it.each([
+    ['missing', undefined],
+    ['not a number', '9'],
+  ])('refuses a job whose generation is %s', async (_label, generation) => {
+    primeInstallDb(policyRow({ mode: 'allowlist', approvalGeneration: 9, ...INSTALL_ARMED }));
+    const job: Record<string, unknown> = installJob({ generation });
+    if (generation === undefined) delete job.generation;
+
+    const result = await processRemediateDeviceInstall(job as never);
 
     expect(result.deploymentsCreated).toBe(0);
     expect(createPolicyDeploymentMock).not.toHaveBeenCalled();

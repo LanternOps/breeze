@@ -85,6 +85,7 @@ vi.mock('./commandClaimEligibility', () => ({
   // services/topology/diagnosticDispatch; here it defaults to "deliver" so the
   // existing dispatch assertions keep exercising the claim path itself.
   registerCommandRevalidation: vi.fn(),
+  auditClaimCancels: vi.fn(),
   revalidateCommandForDelivery: revalidateCommandForDeliveryMock,
 }));
 

@@ -274,6 +274,12 @@ func TestUserInDsclGroupMembership(t *testing.T) {
 		{name: "absent", out: membership, user: "carol", want: false},
 		{name: "empty username never matches", out: membership, user: "", want: false},
 		{name: "folded output", out: "GroupMembership:\n alice\n jingxie\n", user: "jingxie", want: true},
+		// Only ASCII white space separates members, as in the shell copy;
+		// any other byte is part of a name.
+		{name: "non-breaking space inside a name", out: "GroupMembership: alice jo\u00a0x\n", user: "jo\u00a0x", want: true},
+		{name: "part of a name with a non-breaking space", out: "GroupMembership: alice jo\u00a0x\n", user: "jo", want: false},
+		{name: "non-breaking space ending the last name", out: "GroupMembership: alice jo\u00a0\n", user: "jo\u00a0", want: true},
+		{name: "non-ASCII and apostrophe", out: "GroupMembership: jos\u00e9 o'brien\n", user: "o'brien", want: true},
 		{name: "no members yet", out: "No such key: GroupMembership\n", user: "alice", want: false},
 		{name: "empty output", out: "", user: "alice", want: false},
 	}
@@ -286,25 +292,55 @@ func TestUserInDsclGroupMembership(t *testing.T) {
 	}
 }
 
+// accountNameCases is shared with the shell copy of the check
+// (TestBreezeValidAccountNameShellMatchesGo).
+var accountNameCases = []struct {
+	name    string
+	user    string
+	wantErr bool
+}{
+	{name: "ordinary username", user: "jingxie"},
+	{name: "with dot and digits", user: "j.xie2"},
+	{name: "underscore, dash and at sign", user: "first_last-2@corp"},
+	{name: "longest accepted", user: strings.Repeat("a", 255)},
+	// Directory accounts can carry these; none is unsafe in the record
+	// file, the membership match or an argument.
+	{name: "apostrophe", user: "o'brien"},
+	{name: "non-ASCII letter", user: "jos\u00e9"},
+	{name: "non-ASCII script", user: "\u7530\u4e2d"},
+	{name: "ampersand, dollar and hash", user: "r&d$#1"},
+	{name: "shell metacharacters are only bytes", user: "alice$(x)`y`;*"},
+	{name: "non-breaking space is only bytes", user: "jo\u00a0x"},
+	{name: "byte that is not UTF-8", user: "ab\xffcd"},
+	{name: "longest accepted with multibyte letters", user: strings.Repeat("\u00e9", 127) + "a"},
+	{name: "empty", user: "", wantErr: true},
+	{name: "too long", user: strings.Repeat("a", 256), wantErr: true},
+	{name: "too long in bytes though short in letters", user: strings.Repeat("\u00e9", 128), wantErr: true},
+	{name: "leading dash would be read as a dscl flag", user: "-delete", wantErr: true},
+	{name: "space would split the membership list", user: "alice bob", wantErr: true},
+	{name: "newline", user: "alice\nbob", wantErr: true},
+	{name: "trailing newline", user: "alice\n", wantErr: true},
+	{name: "carriage return", user: "alice\rbob", wantErr: true},
+	{name: "tab", user: "alice\tbob", wantErr: true},
+	{name: "other control byte", user: "alice\x01", wantErr: true},
+	{name: "escape", user: "alice\x1b[0m", wantErr: true},
+	{name: "delete byte", user: "alice\x7f", wantErr: true},
+	{name: "colon", user: "alice:bob", wantErr: true},
+	{name: "slash", user: "../alice", wantErr: true},
+	{name: "NUL", user: "alice\x00", wantErr: true},
+}
+
 func TestValidIPCGroupMember(t *testing.T) {
-	tests := []struct {
-		name    string
-		user    string
-		wantErr bool
-	}{
-		{name: "ordinary username", user: "jingxie"},
-		{name: "with dot and digits", user: "j.xie2"},
-		{name: "empty", user: "", wantErr: true},
-		{name: "leading dash would be read as a dscl flag", user: "-delete", wantErr: true},
-		{name: "space would split the argv", user: "alice bob", wantErr: true},
-		{name: "newline", user: "alice\nbob", wantErr: true},
-		{name: "tab", user: "alice\tbob", wantErr: true},
-	}
-	for _, tc := range tests {
+	for _, tc := range accountNameCases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validIPCGroupMember(tc.user)
 			if tc.wantErr != (err != nil) {
 				t.Fatalf("validIPCGroupMember(%q) error = %v, wantErr = %v", tc.user, err, tc.wantErr)
+			}
+			// The reason given for a refusal is logged; it must not carry
+			// the name.
+			if problem := accountNameProblem(tc.user); tc.wantErr && tc.user != "" && strings.Contains(problem, tc.user) {
+				t.Fatalf("accountNameProblem(%q) = %q repeats the name", tc.user, problem)
 			}
 		})
 	}
@@ -439,24 +475,72 @@ func TestEnsureGroupMemberViaDsclAppendsAndVerifies(t *testing.T) {
 	}
 }
 
-func TestEnsureGroupMemberViaDsclSurfacesTheToleratedReadFailure(t *testing.T) {
-	// A group created moments ago has no GroupMembership key, so dscl exits
-	// non-zero. That is benign and must not block the append — but it must be
-	// reported so a read that keeps failing for a real reason is diagnosable.
+func TestEnsureGroupMemberViaDsclDoesNotAppendWhenThePriorMembershipIsUnread(t *testing.T) {
+	// When the membership read fails for a reason other than dscl's "No such
+	// key" answer, it is not known whether the account was already a member
+	// (one an administrator added). Appending then would leave a grant the
+	// agent can neither record as its own nor ever remove, so the append waits
+	// for a pass whose read succeeds; the error carries the read failure.
 	sentinel := errors.New("eDSRecordNotFound")
 	f := &fakeDscl{readMembership: membershipReads(
 		readErr(sentinel),
 		read("GroupMembership: jingxie\n"),
 	)}
 	outcome, err := ensureGroupMemberViaDscl(f.run, "breeze", "jingxie")
-	if err != nil {
-		t.Fatalf("a failed pre-append read must not be fatal: %v", err)
+	if err == nil {
+		t.Fatal("ensureGroupMemberViaDscl returned nil after an unreadable membership; want an error")
 	}
-	if !outcome.Added {
-		t.Error("Added = false; the append should have proceeded")
+	if !errors.Is(err, sentinel) {
+		t.Errorf("error = %v, want it to carry %v so the caller can log it", err, sentinel)
+	}
+	if outcome.Added {
+		t.Error("Added = true; nothing should have been appended")
+	}
+	for _, c := range f.calls {
+		if len(c) > 1 && c[1] == "-append" {
+			t.Fatalf("appended although the prior membership was unread: %v", f.calls)
+		}
 	}
 	if !errors.Is(outcome.ReadErr, sentinel) {
 		t.Errorf("ReadErr = %v, want it to carry %v so the caller can log it", outcome.ReadErr, sentinel)
+	}
+}
+
+// Whether the account was a member before the append is known only from a
+// read that succeeded, or from dscl's "No such key" answer for a group with no
+// members (exit 0 on current macOS, non-zero on some versions). Any other
+// failed read leaves it unknown, and the outcome says so.
+func TestEnsureGroupMemberViaDsclReportsWhetherThePriorMembershipWasRead(t *testing.T) {
+	noKey := struct {
+		out string
+		err error
+	}{out: "No such key: GroupMembership\n", err: errors.New("exit status 181")}
+	cases := []struct {
+		name  string
+		first struct {
+			out string
+			err error
+		}
+		wantUnknown bool
+	}{
+		{"read and absent", read("GroupMembership: alice\n"), false},
+		{"empty group, missing key, exit 0", read("No such key: GroupMembership\n"), false},
+		{"empty group, missing key, non-zero exit", noKey, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeDscl{readMembership: membershipReads(tc.first, read("GroupMembership: alice jingxie\n"))}
+			outcome, err := ensureGroupMemberViaDscl(f.run, "breeze", "jingxie")
+			if err != nil {
+				t.Fatalf("ensureGroupMemberViaDscl: %v", err)
+			}
+			if !outcome.Added {
+				t.Fatal("Added = false; the append should have proceeded")
+			}
+			if outcome.PriorUnknown != tc.wantUnknown {
+				t.Fatalf("PriorUnknown = %v, want %v", outcome.PriorUnknown, tc.wantUnknown)
+			}
+		})
 	}
 }
 

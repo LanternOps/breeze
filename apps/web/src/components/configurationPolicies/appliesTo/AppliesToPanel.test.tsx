@@ -173,6 +173,47 @@ describe('AppliesToPanel', () => {
     expect(screen.queryByTestId('applies-to-zero-warning')).toBeNull();
   });
 
+  it('shows the dry run warnings about self-reported-field groups before Apply', async () => {
+    dryRun = () => jsonResponse({
+      dryRun: true,
+      delta: { added: 5, removed: 0 },
+      warnings: ['Through this group, remote_access can only restrict a device.'],
+    });
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    await addSite();
+    const box = await screen.findByTestId('applies-to-group-warnings', {}, { timeout: 3000 });
+    expect(box).toHaveTextContent('Through this group, remote_access can only restrict a device.');
+    // A warning, not a refusal: Apply stays available.
+    expect(screen.getByTestId('applies-to-apply')).toBeEnabled();
+  });
+
+  it('names the group in the dry run warning', async () => {
+    dryRun = () => jsonResponse({
+      dryRun: true,
+      delta: { added: 5, removed: 0 },
+      warnings: ['English text'],
+      warningDetails: [{
+        code: 'self_reported_group', groupId: 'g-1', groupName: 'Kiosks', refusedFields: ['hostname'],
+        restrictOnly: ['remote_access'], helperCeiling: false, notApplied: [], message: 'English text',
+      }],
+    });
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    await addSite();
+    const box = await screen.findByTestId('applies-to-group-warnings', {}, { timeout: 3000 });
+    expect(box).toHaveTextContent('Kiosks');
+    expect(box).toHaveTextContent('Remote Access');
+  });
+
+  it('shows no group warning box when the dry run has none', async () => {
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    await addSite();
+    await waitFor(() => expect(screen.getByTestId('applies-to-apply')).toHaveTextContent('adds 5'), { timeout: 3000 });
+    expect(screen.queryByTestId('applies-to-group-warnings')).toBeNull();
+  });
+
   it('a dry-run refusal shows at the foot and Apply waits', async () => {
     dryRun = () => jsonResponse({ error: 'Vendor updates need execute', code: 'oem_updates_execute_required' }, 403);
     renderPanel();

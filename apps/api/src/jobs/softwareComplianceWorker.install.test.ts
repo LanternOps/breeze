@@ -156,7 +156,7 @@ describe('processCheckPolicy — arming comes from the shared helper only (contr
   it('asks evaluateSoftwarePolicyArming for BOTH verbs, once each', async () => {
     primeStandardPass();
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const verbs = armingMock.mock.calls.map((call) => call[1]);
     expect(verbs).toContain('uninstall');
@@ -185,7 +185,7 @@ describe('processCheckPolicy — arming comes from the shared helper only (contr
       { name: 'Some Unapproved App', version: '1.0', vendor: 'Acme', catalogId: null },
     ]]]));
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(result.violations).toBeGreaterThan(0);        // it DID detect
     expect(scheduleUninstallMock).not.toHaveBeenCalled(); // and refused to act
@@ -372,7 +372,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     primePass(['device-1'], []);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(result.installRemediationQueued).toBe(1);
     expect(scheduleInstallMock).toHaveBeenCalledWith(
@@ -426,7 +426,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     scheduleUninstallMock.mockResolvedValueOnce(1);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(scheduleUninstallMock).toHaveBeenCalledWith(POLICY_ID, ['device-1']);
     expect(scheduleInstallMock).toHaveBeenCalledWith(
@@ -479,7 +479,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
       { name: 'Some Unapproved App', version: '1.0', vendor: 'Acme', catalogId: null },
     ]]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const rows = upsertedRows();
     expect(rows).toHaveLength(1);
@@ -495,7 +495,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     ));
     primePass(['device-1'], []);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(result.installRemediationQueued).toBe(0);
     expect(scheduleInstallMock).not.toHaveBeenCalled();
@@ -506,7 +506,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     primePass(['device-1', 'device-2', 'device-3'], []);
     scheduleInstallMock.mockResolvedValueOnce(['device-1', 'device-2']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(scheduleInstallMock.mock.calls[0]?.[1]).toHaveLength(2);
     const third = upsertedRows().find((row) => row.deviceId === 'device-3');
@@ -526,7 +526,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
       installRemediationAttempts: 3,
     }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(scheduleInstallMock).not.toHaveBeenCalled();
     expect(upsertedRows()[0]?.installRemediationStatus).toBe('gave_up');
@@ -563,7 +563,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
       installRemediationAttempts: 3,
     }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     // still terminal, still not queued — but silent this time
     expect(scheduleInstallMock).not.toHaveBeenCalled();
@@ -577,7 +577,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     primePass(['device-1'], []);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const queued = auditMock.mock.calls
       .map((call) => call[0])
@@ -611,7 +611,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
       { name: 'Google Chrome', version: '121.0', vendor: 'Google', catalogId: 'catalog-abc' },
     ]]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upsertedRows()[0]?.installRemediationAttempts).toBe(0);
     expect(upsertedRows()[0]?.installRemediationStatus).toBe('completed');
@@ -629,7 +629,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
       { name: 'Google Chrome', version: '121.0', vendor: 'Google', catalogId: 'catalog-abc' },
     ]]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upsertedRows()[0]?.installRemediationStatus).toBeUndefined();
     expect(upsertedRows()[0]?.installRemediationAttempts).toBeUndefined();
@@ -771,7 +771,7 @@ describe('processCheckPolicy — orphaned-install reconcile sweep (#5505 W03)', 
     ]);
     inventoryMock.mockResolvedValueOnce(new Map([['device-1', []]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     // The corrected values ride out on the compliance upsert, not a bespoke UPDATE.
     expect(upsertedRows()[0]?.installRemediationStatus).toBe('none');
@@ -792,7 +792,7 @@ describe('processCheckPolicy — orphaned-install reconcile sweep (#5505 W03)', 
     ]);
     inventoryMock.mockResolvedValueOnce(new Map([['device-1', []]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upsertedRows()[0]?.installRemediationStatus).not.toBe('none');
     expect(scheduleInstallMock).not.toHaveBeenCalled();
@@ -806,7 +806,7 @@ describe('processCheckPolicy — orphaned-install reconcile sweep (#5505 W03)', 
     ]);
     inventoryMock.mockResolvedValueOnce(new Map([['device-1', []]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     // Not even the prefetch fires — no live status means nothing to reconcile.
     expect(latestPolicyOwnedInstallMock).not.toHaveBeenCalled();
@@ -829,7 +829,7 @@ describe('processCheckPolicy — orphaned-install reconcile sweep (#5505 W03)', 
     ]);
     inventoryMock.mockResolvedValueOnce(new Map([['device-1', []], ['device-2', []]]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(latestPolicyOwnedInstallMock).toHaveBeenCalledTimes(1);
     expect(latestPolicyOwnedInstallMock).toHaveBeenCalledWith(POLICY_ID, ['device-1']);

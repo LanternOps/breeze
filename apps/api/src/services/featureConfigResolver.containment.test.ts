@@ -163,13 +163,13 @@ beforeEach(() => { vi.clearAllMocks(); selectMock.mockReset(); resetInvalidStore
 describe('resolveContainmentPolicy', () => {
   it('no policy returns W1 defaults and their content revision', async () => {
     expect(await resolveRows([])).toEqual({ ...DEFAULTS, revision: DEFAULT_REVISION,
-      isPlatformDefault: true, invalidStoredSettings: false, sourcePolicyId: null, featureLinkId: null, refusedGroups: [] });
+      isPlatformDefault: true, invalidStoredSettings: false, sourcePolicyId: null, featureLinkId: null, refusedGroups: [], restriction: null });
   });
 
   it('unknown device returns the same defaults without querying assignments', async () => {
     selectMock.mockReturnValueOnce(makeChain([]));
     expect(await resolveContainmentPolicy('unknown')).toEqual({ ...DEFAULTS, revision: DEFAULT_REVISION,
-      isPlatformDefault: true, invalidStoredSettings: false, sourcePolicyId: null, featureLinkId: null, refusedGroups: [] });
+      isPlatformDefault: true, invalidStoredSettings: false, sourcePolicyId: null, featureLinkId: null, refusedGroups: [], restriction: null });
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
@@ -218,7 +218,10 @@ describe('resolveContainmentPolicy', () => {
         .mockReturnValueOnce(makeChain([{ partnerId: 'partner-1', type: 'customer' }]))
         .mockReturnValueOnce(makeChain(memberships))
         .mockReturnValueOnce(makeChain(assignments))
-        .mockReturnValueOnce(makeChain([{ targetId: 'carries-policy' }]));
+        // The refused group's own containment row: plain defaults, so as a
+        // restriction it narrows nothing.
+        .mockReturnValueOnce(makeChain([{ targetId: 'carries-policy', featureLinkId: 'refused-link', sourcePolicyId: 'policy-refused',
+          inlineSettings: { version: 1 }, assignmentLevel: 'device_group', assignmentPriority: 0, assignmentCreatedAt: new Date(0) }]));
       vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: refused });
     };
     it('names only the refused groups that carry a containment policy', async () => {
@@ -257,13 +260,117 @@ describe('resolveContainmentPolicy', () => {
     });
   });
 
+  describe('a refused group\'s containment row only restricts', () => {
+    const refusedGroup = { id: 'grp-self', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'grp-self' };
+    const PERMIT_A = { host: 'a.example.test', proto: 'tcp', ports: [443], label: 'A' };
+    const PERMIT_B = { host: 'b.example.test', proto: 'tcp', ports: [443], label: 'B' };
+    function refusedRow(inlineSettings: unknown, priority = 0) {
+      return { targetId: 'grp-self', featureLinkId: 'self-link', sourcePolicyId: 'policy-self', inlineSettings,
+        assignmentLevel: 'device_group', assignmentPriority: priority, assignmentCreatedAt: new Date(0) };
+    }
+    function resolveWith(trusted: unknown[], refusedRows: unknown[]) {
+      selectMock.mockReturnValueOnce(makeChain([DEVICE]))
+        .mockReturnValueOnce(makeChain([{ partnerId: 'partner-1', type: 'customer' }]))
+        .mockReturnValueOnce(makeChain([{ groupId: 'grp-self' }]))
+        .mockReturnValueOnce(makeChain(trusted))
+        .mockReturnValueOnce(makeChain(refusedRows));
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [refusedGroup] });
+      return resolveContainmentPolicy('device-1');
+    }
+
+    it('narrows the winner: only permits both allow, and a required release token sticks', async () => {
+      const result = await resolveWith(
+        [row({ version: 1, extraAllow: [PERMIT_A, PERMIT_B], deadManMinutes: 30 }, 'organization')],
+        [refusedRow({ version: 1, extraAllow: [PERMIT_A], requireSignedReleaseToken: true, deadManMinutes: 0 })],
+      );
+      expect(result.extraAllow).toEqual([PERMIT_A]);
+      expect(result.requireSignedReleaseToken).toBe(true);
+      // The restriction turns the dead-man window off, so off it is.
+      expect(result.deadManMinutes).toBe(0);
+      expect(result.sourcePolicyId).toBe('policy-link-1');
+      expect(result.restriction).toEqual({ sourcePolicyId: 'policy-self', featureLinkId: 'self-link', groupId: 'grp-self' });
+      expect(result.refusedGroups).toEqual([refusedGroup]);
+    });
+
+    it('keeps the longer dead-man window when both set one', async () => {
+      const result = await resolveWith(
+        [row({ version: 1, deadManMinutes: 30 }, 'organization')],
+        [refusedRow({ version: 1, deadManMinutes: 120 })],
+      );
+      expect(result.deadManMinutes).toBe(120);
+      const shorter = await resolveWith(
+        [row({ version: 1, deadManMinutes: 120 }, 'organization')],
+        [refusedRow({ version: 1, deadManMinutes: 30 })],
+      );
+      expect(shorter.deadManMinutes).toBe(120);
+    });
+
+    it('narrows the defaults when nothing else applies, and the revision follows what the device gets', async () => {
+      const result = await resolveWith([], [refusedRow({ version: 1, requireSignedReleaseToken: true })]);
+      expect(result.requireSignedReleaseToken).toBe(true);
+      expect(result.extraAllow).toEqual([]);
+      expect(result.revision).not.toBe(DEFAULT_REVISION);
+    });
+
+    it('never grants: permits the restriction lists but the winner lacks stay out', async () => {
+      const result = await resolveWith(
+        [row({ version: 1, extraAllow: [PERMIT_A] }, 'organization')],
+        [refusedRow({ version: 1, extraAllow: [PERMIT_A, PERMIT_B], requireSignedReleaseToken: false })],
+      );
+      expect(result.extraAllow).toEqual([PERMIT_A]);
+    });
+
+    it('changes nothing when a trusted row outranks it', async () => {
+      const result = await resolveWith(
+        [row({ version: 1, extraAllow: [PERMIT_A, PERMIT_B] }, 'device')],
+        [refusedRow({ version: 1, extraAllow: [], requireSignedReleaseToken: true })],
+      );
+      expect(result.extraAllow).toEqual([PERMIT_A, PERMIT_B]);
+      expect(result.requireSignedReleaseToken).toBe(false);
+      expect(result.restriction).toBeNull();
+    });
+
+    it('an unreadable restriction drops every extra permit and requires a release token', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const result = await resolveWith(
+          [row({ version: 1, extraAllow: [PERMIT_A] }, 'organization')],
+          [refusedRow({ version: 7 })],
+        );
+        expect(result.extraAllow).toEqual([]);
+        expect(result.requireSignedReleaseToken).toBe(true);
+        expect(result.restriction).toMatchObject({ sourcePolicyId: 'policy-self' });
+        // The log says what the restriction fell back to, not "platform defaults".
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Malformed containment settings; using the most isolating settings'),
+          expect.objectContaining({ featureLinkId: 'self-link' }),
+        );
+      } finally { warn.mockRestore(); }
+    });
+
+    it('still restricts when the winning row cannot be read: its defaults are narrowed, never the restriction dropped', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const result = await resolveWith(
+          [row({ version: 9 }, 'organization')],
+          [refusedRow({ version: 1, extraAllow: [PERMIT_A], requireSignedReleaseToken: true })],
+        );
+        expect(result.invalidStoredSettings).toBe(true);
+        expect(result.sourcePolicyId).toBe('policy-link-1');
+        expect(result.requireSignedReleaseToken).toBe(true);
+        expect(result.extraAllow).toEqual([]);
+        expect(result.restriction).toEqual({ sourcePolicyId: 'policy-self', featureLinkId: 'self-link', groupId: 'grp-self' });
+      } finally { warn.mockRestore(); }
+    });
+  });
+
   it.each([null, {}, { version: 2 }, { version: 1, extraAllow: [{ host: 'private.example.test', proto: 'tcp', ports: [443], label: 'private', unexpected: true }] }])(
     'malformed stored settings %j fail closed with only issue paths logged', async (settings) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       try {
         const result = await resolveRows([row(settings)]);
         expect(result).toEqual({ ...DEFAULTS, revision: expect.stringMatching(/^c1i:[0-9a-f]{32}$/),
-          isPlatformDefault: false, invalidStoredSettings: true, sourcePolicyId: 'policy-link-1', featureLinkId: 'link-1', refusedGroups: [] });
+          isPlatformDefault: false, invalidStoredSettings: true, sourcePolicyId: 'policy-link-1', featureLinkId: 'link-1', refusedGroups: [], restriction: null });
         // A policy going invalid is itself a revision change.
         expect(result.revision).not.toBe(DEFAULT_REVISION);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('containment'), {

@@ -8,11 +8,11 @@
 
 import type { MiddlewareHandler } from 'hono';
 import { createHash } from 'crypto';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { captureException } from '../services/sentry';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
-import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { devices, organizations } from '../db/schema';
+import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import type { AuthContext } from './auth';
 import { matchAgentTokenHash } from './agentAuth';
 import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
@@ -23,6 +23,8 @@ import { isPrincipalToken, lookupLivePrincipalToken, type HelperPrincipalRow } f
 import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
 import { assistRequestsAvailability } from '../services/assistRequests/availability';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
+import { helperBearerDeviceLookup, helperDeviceColumns } from '../services/deviceCredentialLookup';
+import { HELPER_SOURCE_LIMIT, enforceCredentialLookupSourceLimit } from '../services/credentialLookupSourceLimit';
 
 export interface HelperDevice {
   id: string;
@@ -81,6 +83,11 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json({ error: 'Invalid agent token format' }, 401);
   }
 
+  // `/api/v1/helper/` is outside the global per-IP limiter, so meter the
+  // source before the system-context lookup a presented token triggers.
+  const sourceRefusal = await enforceCredentialLookupSourceLimit(c, 'helper-auth', HELPER_SOURCE_LIMIT);
+  if (sourceRefusal) return sourceRefusal;
+
   const tokenHash = createHash('sha256').update(token).digest('hex');
 
   const personal = isPrincipalToken(token);
@@ -92,46 +99,21 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     const principal = personal ? await lookupLivePrincipalToken(tokenHash) : null;
     if (personal && !principal) return null;
 
-    const [row] = await db
-      .select({
-        id: devices.id,
-        agentId: devices.agentId,
-        ownershipEpoch: devices.ownershipEpoch,
-        orgId: devices.orgId,
-        siteId: devices.siteId,
-        hostname: devices.hostname,
-        osType: devices.osType,
-        osVersion: devices.osVersion,
-        agentVersion: devices.agentVersion,
-        assistIdentityEnforcedAt: devices.assistIdentityEnforcedAt,
-        helperTokenHash: devices.helperTokenHash,
-        previousHelperTokenHash: devices.previousHelperTokenHash,
-        previousHelperTokenExpiresAt: devices.previousHelperTokenExpiresAt,
-        pendingHelperTokenHash: devices.pendingHelperTokenHash,
-        pendingTokenExpiresAt: devices.pendingTokenExpiresAt,
-        status: devices.status,
-        agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
-        partnerId: organizations.partnerId,
-        // Pre-assignment: a device parked in a holding org is refused below.
-        organizationType: organizations.type,
-      })
-      .from(devices)
-      .innerJoin(organizations, eq(organizations.id, devices.orgId))
-      // Issue #2621 — the staged helper credential must be findable here too,
-      // otherwise a helper holding the persisted-but-unconfirmed token 401s.
-      .where(
-        principal ? and(
+    // A per-person Assist token names its device; a device helper token is
+    // found by its hash (each arm served by its own partial index).
+    const [row] = principal
+      ? await db
+        .select(helperDeviceColumns)
+        .from(devices)
+        .innerJoin(organizations, eq(organizations.id, devices.orgId))
+        .where(and(
           eq(devices.id, principal.deviceId),
           eq(devices.orgId, principal.orgId),
           eq(devices.agentId, principal.agentId),
           eq(devices.ownershipEpoch, principal.ownershipEpoch),
-        ) : or(
-          eq(devices.helperTokenHash, tokenHash),
-          eq(devices.previousHelperTokenHash, tokenHash),
-          eq(devices.pendingHelperTokenHash, tokenHash)
-        )
-      )
-      .limit(1);
+        ))
+        .limit(1)
+      : await helperBearerDeviceLookup(tokenHash);
     if (!row) return null;
     const serviceManagementMode = principal && needsRequestMode ? await getServiceManagementMode(row.partnerId) : null;
     return { device: row, principal, serviceManagementMode };
