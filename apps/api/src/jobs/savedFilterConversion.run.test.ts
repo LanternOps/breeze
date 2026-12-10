@@ -64,6 +64,9 @@ vi.mock('../services/deviceGroupSave', () => ({
   checkConvertedOrgGroup: vi.fn(async () => ({ ok: true, plan: {} })),
   createConvertedOrgDeviceGroup: vi.fn(async () => ({ ok: true, group: {}, deviceCount: 2 })),
 }));
+vi.mock('../services/deviceGroupOwnership', () => ({
+  deviceGroupIdsTakenByAnyOwner: vi.fn(async () => new Set<string>()),
+}));
 vi.mock('bullmq', () => ({
   Queue: vi.fn(function Queue() { return state.queue; }),
   Worker: vi.fn(function Worker() { return { on: vi.fn(), close: vi.fn() }; }),
@@ -73,6 +76,7 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }))
 import { db } from '../db';
 import { writeAuditEvent } from '../services/auditEvents';
 import { checkConvertedOrgGroup, createConvertedOrgDeviceGroup } from '../services/deviceGroupSave';
+import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership';
 import {
   processSavedFilterConversion,
   runSavedFilterConversion,
@@ -135,6 +139,7 @@ describe('runSavedFilterConversion (enforce)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(deviceGroupIdsTakenByAnyOwner).mockImplementation(async () => new Set<string>());
     vi.mocked(checkConvertedOrgGroup).mockImplementation(async () => ({ ok: true, plan: {} as never }));
     vi.mocked(createConvertedOrgDeviceGroup).mockImplementation(async () => ({ ok: true, group: {} as never, deviceCount: 2 }));
     state.scanRows = [];
@@ -219,6 +224,30 @@ describe('runSavedFilterConversion (enforce)', () => {
     expect(report).toMatchObject({ converted: 1, overLimit: 6, notExamined: 0 });
     expect(checkConvertedOrgGroup).toHaveBeenCalledTimes(3);
     expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('checks the ids of a page in one read and passes each row its answer', async () => {
+    const rows = Array.from({ length: 7 }, () => scanRow(ORG_A));
+    state.scanRows = rows;
+    vi.mocked(deviceGroupIdsTakenByAnyOwner).mockImplementation(async () => new Set([rows[1]!.id]));
+    vi.mocked(checkConvertedOrgGroup).mockImplementation(async () => ({ ok: false, reason: 'invalid_filter', details: [] }));
+
+    await runSavedFilterConversion('enforce', { store: memoryStore(), examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(vi.mocked(deviceGroupIdsTakenByAnyOwner).mock.calls.map(([ids]) => ids)).toEqual([
+      rows.slice(0, 3).map((row) => row.id), rows.slice(3, 6).map((row) => row.id), [rows[6]!.id],
+    ]);
+    expect(vi.mocked(checkConvertedOrgGroup).mock.calls.map(([, reads]) => reads?.idTaken)).toEqual([false, true, false, false, false, false, false]);
+  });
+
+  it('a page whose id read fails leaves each row to check its own id', async () => {
+    state.scanRows = [scanRow(ORG_A), scanRow(ORG_A)];
+    vi.mocked(deviceGroupIdsTakenByAnyOwner).mockRejectedValueOnce(pgError('57014'));
+
+    const report = await runSavedFilterConversion('enforce', { store: memoryStore(), examinePageSize: 3 });
+
+    expect(report.converted).toBe(2);
+    expect(vi.mocked(checkConvertedOrgGroup).mock.calls.map(([, reads]) => reads?.idTaken)).toEqual([undefined, undefined]);
   });
 
   it('the default bound examines 5,000 rows of an organization, in pages', async () => {
@@ -429,9 +458,22 @@ describe('runSavedFilterConversion (enforce)', () => {
 describe('runSavedFilterConversion (report)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(deviceGroupIdsTakenByAnyOwner).mockImplementation(async () => new Set<string>());
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     state.scanRows = [];
+  });
+
+  it('checks the ids of a page in one read', async () => {
+    const rows = Array.from({ length: 4 }, () => scanRow(ORG_A));
+    state.scanRows = rows;
+
+    await runSavedFilterConversion('report', { store: null, examinePageSize: 3 });
+
+    expect(vi.mocked(deviceGroupIdsTakenByAnyOwner).mock.calls.map(([ids]) => ids)).toEqual([
+      rows.slice(0, 3).map((row) => row.id), [rows[3]!.id],
+    ]);
+    expect(vi.mocked(checkConvertedOrgGroup).mock.calls.map(([, reads]) => reads?.idTaken)).toEqual([false, false, false, false]);
   });
 
   it('a row whose classification throws is counted classification_failed and the report still returns', async () => {
@@ -454,6 +496,7 @@ describe('runSavedFilterConversion (report)', () => {
 describe('runSavedFilterConversion (report), transient classification failures', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(deviceGroupIdsTakenByAnyOwner).mockImplementation(async () => new Set<string>());
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
