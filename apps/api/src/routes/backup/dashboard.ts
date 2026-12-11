@@ -21,6 +21,7 @@ import {
 import {
   classifyBackupFailureDetail,
   deriveBackupJobDataAccounting,
+  isSkippedBackupMessage,
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
   type ActiveBackupJob,
@@ -849,9 +850,13 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
     jobs.find((j) => j.status === 'failed') ?? null;
   const lastFailureDetail = lastFailure ? classifyBackupFailureDetail(lastFailure) : null;
   // #13805: the tab's "Last backup" chip reports the newest run that ENDED,
-  // whatever its outcome. lastJob keeps its meaning (newest job of any
-  // status, a running one included) for its other readers.
-  const lastFinishedJob = jobs.find((j) => !isInFlight(j.status)) ?? null;
+  // whatever its outcome — except a skipped scheduled occurrence (#13538), a
+  // `cancelled` row for a backup that never ran. lastJob keeps its meaning
+  // (newest job of any status, a running one included) for its other readers.
+  // lastSuccess and lastFailure need no such filter: a skipped row is
+  // `cancelled`, which neither of them counts.
+  const lastFinishedJob =
+    jobs.find((j) => !isInFlight(j.status) && !isSkippedBackupMessage(j.status, j.errorLog)) ?? null;
 
   const activeJobs = await loadActiveBackupJobs(jobs);
 

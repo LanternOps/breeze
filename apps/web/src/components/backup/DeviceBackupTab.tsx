@@ -581,8 +581,10 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   // running one. An older API sends no lastFinishedJob; then a finished
   // lastJob, or else the newest finished job in the history, stands in — and
   // finding none there is "unknown", not "none finished" (the list may not
-  // have loaded).
-  const isFinished = (job: { status: string } | null | undefined) => !!job && !IN_FLIGHT_STATUSES.includes(job.status);
+  // have loaded). A skipped scheduled occurrence never ran, so it is not a
+  // finished run; the API applies the same shared rule.
+  const isFinished = (job: { status: string; errorLog?: string | null } | null | undefined) =>
+    !!job && !IN_FLIGHT_STATUSES.includes(job.status) && !isSkippedBackupMessage(job.status, job.errorLog);
   const apiSentLastFinished = status?.lastFinishedJob !== undefined;
   const lastFinishedJob: FinishedBackupJob | null = apiSentLastFinished
     ? (status?.lastFinishedJob ?? null)

@@ -344,6 +344,36 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       expect(chip.textContent).not.toContain('No finished backup yet');
     });
 
+    it('on an older API, passes over a skipped scheduled occurrence but keeps a run a user cancelled', async () => {
+      const skipped = {
+        ...failedJob,
+        id: 'job-skipped',
+        status: 'cancelled',
+        startedAt: null,
+        completedAt: '2026-12-11T03:00:00.000Z',
+        errorLog: 'Skipped: the previous backup of this selection was still running (started 2026-12-10T19:00:00.000Z) when this one was scheduled. It keeps running, and the next scheduled backup runs as usual.',
+        failureCategory: 'cancelled',
+        failureCause: null,
+        failureSummary: null,
+      };
+      mockTab({ status: { lastJob: skipped }, jobs: [checkPassJob, skipped, failedJob] });
+      const { unmount } = render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+
+      let chip = screen.getByTestId('device-backup-last-backup');
+      expect(chip.textContent).toContain('Failed');
+      expect(chip.textContent).not.toContain('Cancelled');
+      unmount();
+
+      const userCancelled = { ...skipped, id: 'job-user-cancelled', errorLog: 'Cancelled by user' };
+      mockTab({ status: { lastJob: checkPassJob }, jobs: [checkPassJob, userCancelled, failedJob] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+
+      chip = screen.getByTestId('device-backup-last-backup');
+      expect(chip.textContent).toContain('Cancelled');
+    });
+
     it('falls back to the newest finished job in the list on an older API', async () => {
       mockTab({ status: { lastJob: checkPassJob }, jobs: [checkPassJob, failedJob] });
       render(<DeviceBackupTab deviceId="device-1" />);
