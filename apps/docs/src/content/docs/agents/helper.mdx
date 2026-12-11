@@ -404,7 +404,7 @@ Authorization: Bearer brz_<helper-token>
 | `allowScreenCapture` | boolean | Always `true` today -- not currently configurable |
 | `sessionRetentionHours` | number | Always `24` today -- not currently configurable |
 | `assistant.state` | string | `on`, `off` (the policy's **Assistant** switch is off, or AI is not set up for the partner or organization) or `paused` (the organization's AI allowance is used up) |
-| `requests.state` | string | `on` when [requests are available](#what-requests-need) for the signed-in person, otherwise `off` |
+| `requests.state` | string | `on` when [requests are available](#what-requests-need) on this device, otherwise `off`. Assist reads it with the device credential; the answer does not say who is signed in. |
 | `firstTab` | string | The policy's **Tab that opens first**: `home`, `assistant`, `requests` or `computer` |
 
 ---
@@ -441,7 +441,7 @@ Requests appear in Assist when all of these are true for the device:
 2. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
 3. **The policy's Requests in Assist switch is on.**
 4. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
-5. **The person is signed in at the computer.** On Windows that is the console session.
+5. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. Each request is filed by the person signed in at the computer; on Windows that is the console session.
 
 When any of these is not true, Assist hides the request tiles, the **Requests** tab and **Talk to a person**, and Home shows your contact card. Nothing is shown greyed out.
 

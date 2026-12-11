@@ -21,7 +21,8 @@ import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
 import { isPrincipalToken, lookupLivePrincipalToken, type HelperPrincipalRow } from '../services/helperPrincipalTokens';
 import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
-import { assistRequestsAvailability } from '../services/assistRequests/availability';
+import { assistRequestsAvailability, deviceSignsInPerPerson } from '../services/assistRequests/availability';
+import { assistRequestsStage } from '../services/assistRollout';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 import { helperBearerDeviceLookup, helperDeviceColumns } from '../services/deviceCredentialLookup';
 import { HELPER_SOURCE_LIMIT, enforceCredentialLookupSourceLimit } from '../services/credentialLookupSourceLimit';
@@ -39,6 +40,7 @@ export interface HelperDevice {
   osVersion: string;
   agentVersion: string;
   assistIdentityEnforcedAt: Date | null;
+  assistPrincipalProtocolVersion: number;
 }
 
 declare module 'hono' {
@@ -98,6 +100,11 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
 
   const isChatTurn = c.req.method === 'POST' && /\/helper\/chat\/sessions(?:\/[^/]+\/messages)?\/?$/.test(c.req.path);
   const needsRequestMode = isChatTurn || /\/helper\/(?:config\/?$|requests(?:\/|$))/.test(c.req.path);
+  // Core GET /helper/config (it opts into allowAssistPrincipal; extension
+  // routes never do). Assist sends the device credential there, and the route
+  // reports requests.state from the device's own per-person sign-in state.
+  const isCoreConfigRead = c.get('allowAssistPrincipal') === true
+    && c.req.method === 'GET' && /\/helper\/config\/?$/.test(c.req.path);
   const loadBinding = () => withSystemDbAccessContext(async () => {
     const principal = personal ? await lookupLivePrincipalToken(tokenHash) : null;
     if (personal && !principal) return null;
@@ -118,7 +125,13 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
         .limit(1)
       : await helperBearerDeviceLookup(tokenHash);
     if (!row) return null;
-    const serviceManagementMode = principal && needsRequestMode ? await getServiceManagementMode(row.partnerId) : null;
+    // The mode is read only when an answer depends on it: a per-person call on
+    // a requests route, or the device credential on /config for a device that
+    // signs people in per person inside the requests rollout.
+    const needsMode = principal
+      ? needsRequestMode
+      : isCoreConfigRead && deviceSignsInPerPerson(row) && assistRequestsStage(row.partnerId ?? null);
+    const serviceManagementMode = needsMode ? await getServiceManagementMode(row.partnerId) : null;
     return { device: row, principal, serviceManagementMode };
   });
 
@@ -218,6 +231,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     orgId: device.orgId,
     siteId: device.siteId,
     assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,
+    assistPrincipalProtocolVersion: device.assistPrincipalProtocolVersion,
     hostname: device.hostname,
     osType: device.osType,
     osVersion: device.osVersion,
