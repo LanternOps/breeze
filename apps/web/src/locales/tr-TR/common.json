@@ -676,7 +676,6 @@
   "layout": {
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
-    "redirectingToLogin": "Oturum açmaya yönlendiriliyorsunuz…",
     "scope": {
       "catalogLine": "Katalog — her kuruluş için aynı",
       "fleetLine": "Tüm kuruluşlar gösteriliyor · {{count}}",

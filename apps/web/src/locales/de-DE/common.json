@@ -676,7 +676,6 @@
   "layout": {
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
-    "redirectingToLogin": "Weiterleitung zur Anmeldung…",
     "scope": {
       "catalogLine": "Katalog — für alle Organisationen gleich",
       "fleetLine": "Alle Organisationen · {{count}}",
