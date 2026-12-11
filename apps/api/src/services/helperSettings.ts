@@ -37,6 +37,7 @@ import {
   type BrandingCandidate,
   type BrandingDecision,
 } from './helperBranding';
+import { portalBase } from './portalUrl';
 
 const LEVEL_PRIORITY: Record<string, number> = {
   device: 5,
@@ -348,6 +349,33 @@ export async function endpointMessagingMayBeEnabled(orgIds: readonly string[]): 
     ))
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * The customer portal base Assist's "Open Breeze Portal" opens, or undefined.
+ * Without a link the app falls back to the agent's server address (the
+ * technician app). Only https is offered: the app refuses anything else.
+ * Never throws: a portal base that cannot be built leaves the link unset.
+ */
+function assistPortalUrlDefault(): string | undefined {
+  try {
+    const base = portalBase();
+    return new URL(base).protocol === 'https:' ? base : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The helper settings as sent to the agent: a policy-set portalUrl wins;
+ * otherwise the customer portal base. Applied on the way out (after any cache
+ * read), so the device cache and helperSettingsFromRows (#8142) never hold
+ * this env-derived value, and entries cached before it existed still get it.
+ */
+export function withAssistPortalDefault(settings: HelperSettings): HelperSettings {
+  if (settings.portalUrl) return settings;
+  const portalUrl = assistPortalUrlDefault();
+  return portalUrl ? { ...settings, portalUrl } : settings;
 }
 
 const HELPER_CACHE_TTL_SECONDS = 120;

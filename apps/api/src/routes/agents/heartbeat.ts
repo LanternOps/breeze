@@ -94,6 +94,7 @@ import {
 } from './heartbeatSettingsDecision';
 import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCollectors } from '../../services/unifi/unifiCollectorService';
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
+import { withAssistPortalDefault } from '../../services/helperSettings';
 import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../../services/deviceIpHistory';
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
@@ -3529,7 +3530,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     enabled: retainStateKillSwitchEnabled(),
     policyHierarchyLoaded: hierarchyOutcome === 'loaded',
     pamSettings,
-    helperSettings,
+    // The only place helper settings leave for the agent. The customer portal
+    // default is applied here, after either source (Redis or a fresh build),
+    // so it is never cached and reaches entries cached before it existed.
+    helperSettings: helperSettings && withAssistPortalDefault(helperSettings),
     remoteManagement: scoped.remoteManagement,
   });
 
