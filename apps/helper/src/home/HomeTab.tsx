@@ -12,7 +12,7 @@ import { ContactCard } from '../computer/ContactCard';
 
 /**
  * Home (spec §3.1): what this is and whose it is. The band (greeting and the
- * partner line) sits in the shell header; this is the body: a tile for each
+ * partner line) sits in the shell header, below the tabs; this is the body: a tile for each
  * thing that is available, the computer card, the MSP's contact card when
  * requests are unavailable, and who provides the app. The computer card and
  * the contact card work with no connection (#13240 W02).
