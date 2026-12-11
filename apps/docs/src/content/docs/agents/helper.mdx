@@ -66,6 +66,8 @@ The contact card shows your company name, **Support phone**, **Support email** a
 
 The hours come from the partner's default business calendar (**Settings → Ticketing → Priorities & SLAs**, **Business hours** card), shown in that calendar's time zone. A calendar with more than 14 open intervals in a week is shown without hours.
 
+The [assistant](#ai-chat) uses the same phone, email and hours (v0.132.1). When the person asks how to reach, call or email you, it gives those details, and offers a request where [requests are available](#what-requests-need). With no contact on file it says it has no phone number or email for you; it does not guess or point to other apps or portals.
+
 The contact card needs this release's agent and Assist. An older agent delivers the company name and logo without the contact.
 
 ---
@@ -89,7 +91,7 @@ C:\Program Files\Breeze Helper\Breeze Helper.exe
   <TabItem label="Linux">
 
 <Aside type="caution" title="Assist on Linux does not connect to the agent yet">
-  On Linux, Assist starts but cannot read its configuration or connect to the agent, so the device page can show Assist as not deployed while its process runs. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233). The steps below are kept for people working on that problem.
+  On Linux, Assist starts but does not connect to the agent, so the device page can show Assist as not deployed while its process runs, and the company name on Home and the **Requests** tab, which depend on that connection, are missing. With the 0.132.1 agent, Assist can read its settings, so the policy's first-run notice, custom links and switches apply. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233). The steps below are kept for people working on that problem.
 </Aside>
 
 Install the user helper and enable it as a user-level systemd service:
@@ -420,7 +422,7 @@ Everything below is on the **Breeze Assist** tab of a [configuration policy](/fe
 | **Tab that opens first** | Home | **Home**, **Assistant**, **Requests** or **This computer**. When that tab is not available on a device, Assist opens on Home. |
 | **Requests in Assist** | On | **Send a request** in the tray menu and on Home, and the **Requests** tab, where [requests are available](#what-requests-need). When requests are not available, **Send a request** opens the Assistant tab. |
 | **This computer tab** | On | The **This computer** tab and its tray menu item. |
-| **Open Breeze Portal** and **Custom Portal URL** | On, server URL | The portal item in the tray menu. |
+| **Open Breeze Portal** and **Custom Portal URL** | On, your customer portal | The portal item in the tray menu. Without a **Custom Portal URL** it opens your customer portal: `PUBLIC_PORTAL_URL`, or else the app address followed by the portal path (`/portal` by default). When that address is not `https`, it opens the server address instead (v0.132.1; before, it always opened the server address). |
 | **Custom links** | None | Up to 8 links in the tray menu. See [Window and Tray Behavior](#window-and-tray-behavior). |
 | **First-run notice** | Off | One notification the first time Assist starts for each person. |
 | **Assist branding** | Inherited | **Display name**, **Welcome title**, **Welcome message**, **Support label** (replaces "Send a request" in the tray menu), **Portal label** and the colours. |
@@ -588,6 +590,7 @@ Assist communicates with the agent service over a local IPC connection (Unix dom
 - **Per-person credential**: where [per-person sign-in](#per-person-sign-in) is on, the agent obtains a one-hour credential for the operating-system account that owns the Assist session and delivers it only to that session. On such a device the assistant, screenshot and request routes accept only that credential, and Assist sends device-level routes (configuration, device details) with the helper token.
 - **Org isolation**: All API queries include an organization condition derived from the device's `orgId`, ensuring Assist cannot access data from other organizations.
 - **Redirects**: Assist follows no redirect from the API, so on a server that forces HTTPS a device whose agent was enrolled with an `http://` server address gets the server's redirect answer instead of data in Assist; enroll the agent with the `https://` address.
+- **Settings file (macOS and Linux)**: the agent writes each session's Assist settings to `helper_config.yaml` in that session's directory, owned by the signed-in account with mode `0600`, so only that account and root can read it (agent 0.132.1). With an older agent the file stayed root's, Assist could not read it and ran on its defaults, without the policy's first-run notice, custom links or switches. Windows is unchanged.
 
 ### How the Helper receives its token
 
@@ -730,7 +733,7 @@ Input injection requires Assist to have appropriate permissions. On Windows, Ass
 The organization may have disabled Assist chat. Check the heartbeat response for `helperEnabled: false`. An administrator can re-enable it through organization settings. The change takes effect within 60 seconds (next heartbeat cycle).
 
 **Assist has no Requests tab or Send a request.**
-Work through [What requests need](#what-requests-need): the server rollout for your partner, this release's agent and an Assist the agent installed, the policy's **Requests in Assist** switch, Service Management for the partner, and a person signed in at the computer.
+Work through [What requests need](#what-requests-need): the server rollout for your partner, this release's agent and an Assist the agent installed, the policy's **Requests in Assist** switch, Service Management for the partner, and a device that uses per-person sign-in.
 
 **Assist says it is reconnecting.**
 The agent could not renew the person's credential. Check that the agent service is running and connected. Home, **This computer** and the contact card keep working meanwhile.

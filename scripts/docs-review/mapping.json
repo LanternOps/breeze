@@ -5319,6 +5319,24 @@
       "docs": [
         "agents/helper.mdx"
       ]
+    },
+    {
+      "pattern": "agent/internal/helper/config_write*.go",
+      "docs": [
+        "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/helperAiAgent.ts",
+      "docs": [
+        "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/config/httpServerTimeouts.ts",
+      "docs": [
+        "deploy/tls.mdx"
+      ]
     }
   ]
 }
