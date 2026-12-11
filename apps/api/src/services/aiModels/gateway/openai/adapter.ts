@@ -198,7 +198,7 @@ async function sendWithLimitField(
   const detail = await readUpstreamErrorText(first, grant, GATEWAY_ERROR_TEXT_MAX);
   if (!rejectsMaxTokens(first.status, detail)) return { res: first, detail };
   logUpstreamFailure(grant, call, 'upstream rejected max_tokens as unsupported; retrying once with max_completion_tokens',
-    first, shortDetail(grant, detail));
+    first, '');
   if (limitFieldMemo.size >= LIMIT_FIELD_MEMO_MAX_ENTRIES) limitFieldMemo.delete(limitFieldMemo.keys().next().value as string);
   limitFieldMemo.set(key, 'max_completion_tokens');
   return { res: await sendWith(maxTokens, 'max_completion_tokens'), detail: null };

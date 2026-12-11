@@ -739,6 +739,47 @@ describe('the limit field is remembered per connection and model (#13774)', () =
     expect(second.content[0]).toMatchObject({ type: 'text', text: 'OK' });
   });
 
+  it('keeps the remembered field when a later context-window retry lowers the limit', async () => {
+    const sent: Array<{ field: string; value: number }> = [];
+    const warningLines: string[] = [];
+    const warning = vi.spyOn(console, 'warn').mockImplementation((...args) => {
+      warningLines.push(args.map(String).join(' '));
+    });
+    reply = (body) => {
+      const field = body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens';
+      const value = body[field] as number;
+      sent.push({ field, value });
+      if (sent.length === 1) {
+        return new Response(JSON.stringify({ error: {
+          message: 'UNIQUE_PROVIDER_ERROR_BODY_MARKER: max_tokens is unsupported',
+          type: 'invalid_request_error', param: 'max_tokens', code: 'unsupported_parameter',
+        } }), { status: 400, headers: { 'x-request-id': 'req-test-123' } });
+      }
+      if (sent.length === 2) {
+        const contextWindow = 8_192;
+        const promptTokens = 3_000;
+        return new Response(JSON.stringify({ error: {
+          message: `This server's maximum context length is ${contextWindow} tokens: this request needs a ${promptTokens + value}-token context (${promptTokens} prompt tokens plus max_tokens ${value})`,
+          type: 'invalid_request_error', param: 'messages', code: 'context_length_exceeded',
+        } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      }
+      return Response.json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }],
+        usage: { prompt_tokens: 3_000, completion_tokens: 1 } });
+    };
+
+    try {
+      const result = await clientFor().messages.create({ model: 'qwen', max_tokens: 32_000, messages: [{ role: 'user', content: 'hi' }] }, { timeout: 30_000 });
+      expect(result.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+    } finally {
+      warning.mockRestore();
+    }
+
+    expect(sent.map(({ field }) => field)).toEqual(['max_tokens', 'max_completion_tokens', 'max_completion_tokens']);
+    expect(sent[2]!.value).toBeLessThan(sent[1]!.value);
+    expect(warningLines.join('\n')).toContain('req-test-123');
+    expect(warningLines.join('\n')).not.toContain('UNIQUE_PROVIDER_ERROR_BODY_MARKER');
+  });
+
   it('a 400 for another parameter is not retried', async () => {
     const sent: string[] = [];
     reply = (body) => {
