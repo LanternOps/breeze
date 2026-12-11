@@ -136,7 +136,7 @@ function non2xxNotes(report) {
  * Window delta of every keyed counter in long-format rows sampled at `times`
  * (the good samples, in ms). Rows sharing a key and a time are summed; a key
  * absent from a sample reads 0 there (a counter appears only after its first
- * increment). Throws InvalidRunError like counterDelta.
+ * increment). Throws InvalidRunError like counterDelta, naming the key that decreased.
  */
 function keyedDeltas(times, rows, keyOf, valueOf, start, end) {
   const known = new Set(times);
@@ -152,7 +152,12 @@ function keyedDeltas(times, rows, keyOf, valueOf, start, end) {
   const deltas = new Map();
   for (const [key, perTs] of byKey) {
     const series = times.map((t) => ({ ts: new Date(t), scrapeOk: true, v: perTs.get(t) ?? 0 }));
-    deltas.set(key, counterDelta(series, 'v', start, end));
+    try {
+      deltas.set(key, counterDelta(series, 'v', start, end));
+    } catch (e) {
+      if (!(e instanceof InvalidRunError) || !/decreased/.test(e.message)) throw e;
+      throw new InvalidRunError(`${key} decreased inside the window (counter reset or restart)`);
+    }
   }
   return deltas;
 }
@@ -195,6 +200,8 @@ function redisCommandsSummary(redis, commands, start, end, agentMinutes) {
   const rows = [...keyedDeltas(times, commands, (c) => c.command, (c) => c.calls, start, end)]
     .filter(([, calls]) => calls > 0)
     .map(([command, calls]) => ({ command, calls, usec: usec.get(command) ?? 0 }));
+  // The sampler's own INFO is always counted, so no rows means the rows were not read.
+  if (!rows.length) throw new InvalidRunError('no commandstats rows inside the window');
   // Ranked by server time: Redis runs commands on one thread, so time is what runs out.
   rows.sort((a, b) => b.usec - a.usec || b.calls - a.calls || (a.command < b.command ? -1 : 1));
   return {

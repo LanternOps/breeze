@@ -26,8 +26,13 @@ PG="$(jq -r .pgContainer "$DESC")"
 API="$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=api --format '{{.Names}}' | head -n1)"
 [ -n "$API" ] || { echo "sample.sh: no api container for $PROJECT" >&2; exit 1; }
 REDIS="$(jq -r '.redisContainer // empty' "$DESC")"
-TIMEOUT=()
-if command -v timeout >/dev/null; then TIMEOUT=(timeout 5); fi
+# Redis is informational, so its call must never hold up the gated samples: without
+# timeout(1) (macOS: brew install coreutils for gtimeout) Redis is not sampled.
+TIMEOUT="$(command -v timeout || command -v gtimeout || true)"
+if [ -n "$REDIS" ] && [ -z "$TIMEOUT" ]; then
+  echo "sample.sh: no timeout(1) or gtimeout; Redis is not sampled" >&2
+  REDIS=""
+fi
 
 INTERVAL="${INTERVAL:-10}"
 MAX_SAMPLES="${MAX_SAMPLES:-}"
@@ -74,11 +79,11 @@ SQL
     }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
   # Redis or Valkey (#13655), after the gated row so a slow server cannot delay it:
   # whichever of valkey-cli and redis-cli the image has, authenticated with the compose
-  # secret and bounded to 5 s where timeout(1) exists. An unreachable server,
+  # secret and bounded to 5 s here and 4 s inside the container. An unreachable server,
   # an auth error or a timeout leaves INFO without fields, so the row below gets ok=0
   # and no command rows.
   INFO=""
-  [ -z "$REDIS" ] || INFO="$(${TIMEOUT[@]+"${TIMEOUT[@]}"} docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r' || true)"
+  [ -z "$REDIS" ] || INFO="$("$TIMEOUT" 5 docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; t="$(command -v timeout || true)"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec ${t:+"$t" 4} "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r' || true)"
   # Informational (#13655). engine is server_name (Valkey sets it) or "redis", plus
   # its version. cpu_seconds sums the server's and its fork children's (AOF rewrite,
   # RDB save) user and system time, the same counter shape as the API's CPU.

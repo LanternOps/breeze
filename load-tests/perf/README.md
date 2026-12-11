@@ -33,10 +33,10 @@ The API counts each top-level database transaction it opens in `breeze_db_contex
 
 ### Redis (informational)
 
-`sample.sh` also reads Redis with one `INFO server cpu memory commandstats` call per sample to the stack's `redis` container, so a run records the Redis load next to the API and Postgres (#13655). The call runs after the API sample and is cut off after 5 s, so a slow Redis cannot delay or gap the gated samples. It uses `valkey-cli` or `redis-cli`, whichever the image has, and the same fields exist on Redis and Valkey, so the sampling works on either. Two sidecars are written beside the samples:
+`sample.sh` also reads Redis with one `INFO server cpu memory commandstats` call per sample to the stack's `redis` container, so a run records the Redis load next to the API and Postgres (#13655). The call runs after the API sample and is cut off after 5 s, so a slow Redis cannot delay or gap the gated samples. That needs `timeout` (or `gtimeout` from Homebrew coreutils on macOS); without it Redis is not sampled. It uses `valkey-cli` or `redis-cli`, whichever the image has, and the same fields exist on Redis and Valkey, so the sampling works on either. Two sidecars are written beside the samples:
 
 - `samples.redis.csv` (`ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok`): `engine` is `server_name` and its version (`redis-8.12.0`, `valkey-9.2.1`). `cpu_seconds` is user plus system time of the server and its fork children (AOF rewrite, RDB save). A failed call writes `ok=0` with `NaN`.
-- `samples.redis-commands.csv` (`ts,command,calls,usec`): one row per `INFO commandstats` entry. The sampler's own calls are counted there too: one `INFO` per sample, plus one `AUTH` when the stack sets a Redis password.
+- `samples.redis-commands.csv` (`ts,command,calls,usec`): one row per `INFO commandstats` entry. Calls that are not agent load are counted there too: the sampler's `INFO` (plus `AUTH` when the stack sets a Redis password) once per sample, and the compose healthcheck's `AUTH` and `PING` every 10 s.
 
 `cli.mjs build --redis <csv> --redis-commands <csv>` adds `kpis.redis` over the steady window:
 

@@ -112,7 +112,11 @@ test('a commandstats reset drops only commands; CPU and memory stay', () => {
   const rec = build({ redis: redisRows(), redisCommands: reset });
   assert.ok(near(rec.kpis.redis.cpuMsPerAgentMin, 15));
   assert.equal('commands' in rec.kpis.redis, false);
-  assert.match(rec.notes.join('\n'), /^redis\.commands omitted: .*decreased inside the window/m);
+  assert.match(rec.notes.join('\n'), /^redis\.commands omitted: evalsha decreased inside the window \(counter reset or restart\)/m);
+
+  const empty = build({ redis: redisRows(), redisCommands: [] });
+  assert.ok(near(empty.kpis.redis.cpuMsPerAgentMin, 15));
+  assert.match(empty.notes.join('\n'), /^redis\.commands omitted: no commandstats rows/m);
 });
 
 // --- cli.mjs build
