@@ -325,7 +325,7 @@ describe('OrganizationRecordPage — happy path', () => {
     await user.click(screen.getByTestId('contact-form-submit'));
 
     await waitFor(() =>
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`summary refresh after a contact change failed for org ${RECORD_ORG}`)),
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`summary refresh after a contact or site change failed for org ${RECORD_ORG}`)),
     );
     expect(screen.getByTestId('org-record-primary-contact').textContent).toContain('Dana Reed');
     errorSpy.mockRestore();

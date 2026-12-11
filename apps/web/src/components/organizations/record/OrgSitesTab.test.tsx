@@ -61,7 +61,8 @@ describe('OrgSitesTab', () => {
       return jsonResponse({ data: [] });
     });
     const user = userEvent.setup();
-    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+    const onSitesChanged = vi.fn();
+    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" onSitesChanged={onSitesChanged} />);
 
     await waitFor(() => expect(screen.getAllByText('Downtown Office').length).toBeGreaterThan(0));
     await user.click(screen.getByRole('button', { name: /add site/i }));
@@ -78,6 +79,22 @@ describe('OrgSitesTab', () => {
       const body = JSON.parse((postCall![1] as RequestInit).body as string);
       expect(body.orgId).toBe(RECORD_ORG);
     });
+    // #12294: the record header's site count is re-read after the create.
+    await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('tells the record page after a site delete (#12294)', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === 'DELETE' ? jsonResponse({ success: true }) : jsonResponse({ data: [{ ...SITE, deviceCount: 0 }] }));
+    const user = userEvent.setup();
+    const onSitesChanged = vi.fn();
+    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" onSitesChanged={onSitesChanged} />);
+
+    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
+    await user.click(screen.getByTestId('site-site-1-menu'));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(await screen.findByTestId('site-delete-confirm'));
+    await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
   it('a row click and the row\'s "Open" both open the site page (#9022)', async () => {

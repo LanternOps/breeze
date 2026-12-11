@@ -160,6 +160,17 @@ describe('DeviceGroupsPage dynamic groups', () => {
     expect(screen.getByText(exactText('Matches 1 device'))).toBeInTheDocument();
   });
 
+  // #11864: the counts read "2 device s" because the plural suffix was a
+  // separate translated "s" joined with a space.
+  it('pluralises the device count in the card and the delete dialog', async () => {
+    serveGroups([{ id: 'group-1', name: 'Static Fleet', type: 'static', deviceIds: ['device-1', 'device-2'] }]);
+    render(<DeviceGroupsPage />);
+    await screen.findByText('Static Fleet');
+    expect(screen.getByText(exactText('2 devices'))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText((_c, el) => el?.tagName === 'P' && el.textContent?.replace(/\s+/g, ' ').trim() === 'Are you sure you want to delete Static Fleet? This will remove 2 devices from the group.')).toBeInTheDocument();
+  });
+
   it('resolves a scalar site/group id in the card chips to its name, not the UUID', async () => {
     serveGroups([
       {

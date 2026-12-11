@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, eq, sql, asc, desc, type SQL, type Column } from 'drizzle-orm';
+import { and, eq, inArray, sql, asc, desc, type SQL, type Column } from 'drizzle-orm';
 import { requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { db } from '../../db';
+import { db, getCurrentDbAccessContext } from '../../db';
+import { PG_UUID_REGEX } from '../../utils/uuid';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { patches, patchApprovals, devices, devicePatches } from '../../db/schema';
 import { listPatchDevicesSchema, listPatchesSchema, listSourcesSchema, patchIdParamSchema } from './schemas';
@@ -15,12 +16,18 @@ import {
   loadOutstandingDeviceCounts,
   resolveOutstandingDeviceScope
 } from '../../services/patchOutstandingDevices';
-import { catalogEffectivePatchCategorySql, catalogEffectivePatchSeveritySql } from '../../services/patchSeverityOverlay';
+import {
+  catalogEffectivePatchCategorySql,
+  catalogEffectivePatchSeveritySql,
+  GROUPED_CATALOG_EFFECTIVE_PATCH_CATEGORY_SQL,
+  GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
+} from '../../services/patchSeverityOverlay';
 import {
   catalogEffectiveDescriptionSql,
   catalogEffectiveIdentitySql,
   catalogEffectiveRequiresRebootSql,
   catalogRowVisibleSql,
+  groupedCatalogEffectiveValuesSql,
 } from '../../services/patchReportedAttributes';
 
 // Whitelist mapping sort keys (validated by listPatchesSchema) to real columns.
@@ -44,6 +51,238 @@ const PATCH_SORT_COLUMNS: Record<string, Column> = {
   releaseDate: patches.releaseDate,
   createdAt: patches.createdAt
 };
+
+type CatalogValues = {
+  title: SQL<string>;
+  description: SQL<string | null>;
+  vendor: SQL<string | null>;
+  packageId: SQL<string | null>;
+  version: SQL<string | null>;
+  releaseDate: SQL<string | null>;
+  requiresReboot: SQL<boolean>;
+  severity: SQL<string>;
+  category: SQL<string | null>;
+};
+
+// The device OS for a row whose source and osTypes do not decide it
+// (inferPatchOs). Scoped by RLS alone, as before the list was scoped by device:
+// it reads every device row of the patch that the request's DB context can
+// see. `accessibleOrgIds` (the DB context's own list, the one RLS reads
+// through `breeze_accessible_org_ids()`) is bound as an explicit predicate as
+// well, so the planner drops other tenants' rows with one cheap array test
+// before the per-row RLS function runs; it admits exactly the rows RLS admits,
+// and RLS still applies. `null` (system scope, or no context) adds nothing.
+function inferredOsSql(accessibleOrgIds: readonly string[] | null) {
+  const orgPredicate = accessibleOrgIds
+    ? sql`AND "device_patches"."org_id" = ANY(${sql.param([...accessibleOrgIds])}::uuid[])`
+    : sql``;
+  return sql<string | null>`(
+          SELECT "devices"."os_type"
+          FROM "device_patches"
+          INNER JOIN "devices" ON "devices"."id" = "device_patches"."device_id"
+          WHERE "device_patches"."patch_id" = "patches"."id" ${orgPredicate}
+          ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
+          LIMIT 1
+        )`;
+}
+
+/** The columns of one list row; both paths below select exactly these. */
+function catalogListSelection(values: CatalogValues & { inferredOs: SQL<string | null> }) {
+  return {
+    id: patches.id,
+    title: values.title,
+    // The caller's own devices' reports (patchReportedAttributes.ts).
+    description: values.description,
+    source: patches.source,
+    // Catalog identity: the web tells same-title rows apart with it (#9533).
+    externalId: patches.externalId,
+    vendor: values.vendor,
+    packageId: values.packageId,
+    version: values.version,
+    cveIds: patches.cveIds,
+    severity: values.severity,
+    // #13576: effective category, scoped like the severity, so the patch
+    // drawer sees a macOS major upgrade (apple + `feature`) as manual.
+    category: values.category,
+    osTypes: patches.osTypes,
+    inferredOs: values.inferredOs,
+    releaseDate: values.releaseDate,
+    requiresReboot: values.requiresReboot,
+    downloadSizeMb: patches.downloadSizeMb,
+    createdAt: patches.createdAt
+  };
+}
+
+type CatalogListOptions = {
+  deviceScope: SQL[] | null;
+  severity?: string;
+  osPredicate?: SQL;
+  sortBy?: string;
+  orderByClause: (sortColumn: Column | SQL) => SQL[];
+  limit: number;
+  offset: number;
+};
+
+/**
+ * The org list RLS reads for this request: the DB context's own list
+ * (serialized into `breeze.accessible_org_ids`). `null`, adding no predicate,
+ * when the context is unrestricted (system), absent, has no list, or holds a
+ * value `breeze_accessible_org_ids()` would reject (it then denies every row,
+ * which RLS keeps doing on its own; a `::uuid[]` cast would throw instead).
+ */
+function rlsAccessibleOrgIds(): string[] | null {
+  const context = getCurrentDbAccessContext();
+  if (!context || context.scope === 'system' || !Array.isArray(context.accessibleOrgIds)) return null;
+  const ids = context.accessibleOrgIds;
+  return ids.every((id) => PG_UUID_REGEX.test(id)) ? ids : null;
+}
+
+const emptySourceCounts = (): Record<string, number> => ({
+  microsoft: 0,
+  apple: 0,
+  linux: 0,
+  third_party: 0,
+  custom: 0,
+});
+
+/**
+ * One page of the catalog for a system-scope caller: the whole catalog,
+ * narrowed only by an explicit ?orgId=. Per-row values read the device scope
+ * through correlated subqueries (#9387).
+ */
+async function loadSystemCatalogPage(opts: CatalogListOptions & { orgId?: string; sourcePredicate?: SQL }) {
+  const { deviceScope } = opts;
+  // #9387: `patches.severity` is trusted-source-only and stays 'unknown'
+  // forever for microsoft/apple/linux rows, so the catalog showed almost the
+  // whole Windows volume as Unrated. Resolve it the way the ring list and
+  // patchEligibility.ts do — trusted value when known, otherwise the most
+  // severe value the caller's own devices reported (never another tenant's:
+  // the fallback is pinned to `deviceScope`). The column, the ?severity=
+  // filter, and the severity sort all use this one expression, so they
+  // cannot disagree.
+  const resolvedSeverity = catalogEffectivePatchSeveritySql(deviceScope);
+  // Identity the caller's own devices reported (patchReportedAttributes.ts).
+  const identity = catalogEffectiveIdentitySql(deviceScope);
+
+  const conditions: SQL[] = [];
+  if (opts.sourcePredicate) conditions.push(opts.sourcePredicate);
+  if (opts.severity) conditions.push(sql`${resolvedSeverity} = ${opts.severity}`);
+  if (opts.osPredicate) conditions.push(opts.osPredicate);
+  if (opts.orgId) {
+    conditions.push(sql`EXISTS (
+        SELECT 1 FROM ${devicePatches} dp
+        INNER JOIN ${devices} d ON d.id = dp.device_id
+        WHERE dp.patch_id = ${patches.id} AND d.org_id = ${opts.orgId}
+      )`);
+  }
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const sortColumn: Column | SQL = opts.sortBy === 'severity'
+    ? resolvedSeverity
+    : opts.sortBy === 'title'
+      ? identity.title
+      : (opts.sortBy && PATCH_SORT_COLUMNS[opts.sortBy]) || patches.createdAt;
+
+  const patchList = await db
+    .select(catalogListSelection({
+      ...identity,
+      description: catalogEffectiveDescriptionSql(deviceScope),
+      requiresReboot: catalogEffectiveRequiresRebootSql(deviceScope),
+      severity: resolvedSeverity,
+      category: catalogEffectivePatchCategorySql(deviceScope),
+      inferredOs: inferredOsSql(null),
+    }))
+    .from(patches)
+    .where(whereClause)
+    .orderBy(...opts.orderByClause(sortColumn))
+    .limit(opts.limit)
+    .offset(opts.offset);
+
+  const countResult = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(patches)
+    .where(whereClause);
+
+  // Per-source counts (ignores the source filter so the chips reflect
+  // the full breakdown of all visible patches).
+  const sourceConditions = conditions.filter((c) => c !== opts.sourcePredicate);
+  const sourceCounts = await db
+    .select({ source: patches.source, count: sql<number>`count(*)::int` })
+    .from(patches)
+    .where(sourceConditions.length > 0 ? and(...sourceConditions) : undefined)
+    .groupBy(patches.source);
+  const counts = emptySourceCounts();
+  for (const row of sourceCounts) counts[row.source] = Number(row.count);
+
+  return { patchList, counts, total: Number(countResult[0]?.count ?? 0) };
+}
+
+/**
+ * One page of the catalog for an organization- or partner-scope caller: only
+ * the rows a device in `deviceScope` reported (patchReportedAttributes.ts).
+ *
+ * The caller's visible set is resolved ONCE per request. Statement 1 joins
+ * `patches` to the scoped device rows and groups by `patches.id` (a group per
+ * visible row, the rule `catalogRowVisibleSql` states), applies the os and
+ * severity filters, sorts, and returns only each row's id and source; the
+ * source counts, the total and the page come from that one result. Statement 2
+ * reads the page's values with the grouped fragments, over the same scope,
+ * for those ids only. Every device_patches row these read passes RLS and the
+ * device scope, as before.
+ */
+async function loadScopedCatalogPage(opts: CatalogListOptions & { source?: string }) {
+  const counts = emptySourceCounts();
+  const { deviceScope } = opts;
+  if (!deviceScope) return { patchList: [], counts, total: 0 };
+
+  const grouped = groupedCatalogEffectiveValuesSql();
+  const resolvedSeverity = GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL;
+  const sortColumn: Column | SQL = opts.sortBy === 'severity'
+    ? resolvedSeverity
+    : opts.sortBy === 'title'
+      ? grouped.title
+      : (opts.sortBy && PATCH_SORT_COLUMNS[opts.sortBy]) || patches.createdAt;
+
+  // 1. Every visible row that passes the os and severity filters, in list
+  // order. Not narrowed by ?source=, so the per-source chips count them all.
+  const visible = await db
+    .select({ id: patches.id, source: patches.source })
+    .from(patches)
+    .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
+    .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
+    .where(and(opts.osPredicate, ...deviceScope))
+    .groupBy(patches.id)
+    .having(opts.severity ? sql`${resolvedSeverity} = ${opts.severity}` : undefined)
+    .orderBy(...opts.orderByClause(sortColumn));
+
+  for (const row of visible) counts[row.source] = (counts[row.source] ?? 0) + 1;
+  // The order is total (`id` breaks ties), so filtering the sorted rows keeps
+  // the order a source-filtered sort would give.
+  const matching = opts.source ? visible.filter((row) => row.source === opts.source) : visible;
+  const pageIds = matching.slice(opts.offset, opts.offset + opts.limit).map((row) => row.id);
+  if (pageIds.length === 0) return { patchList: [], counts, total: matching.length };
+
+  // 2. The page's values, read over the same device scope.
+  const rows = await db
+    .select(catalogListSelection({
+      ...grouped,
+      severity: resolvedSeverity,
+      category: GROUPED_CATALOG_EFFECTIVE_PATCH_CATEGORY_SQL,
+      inferredOs: inferredOsSql(rlsAccessibleOrgIds()),
+    }))
+    .from(patches)
+    .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
+    .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
+    .where(and(inArray(patches.id, pageIds), inArray(devicePatches.patchId, pageIds), ...deviceScope))
+    .groupBy(patches.id);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const patchList = pageIds.flatMap((id) => {
+    const row = byId.get(id);
+    return row ? [row] : [];
+  });
+
+  return { patchList, counts, total: matching.length };
+}
 
 export const listRoutes = new Hono();
 
@@ -78,56 +317,9 @@ listRoutes.get(
       allowedSiteIds: (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds
     });
 
-    // #9387: `patches.severity` is trusted-source-only and stays 'unknown'
-    // forever for microsoft/apple/linux rows, so the catalog showed almost the
-    // whole Windows volume as Unrated. Resolve it the way the ring list and
-    // patchEligibility.ts do — trusted value when known, otherwise the most
-    // severe value the caller's own devices reported (never another tenant's:
-    // the fallback is pinned to `deviceScope`). The column, the ?severity=
-    // filter, and the severity sort all use this one expression, so they
-    // cannot disagree.
-    const resolvedSeverity = catalogEffectivePatchSeveritySql(deviceScope);
-    // Identity the caller's own devices reported (patchReportedAttributes.ts).
-    const identity = catalogEffectiveIdentitySql(deviceScope);
-    const resolvedCategory = catalogEffectivePatchCategorySql(deviceScope);
-
-    // Build conditions
-    const conditions: SQL[] = [];
-    let sourcePredicate: SQL | undefined;
-    if (query.source) {
-      sourcePredicate = eq(patches.source, query.source);
-      conditions.push(sourcePredicate);
-    }
-    if (query.severity) {
-      conditions.push(sql`${resolvedSeverity} = ${query.severity}`);
-    }
-    if (query.os) {
-      conditions.push(sql`${sql.param(query.os)} = ANY(${patches.osTypes})`);
-    }
-
-    // Visibility. `patches` is a global catalog with no `org_id`, and its rows
-    // exist because devices reported them, so which rows a tenant's devices
-    // carry is that tenant's data. Organization- and partner-scope callers see
-    // only rows a device in their device scope has reported (any status);
-    // `deviceScope` already carries ?orgId= and the site restriction. System
-    // scope can read every tenant's devices and keeps the whole catalog
-    // (catalogRowVisibleSql), narrowed only by an explicit ?orgId=.
-    if (auth.scope !== 'system') {
-      conditions.push(catalogRowVisibleSql(deviceScope));
-    } else if (query.orgId) {
-      conditions.push(sql`EXISTS (
-        SELECT 1 FROM ${devicePatches} dp
-        INNER JOIN ${devices} d ON d.id = dp.device_id
-        WHERE dp.patch_id = ${patches.id} AND d.org_id = ${query.orgId}
-      )`);
-    }
-
-    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-
-    // Resolve sort column/direction from the whitelisted map. Defaults preserve
-    // the prior newest-first behavior when no sort params are supplied. The
-    // `?? createdAt` fallback is defensive — query.sortBy is already constrained
-    // to the whitelist keys by listPatchesSchema, so the lookup never misses.
+    // Resolve sort direction. Defaults preserve the prior newest-first
+    // behavior when no sort params are supplied. query.sortBy is constrained
+    // to the whitelist keys by listPatchesSchema.
     //
     // sortBy/sortDir are API-ready but NOT yet consumed by the web client: the
     // patches page (apps/web/.../PatchesPage.tsx) walks pages at `limit=200`
@@ -138,11 +330,6 @@ listRoutes.get(
     // above before doing so.
     // `severity` and `title` sort on the resolved expression the list
     // returns, so a row sits on the page its displayed value puts it.
-    const sortColumn: Column | SQL = query.sortBy === 'severity'
-      ? resolvedSeverity
-      : query.sortBy === 'title'
-        ? identity.title
-        : (query.sortBy && PATCH_SORT_COLUMNS[query.sortBy]) || patches.createdAt;
     const sortDirection = query.sortDir ?? (query.sortBy ? 'asc' : 'desc');
     // `id` is a mandatory tiebreaker, NOT a cosmetic nicety: every sortable
     // column here has mass ties. `created_at` is `defaultNow()` and patch
@@ -153,71 +340,26 @@ listRoutes.get(
     // queries (different OFFSETs can even pick different plans), so a client
     // paging through the catalog would get some rows twice and miss others
     // entirely. That silently reproduces #3157 behind a correct-looking count.
-    const orderByClause = sortDirection === 'asc'
+    const orderByClause = (sortColumn: Column | SQL) => sortDirection === 'asc'
       ? [asc(sortColumn), asc(patches.id)]
       : [desc(sortColumn), desc(patches.id)];
 
-    // Get patches with optional approval status for the org
-    const patchList = await db
-      .select({
-        id: patches.id,
-        title: identity.title,
-        // The caller's own devices' reports (patchReportedAttributes.ts).
-        description: catalogEffectiveDescriptionSql(deviceScope),
-        source: patches.source,
-        // Catalog identity: the web tells same-title rows apart with it (#9533).
-        externalId: patches.externalId,
-        vendor: identity.vendor,
-        packageId: identity.packageId,
-        version: identity.version,
-        cveIds: patches.cveIds,
-        severity: resolvedSeverity,
-        // #13576: effective category, scoped like the severity, so the patch
-        // drawer sees a macOS major upgrade (apple + `feature`) as manual.
-        category: resolvedCategory,
-        osTypes: patches.osTypes,
-        inferredOs: sql<string | null>`(
-          SELECT "devices"."os_type"
-          FROM "device_patches"
-          INNER JOIN "devices" ON "devices"."id" = "device_patches"."device_id"
-          WHERE "device_patches"."patch_id" = "patches"."id"
-          ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
-          LIMIT 1
-        )`,
-        releaseDate: identity.releaseDate,
-        requiresReboot: catalogEffectiveRequiresRebootSql(deviceScope),
-        downloadSizeMb: patches.downloadSizeMb,
-        createdAt: patches.createdAt
-      })
-      .from(patches)
-      .where(whereClause)
-      .orderBy(...orderByClause)
-      .limit(limit)
-      .offset(offset);
+    // Filters on plain catalog columns. `?severity=` is applied by each path
+    // below on its own resolved severity expression.
+    const sourcePredicate = query.source ? eq(patches.source, query.source) : undefined;
+    const osPredicate = query.os ? sql`${sql.param(query.os)} = ANY(${patches.osTypes})` : undefined;
 
-    // Get total count
-    const countResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(patches)
-      .where(whereClause);
-
-    // Per-source counts (ignores the source filter so the chips reflect
-    // the full breakdown of all visible patches).
-    const sourceConditions = conditions.filter((c) => c !== sourcePredicate);
-    const sourceWhereClause = sourceConditions.length > 0 ? and(...sourceConditions) : undefined;
-    const sourceCounts = await db
-      .select({ source: patches.source, count: sql<number>`count(*)::int` })
-      .from(patches)
-      .where(sourceWhereClause)
-      .groupBy(patches.source);
-    const counts: Record<string, number> = {
-      microsoft: 0,
-      apple: 0,
-      linux: 0,
-      third_party: 0,
-      custom: 0,
-    };
-    for (const row of sourceCounts) counts[row.source] = Number(row.count);
+    // Visibility. `patches` is a global catalog with no `org_id`, and its rows
+    // exist because devices reported them, so which rows a tenant's devices
+    // carry is that tenant's data. Organization- and partner-scope callers see
+    // only rows a device in their device scope has reported (any status);
+    // `deviceScope` already carries ?orgId= and the site restriction. System
+    // scope can read every tenant's devices and keeps the whole catalog,
+    // narrowed only by an explicit ?orgId=.
+    const catalogPage = auth.scope === 'system'
+      ? await loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
+      : await loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset });
+    const { patchList, counts, total } = catalogPage;
 
     // Resolve approval statuses (optionally ring-scoped). Approvals are
     // partner-scoped, so we need the caller's partner:
@@ -314,7 +456,7 @@ listRoutes.get(
     return c.json({
       data,
       counts,
-      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) }
+      pagination: { page, limit, total }
     });
   }
 );
