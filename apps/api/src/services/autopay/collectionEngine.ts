@@ -16,7 +16,7 @@ import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { invoices, invoiceLines, contracts, organizations, partners, orgAutopayEnrollments, orgPaymentMethods,
   invoiceAutopaySchedules, invoiceCollectionAttempts, invoiceStripePayments, billingNoticeOutbox, billingLinkTokens } from '../../db/schema';
-import { RESERVING_COLLECTION_ATTEMPT_STATES, type CollectionAttemptInitiator } from '@breeze/shared';
+import { RESERVING_COLLECTION_ATTEMPT_STATES, isRepresentableInCurrency, type CollectionAttemptInitiator } from '@breeze/shared';
 import { toMinorUnits, fromMinorUnits } from '../stripeMoney';
 import { assertNoHeldDbContextForStripe, settlePaymentIntent } from '../stripeSettle';
 import type Stripe from 'stripe';
@@ -130,6 +130,8 @@ export async function reserveCollection(input: CollectionInput)
     if (!['sent','partially_paid','overdue'].includes(invoice.status)) return refuse('not_payable');
     if (toMinorUnits(locked.reservedAmount, invoice.currencyCode) > 0) return defer('collection_in_progress');
     if (toMinorUnits(locked.unreservedBalance, invoice.currencyCode) <= 0) return refuse('nothing_to_pay');
+    // Same rule as Checkout (#11410): never charge a rounded amount for a balance the currency cannot express.
+    if (!isRepresentableInCurrency(locked.unreservedBalance, invoice.currencyCode)) return refuse('balance_not_representable');
     const [unrevoked] = await db.select({ id: invoiceStripePayments.id }).from(invoiceStripePayments).where(and(
       eq(invoiceStripePayments.invoiceId, invoice.id), eq(invoiceStripePayments.stripeObjectType, 'checkout_session'),
       eq(invoiceStripePayments.status, 'pending'), isNull(invoiceStripePayments.invoicePaymentId),

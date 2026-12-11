@@ -36,6 +36,7 @@ const refusedKeys: Record<string, string> = {
   checkout_session_unrevoked: 'autopay.chargeRefused.checkout_session_unrevoked',
   retry_not_due: 'autopay.chargeRefused.retry_not_due', not_payable: 'autopay.chargeRefused.not_payable',
   nothing_to_pay: 'autopay.chargeRefused.nothing_to_pay', enrollment_inactive: 'autopay.chargeRefused.enrollment_inactive',
+  balance_not_representable: 'autopay.chargeRefused.balance_not_representable',
   schedule_inactive: 'autopay.chargeRefused.schedule_inactive', schedule_required: 'autopay.chargeRefused.schedule_inactive',
   excluded_contract: 'autopay.chargeRefused.excluded_contract', no_eligible_notice: 'autopay.chargeRefused.no_eligible_notice',
   // The route's own fence answers INVALID_STATE with this message as `error`.
