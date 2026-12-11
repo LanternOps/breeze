@@ -1,7 +1,8 @@
 /* Main window shell (#13240 W01): header, tabs and the tabs' own frames.
    Only --ws-* tokens; no colour literals. */
 
-/* ---- Header: slim (neutral) or band (MSP colour, Home and Welcome) ---- */
+/* ---- Header: title row and tabs (neutral, the same on every tab). The band
+   (MSP colour) sits below the tabs on Home, and under the title row on Welcome ---- */
 .ws-shell-header {
   display: flex;
   flex-direction: column;
@@ -78,10 +79,6 @@
 .ws-band .ws-logo {
   background: var(--ws-band-fg);
   color: var(--ws-band-bg);
-}
-
-.ws-band .ws-shell-tabs {
-  padding-top: 8px;
 }
 
 .ws-band .helper-btn-window {

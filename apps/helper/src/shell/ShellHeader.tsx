@@ -65,10 +65,11 @@ export function ShellTitlebar() {
 }
 
 /**
- * The one header of the main window. Home carries the branded band (`band`,
- * below the title row, in the band colours); every other tab has the slim
- * neutral header. Both have the logo, the app name and the tabs, and are the
- * window's drag region. Welcome uses the same title row and band.
+ * The one header of the main window: the title row (logo, app name, the
+ * window's drag region) and the tabs, the same on every tab so the tabs never
+ * move. Home passes its branded band (`band`), drawn below the tabs in the
+ * band colours; the other tabs pass none. Welcome uses the same title row and
+ * band and has no tabs.
  */
 export function ShellHeader({
   tabs,
@@ -83,17 +84,16 @@ export function ShellHeader({
 }) {
   const bandStyle = useBandStyle();
   return (
-    <header
-      style={band ? bandStyle : undefined}
-      className={`ws-shell-header${band ? ' ws-band' : ''}`}
-      data-testid="shell-header"
-      data-variant={band ? 'band' : 'slim'}
-    >
+    <header className="ws-shell-header" data-testid="shell-header">
       <ShellTitlebar />
-      {band}
       <nav className="ws-shell-tabs">
         <SegmentedControl options={tabs} value={value} onChange={onSelect} />
       </nav>
+      {band && (
+        <div className="ws-band" style={bandStyle} data-testid="shell-band">
+          {band}
+        </div>
+      )}
     </header>
   );
 }
