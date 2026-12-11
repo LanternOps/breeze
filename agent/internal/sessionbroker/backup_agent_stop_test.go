@@ -3,6 +3,7 @@ package sessionbroker
 import (
 	"encoding/json"
 	"errors"
+	"runtime"
 	"testing"
 	"time"
 
@@ -44,11 +45,16 @@ func TestBackupHelperDeath_ExecutingRun_StoppedByAgent_ReportsAgentStop(t *testi
 // The forwarder's side of the same stop: the helper acks a started run and
 // its session ends before the forwarding goroutine resumes, so the forward
 // itself returns the run's terminal failure. With the agent stopping, that
-// failure is the agent-stop text too. Whichever goroutine wins the race, every
-// report of the run must carry it.
+// failure is the agent-stop text too. Single-threaded scheduling on a buffered
+// pipe makes the forwarder lose the race to RecvLoop, as in
+// TestBackupHelperDeath_TerminalResultThenDeathDuringForward_NoContradiction;
+// every iteration still checks whichever path reported, exactly once.
 func TestBackupHelperDeath_AckThenDeathWhileAgentStopping_ReportsAgentStop(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+
+	forwarderReports := 0
 	for i := 0; i < 30; i++ {
-		rig := newBackupDeathRig(t)
+		rig := newBufferedBackupDeathRig(t)
 		rig.broker.mu.RLock()
 		bh := rig.broker.backup
 		rig.broker.mu.RUnlock()
@@ -71,26 +77,32 @@ func TestBackupHelperDeath_AckThenDeathWhileAgentStopping_ReportsAgentStop(t *te
 		}()
 
 		_, err := rig.broker.ForwardBackupCommand("cmd-race", "backup_run", nil, backupDeathWait, true)
-		if terminal, ok := errors.AsType[*backupRunTerminalError](err); ok && terminal.msg != wantAgentStopText {
-			t.Fatalf("iteration %d: forward's terminal error = %q, want %q", i, terminal.msg, wantAgentStopText)
-		}
 
 		select {
 		case <-rig.disconnected:
 		case <-time.After(backupDeathWait):
 			t.Fatal("timed out waiting for the session teardown to complete")
 		}
-		for {
-			select {
-			case env := <-rig.forwarded:
-				if got := decodeBackupResult(t, env).Stderr; got != wantAgentStopText {
-					t.Fatalf("iteration %d: reported Stderr = %q, want %q", i, got, wantAgentStopText)
-				}
-				continue
-			default:
+
+		if err != nil {
+			terminal, ok := errors.AsType[*backupRunTerminalError](err)
+			if !ok {
+				t.Fatalf("iteration %d: forward failed with a non-terminal error: %v", i, err)
 			}
-			break
+			if terminal.msg != wantAgentStopText {
+				t.Fatalf("iteration %d: forward's terminal error = %q, want %q", i, terminal.msg, wantAgentStopText)
+			}
+			rig.expectNoForwarded(t)
+			forwarderReports++
+			continue
 		}
+		if got := decodeBackupResult(t, rig.nextForwarded(t)).Stderr; got != wantAgentStopText {
+			t.Fatalf("iteration %d: reported Stderr = %q, want %q", i, got, wantAgentStopText)
+		}
+		rig.expectNoForwarded(t)
+	}
+	if forwarderReports == 0 {
+		t.Fatal("the forwarder never reported the run: this test did not exercise forwardTrackedBackupRun's doomed-run path")
 	}
 }
 

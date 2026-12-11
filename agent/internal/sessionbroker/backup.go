@@ -72,8 +72,9 @@ const backupHelperDiedError = "backup helper exited unexpectedly"
 const backupHelperSessionClosedError = "agent closed the backup helper session"
 
 // backupStoppedByAgentError is the terminal error for a run that was executing
-// when the agent itself stopped the backup helper (StopBackupHelper: an agent
-// update, a service stop, a system shutdown). It is not a crash, and reporting
+// when the agent itself stopped the backup helper (StopBackupHelper, from the
+// agent's own shutdown: the service restart an agent update performs, a
+// service stop, a system shutdown). It is not a crash, and reporting
 // it as backupHelperDiedError showed an ordinary restart as "Agent problem"
 // (#13804). packages/shared backupFailureCategory.ts classifies it by its
 // "backup stopped because the agent was updated or restarted" lead as

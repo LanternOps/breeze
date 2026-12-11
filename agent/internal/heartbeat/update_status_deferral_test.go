@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -80,6 +81,25 @@ func TestDoUpgradeAttempt_DeferredByBusyBackup_SendsNoUpdateStatus(t *testing.T)
 	}
 	if _, err := os.Stat(staged); !os.IsNotExist(err) {
 		t.Fatalf("the deferred attempt must still remove the staged backup download, stat err=%v", err)
+	}
+}
+
+// The other deferral that follows the prefetch: the matching backup helper
+// could not be downloaded while one is installed, so the attempt is aborted
+// and retried next heartbeat. Nothing started, so nothing is announced.
+func TestDoUpgradeAttempt_AbortedByBackupPrefetch_SendsNoUpdateStatus(t *testing.T) {
+	rec := &updateStatusRecorder{}
+	h, _ := newUpgradeAttemptHeartbeat(t, false, rec)
+	h.backupHelperDownloader = func(string) (string, error) {
+		return "", errors.New("download failed with status 503")
+	}
+
+	for beat := 1; beat < backupPrefetchFailureCap; beat++ {
+		h.doUpgradeAttempt("0.118.0")
+	}
+
+	if n := rec.count(); n != 0 {
+		t.Fatalf("sent update_status %d time(s) for an upgrade the backup prefetch aborted, want 0", n)
 	}
 }
 
