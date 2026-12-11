@@ -242,7 +242,8 @@ describe('pickAutoProfile', () => {
    */
   it.each([
     ['chat', 7_702, 16_728, 171_067],
-    ['helper', 7_534, 10_678, 17_344],
+    // Re-measured 2026-12-10 with the helper prompt's "Reaching the IT team" section.
+    ['helper', 7_604, 10_748, 17_414],
     ['script_builder', 7_777, 9_929, 14_730],
     // Re-measured with the whole-catalog grant as an ai_agents variant (#13236 W1).
     ['ai_agents', 7_626, 16_371, 141_631],

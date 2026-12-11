@@ -326,6 +326,8 @@ describe('helper routes permission derivation', () => {
     })),
     { principal: true, rollout: 'on', show: true, mode: 'native', client: true, offered: false, capabilities: ['future_card'] },
     { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, disconnect: true },
+    { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, identity: 'none' },
+    { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, identity: 'fails' },
   ] as const)('personal offer and stream for $principal/$rollout/$show/$mode/client=$client (case %#)', async scenario => {
     vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
     vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', scenario.rollout);
@@ -337,8 +339,11 @@ describe('helper routes permission derivation', () => {
       vi.mocked(getServiceManagementMode).mockResolvedValue(scenario.mode);
       const policy = { enabled: true, showRequestSupport: scenario.show, showDeviceInfo: true, showOpenPortal: false };
       vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy);
-      vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
-        partnerId: 'partner-1', scopeId: 'scope', support: { phone: '+1 555 0100', email: 'help@example-msp.test' } });
+      const SUPPORT = { phone: '+1 555 0100', email: 'help@example-msp.test' };
+      const identityCase: 'full' | 'none' | 'fails' = ('identity' in scenario ? scenario.identity : undefined) ?? 'full';
+      if (identityCase === 'fails') vi.mocked(resolveDevicePromptIdentity).mockRejectedValueOnce(new Error('cache down'));
+      else vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
+        partnerId: 'partner-1', scopeId: 'scope', ...(identityCase === 'full' ? { support: SUPPORT } : {}) });
       vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValueOnce('level' in scenario ? scenario.level : 'basic');
       mockHelperAuthDevice();
       vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{
@@ -390,10 +395,11 @@ describe('helper routes permission derivation', () => {
       const call = vi.mocked(streamingSessionManager.getOrCreate).mock.calls.at(-1)!;
       expect(call[4].includes('propose_request')).toBe(scenario.offered);
       expect(resolveDevicePromptIdentity).toHaveBeenCalledWith({ deviceId: 'device-1', orgId: 'org-1', partnerId: 'partner-1' });
-      expect(buildHelperSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({
-        requestsAvailable: scenario.offered, partnerName: 'Example MSP',
-        support: { phone: '+1 555 0100', email: 'help@example-msp.test' },
-      }));
+      const promptCtx = vi.mocked(buildHelperSystemPrompt).mock.calls.at(-1)![0];
+      expect(promptCtx.requestsAvailable).toBe(scenario.offered);
+      // A failed lookup leaves the contact unknown (absent), which is not "none on file" (null).
+      expect(promptCtx.partnerName).toBe(identityCase === 'fails' ? undefined : 'Example MSP');
+      expect(promptCtx.support).toEqual({ full: SUPPORT, none: null, fails: undefined }[identityCase]);
       const name = `mcp__${scenario.client ? 'client_tools' : 'breeze'}__propose_request`;
       expect(call[7]?.includes(name)).toBe(scenario.offered);
       expect(proposal?.name === 'propose_request').toBe(scenario.offered);
