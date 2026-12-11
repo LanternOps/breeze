@@ -173,9 +173,11 @@ export const TOP_REDIS_COMMANDS = 15;
  * redis: [{ ts: Date, engine, cpuSeconds, usedMemory, usedMemoryRss, maxmemory, scrapeOk }]
  */
 function redisSummary(redis, start, end, agentMinutes) {
-  checkCoverage(redis, start, end, ['cpuSeconds'], 'Redis');
-  const cpuDelta = counterDelta(redis, 'cpuSeconds', start, end);
-  const inWindow = windowSamples(redis, start, end);
+  // Informational, so a failed call is skipped rather than failing a window edge.
+  const good = redis.filter((s) => s.scrapeOk);
+  checkCoverage(good, start, end, ['cpuSeconds'], 'Redis');
+  const cpuDelta = counterDelta(good, 'cpuSeconds', start, end);
+  const inWindow = windowSamples(good, start, end);
   const max = (field) => {
     const v = finiteValues(inWindow, field);
     return v.length ? Math.max(...v) : null;

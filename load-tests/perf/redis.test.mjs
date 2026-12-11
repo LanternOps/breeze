@@ -140,8 +140,11 @@ function cliBuild(dir, extra) {
 function writeSidecars(dir, { commands = true } = {}) {
   const iso = (d) => d.toISOString().replace('.000Z', 'Z');
   const redis = [REDIS_HEADER, ...redisRows().map((s) => [iso(s.ts), s.engine, s.cpuSeconds, s.usedMemory, s.usedMemoryRss, s.maxmemory, 1].join(','))];
-  // A failed INFO mid-window is an ok=0 row with NaN, like a failed API scrape.
-  redis.splice(40, 0, `${iso(new Date(TIMES[38].getTime() + 5000))},unknown,NaN,NaN,NaN,NaN,0`);
+  // A failed INFO is an ok=0 row with NaN, like a failed API scrape. One mid-window and one
+  // just before the window end, which must not drop the block while a good row is near.
+  const failed = (i) => `${iso(new Date(TIMES[i].getTime() + 3000))},unknown,NaN,NaN,NaN,NaN,0`;
+  redis.splice(128, 0, failed(126));
+  redis.splice(40, 0, failed(38));
   writeFileSync(path.join(dir, 'r.csv'), `${redis.join('\n')}\n`);
   const cmds = [REDIS_COMMANDS_HEADER, ...commandRows().map((c) => `${iso(c.ts)},${c.command},${c.calls},${c.usec}`)];
   writeFileSync(path.join(dir, 'c.csv'), commands ? `${cmds.join('\n')}\n` : 'ts,bogus\n');

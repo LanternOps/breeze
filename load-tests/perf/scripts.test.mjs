@@ -236,7 +236,7 @@ test('sample.sh writes Redis CPU, memory and commandstats next to the samples (#
   const redis = readFileSync(path.join(fx.root, 'samples.redis.csv'), 'utf8').trim().split('\n');
   assert.equal(redis[0], 'ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok');
   assert.equal(redis.length, 3);
-  const ts = readFileSync(csv, 'utf8').trim().split('\n')[1].split(',')[0];
+  const ts = redis[1].split(',')[0];
   // CPU is server + fork children, user + system; the main-thread split is not added again.
   assert.equal(redis[1], `${ts},redis-8.12.0,3.9375,1553056,20762624,268435456,1`);
   const cmds = readFileSync(path.join(fx.root, 'samples.redis-commands.csv'), 'utf8').trim().split('\n');
