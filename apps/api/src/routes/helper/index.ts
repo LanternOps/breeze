@@ -162,6 +162,7 @@ function helperChatPrompt(
     hostname: device.hostname, deviceId: device.id, orgId: device.orgId, permissionLevel,
     osType: device.osType, osVersion: device.osVersion, agentVersion: device.agentVersion,
     hasClientTools, partnerName: c.get('helperPromptPartnerName'), requestsAvailable,
+    support: c.get('helperPromptSupport'),
   });
 }
 

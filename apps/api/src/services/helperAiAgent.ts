@@ -9,6 +9,7 @@
 import type { HelperPermissionLevel } from './helperToolFilter';
 import { getHelperAllowedTools } from './helperToolFilter';
 import { UNTRUSTED_TOOL_OUTPUT_RULE } from './aiAgentSystemPrompt';
+import type { PromptIdentitySupport } from '@breeze/shared/promptCatalog';
 
 interface HelperContext {
   hostname: string;
@@ -22,6 +23,39 @@ interface HelperContext {
   hasClientTools?: boolean;
   partnerName?: string;
   requestsAvailable?: boolean;
+  /** The partner's support contact as the app's "Your IT team" card shows it (promptIdentity.ts). */
+  support?: PromptIdentitySupport;
+}
+
+const ISO_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * What the assistant may say about reaching the IT team. Without this section it
+ * answered "how do I talk to them" with guesses, although the app shows the
+ * contact beside it. Partner-set text is JSON-quoted so it cannot add prompt lines.
+ */
+function reachingItTeamSection(support: PromptIdentitySupport | undefined, requestsAvailable: boolean): string {
+  const lines: string[] = [];
+  if (support?.phone) lines.push(`- Phone: ${JSON.stringify(support.phone)}`);
+  if (support?.email) lines.push(`- Email: ${JSON.stringify(support.email)}`);
+  if (support?.hours?.days.length) {
+    const days = [...support.hours.days]
+      .sort((a, b) => a.day - b.day || a.open.localeCompare(b.open))
+      .map(d => `${ISO_DAY_NAMES[d.day - 1]} ${d.open}–${d.close}`);
+    lines.push(`- Hours (times in ${JSON.stringify(support.hours.timezone)}; closed on days not listed): ${days.join(', ')}`);
+  }
+  if (lines.length === 0) {
+    return '\n## Reaching the IT team\n'
+      + 'No contact details are on file for the IT team. When the person asks how to reach them, say you do not have a phone number or email for them'
+      + (requestsAvailable ? ', and offer a request.' : '.')
+      + ' Do not guess contact details, and do not name other apps, portals or people as a way to reach them.';
+  }
+  return '\n## Reaching the IT team\n'
+    + 'When the person asks how to reach, call, email or talk to their IT team, give these details as written:\n'
+    + lines.join('\n')
+    + '\nThis app also shows them under "Your IT team" (the app shows that label in the person’s language).'
+    + (requestsAvailable ? ' Offer a request as well.' : '')
+    + ' Do not suggest other ways to find the IT team.';
 }
 
 /**
@@ -110,6 +144,8 @@ export function buildHelperSystemPrompt(ctx: HelperContext): string {
   if (ctx.requestsAvailable) {
     parts.push('\nUse propose_request when the issue remains unresolved after a real attempt to help or when the person asks for a person. Set wantsPerson to true when they ask for a person. Write the summary for a technician in the person’s language. Omit secrets, including passwords, keys and codes the person typed. Only the person can send the request by pressing Send. Never say a request was sent or exists.');
   }
+
+  parts.push(reachingItTeamSection(ctx.support, ctx.requestsAvailable === true));
 
   if (ctx.hasClientTools) {
     parts.push(
