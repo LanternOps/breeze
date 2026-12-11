@@ -522,6 +522,20 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		"systemStateEnabled", m.config.SystemStateEnabled,
 		"retention", m.config.Retention,
 	)
+	// Drop every root another root already covers, so each file is walked,
+	// uploaded and counted once (#13803). Everything below works on the
+	// effective roots; m.config.Paths stays the configured selection.
+	backupPaths, coveredRoots := effectiveBackupRoots(backupPaths, excludes)
+	for _, c := range coveredRoots {
+		log.Info("backup root is inside another root and was dropped from the walk",
+			"jobId", job.ID,
+			"root", c.Root,
+			"coveredBy", c.CoveredBy,
+		)
+	}
+	if len(coveredRoots) > 0 {
+		appendWarning(job, coveredRootsSummary(coveredRoots))
+	}
 	stopBackupRun := func() (*BackupJob, error) {
 		job.Status = jobStatusStopped
 		job.CompletedAt = time.Now().UTC()
@@ -579,7 +593,12 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	} else {
 		journalDirsForExclude = append(journalDirsForExclude, journalDir)
 		var journalErr error
-		journal, resumedJournal, journalErr = openSnapshotJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge)
+		// Keyed on the EFFECTIVE roots, not m.config.Paths: object names are
+		// positional ("path_%d", see backupIdentity), so a journal written
+		// when the overlapping roots were all walked must never be resumed
+		// into a run that walks fewer of them (#13803). A selection with no
+		// covered root has the same identity as before.
+		journal, resumedJournal, journalErr = openSnapshotJournal(journalDir, journalIdentity(m.config.Provider, backupPaths), journalMaxAge)
 		if journalErr != nil {
 			// A journal is a best-effort checkpoint, never a correctness
 			// requirement: degrade to a journal-less run rather than failing
@@ -783,7 +802,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		flushRegistryBeforeSnapshot()
 		vssStart := time.Now()
 		vssCtx, cancel := context.WithTimeout(runCtx, 10*time.Minute)
-		session, vssErr := provider.CreateShadowCopy(vssCtx, extractVolumes(m.config.Paths))
+		session, vssErr := provider.CreateShadowCopy(vssCtx, extractVolumes(backupPaths))
 		cancel()
 		if vssErr == nil && session == nil {
 			// (nil, nil) is a contract violation, not a success: the success
@@ -2250,6 +2269,11 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 
 // extractVolumes returns unique volume roots from a list of paths.
 // e.g., ["C:\\Users\\data", "C:\\Logs", "D:\\Backups"] -> ["C:", "D:"]
+//
+// On Windows volumes compare case-insensitively and the first spelling seen
+// is kept: `C:` and `c:` are one volume, and asking VSS to add it twice fails
+// the whole snapshot set (#13803). shadowRootForVolume matches either
+// spelling back to it.
 func extractVolumes(paths []string) []string {
 	seen := make(map[string]struct{})
 	var volumes []string
@@ -2258,12 +2282,35 @@ func extractVolumes(paths []string) []string {
 		if vol == "" {
 			continue
 		}
-		if _, ok := seen[vol]; !ok {
-			seen[vol] = struct{}{}
+		key := vol
+		if runtime.GOOS == "windows" {
+			key = strings.ToUpper(vol)
+		}
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			volumes = append(volumes, vol)
 		}
 	}
 	return volumes
+}
+
+// shadowRootForVolume looks up vol in a VSS session's volume -> shadow map.
+// The map is keyed on the spelling extractVolumes kept, so on Windows a
+// root written in another case (`c:\` against `C:`) is matched
+// case-insensitively; a miss would silently read the live volume (#13803).
+func shadowRootForVolume(shadowPaths map[string]string, vol string) (string, bool) {
+	if shadow, ok := shadowPaths[vol]; ok {
+		return shadow, true
+	}
+	if runtime.GOOS != "windows" || vol == "" {
+		return "", false
+	}
+	for k, shadow := range shadowPaths {
+		if strings.EqualFold(k, vol) {
+			return shadow, true
+		}
+	}
+	return "", false
 }
 
 // noStagingIdx is the stagingIdx sentinel for a run with no system-state
@@ -2371,7 +2418,7 @@ func rewritePathsForVSS(paths []string, shadowPaths map[string]string, stagingId
 	var unmapped []int
 	for i, p := range paths {
 		vol := filepath.VolumeName(p)
-		shadow, ok := shadowPaths[vol]
+		shadow, ok := shadowRootForVolume(shadowPaths, vol)
 		// A drive-relative path (`C:foo`, relative to C:'s current
 		// directory) has no separator after the volume; appending it to the
 		// device root would name a different device. Leave it live and
