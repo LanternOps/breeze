@@ -2413,6 +2413,9 @@ export function selectWorkers(role: BreezeRole): readonly WorkerRegistration[] {
  */
 const loadedShutdowns = new Map<string, () => Promise<void>>();
 
+/** Set once `startRegisteredWorkers` starts scheduler recovery (#13592). */
+let stopSchedulerRecovery: (() => void) | null = null;
+
 async function runEntries(
   entries: readonly WorkerRegistration[],
   hooks: StartWorkersHooks,
@@ -2444,6 +2447,11 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
+  // #13592: before any init, so the schedulers it registers are re-registered
+  // if Redis later loses its data while this process runs.
+  const recovery = await import('./jobSchedulerRecovery');
+  recovery.startJobSchedulerRecovery();
+  stopSchedulerRecovery = recovery.stopJobSchedulerRecovery;
   await runEntries(selectWorkers(role), hooks);
 }
 
@@ -2497,7 +2505,8 @@ export async function buildWorkerShutdownTasks(
   role: BreezeRole,
 ): Promise<Array<() => Promise<void>>> {
   const selected = selectWorkers(role);
-  const tasks: Array<() => Promise<void>> = [];
+  const stop = stopSchedulerRecovery;
+  const tasks: Array<() => Promise<void>> = stop ? [async () => stop()] : [];
   for (const entry of selected) {
     const shutdown = loadedShutdowns.get(entry.name);
     if (shutdown) tasks.push(shutdown);
