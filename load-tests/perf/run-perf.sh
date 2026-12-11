@@ -218,10 +218,11 @@ wait "$SIM_PID" || sim_rc=$?
 SIM_PID=""
 # The simulator exits exactly at the window end, and kpi.mjs needs a counter
 # sample on both sides of each window edge. Keep sampling one more interval
-# (plus margin) so a row lands after window.end. The start edge needs nothing:
+# plus margin, and 6 s more for the bounded Redis call in sample.sh, so a row
+# lands after window.end. The start edge needs nothing:
 # the sampler starts before the simulator, and the window opens only after
 # ramp + warmup, so the first row already precedes it.
-sleep "${TAIL_SECONDS:-$(( ${INTERVAL:-10} + 10 ))}" &
+sleep "${TAIL_SECONDS:-$(( ${INTERVAL:-10} + 16 ))}" &
 wait $!
 stop_sampler
 if [ "$sim_rc" -ne 0 ]; then
