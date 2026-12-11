@@ -141,6 +141,12 @@ Check that your proxy:
 
 The API also logs a rate-limited `[force-https]` warning on this path with the values it saw.
 
+### Troubleshooting: occasional 502 on saves behind your own proxy
+
+The API keeps an idle HTTP connection open for 130 seconds (v0.132.1; earlier versions closed it after 5 seconds). A proxy that keeps idle upstream connections longer than the API can send a request on a connection the API has just closed. A `POST` or other request with a body sent at that moment is answered `502`, because a proxy cannot replay a request body on a connection that closed under it.
+
+If you reuse upstream connections in your own proxy or load balancer, keep its idle upstream timeout below 130 seconds. The bundled Caddy keeps idle upstream connections for 2 minutes, which is within it.
+
 ### Customer portal pages fail with `FORCE_HTTPS_NON_CANONICAL_HOST`
 
 The portal (and the web app) render pages on the server by calling the API over the private Docker network at `INTERNAL_API_URL` (`http://api:3001` by default). That hop is plain HTTP by design. The API lets it through `FORCE_HTTPS` only when all of these hold:

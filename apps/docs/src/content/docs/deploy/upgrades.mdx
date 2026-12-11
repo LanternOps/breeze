@@ -717,6 +717,18 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### v0.132.1: Breeze Assist follow-ups, patch list speed, Go 1.26.12
+
+A fix release for v0.132.0. No migrations, and no new required or optional environment variable. On a digest-pinned install, fetch the current `guided-setup.sh` and run `bash guided-setup.sh --upgrade 0.132.1`; on a tag-form install, set `BREEZE_VERSION=0.132.1`. See [Docker Compose Upgrade](#docker-compose-upgrade).
+
+- **Agents and Breeze Assist.** The settings-file fix below needs the 0.132.1 agent, and the macOS menu bar icon and tab fixes need Breeze Assist 0.132.1. The assistant's contact details, the **Requests** tab on devices that use per-person sign-in, and the portal link default are server changes. With `AGENT_AUTO_PROMOTE=false`, the new release is registered but not promoted.
+- **macOS and Linux: Assist reads its settings file.** The file is now owned by the signed-in account, mode `0600`. Assist on those systems starts applying the policy's first-run notice, custom links and switches where it used its defaults before. Windows is unchanged. See [Session Security](/agents/helper/#session-security).
+- **Open Breeze Portal** in Assist opens your customer portal when the policy sets no **Custom Portal URL**. See [Assist policy settings](/agents/helper/#assist-policy-settings).
+- **The Assist assistant needs a slightly larger context window.** Its prompt now carries your support contact, so on a model with a known context window the assistant needs at least 7,604 tokens (was 7,147). **Auto** picks **Minimal** from 7,604, **Standard** from 10,748 and **Full** from 17,414 tokens. See [Tool profiles and context window](/features/bring-your-own-llm-key/#tool-profiles-and-context-window).
+- **Your own proxy:** the API now keeps idle connections open for 130 seconds. Keep your proxy's idle upstream timeout below that. See [occasional 502 on saves](/deploy/tls/#troubleshooting-occasional-502-on-saves-behind-your-own-proxy).
+- **Go 1.26.12.** The agent and the watchdog are built with Go 1.26.12. Building the agent from source needs it; with the default `GOTOOLCHAIN=auto`, `go build` fetches it. Pre-built binaries need no action.
+- **Known gap:** Breeze Assist on Linux reads its settings but does not connect to the agent yet ([#13233](https://github.com/LanternOps/breeze/issues/13233)).
+
 ### v0.132.0: Breeze Assist, disk space over time, device groups, preview features
 
 No new required variable. Several changes delete or reset data on upgrade and cannot be undone, and several permission checks are stricter, so read [Before you upgrade to v0.132.0](#before-you-upgrade-to-v01320) first. The sections after this one give the detail for retention, event triggers, Breeze Assist, Microsoft 365 backup and invite links.
