@@ -319,6 +319,8 @@ export function buildKpiRecord({ report, samples, idle, contexts, contextsNote, 
 
   if (redisNote) {
     infoNotes.push(`redis omitted: ${redisNote}`);
+  } else if (Array.isArray(redis) && !redis.length) {
+    infoNotes.push('redis omitted: no Redis rows were sampled');
   } else if (Array.isArray(redis)) {
     if (redisCommandsNote) infoNotes.push(`redis.commands omitted: ${redisCommandsNote}`);
     try {

@@ -104,7 +104,7 @@ test('a Redis restart or a gap drops the summary with a note; the run stays vali
   assert.match(rec.notes.join('\n'), /^redis omitted: no good sample for 70 s inside the window .*Redis was not observed/m);
 
   const none = build({ redis: [] });
-  assert.match(none.notes.join('\n'), /^redis omitted: no cpuSeconds sample/m);
+  assert.match(none.notes.join('\n'), /^redis omitted: no Redis rows were sampled$/m);
 });
 
 test('a commandstats reset drops only commands; CPU and memory stay', () => {
