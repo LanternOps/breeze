@@ -514,6 +514,7 @@ describe('docsIndex.json answers where the Wisp budget is set (#11613)', () => {
   it('returns the Wisp Budgets section, which names the setting', () => {
     const out = searchDocsIndex(index, 'Where do I change your daily budget?');
     const budgets = out.split(/\n\n(?=Section: |---)/).find((block) => block.startsWith('Section: Budgets'));
-    expect(budgets).toContain('the Wisp header under **More actions** > **Budget & check-ins…**, in the **Daily budget** field');
+    expect(budgets).toContain('**Budget and check-in** button on the Wisp page');
+    expect(budgets).toContain('**More actions** > **Budget & check-ins…** in the chat sidebar');
   });
 });

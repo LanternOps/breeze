@@ -693,7 +693,7 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
     tier: 1 as AiToolTier,
     deviceArgs: ['deviceId'],
     domain: 'tickets',
-    searchHint: 'tickets: list, get, create, update, assign, comment, link alerts or devices, log time, work types, start/stop timer',
+    searchHint: 'tickets: list, create, update, assign, comment, link tickets, alerts or devices, log time, work types, start/stop timer',
     definition: {
       name: 'manage_tickets',
       description:
