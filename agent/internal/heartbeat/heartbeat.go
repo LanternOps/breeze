@@ -1339,6 +1339,11 @@ type Heartbeat struct {
 	// stop, proceed" rather than calling a method on a nil broker.
 	backupHelperStopIfIdle func() bool
 
+	// updateStatusSender is an optional test seam: when non-nil,
+	// sendUpdateStatus calls it instead of the websocket client. nil in
+	// production.
+	updateStatusSender func(targetVersion string)
+
 	// backupForwarderOverride replaces the session broker for
 	// forwardToBackupHelper, and verificationClock time.Now for a
 	// verification's receipt stamp and its lane wait. Test seams; nil in
@@ -2348,6 +2353,10 @@ func (h *Heartbeat) sendTerminalOutput(sessionId string, data []byte) {
 // sendUpdateStatus notifies the server that an agent self-update is about
 // to start, so the device transitions to "updating" status.
 func (h *Heartbeat) sendUpdateStatus(targetVersion string) {
+	if h.updateStatusSender != nil {
+		h.updateStatusSender(targetVersion)
+		return
+	}
 	if h.wsClient == nil {
 		log.Error("cannot send update_status: no WS client", "targetVersion", targetVersion)
 		return
@@ -9495,17 +9504,10 @@ func (h *Heartbeat) upgradeHeldBeforeAttempt(targetVersion string) bool {
 	return h.upgradeDeferredByFailureLatch(targetVersion)
 }
 
-// doUpgradeAttempt announces and runs one upgrade attempt. Only doUpgrade
-// calls it, after upgradeHeldBeforeAttempt.
+// doUpgradeAttempt runs one upgrade attempt, and announces it (update_status)
+// only once nothing can defer it any more. Only doUpgrade calls it, after
+// upgradeHeldBeforeAttempt.
 func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
-
-	h.sendUpdateStatus(targetVersion)
-	// Give the WebSocket write goroutine time to flush the update_status
-	// message to the server before the binary is replaced and the process
-	// is restarted (e.g. via launchctl kickstart). Without this, the device
-	// may appear "Offline" instead of "Updating" in the dashboard.
-	time.Sleep(500 * time.Millisecond)
-
 	binaryPath, err := os.Executable()
 	if err != nil {
 		log.Error("failed to get executable path", "error", err.Error())
@@ -9583,6 +9585,18 @@ func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
 		log.Info("agent upgrade deferred: a firmware update started during the prefetch; retrying next cycle", "targetVersion", targetVersion)
 		return
 	}
+
+	// Announced here, after every check that can defer the attempt, not
+	// before them (#13804): the server sets the device to "updating" on this
+	// message and re-offers the upgrade every heartbeat, so announcing an
+	// attempt that a busy backup then deferred showed "Updating" for the
+	// whole backup.
+	h.sendUpdateStatus(targetVersion)
+	// Give the WebSocket write goroutine time to flush the update_status
+	// message to the server before the binary is replaced and the process
+	// is restarted (e.g. via launchctl kickstart). Without this, the device
+	// may appear "Offline" instead of "Updating" in the dashboard.
+	time.Sleep(500 * time.Millisecond)
 
 	u := updater.New(updaterCfg)
 	updateErr := u.UpdateToWithOptions(targetVersion, updater.UpdateOptions{UserHelper: userHelperPair, Backup: backupPair})

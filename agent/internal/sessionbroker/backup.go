@@ -71,6 +71,15 @@ const backupHelperDiedError = "backup helper exited unexpectedly"
 // it by this prefix, so the prefix is fixed.
 const backupHelperSessionClosedError = "agent closed the backup helper session"
 
+// backupStoppedByAgentError is the terminal error for a run that was executing
+// when the agent itself stopped the backup helper (StopBackupHelper: an agent
+// update, a service stop, a system shutdown). It is not a crash, and reporting
+// it as backupHelperDiedError showed an ordinary restart as "Agent problem"
+// (#13804). packages/shared backupFailureCategory.ts classifies it by its
+// "backup stopped because the agent was updated or restarted" lead as
+// cancelled / agent_restarted, so that lead is fixed.
+const backupStoppedByAgentError = "backup stopped because the agent was updated or restarted; the next run continues from where this one stopped"
+
 // backupSessionEndedError is the terminal error for a run whose backup helper
 // session ended mid-run: what the agent did when it closed the session itself,
 // otherwise backupHelperDiedError.
@@ -81,6 +90,17 @@ func backupSessionEndedError(session *Session) string {
 		}
 	}
 	return backupHelperDiedError
+}
+
+// executingRunEndedError is the terminal error for a run that had started when
+// its helper session ended. stopping is the helper's StopBackupHelper flag,
+// read under bh.mu: once the agent is stopping the helper, that is why the
+// run ended, whatever the session saw.
+func executingRunEndedError(session *Session, stopping bool) string {
+	if stopping {
+		return backupStoppedByAgentError
+	}
+	return backupSessionEndedError(session)
 }
 
 // backupRunCommandType is the wire value of the backup command that runs a
@@ -184,7 +204,8 @@ type backupHelper struct {
 	// stopping is set by StopBackupHelper (agent shutdown) and never cleared:
 	// a helper session that ends after it is the agent's own teardown, so a
 	// queued run is failed instead of being re-sent to a helper the agent
-	// would have to spawn behind its own shutdown.
+	// would have to spawn behind its own shutdown, and a started run is
+	// reported as stopped by the agent, not as a crash (#13804).
 	stopping bool
 }
 
@@ -923,8 +944,9 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 		return env, &backupRunTerminalError{msg: queuedRunLostFailure(session, stopping)}
 	case run.state == backupRunDoomed:
 		delete(bh.activeRuns, commandID)
+		stopping := bh.stopping
 		bh.mu.Unlock()
-		return env, &backupRunTerminalError{msg: backupSessionEndedError(session)}
+		return env, &backupRunTerminalError{msg: executingRunEndedError(session, stopping)}
 	case started || run.started:
 		run.state = backupRunExecuting
 		bh.mu.Unlock()

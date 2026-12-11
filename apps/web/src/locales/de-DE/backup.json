@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "Der Sicherungsprozess auf dem Gerät wurde mitten im Lauf beendet, häufig weil das Gerät in den Ruhezustand ging, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv."
     },
+    "agent_restarted": {
+      "label": "Durch einen Agent-Neustart unterbrochen",
+      "hint": "Der Agent wurde während dieser Sicherung aktualisiert oder neu gestartet, deshalb wurde der Lauf beendet. Mit dem Gerät ist alles in Ordnung. Der nächste Lauf setzt dort fort, wo dieser aufgehört hat."
+    },
     "run_cancelled_on_device": {
       "hint": "Der Lauf wurde auf dem Gerät unterbrochen, häufig durch einen Neustart oder ein Herunterfahren."
     },
