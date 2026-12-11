@@ -15,6 +15,13 @@ export type ActiveBackupJob = {
   transferredSize: number | null;
   fileCount: number | null;
   totalFiles: number | null;
+  /**
+   * What a resumed run has checked of the data it already uploaded (#13805).
+   * transferredSize stays 0 for that whole pass; no total exists for it.
+   * Absent on an older API during a rolling deploy.
+   */
+  verifiedSize?: number | null;
+  verifiedFiles?: number | null;
   lastProgressAt: string | null;
   lastKeepaliveAt: string | null;
   /** Latest `resumed_at` of this job's `snapshot_write` storage sessions. */

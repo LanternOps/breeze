@@ -107,6 +107,22 @@ describe('deriveActivePhase', () => {
     expect(deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: null })).toBe('resuming');
   });
 
+  it('checking (#13805): a running job with nothing transferred but data checked', () => {
+    expect(
+      deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: 0, totalSize: 4000, verifiedSize: 1024 }),
+    ).toBe('checking');
+    // Continued from another job: no resume of its own, still checking.
+    expect(deriveActivePhase({ ...base, status: 'running', transferredSize: 0, totalSize: 4000, verifiedSize: 1024 })).toBe('checking');
+    // Once bytes move it is backing up, whatever was checked.
+    expect(
+      deriveActivePhase({ ...base, status: 'running', transferredSize: 10, totalSize: 4000, verifiedSize: 1024 }),
+    ).toBe('backing_up');
+    // Nothing checked yet: still resuming.
+    expect(
+      deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: 0, verifiedSize: 0 }),
+    ).toBe('resuming');
+  });
+
   it('a resumed run that has moved bytes is backing up again', () => {
     expect(
       deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: 10, totalSize: 4000 }),
