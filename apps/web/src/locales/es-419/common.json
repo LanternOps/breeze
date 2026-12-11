@@ -563,6 +563,8 @@
       "hostnameExample": "por ejemplo, srv-web-01",
       "softwareExample": "por ejemplo, Chrome",
       "enterValue": "Introducir valor",
+      "selectValue": "Seleccionar un valor",
+      "unknownGroup": "Grupo desconocido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",

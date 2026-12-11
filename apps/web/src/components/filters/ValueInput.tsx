@@ -100,16 +100,22 @@ export function ValueInput({
 
   // Enum select for enum types
   if (field?.type === 'enum' && field.enumValues) {
+    const current = String(value ?? '');
     return (
       <select
         data-testid="value-enum-select"
-        value={String(value)}
+        value={current}
         onChange={(e) => onChange(e.target.value)}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
       >
+        {!field.enumValues.includes(current) && (
+          <option value={current} disabled>
+            {current ? enumLabel(current, field.enumLabels, t) : t('filters.value.selectValue')}
+          </option>
+        )}
         {field.enumValues.map((enumValue) => (
           <option key={enumValue} value={enumValue}>
-            {field.enumLabels?.[enumValue] ?? formatEnumValue(enumValue, t)}
+            {enumLabel(enumValue, field.enumLabels, t)}
           </option>
         ))}
       </select>
@@ -285,7 +291,7 @@ function MultiValueInput({
 }) {
   const { t } = useTranslation('common');
   const [inputValue, setInputValue] = useState('');
-  const label = (v: string) => enumLabels?.[v] ?? (enumValues ? formatEnumValue(v, t) : v);
+  const label = (v: string) => enumValues ? enumLabel(v, enumLabels, t) : v;
 
   const addValue = (newValue: string) => {
     const trimmed = newValue.trim();
@@ -310,7 +316,7 @@ function MultiValueInput({
   if (enumValues && enumValues.length <= 10) {
     return (
       <div data-testid="value-multi-input" className={`flex flex-wrap gap-2 ${className}`}>
-        {enumValues.map((enumValue) => {
+        {[...enumValues, ...value.filter((v) => !enumValues.includes(v))].map((enumValue) => {
           const isSelected = value.includes(enumValue);
           return (
             <label
@@ -395,6 +401,13 @@ function MultiValueInput({
 const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
   decommissioned: 'filters.value.enumOverrides.decommissioned'
 };
+
+// Only Device Group has labels: an id without one is a group that is not
+// among the options (deleted, or of another organization) (#13448).
+function enumLabel(value: string, labels: Record<string, string> | undefined, t: (key: string) => string): string {
+  if (!labels) return formatEnumValue(value, t);
+  return labels[value] ?? t('filters.value.unknownGroup');
+}
 
 function formatEnumValue(value: string, t: (key: string) => string): string {
   const overrideKey = ENUM_VALUE_OVERRIDE_KEYS[value];

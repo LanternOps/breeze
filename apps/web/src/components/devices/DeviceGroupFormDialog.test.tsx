@@ -244,6 +244,28 @@ describe('DeviceGroupFormDialog', () => {
     );
   });
 
+  it('offers groups only once the owner organization is chosen (#13448)', async () => {
+    mockFetch.mockImplementation(async (url) => response(url === '/device-groups'
+      ? { data: [
+        { id: 'group-a', orgId: 'org-1', ownerScope: 'organization', name: 'Servers' },
+        { id: 'group-b', orgId: 'org-2', ownerScope: 'organization', name: 'Other org' },
+      ], total: 2 }
+      : { data: [], total: 0 }));
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly devices={[]}
+      initialFilter={{ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: '' }] }}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => url === '/device-groups')).toBe(true));
+    await settle();
+    expect(screen.queryByRole('option', { name: 'Servers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other org' })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByTestId('group-form-owner-org'), 'org-1');
+    expect(await screen.findByRole('option', { name: 'Servers' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other org' })).not.toBeInTheDocument();
+  });
+
   it('shows the lag hint for a window shorter than 15 minutes only', () => {
     serve();
     const rule = (amount: number) => ({ operator: 'AND' as const, conditions: [{ field: 'lastSeenAt', operator: 'withinLast' as const, value: { amount, unit: 'minutes' as const } }] });

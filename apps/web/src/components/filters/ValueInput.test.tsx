@@ -40,4 +40,40 @@ describe('ValueInput', () => {
     await userEvent.selectOptions(screen.getByTestId('value-multi-add'), 'Group 5');
     expect(onChange).toHaveBeenCalledWith(['id-1', 'id-5']);
   });
+
+  describe('a stored value that is not among the options (#13448)', () => {
+    const groupField: FilterFieldDefinition = {
+      key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'enum', operators: ['equals', 'in'],
+      enumValues: ['id-1', 'id-2'], enumLabels: { 'id-1': 'Servers', 'id-2': 'Laptops' },
+    };
+
+    it.each(['', 'gone'])('the single select does not show the first group for %j', (value) => {
+      render(<ValueInput field={groupField} operator="equals" value={value} onChange={vi.fn()} />);
+
+      expect(screen.getByTestId('value-enum-select')).toHaveValue(value);
+      expect(screen.getByRole('option', { name: value ? 'Unknown group' : 'Select a value' })).toBeInTheDocument();
+    });
+
+    it('a listed value gets no extra option', () => {
+      render(<ValueInput field={groupField} operator="equals" value="id-1" onChange={vi.fn()} />);
+
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Servers', 'Laptops']);
+    });
+
+    it('the checkboxes show a stale id, and unticking it removes it', async () => {
+      const onChange = vi.fn();
+      render(<ValueInput field={groupField} operator="in" value={['id-1', 'gone']} onChange={onChange} />);
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Unknown group' }));
+      expect(onChange).toHaveBeenCalledWith(['id-1']);
+    });
+
+    it('a stale id among more than ten groups is an Unknown group chip', () => {
+      const many = Array.from({ length: 12 }, (_, i) => `id-${i}`);
+      render(<ValueInput field={{ ...groupField, enumValues: many, enumLabels: Object.fromEntries(many.map((id) => [id, `Group ${id}`])) }}
+        operator="in" value={['gone']} onChange={vi.fn()} />);
+
+      expect(screen.getByText('Unknown group')).toBeInTheDocument();
+    });
+  });
 });

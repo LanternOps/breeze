@@ -230,14 +230,16 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // A Device Group condition names a group of the same organization by id (#13448).
   const ruleFields = useMemo(() => {
     if (isPartnerForm) return partnerGroupFilterFields(filterFields);
-    const options = orgGroups.filter((g) => g.ownerScope !== "partner" && g.id !== group?.id && (!formOrgId || g.orgId === formOrgId));
+    const options = orgGroups.filter((g) => g.ownerScope !== "partner" && g.id !== group?.id
+      // A create with no owner organization chosen yet has no groups to offer.
+      && (formOrgId ? g.orgId === formOrgId : mode === "edit"));
     return filterFields.map((field) => field.key !== "groupId" ? field : {
       ...field,
       type: "enum" as const,
       enumValues: options.map((g) => g.id),
       enumLabels: Object.fromEntries(options.map((g) => [g.id, g.name])),
     });
-  }, [isPartnerForm, filterFields, orgGroups, group?.id, formOrgId]);
+  }, [isPartnerForm, filterFields, orgGroups, group?.id, formOrgId, mode]);
 
   const {
     preview: formPreview,
