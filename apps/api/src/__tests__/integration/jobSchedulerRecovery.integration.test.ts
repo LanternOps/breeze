@@ -33,13 +33,17 @@ describe('job scheduler recovery', () => {
   });
 
   afterEach(async () => {
-    stopJobSchedulerRecovery();
+    await stopJobSchedulerRecovery();
     await queue.close();
     await redis.quit();
   });
 
   it('re-registers both scheduler styles after FLUSHDB and leaves removed ones out', async () => {
+    let release!: () => void;
+    let late!: Promise<unknown>;
     const { legacy, legacyRemoved } = await recordSchedulersDuring(async () => {
+      // Started in scope but runs after it closes, like a worker's processor.
+      late = new Promise<void>((resolve) => (release = resolve)).then(() => queue.upsertJobScheduler('late', EVERY));
       const legacy = await queue.add('legacy', { n: 1 }, { repeat: EVERY });
       await queue.upsertJobScheduler('modern', EVERY, { name: 'modern', data: { n: 2 } });
       await queue.upsertJobScheduler('removed', EVERY);
@@ -51,16 +55,20 @@ describe('job scheduler recovery', () => {
     await queue.removeRepeatableByKey(legacyRemoved.repeatJobKey!);
     // Registered outside the scope, like a scheduler a route creates for one run.
     await queue.upsertJobScheduler('unrecorded', EVERY);
+    release();
+    await late;
+    // An update outside the scope replaces the recorded registration.
+    await queue.upsertJobScheduler('modern', EVERY, { name: 'modern', data: { n: 3 } });
 
     const expected = [legacy.repeatJobKey!, 'modern'].sort();
-    expect(await schedulerKeys()).toEqual([...expected, 'unrecorded'].sort());
+    expect(await schedulerKeys()).toEqual([...expected, 'late', 'unrecorded'].sort());
 
     await redis.flushdb();
     expect(await schedulerKeys()).toEqual([]);
 
     await checkJobSchedulers();
     expect(await schedulerKeys()).toEqual(expected);
-    expect((await queue.getJobScheduler('modern'))?.template?.data).toEqual({ n: 2 });
+    expect((await queue.getJobScheduler('modern'))?.template?.data).toEqual({ n: 3 });
     // One next run per scheduler, so the recurring work resumes.
     expect(await pendingJobs()).toBe(2);
   });

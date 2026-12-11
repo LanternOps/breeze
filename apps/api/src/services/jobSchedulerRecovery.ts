@@ -4,15 +4,17 @@
  * Each worker's `init()` registers its recurring jobs once, with
  * `queue.add(name, data, { repeat })` or `queue.upsertJobScheduler(...)`, and
  * the schedulers live only in Redis. If Redis loses its data while the process
- * keeps running (volume recreated, FLUSHALL, failover to a replica that had
- * not caught up), every recurring job stops until the next restart, and
+ * keeps running (volume recreated, FLUSHALL, failover to a replica older
+ * than this process), every recurring job stops until the next restart, and
  * nothing reports it: workers reconnect and readiness stays green.
  *
  * Those calls are spread over 200+ call sites, so this records them at the
- * `Queue` prototype instead, but only inside `recordSchedulersDuring` (each
- * worker `init()`, and what it starts). A scheduler a route creates for one run
- * and another process removes is never recorded, so it cannot come back. A
- * successful removal, `obliterate` or `close` drops the record.
+ * `Queue` prototype instead, but only while `recordSchedulersDuring` runs
+ * (each worker `init()`). The scope closes when `init()` settles, so a
+ * scheduler a route or a processor creates later, which another process may
+ * remove, is never recorded and cannot come back. A later update to a recorded
+ * scheduler replaces its record, and a successful removal, `obliterate` or
+ * `close` drops it.
  *
  * A per-process sentinel key, written before the workers start, stands for
  * "Redis still holds what this process registered". A check every 30 s
@@ -37,7 +39,7 @@ type Registration = { queue: Queue; key: string; replay: Replay };
 const SENTINEL_TTL_SECONDS = 24 * 60 * 60;
 const CHECK_INTERVAL_MS = 30_000;
 
-const recording = new AsyncLocalStorage<true>();
+const recording = new AsyncLocalStorage<{ open: boolean }>();
 const registrations = new Map<Queue, Map<string, Replay>>();
 const sentinelKey = `breeze:job-schedulers:sentinel:${randomUUID()}`;
 let installed = false;
@@ -47,8 +49,8 @@ let checking: Promise<void> | null = null;
 let retries: Registration[] = [];
 
 function record(queue: Queue, key: string, replay: Replay): void {
-  if (!recording.getStore()) return;
   const forQueue = registrations.get(queue) ?? new Map<string, Replay>();
+  if (!recording.getStore()?.open && !forQueue.has(key)) return;
   registrations.set(queue, forQueue.set(key, replay));
 }
 
@@ -91,9 +93,20 @@ function installRecorder(): void {
   };
 }
 
-/** Records the schedulers `fn` registers, so they come back after a Redis data loss. */
-export function recordSchedulersDuring<T>(fn: () => T): T {
-  return recording.run(true, fn);
+/**
+ * Records the schedulers `fn` registers until it settles, so they come back
+ * after a Redis data loss. Workers and timers `fn` starts keep the async
+ * context but not the open scope.
+ */
+export function recordSchedulersDuring<T>(fn: () => Promise<T>): Promise<T> {
+  const scope = { open: true };
+  return recording.run(scope, async () => {
+    try {
+      return await fn();
+    } finally {
+      scope.open = false;
+    }
+  });
 }
 
 async function armSentinel(): Promise<void> {
@@ -141,9 +154,13 @@ export function startJobSchedulerRecovery(connection: Redis = getRedisConnection
   timer ??= setInterval(() => void checkJobSchedulers(), CHECK_INTERVAL_MS).unref();
 }
 
-/** Stops the checks. The sentinel is left to expire: Redis may already be closing. */
-export function stopJobSchedulerRecovery(): void {
+/**
+ * Stops the checks and waits for one in flight, so no replay writes to a queue
+ * being closed. The sentinel is left to expire: Redis may already be closing.
+ */
+export async function stopJobSchedulerRecovery(): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
   redis = null;
+  await checking;
 }
