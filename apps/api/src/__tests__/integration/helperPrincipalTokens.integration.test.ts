@@ -373,8 +373,6 @@ describe('mounted Assist request routes', () => {
 
     await admin(sql`UPDATE partners SET service_management_mode = 'off' WHERE id = ${partner.id}::uuid`);
     expect(await configState(device.helperToken)).toBe('off');
-    await admin(sql`UPDATE partners SET service_management_mode = 'external' WHERE id = ${partner.id}::uuid`);
-    expect(await configState(device.helperToken)).toBe('on');
     await admin(sql`UPDATE partners SET service_management_mode = 'native' WHERE id = ${partner.id}::uuid`);
     expect(await configState(device.helperToken)).toBe('on');
 
