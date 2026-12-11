@@ -339,7 +339,7 @@ describe('helper routes permission derivation', () => {
       const policy = { enabled: true, showRequestSupport: scenario.show, showDeviceInfo: true, showOpenPortal: false };
       vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy);
       const SUPPORT = { phone: '+1 555 0100', email: 'help@example-msp.test' };
-      const identityCase = 'identity' in scenario ? scenario.identity : 'full';
+      const identityCase: 'full' | 'none' | 'fails' = ('identity' in scenario ? scenario.identity : undefined) ?? 'full';
       if (identityCase === 'fails') vi.mocked(resolveDevicePromptIdentity).mockRejectedValueOnce(new Error('cache down'));
       else vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
         partnerId: 'partner-1', scopeId: 'scope', ...(identityCase === 'full' ? { support: SUPPORT } : {}) });
