@@ -33,6 +33,7 @@ suite agent tests apps/api/src/routes/agents/changes.integration.test.ts
 suite agent tests apps/api/src/routes/agents/enrollmentCollision.integration.test.ts
 suite agent tests apps/api/src/routes/agents/inventorySoftwareRelink.integration.test.ts
 suite agent tests apps/api/src/routes/agents/patches.integration.test.ts
+suite agent tests apps/api/src/routes/agents/state.integration.test.ts
 suite agent tests apps/api/src/services/agentRollback.integration.test.ts
 suite agent tests apps/api/src/services/agentRollbackResult.integration.test.ts
 suite agent sources apps/api/src/services/agent*
@@ -53,6 +54,7 @@ suite agent sources apps/api/src/services/deviceHierarchy.ts
 suite agent sources apps/api/src/services/devicePolicyCache.ts
 suite agent sources apps/api/src/services/devicePolicySet.ts
 suite agent sources apps/api/src/services/m365DirectGraph.ts
+suite agent sources apps/api/src/services/deviceIpHistory.ts
 
 # ── ai ──
 suite ai tests apps/api/src/__tests__/integration/ai[!a-z0-9]*
@@ -143,6 +145,7 @@ suite automation sources apps/api/src/services/orgMerge.ts
 suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
 suite automation sources apps/api/src/services/softwareDeploymentResult.ts
+suite automation sources apps/api/src/services/deviceInstallBoundary/index.ts
 
 # ── backup ──
 suite backup tests apps/api/src/__tests__/integration/backup[!a-z0-9]*
@@ -261,6 +264,7 @@ suite network sources apps/api/src/services/alertConditions/handlers/networkChec
 suite network sources apps/api/src/services/alertService.ts
 suite network sources apps/api/src/services/orgMerge.ts
 suite network sources apps/api/src/services/partnerTrust.commands.ts
+suite network sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 
 # ── org ──
 suite org tests apps/api/src/__tests__/integration/org[!a-z0-9]*
@@ -273,6 +277,7 @@ suite org sources apps/api/src/routes/patches/index.ts
 suite org sources apps/api/src/routes/portal/helpers.ts
 suite org sources apps/api/src/routes/quotesPublic.ts
 suite org sources apps/api/src/services/aiGuardrails.ts
+suite org sources apps/api/src/services/aiTools.ts
 suite org sources apps/api/src/services/contractService.ts
 suite org sources apps/api/src/services/contractTypes.ts
 suite org sources apps/api/src/services/deviceGroupDelete.ts
@@ -337,10 +342,12 @@ suite patch sources apps/api/src/jobs/patch*
 suite patch sources apps/api/src/routes/agents/patches.ts
 suite patch sources apps/api/src/routes/devices/patches.ts
 suite patch sources apps/api/src/routes/partnerApi/configuration.ts
+suite patch sources apps/api/src/services/aiAgents/patchEvidence.ts
 suite patch sources apps/api/src/services/aiTools.ts
 suite patch sources apps/api/src/services/aiToolsFleet.ts
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
+suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──
 suite portal tests apps/api/src/__tests__/integration/portal[!a-z0-9]*
@@ -457,6 +464,7 @@ suite ticket sources apps/api/src/services/partnerServicePrincipalKeys.ts
 suite ticket sources apps/api/src/services/portal/reportsSelfService.ts
 suite ticket sources apps/api/src/services/reportGenerationService.ts
 suite ticket sources apps/api/src/services/reportScope.ts
+suite ticket sources apps/api/src/services/orgLinkAccess.ts
 
 # ── topology ──
 suite topology tests apps/api/src/__tests__/integration/topology[!a-z0-9]*

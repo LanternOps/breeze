@@ -403,7 +403,7 @@ Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be comb
 
 ### How groups are resolved
 
-- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. Unreleased: a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
+- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. From v0.132.0, a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
   - `404` `GROUP_NOT_FOUND`: a group does not exist or is not accessible to you, including another partner's group. The message is the same in every case.
   - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (unreleased): a partner user without access to all organizations named their own partner's partner-wide group.
   - `400` `PARTNER_GROUP_TARGET_UNSUPPORTED`: an organization user, or system scope, named a partner-wide group.
@@ -416,7 +416,7 @@ Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be comb
 
 ### Partner-wide groups in a script run
 
-Unreleased. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
+From v0.132.0. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
 
 - The run uses each partner group's **stored** members (the result of its last evaluation; rules are not re-evaluated), limited to the partner's organizations you can access. Quick Support organizations are excluded. A device in several groups runs once.
 - The 500-device cap applies across all organizations together; a larger run is refused with `TOO_MANY_TARGETS` and never truncated.
@@ -447,7 +447,7 @@ A separate `script.execute_group_target` entry is written for every group-target
 
 #### Runs across organizations
 
-Unreleased. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
+From v0.132.0. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
 
 - A device is recorded under the organization it was admitted in. In a group run, a device that admission did not find (for example, deleted or moved out of your reach after the groups were resolved) stays under the organization it was resolved in.
 - Each organization's group entries name only its own groups and the partner's groups, with member counts among that organization's devices.
@@ -870,7 +870,10 @@ The agent only supports `powershell`, `bash`, `python`, and `cmd`. Verify the `l
 The default timeout is 300 seconds (5 minutes). The maximum allowed timeout is 3,600 seconds (1 hour) — the API rejects anything higher, matching the agent's own execution cap. Set `timeoutSeconds` when creating the script or override `runAs` at execution time. On timeout, the agent kills the entire process group to prevent orphaned children.
 
 **Execution stuck in `pending` status.**
-If the device is offline, this is expected: the command is queued and delivered automatically on the device's next successful heartbeat, up to a **7-day** delivery deadline, and it's visible and cancellable from the device's **Queued actions** list in the meantime. If the device is online but the execution is still `pending` after a few minutes, check the device's connection status and ensure the agent is running — the command is persisted in the `deviceCommands` table and transitions to `sent` only when the API successfully pushes it over the WebSocket.
+If the device is offline, this is expected (as long as its organisation and partner are active): the command is queued and delivered automatically on the device's next successful heartbeat, up to a **7-day** delivery deadline, and it's visible and cancellable from the device's **Queued actions** list in the meantime. If the device is online but the execution is still `pending` after a few minutes, check the device's connection status and ensure the agent is running — the command is persisted in the `deviceCommands` table and transitions to `sent` only when the API successfully pushes it over the WebSocket.
+
+**Script run fails with `tenant_inactive`.**
+The device belongs to an organisation or partner that is not active (for example `suspended` or `offboarding`). The device is listed as not run with the reason `tenant_inactive`, its execution is recorded as failed with that message, and no command is created. The run dialog shows that the device's organisation or partner is not active. A script run answers this way rather than with the `409` `TENANT_INACTIVE` of other device actions: the run request itself succeeds and lists the device as not run, and the mobile app's run-script action answers `422` with `reasonCode: "tenant_inactive"`. Automation runs record the same failure for the device. Reactivate the organisation or partner, then run the script again; it is not run automatically on reactivation. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active).
 
 **Script rejected by security validation.**
 The agent's strict security validator blocks patterns that match known destructive or suspicious operations. Review the `errorMessage` field in the execution detail for the specific pattern that was detected. If the script is legitimate, consider restructuring the command to avoid matching the blocked pattern. Security validation runs after parameter substitution, so a parameter value could trigger a block.

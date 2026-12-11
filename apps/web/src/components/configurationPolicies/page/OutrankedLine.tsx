@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { Layers } from 'lucide-react';
+import { Layers, ShieldMinus } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
 import type { FeatureType } from '../featureTabs/types';
 import type { FeatureState } from './featureState';
-import { outrankedFor, type PolicyPrecedence } from './precedenceApi';
+import { outrankedFor, restrictingFor, type PolicyPrecedence } from './precedenceApi';
 
 type OutrankedLineProps = {
   featureType: FeatureType;
@@ -21,7 +21,38 @@ type OutrankedLineProps = {
 export default function OutrankedLine({ featureType, state, precedence }: OutrankedLineProps) {
   useTranslation('policies');
   const outranked = outrankedFor(precedence, featureType, state);
-  if (!outranked) return null;
+  const restricting = restrictingFor(precedence, featureType, state);
+  if (!outranked && !restricting) return null;
+  return (
+    <>
+      {restricting && <RestrictingNote count={restricting.count} groups={restricting.groups} />}
+      {outranked && <OutrankedNote outranked={outranked} />}
+    </>
+  );
+}
+
+/**
+ * Remote access and containment: where this policy comes through a group that
+ * matches on details the device reports, it only restricts. Names the groups.
+ */
+function RestrictingNote({ count, groups }: { count: number; groups: Array<{ id: string; name: string | null }> }) {
+  const names = groups.map((g) => g.name ?? g.id).join(', ');
+  return (
+    <div
+      data-testid="config-policy-restricting"
+      role="note"
+      className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+    >
+      <ShieldMinus className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <p>
+        <span className="font-medium">{i18n.t('policies:configurationPolicies.restricting.line', { count })}</span>{' '}
+        <span className="text-muted-foreground">{i18n.t('policies:configurationPolicies.restricting.detail', { groups: names })}</span>
+      </p>
+    </div>
+  );
+}
+
+function OutrankedNote({ outranked }: { outranked: NonNullable<ReturnType<typeof outrankedFor>> }) {
   return (
     <div
       data-testid="config-policy-outranked"

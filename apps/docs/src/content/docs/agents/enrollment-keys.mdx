@@ -107,6 +107,8 @@ The token's TTL is the admin's chosen expiry, or `INSTALLER_BOOTSTRAP_TOKEN_TTL_
 - `GET /enrollment-keys/:id/installer/:platform` and `POST /enrollment-keys/:id/bootstrap-token` reject an explicit `ttlMinutes` above `43200` with `400` (`ttlMinutes exceeds the installer maximum of 43200 minutes (30 days)`). The same limit applies to the child enrollment key embedded in the legacy macOS zip.
 - Installer links (`POST /enrollment-keys/:id/installer-link`) and enrollment keys are not installers and keep their own lifetimes (up to 1 year). Each installer downloaded from a link carries a token that lives for the link's remaining time, at most 30 days.
 - Tokens already issued keep the expiry they were issued with. The daily purge sweep also will not delete a parent enrollment key while it still has a live, unexhausted bootstrap token outstanding, even past the key's own grace period — see [Automatic Purge of Expired Keys](#automatic-purge-of-expired-keys).
+- Outstanding tokens expire together with their organisation's enrollment keys when the organisation is suspended, deleted or offboarded, or its partner is suspended (including a platform suspension for abuse), so reactivating it does not bring old installers or keys back: issue new enrollment keys and download new installers after a suspension is lifted. Archiving keeps both, because an archive is restorable. When an organisation is merged into another, its outstanding tokens and enrollment keys expire rather than moving, so an installer downloaded for it stops enrolling instead of enrolling into the survivor.
+- A token is not redeemed while its organisation or partner is not active (for example suspended, offboarding or archived); the installer gets the same `404` as for an unknown token.
 
 ---
 
@@ -249,6 +251,10 @@ curl -X DELETE https://breeze.yourdomain.com/api/v1/enrollment-keys/KEY_UUID \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+### Organizations Breeze manages
+
+Breeze manages two kinds of organization itself: each partner's Quick Support organization and the holding organization for unassigned devices. Enrollment keys cannot be created in them, and installers, installer links and bootstrap tokens cannot be made from a key in them or from a key that belongs to a Quick Support session. From v0.132.0, rotating a key in one of these organizations is refused too, and the key is left unchanged. Each refusal answers `409` with code `ORG_PROTECTED`. Deleting such a key still works, and keys in ordinary organizations are created and rotated as before.
+
 ### Automatic Purge of Expired Keys
 
 Expired enrollment keys are hard-deleted automatically by a daily sweep that runs at **04:00 UTC**. A key is only purged once it has been expired for a grace period of `ENROLLMENT_KEY_PURGE_AFTER_DAYS` days (default **7**), so a recently expired key remains visible long enough to audit or rotate. Keys with no expiration date are never auto-purged. Set `ENROLLMENT_KEY_CLEANUP_ENABLED=false` to disable the sweep entirely.
@@ -360,7 +366,8 @@ Every enrollment key operation is recorded in the audit log:
 | `enrollment_key.installer_build_failed` | Installer build failed after usage was already reserved; logged so the failure is traceable. |
 | `enrollment_key.public_download` | An anonymous download via a public or short installer link. Logged with the requester's IP and a sentinel anonymous actor id (no logged-in user). |
 | `installer.bootstrap_redeemed` | A downloaded installer redeemed its bootstrap token and received a child enrollment key. Logged per device with the token id, parent and child enrollment key ids, source IP, and `consumedCount` / `maxUsage` / `remainingUsage`. Failed redemptions are not audited. |
-| `agent.enroll` | Agent successfully enrolls using a key. Logged with `actorType: agent`. |
+| `agent.enroll` | Agent successfully enrolls using a key. Logged with `actorType: agent`. A refusal for a key that exists (expired, exhausted, wrong or missing secret) is logged per attempt against the key's organization. |
+| `agent.enroll` (`result: denied`, `details.aggregated: true`) | Enrollments refused before any key is matched: the per-source rate limit, or a key that matches nothing. Each API process writes at most one such row a minute per reason and source address (an IPv6 source is grouped by its /64 network), with `details.count`, `details.firstAt`, `details.lastAt` and a sample hostname. |
 
 ---
 
@@ -403,7 +410,9 @@ The cap is enforced two different ways, depending on whether there's an interact
   - the fresh child enrollment key minted when an installer is redeemed (`/s/:code`, `/bootstrap`),
   - the child enrollment key embedded in an installer download or installer link when the admin didn't pass an explicit `ttlMinutes` (`GET /enrollment-keys/:id/installer/:platform`, `POST /enrollment-keys/:id/installer-link`) — it falls back to the deployment default, which is then clamped,
   - the base TTL of a freshly-issued [installer bootstrap token](#installer-bootstrap-tokens) when the admin didn't choose an explicit expiry, and
-  - deployment invites generated by the AI/MCP `send_deployment_invites` tool.
+  - deployment invites generated by the AI/MCP `send_deployment_invites` tool,
+  - the key minted by `POST /devices/onboarding-token` when no `ttlMinutes` is given (the 30-day default), and
+  - the key minted by the Partner API (`POST /enrollment-keys`) when neither `ttlMinutes` nor `expiresAt` is given.
 
   In the dashboard, the **Link expires in** picker in the Add Device modal also hides any preset longer than the effective cap (for example, a 24-hour cap removes the 7-day/30-day/90-day/1-year options), so most admins never hit the 400 path at all — it exists for direct API/script callers and forged requests.
 

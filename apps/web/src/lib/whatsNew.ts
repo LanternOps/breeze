@@ -18,6 +18,19 @@ export interface WhatsNewEntry {
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    version: '0.132.0',
+    date: '2026-12-10',
+    title: 'Disk space over time, printer supplies, device groups and a new Breeze Assist',
+    highlights: [
+      'Each device’s Performance tab has a Storage card with every drive’s daily history and the date it will be full. Analytics → Capacity lists the drives across your customers that will fill soonest, and the optional Disk projected to fill monitor warns you ahead of time.',
+      'See toner levels, run-out estimates and page counts for your monitored network printers on the new Printers page. Filter to low supplies and export to CSV.',
+      'Save a Devices list filter as a device group from the new Groups menu, and refresh a dynamic group to see its current members. Partner-wide automations and script runs can now target your MSP’s device groups.',
+      'Breeze Assist has a Home screen with your logo and colors, a This computer tab with the details your technicians ask for, your own tray icon, and your support phone and email. Needs this release’s agent and Breeze Assist.',
+      'Revealing a disk encryption recovery key or creating recovery codes now asks for your second factor, and saving or turning on a Job that runs a script needs permission to run scripts.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
     version: '0.131.0',
     date: '2026-11-28',
     title: 'Configuration policy redesign, endpoint chat, a flow editor and a new device header',

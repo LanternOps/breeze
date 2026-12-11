@@ -22,8 +22,8 @@ it('requires consent, an unchanged disclosure, decimal amounts, and a session fo
   expect(bankPaySchema.safeParse({...base,phase:'collect',setupSessionId:'cs_test_1'}).success).toBe(true);
 });
 
-const bank=vi.hoisted(()=>({rows:[] as unknown[][],disclosure:vi.fn(),quote:vi.fn(),session:vi.fn(),intent:vi.fn()}));
-vi.mock('../../db',()=>({db:{select:()=>({from:()=>({where:()=>({limit:()=>{const rows=Promise.resolve(bank.rows.shift());return Object.assign(rows,{for:()=>rows});}})})})},
+const bank=vi.hoisted(()=>({rows:[] as unknown[][],locked:[] as unknown[],disclosure:vi.fn(),quote:vi.fn(),session:vi.fn(),intent:vi.fn()}));
+vi.mock('../../db',()=>({db:{select:()=>({from:(table:unknown)=>({where:()=>({limit:()=>{const rows=Promise.resolve(bank.rows.shift());return Object.assign(rows,{for:()=>{bank.locked.push(table);return rows;}});}})})})},
   withSystemDbAccessContext:async(fn:()=>Promise<unknown>)=>fn(),runOutsideDbContext:async(fn:()=>Promise<unknown>)=>fn()}));
 vi.mock('./autopayGate',()=>({isAutopayEnabledForPartner:vi.fn(async()=>true)}));
 vi.mock('./stripeCapabilities',()=>({getAutopayStripeReadiness:vi.fn(async()=>({ready:true,accountCountry:'US',stripeAccountId:'acct_test'}))}));
@@ -163,6 +163,53 @@ it('mints the invoice-bound bank authority to outlive microdeposit verification'
  vi.mocked(mintBillingLinkToken).mockResolvedValue({id:'token',token:'secret'});
  await startInvoiceBankSetup({invoiceId:invoice.id,orgId:invoice.orgId,terms:{...accepted,methodType:'us_bank_account',phase:'setup',consentAccepted:true,currency:'USD'},returnTo:'public',ip:null,userAgent:null});
  expect(mintBillingLinkToken).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({purpose:'enroll',invoiceId:invoice.id,ttlDays:14}));
+});
+// A public link reset that lands after the link was checked must not leave the old
+// link holding a fresh bank authority: the invoice row is locked first (the order the
+// reset takes) and its reset time compared before any token is minted.
+import {invoices as invoicesTable,orgAutopayEnrollments as enrollmentsTable} from '../../db/schema';
+function bankSetupFixture(resetAt:Date|null){
+ completionFixture();bank.locked=[];
+ bank.rows=[[invoice],[enrollment],[{id:invoice.orgId,status:'active',deletedAt:null}],[],[{id:'setup'}],
+  [{id:invoice.id,publicLinkResetAt:resetAt}],[enrollment],[{id:invoice.orgId,billingContact:{email:'billing@example.test'}}]];
+ bank.disclosure.mockResolvedValue({achMode:'ach_preferred',hash:'a'.repeat(64),text:'Accepted bank terms'});bank.quote.mockReturnValue({feeAmount:'0.00'});
+ vi.mocked(resolveBillingEmail).mockReturnValue('billing@example.test');
+ vi.mocked(mintBillingLinkToken).mockResolvedValue({id:'token',token:'secret'} as never);
+}
+const startWithBaseline=(linkResetBaseline:Date|null)=>startInvoiceBankSetup({invoiceId:invoice.id,orgId:invoice.orgId,
+ terms:{...accepted,methodType:'us_bank_account',phase:'setup',consentAccepted:true,currency:'USD'},returnTo:'public',ip:null,userAgent:null,linkResetBaseline} as never);
+it('refuses bank setup when the public link was reset after it was checked, before minting an authority',async()=>{
+ bankSetupFixture(new Date('2026-12-01T00:00:00Z'));
+ await expect(startWithBaseline(null)).rejects.toMatchObject({code:'INVOICE_LINK_RESET'});
+ expect(mintBillingLinkToken).not.toHaveBeenCalled();expect(createAutopaySetupSession).not.toHaveBeenCalled();
+});
+it('locks the invoice before the enrollment and mints when the link is unchanged',async()=>{
+ const resetAt=new Date('2026-12-01T00:00:00Z');
+ bankSetupFixture(resetAt);
+ await startWithBaseline(new Date(resetAt.getTime()));
+ expect(bank.locked).toEqual([invoicesTable,enrollmentsTable]);
+ expect(mintBillingLinkToken).toHaveBeenCalledOnce();
+});
+// A link replaced without a reset stamp (an expired or unreadable link re-minted on the
+// staff side) also kills the old link: its hash is compared under the same lock.
+it('refuses bank setup when the public link was replaced after it was checked, even with no reset stamp',async()=>{
+ const resetAt=new Date('2026-12-01T00:00:00Z');
+ bankSetupFixture(resetAt);
+ bank.rows[5]=[{id:invoice.id,publicLinkResetAt:resetAt,publicLinkTokenHash:'b'.repeat(64)}];
+ await expect(startInvoiceBankSetup({invoiceId:invoice.id,orgId:invoice.orgId,
+  terms:{...accepted,methodType:'us_bank_account',phase:'setup',consentAccepted:true,currency:'USD'},returnTo:'public',ip:null,userAgent:null,
+  linkResetBaseline:new Date(resetAt.getTime()),linkTokenHashBaseline:'a'.repeat(64)} as never)).rejects.toMatchObject({code:'INVOICE_LINK_RESET'});
+ expect(mintBillingLinkToken).not.toHaveBeenCalled();expect(createAutopaySetupSession).not.toHaveBeenCalled();
+});
+it('mints when both the reset stamp and the link hash are unchanged',async()=>{
+ const resetAt=new Date('2026-12-01T00:00:00Z');
+ bankSetupFixture(resetAt);
+ bank.rows[5]=[{id:invoice.id,publicLinkResetAt:resetAt,publicLinkTokenHash:'a'.repeat(64)}];
+ await startInvoiceBankSetup({invoiceId:invoice.id,orgId:invoice.orgId,
+  terms:{...accepted,methodType:'us_bank_account',phase:'setup',consentAccepted:true,currency:'USD'},returnTo:'public',ip:null,userAgent:null,
+  linkResetBaseline:new Date(resetAt.getTime()),linkTokenHashBaseline:'a'.repeat(64)} as never);
+ expect(bank.locked).toEqual([invoicesTable,enrollmentsTable]);
+ expect(mintBillingLinkToken).toHaveBeenCalledOnce();
 });
 // An unavailable authority is a structured outcome the page can act on, not a dead end.
 it.each([

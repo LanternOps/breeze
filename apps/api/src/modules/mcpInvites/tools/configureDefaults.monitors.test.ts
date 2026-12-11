@@ -20,6 +20,8 @@ vi.mock('../../../db', () => {
   return { db: tx };
 });
 vi.mock('../../../services/configurationPolicy', () => ({ listFeatureLinks: m.links, addFeatureLink: m.add, updateFeatureLink: m.update }));
+const execRules = vi.hoisted(() => ({ inForce: vi.fn() }));
+vi.mock('../../../services/configPolicyExecutableRules', () => ({ softwarePolicyExecutableRulesInForce: execRules.inForce }));
 import { applyStandardAlertPolicy } from './configureDefaults.monitors';
 import { alertRules, configPolicyAssignments, configurationPolicies } from '../../../db/schema';
 const ORG = '20000000-0000-4000-8000-000000000001';
@@ -70,6 +72,67 @@ describe('baseline monitor attachments', () => {
     m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'archived' }]];
     expect(await applyStandardAlertPolicy(ORG, 'cis', PARTNER)).toMatchObject({ created: false, skipped_reason: 'default monitoring policy is inactive' });
     expect(m.inserts).toEqual([]);
+  });
+  it('never assigns an existing baseline-named policy that runs code', async () => {
+    m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active' }],
+      [{ id: 'auto-link', featureType: 'automation' }], [{ actions: [{ type: 'execute_command', command: 'whoami' }] }]];
+    expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({
+      created: false, skipped_reason: expect.stringMatching(/runs scripts, commands or software deployments/),
+    });
+    expect(m.inserts.some((x: any) => x.table === configPolicyAssignments)).toBe(false);
+    expect(m.add).not.toHaveBeenCalled();
+    expect(m.update).not.toHaveBeenCalled();
+  });
+  describe('an existing baseline that would put an execution-gated feature into force', () => {
+    const assignmentInserts = () => m.inserts.filter((x: any) => x.table === configPolicyAssignments);
+    it('is not assigned when its own link enables a security agent', async () => {
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: null }]];
+      m.links.mockResolvedValue([{ id: 'sa', featureType: 'security_agents', inlineSettings: { agents: [{ vendor: 'v', enabled: true }] } }]);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false, skipped_reason: expect.stringContaining('installs or enforces') });
+      expect(assignmentInserts()).toEqual([]);
+      expect(m.add).not.toHaveBeenCalled();
+      expect(m.update).not.toHaveBeenCalled();
+    });
+    it('is not assigned when it carries a pam link of its own or inherits one', async () => {
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: null }]];
+      m.links.mockResolvedValue([{ id: 'pam', featureType: 'pam', inlineSettings: { uacInterceptionEnabled: true } }]);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false, skipped_reason: expect.stringContaining('installs or enforces') });
+      expect(assignmentInserts()).toEqual([]);
+
+      m.inserts = [];
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: 'parent' }], [{ id: 'parent' }]];
+      m.links.mockImplementation(async (id: string) => id === 'parent'
+        ? [{ id: 'pam', featureType: 'pam', inlineSettings: { uacInterceptionEnabled: false } }]
+        : []);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false });
+      expect(assignmentInserts()).toEqual([]);
+      expect(m.add).not.toHaveBeenCalled();
+    });
+    it('is not assigned when it inherits a software policy whose executable rules are in force', async () => {
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: 'parent' }], [{ id: 'parent' }]];
+      m.links.mockImplementation(async (id: string) => id === 'parent'
+        ? [{ id: 'sp', featureType: 'software_policy', featurePolicyId: 'soft-1' }]
+        : [{ id: 'mon', featureType: 'monitors', inlineSettings: { items: [] } }]);
+      execRules.inForce.mockResolvedValue(true);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false });
+      expect(execRules.inForce).toHaveBeenCalledWith('soft-1');
+      expect(assignmentInserts()).toEqual([]);
+    });
+    it('is not assigned when its parent cannot be read (fails closed)', async () => {
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: 'parent' }], []];
+      m.links.mockResolvedValue([]);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false });
+      expect(assignmentInserts()).toEqual([]);
+    });
+    it('is assigned when its inherited software policy has no executable rules in force', async () => {
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: 'parent' }], [{ id: 'parent' }]];
+      m.links.mockImplementation(async (id: string) => id === 'parent'
+        ? [{ id: 'sp', featureType: 'software_policy', featurePolicyId: 'soft-1' }]
+        : []);
+      execRules.inForce.mockResolvedValue(false);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toEqual({ created: true });
+      expect(assignmentInserts()).toHaveLength(1);
+    });
   });
   it('fails closed on a missing or cross-partner organization', async () => {
     m.rows = [[]];

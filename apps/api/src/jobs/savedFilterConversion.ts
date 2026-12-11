@@ -62,6 +62,7 @@ import {
   type ConvertedOrgGroupCheckReads,
 } from '../services/deviceGroupSave';
 import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
+import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership';
 import { FilterQueryTimeoutError } from '../services/filterEngine';
 import { partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleGroup } from '../services/groupFilterRefs';
 import { AUTOMATION_ELIGIBLE_ORG_STATUSES } from '../services/tenantStatus';
@@ -519,9 +520,9 @@ function qualifiesForPartnerWide(conditions: unknown): boolean {
  * it: a row whose classification throws deterministically is
  * `classification_failed`, one that fails for a transient reason is
  * `transient`, and the run goes on. The organization's rule groups are read
- * once per organization.
+ * once per organization; the ids of a page, once per page (`takenIds`).
  */
-async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly OrgRuleGroup[]>): Promise<SavedFilterClassification | 'transient'> {
+async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly OrgRuleGroup[]>, takenIds: ReadonlySet<string> | null): Promise<SavedFilterClassification | 'transient'> {
   try {
     return await withSystemDbAccessContextIsolated(async () => {
       let orgRules = rulesByOrg.get(row.orgId);
@@ -529,7 +530,7 @@ async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly
         orgRules = await readOrgRuleGroups(row.orgId);
         rulesByOrg.set(row.orgId, orgRules);
       }
-      return classifySavedFilter(row, row.partnerId, { orgRules });
+      return classifySavedFilter(row, row.partnerId, { orgRules, idTaken: takenIds?.has(row.id) });
     });
   } catch (error) {
     if (isTransientClassificationError(error)) {
@@ -537,6 +538,19 @@ async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly
       return 'transient';
     }
     return classificationFailure(error);
+  }
+}
+
+/**
+ * The ids of a page that an existing device group already holds, in one read.
+ * When the read fails, null: each row of the page checks its own id.
+ */
+async function takenIdsOfPage(rows: readonly ScannedRow[]): Promise<ReadonlySet<string> | null> {
+  try {
+    return await withSystemDbAccessContextIsolated(() => deviceGroupIdsTakenByAnyOwner(rows.map((row) => row.id)));
+  } catch (error) {
+    console.warn(`[SavedFilterConversion] page id check failed; each row checks its own: ${safeErrorMessage(error)}`);
+    return null;
   }
 }
 
@@ -566,7 +580,10 @@ async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionRepo
   const maxExamined = options.maxExaminedPerOrg ?? MAX_EXAMINED_PER_ORG;
   const examined = new Map<string, number>();
   const notExaminedByOrg = new Map<string, number>();
-  for (const row of rows) {
+  const pageSize = Math.max(1, options.examinePageSize ?? EXAMINE_PAGE_SIZE);
+  let takenIds: ReadonlySet<string> | null = null;
+  for (const [index, row] of rows.entries()) {
+    if (index % pageSize === 0) takenIds = await takenIdsOfPage(rows.slice(index, index + pageSize));
     if (!isEligibleOrg({ status: row.orgStatus, deletedAt: row.orgDeletedAt })) {
       report.rowsInUnavailableOrgs += 1;
       continue;
@@ -578,7 +595,7 @@ async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionRepo
       continue;
     }
     examined.set(row.orgId, seen + 1);
-    const classification = await classifyScanned(row, rulesByOrg);
+    const classification = await classifyScanned(row, rulesByOrg, takenIds);
     if (classification === 'transient') {
       report.retryNextRun += 1;
       continue;
@@ -664,7 +681,9 @@ async function convertDue(rows: ScannedRow[], report: SavedFilterConversionRepor
         report.overLimit += orgRows.length - start;
         break;
       }
-      for (const row of orgRows.slice(start, start + pageSize)) {
+      const page = orgRows.slice(start, start + pageSize);
+      const takenIds = await takenIdsOfPage(page);
+      for (const row of page) {
         const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
         if (failure && failure.retryAt > now()) {
           report.inBackoff += 1;
@@ -675,7 +694,7 @@ async function convertDue(rows: ScannedRow[], report: SavedFilterConversionRepor
           continue;
         }
         examined += 1;
-        const classification = await classifyScanned(row, rulesByOrg);
+        const classification = await classifyScanned(row, rulesByOrg, takenIds);
         if (classification === 'transient') {
           report.retryNextRun += 1;
           continue;

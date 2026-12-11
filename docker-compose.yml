@@ -122,6 +122,9 @@ x-api-env: &api-env
   # different registrable domain.
   TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
   TUNNEL_FRAME_ANCESTOR: ${TUNNEL_FRAME_ANCESTOR:-}
+  # Network Proxy rewrite size bound (both modes); empty = defaults.
+  TUNNEL_REWRITE_MAX_BYTES: ${TUNNEL_REWRITE_MAX_BYTES:-}
+  TUNNEL_REWRITE_OVERSIZE: ${TUNNEL_REWRITE_OVERSIZE:-}
   # Public origin for customer-portal links (e.g. quote accept emails). The
   # portal is served under /portal on the main domain; falls back to PUBLIC_APP_URL.
   PUBLIC_PORTAL_URL: ${PUBLIC_PORTAL_URL:-https://${BREEZE_DOMAIN}/portal}
@@ -142,6 +145,13 @@ x-api-env: &api-env
   # Set it to an empty value (not just unset) to turn the exemption off.
   INTERNAL_SERVICE_CIDRS: ${INTERNAL_SERVICE_CIDRS-${BREEZE_DOCKER_SUBNET:-172.31.0.0/24}}
   INTERNAL_API_HOSTS: ${INTERNAL_API_HOSTS:-api:3001}
+  # The customer portal relays the visitor's address on the API calls it makes
+  # while rendering pages, so they are rate-limited per visitor instead of in
+  # one shared bucket. The API accepts that relay only from the portal: the
+  # addresses or names listed here (the `portal` service name resolves to the
+  # portal container's current address). Unset in .env: `portal` (this
+  # default). Set it to an empty value in .env to turn the relay off.
+  PORTAL_SSR_RELAY_HOSTS: ${PORTAL_SSR_RELAY_HOSTS-portal}
   # Only trust CF-Connecting-IP when this deployment is genuinely fronted by
   # Cloudflare — a non-CF reverse proxy does not strip the header, so a
   # client could otherwise spoof it. Off by default; set true in .env only
@@ -186,6 +196,10 @@ x-api-env: &api-env
   # boot refuses to start without it (see that var's comment). Must be set
   # here AND in .env; compose only interpolates vars listed in this block.
   APP_ENCRYPTION_KEY_ID: ${APP_ENCRYPTION_KEY_ID:-}
+  # Optional JSON map of key id -> previous APP_ENCRYPTION_KEY values kept for
+  # reading after a key change. Without it only the current key is accepted, so
+  # changing APP_ENCRYPTION_KEY also ends outstanding reset links and invites.
+  APP_ENCRYPTION_KEYRING: ${APP_ENCRYPTION_KEYRING:-}
   MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
   ENROLLMENT_KEY_PEPPER: ${ENROLLMENT_KEY_PEPPER:?Set ENROLLMENT_KEY_PEPPER in .env}
   MFA_RECOVERY_CODE_PEPPER: ${MFA_RECOVERY_CODE_PEPPER:?Set MFA_RECOVERY_CODE_PEPPER in .env}
@@ -253,6 +267,7 @@ x-api-env: &api-env
   LLM_EGRESS_EVENTS_RETENTION_MAX_BATCHES: ${LLM_EGRESS_EVENTS_RETENTION_MAX_BATCHES:-}
   AGENT_LOG_RETENTION_BATCH_SIZE: ${AGENT_LOG_RETENTION_BATCH_SIZE:-}
   AGENT_LOG_RETENTION_MAX_BATCHES: ${AGENT_LOG_RETENTION_MAX_BATCHES:-}
+  AGENT_LOG_RETENTION_MAX_FOLLOW_UPS: ${AGENT_LOG_RETENTION_MAX_FOLLOW_UPS:-}
   METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-}
   # Platform-operator abuse alerts (all optional; unset = feature disabled)
   OPS_ALERT_WEBHOOK_URL: ${OPS_ALERT_WEBHOOK_URL:-}
@@ -557,6 +572,12 @@ x-api-env: &api-env
   # Per-source-IP agent enrollment limit (#7472). Empty === default 10 per 60s.
   AGENT_ENROLL_RATE_LIMIT: ${AGENT_ENROLL_RATE_LIMIT:-}
   AGENT_ENROLL_RATE_WINDOW_SECONDS: ${AGENT_ENROLL_RATE_WINDOW_SECONDS:-}
+  # Public installer/binary download responses in flight at once. Empty === 256.
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT: ${PUBLIC_DOWNLOAD_MAX_IN_FLIGHT:-}
+  # Of those, per client address. Empty === 64.
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE: ${PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE:-}
+  # Bytes a download must deliver per minute or be ended. Empty === 1048576; 0 === off.
+  PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE: ${PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE:-}
   BREEZE_PLATFORM_ADMINS: ${BREEZE_PLATFORM_ADMINS:-}
   SESSION_SECRET: ${SESSION_SECRET:-}
   IP_ALLOWLIST_ENFORCEMENT_MODE: ${IP_ALLOWLIST_ENFORCEMENT_MODE:-}
@@ -660,6 +681,7 @@ x-api-env: &api-env
   # Email — SMTP extras + Mailgun provider
   SMTP_FROM: ${SMTP_FROM:-}
   SMTP_SECURE: ${SMTP_SECURE:-}
+  SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
   MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
   MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
   MAILGUN_FROM: ${MAILGUN_FROM:-}
@@ -869,6 +891,9 @@ x-api-env: &api-env
   AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY: ${AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY:-}
   AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY: ${AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY:-}
   AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY: ${AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY:-}
+  IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY: ${IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY:-}
+  PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY: ${PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY:-}
+  PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY: ${PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY:-}
   AGENT_ORG_RATE_LIMIT_MAX: ${AGENT_ORG_RATE_LIMIT_MAX:-}
   AGENT_ORG_RATE_LIMIT_PER_DEVICE: ${AGENT_ORG_RATE_LIMIT_PER_DEVICE:-}
   AGENT_ORG_RATE_LIMIT_PER_MIN: ${AGENT_ORG_RATE_LIMIT_PER_MIN:-}
@@ -936,6 +961,7 @@ x-api-env: &api-env
   NETWORK_CHANGE_EVENT_RETENTION_DAYS: ${NETWORK_CHANGE_EVENT_RETENTION_DAYS:-}
   NETWORK_CHANGE_EVENT_RETENTION_ENFORCE: ${NETWORK_CHANGE_EVENT_RETENTION_ENFORCE:-}
   SSO_SESSION_RETENTION_DAYS: ${SSO_SESSION_RETENTION_DAYS:-}
+  SSO_SHARED_CALLBACK_CUTOFF: ${SSO_SHARED_CALLBACK_CUTOFF:-}
   C2C_CONSENT_SESSION_RETENTION_DAYS: ${C2C_CONSENT_SESSION_RETENTION_DAYS:-}
   TUNNEL_SESSION_RETENTION_DAYS: ${TUNNEL_SESSION_RETENTION_DAYS:-}
   UNIFI_SYNC_RUN_RETENTION_DAYS: ${UNIFI_SYNC_RUN_RETENTION_DAYS:-}
@@ -1343,7 +1369,23 @@ services:
       fi;
       umask 077;
       printf "%s\n" "appendonly yes" "maxmemory ${REDIS_MAXMEMORY:-256mb}" "maxmemory-policy noeviction" "maxclients 10000" "requirepass $$password" > /tmp/redis.conf;
+      metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
+      sq="$$(printf "\047")"; dq="$$(printf "\042")"; bs="$$(printf "\134")";
+      case "$$metrics_password" in
+        "") ;;
+        *[[:space:]]*|*"$$sq"*|*"$$dq"*|*"$$bs"*) echo "[redis] REDIS_METRICS_PASSWORD contains whitespace, a quote or a backslash; the read-only metrics user was not created." >&2 ;;
+        *) printf "%s\n" "user breeze-metrics on >$$metrics_password resetkeys resetchannels -@all +ping +info +client|setname +client|getname +slowlog|len +latency|latest +latency|histogram +cluster|info" >> /tmp/redis.conf ;;
+      esac;
       chown root:redis /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf'
+    environment:
+      # Optional. When set, Redis adds the read-only `breeze-metrics` user the
+      # monitoring overlay's exporter authenticates with (no key access); when
+      # unset or empty, no such user is created. Deliberately not a Compose
+      # secret: Compose refuses to start a service whose environment-sourced
+      # secret names an unset variable, and an .env from before this setting
+      # must keep starting Redis. Guided setup generates it (install and
+      # --upgrade). The wrapper unsets it before redis-server starts.
+      REDIS_METRICS_PASSWORD: ${REDIS_METRICS_PASSWORD:-}
     secrets:
       - redis_password
     volumes:

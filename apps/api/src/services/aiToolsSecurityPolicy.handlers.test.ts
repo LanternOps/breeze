@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   transaction: vi.fn(),
   enqueueDrift: vi.fn(),
   trend: vi.fn(),
+  managedOrg: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -42,6 +43,10 @@ vi.mock('../db', () => ({
   withDbAccessContext: (_c: unknown, fn: () => unknown) => fn(),
 }));
 vi.mock('./aiTools', () => ({ verifyDeviceAccess: h.verify }));
+vi.mock('./unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  managedOrgRefusal: h.managedOrg,
+}));
 vi.mock('./auditService', () => ({ createAuditLogAsync: h.audit }));
 vi.mock('../jobs/auditBaselineJobs', () => ({ enqueueAuditDriftEvaluation: h.enqueueDrift }));
 vi.mock('./securityPosture', async (importOriginal) => ({ ...(await importOriginal<object>()), getSecurityPostureTrend: h.trend }));
@@ -64,6 +69,7 @@ import { registerRecoveryKeyTools } from './aiToolsRecoveryKeys';
 import { registerAccessReviewTools } from './aiToolsAccessReviews';
 import { registerAuditBaselineTools } from './aiToolsAuditBaselines';
 import { registerPamRuleTools, pamRuleChangeAllowed } from './aiToolsPamRules';
+import { baselineApplyDigest } from './auditBaselineApplyBinding';
 
 const tools = new Map<string, AiTool>();
 for (const register of [
@@ -105,6 +111,7 @@ const statusRow = (deviceId: string, over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.managedOrg.mockResolvedValue(null);
 });
 
 describe('W11-D3: PAM rule changes never widen auto-approval (decision table)', () => {
@@ -315,6 +322,26 @@ describe('manage_audit_baselines', () => {
   it('create is refused to a site-restricted caller (org-wide config)', async () => {
     expect((await run('manage_audit_baselines', { action: 'create', name: 'x', osType: 'windows', profile: 'cis_l1' }, siteRestricted())).code).toBe('ACCESS_DENIED');
   });
+
+  it('request_apply records the baseline settings it covers and their digest, like the web request', async () => {
+    const settings = { 'auditpol:Logon': 'Success and Failure', 'auditpol:Account Lockout': 'Failure' };
+    h.select
+      .mockImplementationOnce(() => chain([{ id: POLICY, orgId: ORG, name: 'Win audit', osType: 'windows', profile: 'custom', settings }]))
+      .mockImplementationOnce(() => chain([{ id: DEV, osType: 'windows', hostname: 'win-1', status: 'online' }]));
+    const values: Array<Record<string, unknown>> = [];
+    h.insert.mockImplementation(() => chain(
+      [{ id: 'approval-1', status: 'pending', expiresAt: new Date('2099-01-01T00:00:00Z') }],
+      (m, args) => { if (m === 'values') values.push(args[0] as Record<string, unknown>); },
+    ));
+    const out = await run('manage_audit_baselines', { action: 'request_apply', baselineId: POLICY, deviceIds: [DEV] });
+    expect(out).toMatchObject({ requested: true });
+    const payload = values[0]?.requestPayload as Record<string, unknown>;
+    expect(payload).toMatchObject({ baselineId: POLICY, deviceIds: [DEV], eligibleDeviceIds: [DEV] });
+    expect(payload.baselineDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(payload.baselineSnapshot).toEqual({ name: 'Win audit', osType: 'windows', profile: 'custom', settings });
+    // Same digest the web request door records, so the shared approve/apply check accepts it.
+    expect(payload.baselineDigest).toBe(baselineApplyDigest({ osType: 'windows', profile: 'custom', settings }));
+  });
 });
 
 describe('W11 review follow-ups', () => {
@@ -465,6 +492,35 @@ describe('W11 review follow-ups', () => {
       expect(out.error).toBe('Operation failed. Check server logs for details.');
       expect(out.updated).toBeUndefined();
       expect(loggedNoRow('signer group update')).toBe(true);
+    });
+  });
+
+  describe('manage_pam_rules updates in the Quick Support org', () => {
+    const QUICK_SUPPORT = { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' };
+
+    it('update_rule is refused and writes nothing', async () => {
+      h.managedOrg.mockResolvedValue(QUICK_SUPPORT);
+      const existing = { id: POLICY, orgId: ORG, siteId: null, name: 'r', enabled: true, verdict: 'require_approval', suspendedVerdict: null, matchHash: 'a'.repeat(64) };
+      const update = vi.fn(() => chain([existing]));
+      const selects = [[existing], []];
+      h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+        fn({ select: () => chain(selects.shift() ?? []), update }));
+      const out = await run('manage_pam_rules', { action: 'update_rule', ruleId: POLICY, name: 'renamed' });
+      expect(out.code).toBe('ORG_PROTECTED');
+      expect(h.managedOrg).toHaveBeenCalledWith(ORG);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('update_signer_group is refused and writes nothing', async () => {
+      h.managedOrg.mockResolvedValue(QUICK_SUPPORT);
+      const existing = { id: POLICY, orgId: ORG, name: 'g' };
+      const update = vi.fn(() => chain([existing]));
+      h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+        fn({ select: () => chain([existing]), update }));
+      const out = await run('manage_pam_rules', { action: 'update_signer_group', signerGroupId: POLICY, name: 'renamed' });
+      expect(out.code).toBe('ORG_PROTECTED');
+      expect(h.managedOrg).toHaveBeenCalledWith(ORG);
+      expect(update).not.toHaveBeenCalled();
     });
   });
 

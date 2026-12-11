@@ -848,9 +848,7 @@ export default function DeviceGroupsPage() {
       {selectedGroupIds.size > 0 && (
         <div className="flex flex-col gap-3 rounded-md border bg-muted/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-sm font-medium">
-            {selectedGroupIds.size} {t("deviceGroupsPage.group")}
-            {selectedGroupIds.size === 1 ? "" : t("deviceGroupsPage.s")}{" "}
-            {t("deviceGroupsPage.selected")}{" "}
+            {t("deviceGroupsPage.groupsSelected", { count: selectedGroupIds.size })}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -967,8 +965,7 @@ export default function DeviceGroupsPage() {
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           <span className="rounded-full border bg-muted px-2 py-0.5">
-                            {deviceCount} {t("deviceGroupsPage.device")}
-                            {deviceCount === 1 ? "" : t("deviceGroupsPage.s")}
+                            {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
                           </span>
                           {!isRedacted && <span className="rounded-full border bg-muted px-2 py-0.5">
                             Group assignment: {group.policy?.name || "None"}
@@ -1048,9 +1045,7 @@ export default function DeviceGroupsPage() {
                           {t("deviceGroupsPage.autoMembershipRules")}
                         </p>
                         <span className="text-xs text-muted-foreground">
-                          {t("deviceGroupsPage.matches")} {deviceCount}{" "}
-                          {t("deviceGroupsPage.device")}
-                          {deviceCount === 1 ? "" : t("deviceGroupsPage.s")}
+                          {t("deviceGroupsPage.matchesDevices", { count: deviceCount })}
                         </span>
                       </div>
                       {membershipChips.length > 0 ? (
@@ -1180,15 +1175,7 @@ export default function DeviceGroupsPage() {
               {t("deviceGroupsPage.deleteGroup")}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {t("deviceGroupsPage.areYouSureYouWantTo")}{" "}
-              <span className="font-medium">{selectedGroup.name}</span>
-              {t("deviceGroupsPage.thisWillRemove")}{" "}
-              {getGroupDeviceCount(selectedGroup)}{" "}
-              {t("deviceGroupsPage.device")}{" "}
-              {getGroupDeviceCount(selectedGroup) === 1
-                ? ""
-                : t("deviceGroupsPage.s")}{" "}
-              {t("deviceGroupsPage.fromTheGroup")}{" "}
+              {t("deviceGroupsPage.deleteConfirm", { name: selectedGroup.name, count: getGroupDeviceCount(selectedGroup) })}
             </p>
             {selectedGroup.ownerScope === "partner" ? (
               <p className="mt-4 text-sm text-muted-foreground">{t("deviceGroupsPage.partnerDeleteWarning")}</p>
@@ -1253,9 +1240,7 @@ export default function DeviceGroupsPage() {
               {t("deviceGroupsPage.runScriptOnGroups")}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {t("deviceGroupsPage.chooseAScriptToRunOn")}{" "}
-              {selectedGroupIds.size} {t("deviceGroupsPage.selectedGroup")}{" "}
-              {selectedGroupIds.size === 1 ? "" : t("deviceGroupsPage.s")}.
+              {t("deviceGroupsPage.scriptOnGroupsPrompt", { count: selectedGroupIds.size })}
             </p>
             <div className="mt-4">
               <label className="text-sm font-medium">
@@ -1309,9 +1294,7 @@ export default function DeviceGroupsPage() {
               {t("deviceGroupsPage.applyPolicyToGroups")}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {t("deviceGroupsPage.assignAPolicyTo")} {selectedGroupIds.size}{" "}
-              {t("deviceGroupsPage.selectedGroup")}{" "}
-              {selectedGroupIds.size === 1 ? "" : t("deviceGroupsPage.s")}.
+              {t("deviceGroupsPage.policyOnGroupsPrompt", { count: selectedGroupIds.size })}
             </p>
             <div className="mt-4">
               <label className="text-sm font-medium">

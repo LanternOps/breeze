@@ -90,22 +90,32 @@ vi.mock('./readinessCalculator', () => ({
   recomputeRecoveryReadinessForDevice: (...args: unknown[]) => recomputeRecoveryReadinessForDeviceMock(...(args as [])),
 }));
 
-vi.mock('./verificationService', () => ({
-  BACKUP_MAX_RECENT_VERIFICATIONS: 12,
-  BackupVerificationDispatchError: class BackupVerificationDispatchError extends Error {
+vi.mock('./verificationService', () => {
+  class BackupVerificationDispatchError extends Error {
     statusCode: number;
     constructor(message: string, statusCode: number) {
       super(message);
       this.name = 'BackupVerificationDispatchError';
       this.statusCode = statusCode;
     }
-  },
+  }
+  class BackupVerificationTenantInactiveError extends BackupVerificationDispatchError {
+    constructor(message: string) {
+      super(message, 409);
+      this.name = 'BackupVerificationTenantInactiveError';
+    }
+  }
+  return {
+  BACKUP_MAX_RECENT_VERIFICATIONS: 12,
+  BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   listBackupVerifications: (...args: unknown[]) => listBackupVerificationsMock(...(args as [])),
   persistVerificationToDb: (...args: unknown[]) => persistVerificationToDbMock(...(args as [])),
   runBackupVerification: (...args: unknown[]) => runBackupVerificationMock(...(args as [])),
   runScheduledBackupVerification: (...args: unknown[]) => runScheduledBackupVerificationMock(...(args as [])),
   safePublish: (...args: unknown[]) => safePublishMock(...(args as [])),
-}));
+  };
+});
 
 import {
   dispatchScheduledTestRestore,
@@ -1225,6 +1235,42 @@ describe('verification timeout handling', () => {
     }
   });
 
+  it('post-backup checks skip a device whose organization or partner is not active quietly, as a skip of its own', async () => {
+    const { BackupVerificationTenantInactiveError } = await import('./verificationService');
+    const { recordBackupVerificationSkip } = await import('../../services/backupMetrics');
+    const orgId = 'org-integrity-tenant-inactive';
+    const jobId = 'job-integrity-tenant-inactive';
+    backupJobs.push({
+      id: jobId,
+      type: 'scheduled',
+      deviceId: 'dev-integrity-tenant-inactive',
+      configId: 'cfg-1',
+      snapshotId: 'provider-facing-snapshot-id',
+      status: 'completed',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    jobOrgById.set(jobId, orgId);
+    runScheduledBackupVerificationMock.mockRejectedValueOnce(new BackupVerificationTenantInactiveError('not active'));
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(ensurePostBackupIntegrityChecks(orgId)).resolves.toBe(0);
+      expect(recordBackupVerificationSkip).toHaveBeenCalledWith('integrity', 'tenant_inactive');
+      expect(recordBackupVerificationSkip).not.toHaveBeenCalledWith('integrity', 'dispatch_failed');
+      expect(debug).toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      debug.mockRestore();
+      info.mockRestore();
+      warn.mockRestore();
+      backupJobs.splice(backupJobs.findIndex((job) => job.id === jobId), 1);
+      jobOrgById.delete(jobId);
+    }
+  });
+
   it('scheduled restore checks call only the scheduled wrapper and never pass provider snapshot IDs', async () => {
     const orgId = 'org-scheduled-restore';
     const jobId = 'job-scheduled-restore';
@@ -1427,6 +1473,31 @@ describe('scheduled test restore planning (#13262)', () => {
 
     await expect(dispatchScheduledTestRestore(target)).resolves.toBe(false);
     expect(recordFailedTestRestoreAttemptMock).toHaveBeenCalledWith(target.deviceId, expect.any(Number));
+  });
+
+  it('dispatch skips a device whose organization or partner is not active quietly, as a skip of its own', async () => {
+    const { BackupVerificationTenantInactiveError } = await import('./verificationService');
+    const { recordBackupVerificationSkip } = await import('../../services/backupMetrics');
+    const target = { orgId: uuid(0xab, 1), deviceId: uuid(0xdb, 1), backupJobId: uuid(0xbb, 1), plannedAt: new Date(NOW).toISOString() };
+    listBackupVerificationsMock.mockResolvedValueOnce([]);
+    runScheduledBackupVerificationMock.mockRejectedValueOnce(new BackupVerificationTenantInactiveError('not active'));
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(dispatchScheduledTestRestore(target)).resolves.toBe(false);
+      expect(recordBackupVerificationSkip).toHaveBeenCalledWith('test_restore', 'tenant_inactive');
+      expect(recordBackupVerificationSkip).not.toHaveBeenCalledWith('test_restore', 'dispatch_failed');
+      expect(debug).toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+      // As for any start that did not happen, the next pass tries other due devices first.
+      expect(recordFailedTestRestoreAttemptMock).toHaveBeenCalledWith(target.deviceId, expect.any(Number));
+    } finally {
+      debug.mockRestore();
+      info.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it('dispatch records a failed attempt for a non-dispatch error too', async () => {

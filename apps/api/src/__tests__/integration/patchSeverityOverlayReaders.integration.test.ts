@@ -281,6 +281,43 @@ async function linkPolicyToRing(opts: {
 }
 
 describe('GET /update-rings/:id/patches — severity filter/display', () => {
+  runDb('a severity left on a shared Windows Update row is not shown or filtered on in place of the ring device\'s own', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const site = await createSite({ orgId: env.organization.id });
+    const deviceId = await seedDevice(env.organization.id, site.id, 'ring-shared-severity-device');
+    const patchId = await seedUnclassifiedMicrosoftPatch();
+    await seedDevicePatch({ deviceId, orgId: env.organization.id, patchId, reportedSeverity: 'low', reportedCategory: 'application' });
+    // As an earlier release left it: a value on the shared row this device did not report.
+    await withSystemDbAccessContext(() =>
+      db.update(patches).set({ severity: 'critical', category: 'security' }).where(eq(patches.id, patchId)),
+    );
+
+    const [ring] = await withSystemDbAccessContext(() =>
+      db.insert(patchPolicies).values({
+        partnerId: env.partner.id,
+        kind: 'ring',
+        name: `ring-${randomUUID().slice(0, 8)}`,
+      }).returning({ id: patchPolicies.id }),
+    );
+    if (!ring) throw new Error('failed to seed ring');
+    await linkPolicyToRing({ ringId: ring.id, partnerId: env.partner.id, orgId: env.organization.id });
+
+    const app = new Hono();
+    app.route('/update-rings', updateRingRoutes);
+    const get = async (qs: string) => {
+      const res = await app.request(`/update-rings/${ring.id}/patches?limit=100${qs}`, {
+        headers: { Authorization: `Bearer ${env.token}` },
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    const row = (await get('')).data.find((p: { id: string }) => p.id === patchId);
+    expect(row).toMatchObject({ severity: 'low', category: 'application' });
+    expect((await get('&severity=critical')).data.map((p: { id: string }) => p.id)).not.toContain(patchId);
+    expect((await get('&severity=low')).data.map((p: { id: string }) => p.id)).toContain(patchId);
+  });
+
   runDb('filters and displays a ring device\'s reported severity for an unclassified shared patch', async () => {
     const env = await setupTestEnvironment({ scope: 'partner' });
     const site = await createSite({ orgId: env.organization.id });
@@ -330,11 +367,21 @@ describe('GET /update-rings/:id/patches — severity filter/display', () => {
       reportedSeverity: 'critical',
       reportedCategory: 'security',
     });
-    // A trusted shared classification on the catalog row.
+    // A trusted shared classification on the catalog row: only the curated
+    // third-party catalog supplies one, never a Windows Update row.
     const trustedPatchId = await seedUnclassifiedMicrosoftPatch('Trusted Classified Update');
+    // Listed only because a device in the partner's own organizations
+    // reported it (catalog rows are listed to the tenants that report them).
+    await seedDevicePatch({
+      deviceId,
+      orgId: env.organization.id,
+      patchId: trustedPatchId,
+      reportedSeverity: null,
+      reportedCategory: null,
+    });
     await withSystemDbAccessContext(async () => {
       await db.update(patches).set({ version: '10.0.26100.2314' }).where(eq(patches.id, patchId));
-      await db.update(patches).set({ severity: 'important' }).where(eq(patches.id, trustedPatchId));
+      await db.update(patches).set({ source: 'third_party', severity: 'important' }).where(eq(patches.id, trustedPatchId));
     });
 
     // No linkPolicyToRing: the ring resolves zero devices.

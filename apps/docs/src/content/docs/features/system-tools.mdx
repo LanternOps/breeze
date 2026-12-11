@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 System Tools provide a suite of remote administration capabilities that let technicians inspect and manage managed devices directly from the Breeze dashboard. You access System Tools from a device's detail page by opening the **Remote Tools** panel, which organizes all tools into a tabbed interface.
 
-Every operation is dispatched to the Breeze agent running on the target device via the command queue. All mutating actions (killing processes, starting/stopping services, editing the registry, uploading files, running/enabling/disabling scheduled tasks) are recorded in the audit log.
+Every operation is dispatched to the Breeze agent running on the target device via the command queue. All mutating actions (killing processes, starting/stopping services, editing the registry, uploading files, running/enabling/disabling scheduled tasks) are recorded in the audit log, and so are registry reads (listing keys, listing values, reading a value), each with the device, hive and path.
 
 <Aside>
   System Tools require authentication with MFA and a role that includes the `devices.execute` permission, for reads as well as changes. Every tool, including listing processes, services, files, registry keys, event logs and scheduled tasks, runs a live command on the device. Roles with only `devices.read` (such as the built-in Viewer roles) can still see the inventory Breeze has already collected on the device page, but cannot open Remote Tools.
@@ -359,7 +359,7 @@ DELETE /api/v1/system-tools/devices/:deviceId/registry/key?hive=HKEY_LOCAL_MACHI
 ```
 
 <Aside type="danger">
-  Registry modifications can make a Windows system unbootable. All registry write and delete operations are audit-logged, including the hive, path, value name, type, and data.
+  Registry modifications can make a Windows system unbootable. All registry write and delete operations are audit-logged, including the hive, path, value name, type, and data. Registry reads are audit-logged too (`agent.command.registry_keys`, `agent.command.registry_values`, `agent.command.registry_get`), naming the device, hive and path, whether they come from this page, the AI assistant or the MCP server. A read from the AI assistant or the MCP server writes two records: this one and the `ai.command.executed` record written for every command those two dispatch.
 </Aside>
 
 ---

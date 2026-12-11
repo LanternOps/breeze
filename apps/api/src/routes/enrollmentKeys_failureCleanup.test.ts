@@ -2,6 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "crypto";
 
+// Derived installers refuse an org Breeze manages; these tests target
+// ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 const { evaluateCapability, partnerTrustMode, requireCapability } = vi.hoisted(() => {
   const evaluateCapability = vi.fn(async (_cap?: string, _ctx?: unknown): Promise<any> => ({ allow: true }));
   return {

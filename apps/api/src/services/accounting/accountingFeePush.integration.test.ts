@@ -1,6 +1,6 @@
 import '../../__tests__/integration/setup';
 import {randomUUID} from 'node:crypto';
-import {afterEach,expect,it,vi} from 'vitest';
+import {afterEach,describe,expect,it,vi} from 'vitest';
 import {eq,sql} from 'drizzle-orm';
 import {db,hasDbAccessContext,withSystemDbAccessContext} from '../../db';
 import * as dbAccess from '../../db';
@@ -132,6 +132,44 @@ it('refuses to move exported fee debt to a different accounting realm',async()=>
   });
   expect(await pushFeeForStripeMapping(f.mapping.id)).toBe(false);expect(post).toHaveBeenCalledTimes(1);
   expect((await read(f.mapping.id)).feeAccountingError).toContain('Original accounting destination');
+});
+describe('the fee push re-reads the connection right before each create',()=>{
+  const reconnectTo=(partnerId:string,realmId:string)=>withSystemDbAccessContext(()=>upsertConnection(db,partnerId,'quickbooks',{realmId,
+    accessToken:'access-b',refreshToken:'refresh-b',accessTokenExpiresAt:new Date('2099-01-01'),refreshTokenExpiresAt:new Date('2099-01-01'),
+    environment:'sandbox',homeCurrency:'USD'}));
+  it('posts nothing when the connection is reconnected in place to another company before the create',async()=>{
+    const f=await seedFee();let created=false;
+    const post=vi.spyOn(getAccountingProvider('quickbooks'),'postFeeEntry').mockImplementation(async(_c,_p,hooks)=>{
+      const moved=await reconnectTo(f.conn.partnerId,`other-company-${f.conn.partnerId}`);
+      expect(moved.id).toBe(f.conn.id);
+      await hooks!.beforeCreate!();created=true;return {id:'fee-1'};
+    });
+    await expect(pushFeeForStripeMapping(f.mapping.id)).rejects.toThrow();
+    expect(post).toHaveBeenCalledTimes(1);expect(created).toBe(false);
+    const journal=(await read(f.mapping.id)).feeAccountingJournal as AccountingFeeJournalEntry[];
+    expect(journal[0]).toMatchObject({state:'pending',remoteId:null});
+    expect(journal[0]!.payload.firstSubmittedAt).toBeFalsy(); // the replay clock never started
+  });
+  it('posts nothing when the connection needs reconnecting before the create',async()=>{
+    const f=await seedFee();let created=false;
+    vi.spyOn(getAccountingProvider('quickbooks'),'postFeeEntry').mockImplementation(async(_c,_p,hooks)=>{
+      await withSystemDbAccessContext(()=>db.update(accountingConnections).set({status:'reauth_required'}).where(eq(accountingConnections.id,f.conn.id)));
+      await hooks!.beforeCreate!();created=true;return {id:'fee-1'};
+    });
+    await expect(pushFeeForStripeMapping(f.mapping.id)).rejects.toThrow();
+    expect(created).toBe(false);
+  });
+  it('posts when the connection still points at the same company',async()=>{
+    const f=await seedFee();let created=false;
+    vi.spyOn(getAccountingProvider('quickbooks'),'postFeeEntry').mockImplementation(async(_c,_p,hooks)=>{
+      // A token-only reconnect to the SAME company keeps the destination.
+      await reconnectTo(f.conn.partnerId,`fee-${f.conn.partnerId}`);
+      await hooks!.beforeCreate!();created=true;return {id:'fee-1'};
+    });
+    expect(await pushFeeForStripeMapping(f.mapping.id)).toBe(true);
+    expect(created).toBe(true);
+    expect(((await read(f.mapping.id)).feeAccountingJournal as AccountingFeeJournalEntry[])[0]).toMatchObject({state:'posted',remoteId:'fee-1'});
+  });
 });
 it('blocks erasure of a reversal not yet queued, then allows settled journal erasure without refunding again',async()=>{
   const f=await seedFee();const post=vi.spyOn(getAccountingProvider('quickbooks'),'postFeeEntry').mockResolvedValue({id:'fee-1'});

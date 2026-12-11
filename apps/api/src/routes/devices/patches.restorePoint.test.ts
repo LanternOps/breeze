@@ -142,6 +142,7 @@ vi.mock('../../services/sentry', () => ({
 
 import { db } from '../../db';
 import { devicePatches, patches } from '../../db/schema';
+import { EFFECTIVE_PATCH_CATEGORY_SQL } from '../../services/patchSeverityOverlay';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
 import { queueCommandForExecution } from '../../services/commandQueue';
 import { resolvePartnerIdForOrg } from '../patches/helpers';
@@ -153,6 +154,7 @@ import {
   discardRestorePointRequest,
   linkRestorePointCommand,
 } from '../../services/restorePointRequest';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 vi.mock('../../services/restorePointRequest', () => ({
   buildRestorePointRequest: vi.fn(),
@@ -260,6 +262,18 @@ describe('POST /devices/:id/patches/install restore-point chokepoint', () => {
     expect(vi.mocked(buildRestorePointRequest).mock.calls[0]?.[0]).toMatchObject({ label: 'install 2 updates' });
   });
 
+  it('sends the category this device reported, not the shared catalog row\'s', async () => {
+    arrange();
+    vi.mocked(buildRestorePointRequest).mockResolvedValue(BLOCK as any);
+    vi.mocked(queueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-rp-2', status: 'sent' } } as any);
+
+    const res = await install();
+
+    expect(res.status).toBe(200);
+    const fields = vi.mocked(db.select).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(fields.category).toBe(EFFECTIVE_PATCH_CATEGORY_SQL);
+  });
+
   it('stamps the block on the payload, keeps category, and links the command', async () => {
     arrange();
     vi.mocked(buildRestorePointRequest).mockResolvedValue(BLOCK as any);
@@ -321,6 +335,23 @@ describe('POST /devices/:id/patches/install restore-point chokepoint', () => {
     const res = await install();
 
     expect(res.status).toBe(503);
+    expect(discardRestorePointRequest).toHaveBeenCalledTimes(1);
+    expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+    expect(linkRestorePointCommand).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active, after discarding the request", async () => {
+    arrange();
+    vi.mocked(buildRestorePointRequest).mockResolvedValue(BLOCK as any);
+    vi.mocked(queueCommandForExecution).mockResolvedValue({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    } as any);
+
+    const res = await install();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
     expect(discardRestorePointRequest).toHaveBeenCalledTimes(1);
     expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
     expect(linkRestorePointCommand).not.toHaveBeenCalled();

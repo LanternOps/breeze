@@ -140,6 +140,40 @@ function queueAcceptHappyPath(
   return { quote, line };
 }
 
+describe('acceptQuote org bound (public link)', () => {
+  beforeEach(() => {
+    results.length = 0;
+    vi.clearAllMocks();
+    stagePax8OrderFromQuoteMock.mockResolvedValue({ orderId: null, lineCount: 0 });
+  });
+  const dialect = new PgDialect();
+  const firstWhere = () => {
+    const arg = (db as unknown as { where: { mock: { calls: unknown[][] } } }).where.mock.calls[0]?.[0];
+    return dialect.sqlToQuery(arg as SQL);
+  };
+
+  it('locks the quote only inside the given organizations', async () => {
+    queueAcceptHappyPath();
+    await acceptQuote({ ...baseParams, orgIds: ['org1', 'org-survivor'] });
+    const q = firstWhere();
+    expect(q.sql).toMatch(/"org_id" in/i);
+    expect(q.params).toEqual(expect.arrayContaining(['q1', 'org1', 'org-survivor']));
+  });
+
+  it('fails closed with 404 and reads nothing when no organization was resolved', async () => {
+    const { quote } = queueAcceptHappyPath();
+    await expect(acceptQuote({ ...baseParams, orgIds: [] })).rejects.toMatchObject({ status: 404, code: 'QUOTE_NOT_FOUND' });
+    expect(results[0]).toEqual([quote]); // the quote row was never read
+    expect((db as unknown as Chain).insert).not.toHaveBeenCalled();
+  });
+
+  it('keeps the id-only lock when no organization bound is given (the on-behalf caller)', async () => {
+    queueAcceptHappyPath();
+    await acceptQuote(baseParams);
+    expect(firstWhere().sql).not.toMatch(/"org_id"/i);
+  });
+});
+
 describe('acceptQuote deposit snapshot', () => {
   beforeEach(() => {
     results.length = 0;

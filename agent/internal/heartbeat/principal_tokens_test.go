@@ -439,6 +439,17 @@ func TestCapabilities_ClaimsAssistPrincipalOnlyWithACapableAssistBuild(t *testin
 	if assistPrincipalProtocolFor("0.1.4", minPrincipalCapableAssistVersion) != 0 {
 		t.Fatal("claimed support for a build that cannot hold the credential")
 	}
+	// v0.132.0 is the first release whose Assist holds the credential (#13414);
+	// the v0.131.0 Assist shipped without it and must stay ineligible.
+	if minPrincipalCapableAssistVersion != "0.132.0" {
+		t.Fatalf("minPrincipalCapableAssistVersion = %q, want \"0.132.0\"", minPrincipalCapableAssistVersion)
+	}
+	if assistPrincipalProtocolFor("0.131.0", minPrincipalCapableAssistVersion) != 0 {
+		t.Fatal("claimed support for the v0.131.0 Assist, which cannot hold the credential")
+	}
+	if assistPrincipalProtocolFor("0.132.0", minPrincipalCapableAssistVersion) != 1 {
+		t.Fatal("the v0.132.0 Assist must be eligible")
+	}
 	if v := (&Heartbeat{}).hasPrincipalCapableAssist(); v {
 		t.Fatalf("claim without a helper manager = %t", v)
 	}

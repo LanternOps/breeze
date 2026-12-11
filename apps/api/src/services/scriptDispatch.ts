@@ -10,7 +10,7 @@ import {
   restorePointPayloadField,
 } from './restorePointRequest';
 import type { RestorePointRequestBlock } from '@breeze/shared';
-import { devices, organizations, scriptExecutions, scripts, sites, users } from '../db/schema';
+import { devices, scriptExecutions, scripts, users } from '../db/schema';
 import type { ScriptProposalRow } from '../db/schema/scriptProposals';
 import type { ScriptApprovalMethod } from '@breeze/shared';
 import { sha256Content } from './scriptVersions';
@@ -32,8 +32,10 @@ import {
 import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay';
 import { captureException } from './sentry';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
+import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { createAuditLogAsync } from './auditService';
 import { checkScriptMaintenanceSuppression } from './scriptMaintenanceGate';
+import { loadBuiltinNameContext } from './sourcedParameterNames';
 import {
   devicesOutsideRequesterScriptAuthority,
   REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
@@ -55,7 +57,6 @@ import {
   type SecretDeliveryPreflightFailureCode,
 } from './scriptSecretDelivery';
 import {
-  builtinNameContextNeeds,
   EXECUTION_PARAMETER_BINDINGS_KEY,
   hasTenantVariableBoundParameters,
   resolveSourcedParameters,
@@ -154,6 +155,12 @@ export type DispatchScriptInput = {
   // 'saved'` and the script content actually contains a {{var.*}} token; the
   // common token-free path never needs one.
   variableScope?: TenantVariableScope;
+  /**
+   * The org and site names for `builtin` parameters, already loaded by the
+   * caller (`executeScriptOnDevices` when it runs a `beforeDispatch` check on
+   * them). Omit to have dispatch load them.
+   */
+  builtinNames?: SourcedParameterNameContext;
   /**
    * #4919 — skip the device maintenance-window gate for this dispatch.
    *
@@ -267,6 +274,9 @@ export type DispatchScriptResult =
         // The device is parked in a holding org, where only lifecycle removal
         // is delivered. Refused before any row is written or secret sealed.
         | 'device_pending_assignment'
+        // The device's organization or partner is not active: removal and
+        // teardown only, never a script. Refused before any row or secret.
+        | 'tenant_inactive'
         | 'device_offline'
         // #13624 — the requester (`createdBy`) holds no authority over this
         // device that the delivery-time check would accept (no partner or
@@ -366,6 +376,9 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   // no secret is sealed for it.
   if (await isParkedDevice(db, device.id)) {
     return { ok: false, code: 'device_pending_assignment', error: PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE };
+  }
+  if (!(await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'script' }))) {
+    return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
   }
   // #4919 — before the liveness read and before any row is written. Ordered
   // ahead of the offline gate deliberately: "we would not have run this
@@ -532,7 +545,8 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       definitions,
       callerParameters: parameters,
       device,
-      names: await loadBuiltinNameContext(definitions, device),
+      // A caller that checked what runs passes the names it checked, so they are not read again.
+      names: input.builtinNames ?? await loadBuiltinNameContext(definitions, device),
       variables,
       unreadableVariableKeys,
       // The script's own ownership tier, read off the row dispatch already
@@ -1237,44 +1251,4 @@ function buildExecutionParameters(
     };
   }
   return result;
-}
-
-/**
- * Load the two builtin values that are not columns on the device row.
- * `org.id`, `site.id` and `device.hostname` come off the widened device
- * projection for free; only `org.name` / `site.name` cost a query, and
- * {@link builtinNameContextNeeds} keeps both queries off the path for every
- * script that doesn't bind them — which is all of them today.
- *
- * Runs in the caller's ambient DB context deliberately: the caller was
- * already authorized to dispatch to this device, so an org-scoped request
- * transaction can read its own org/site, and the system-context callers
- * (automation worker, AI tools) are unconstrained. No context escape is
- * needed or wanted here.
- */
-async function loadBuiltinNameContext(
-  definitions: unknown,
-  device: Pick<typeof devices.$inferSelect, 'orgId' | 'siteId'>,
-): Promise<SourcedParameterNameContext> {
-  const needs = builtinNameContextNeeds(definitions);
-  if (!needs.orgName && !needs.siteName) return {};
-
-  const context: SourcedParameterNameContext = {};
-  if (needs.orgName) {
-    const [org] = await db
-      .select({ name: organizations.name })
-      .from(organizations)
-      .where(eq(organizations.id, device.orgId))
-      .limit(1);
-    context.orgName = org?.name ?? null;
-  }
-  if (needs.siteName && device.siteId) {
-    const [site] = await db
-      .select({ name: sites.name })
-      .from(sites)
-      .where(eq(sites.id, device.siteId))
-      .limit(1);
-    context.siteName = site?.name ?? null;
-  }
-  return context;
 }

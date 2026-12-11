@@ -41,6 +41,8 @@ export default function AutopaySetupPage({ token, portal = false, onCancel }: {
   const [reload, setReload] = useState(0);
   // R6: a refusal that isn't a terms change: setup can't happen now; say who to ask.
   const [unavailable, setUnavailable] = useState(false);
+  // Another browser opened this link after this page did: a reload starts setup here again.
+  const [openedElsewhere, setOpenedElsewhere] = useState(false);
   const inFlight = useRef(false);
   const config = { redirectOnUnauthorized: portal };
   const base = portal ? '/portal/payment-methods' : `/autopay/public/${encodeURIComponent(token ?? '')}`;
@@ -117,6 +119,7 @@ export default function AutopaySetupPage({ token, portal = false, onCancel }: {
       setAccepted(false); setChanged(true); setReload(value => value + 1);
       return;
     }
+    if (status === 409 && reason === 'opened_elsewhere') { setOpenedElsewhere(true); return; }
     // R6: Stripe not ready, connection changed, method unavailable, setup withdrawn: retrying
     // or reloading cannot help, so stop here and name who can.
     if (status === 409) { setUnavailable(true); return; }
@@ -137,6 +140,12 @@ export default function AutopaySetupPage({ token, portal = false, onCancel }: {
     </StatePanel>);
   }
   if (!data) return wrap(<p className="text-sm text-muted-foreground" aria-busy="true">Loading…</p>);
+  if (openedElsewhere) {
+    return wrap(<StatePanel title="This setup was opened in another browser" headingLevel={portal ? 2 : 1}
+      primary={{ label: 'Reload page', onClick: () => window.location.reload(), testId: 'autopay-setup-reload' }}>
+      <p>Nothing was saved or charged. Reload this page to continue here.</p>
+    </StatePanel>, data);
+  }
   if (unavailable) {
     const who = data.partnerName || 'your service provider';
     return wrap(<StatePanel title="Automatic payments can't be set up right now" headingLevel={portal ? 2 : 1}

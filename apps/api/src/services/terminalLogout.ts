@@ -22,6 +22,7 @@ import {
   type RefreshAuthority,
 } from './refreshTokenFamily';
 import { verifyToken } from './jwt';
+import { clearPermissionCache } from './permissions';
 import { revokeAllUserTokens, revokeRefreshTokenJti } from './tokenRevocation';
 
 const TERMINAL_LOGOUT_TTL_SECONDS = 5 * 60;
@@ -319,6 +320,36 @@ export async function revokeAllSessionsForTerminalLogout(tx: Tx, userId: string)
   await cancelPendingEmailChange(tx, userId);
 }
 
+/** Post-commit Redis cleanup of a terminal logout. Every step runs; failures are reported together. */
+export async function terminalLogoutCleanup(
+  { userIds, refreshJti }: { userIds: readonly string[]; refreshJti?: string | null },
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const userId of userIds) {
+    try {
+      await revokeAllUserTokens(userId);
+    } catch (error) {
+      failures.push(error);
+    }
+    // Signing out everywhere advances auth_epoch only; work queued under the
+    // user's authority (a diagnostic waiting for its device) is re-checked
+    // against the permission version, which this advances.
+    try {
+      await clearPermissionCache(userId);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (refreshJti) {
+    try {
+      await revokeRefreshTokenJti(refreshJti);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, 'Terminal logout Redis cleanup failed');
+}
+
 const productionDependencies: TerminalLogoutDependencies = {
   verifyRefreshToken: verifyToken,
   withLockedTransition: (binding, callback) =>
@@ -375,24 +406,7 @@ const productionDependencies: TerminalLogoutDependencies = {
       };
       return callback(tx);
     }),
-  cleanup: async ({ userIds, refreshJti }) => {
-    const failures: unknown[] = [];
-    for (const userId of userIds) {
-      try {
-        await revokeAllUserTokens(userId);
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (refreshJti) {
-      try {
-        await revokeRefreshTokenJti(refreshJti);
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length > 0) throw new AggregateError(failures, 'Terminal logout Redis cleanup failed');
-  },
+  cleanup: terminalLogoutCleanup,
   randomUuid: randomUUID,
   randomNonce: () => randomBytes(32).toString('hex'),
 };

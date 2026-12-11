@@ -111,7 +111,7 @@ const EXPECTED_NAMES = [
   'm365SyncRetention', 'filesystemCleanupRunRetention',
   'serviceProcessCheckRetention', 'changeLogRetention', 'restorePointAttemptRetention', 'wakeAttemptSweep', 'wakeAttemptRetention', 'helperPrincipalTokenRetention', 'webhookDeliveryRetention', 'dnsSecurityRetention', 'oauthCleanup', 'authBrowserTransitionCleanup', 'stripeAccountCacheRefresh',
   'exchangeRateSync', 'oauthRevocationRetryWorker', 'mtlsCertificateRevocationWorker', 'authEmailWorker',
-  'quoteSendWorker', 'enrollmentKeyCleanup', 'migrationWindowSweep', 'ticketImportWorker', 'partnerApiIdempotencyRetention', 'quickSupportReaper', 'wispGrantReconciler', 'softwareUploadSessionCleanup',
+  'quoteSendWorker', 'enrollmentKeyCleanup', 'migrationWindowSweep', 'ticketImportWorker', 'partnerApiIdempotencyRetention', 'provisionCredentialHandleSweep', 'quickSupportReaper', 'wispGrantReconciler', 'softwareUploadSessionCleanup',
   'softwareRemediationRequestCleanup', 'auditRetention', 'pamEvidenceRetention', 'auditChainVerify', 'auditChainAnchor',
   'tenantErasure', 'orgMerge', 'deviceBulkPurge', 'removedDevicePurge', 'parkedDeviceExpiry', 'parkedDevicePurge', 'deployKeyExpiryWarning', 'deviceReattachIntentSweep', 'desktopSessionFinalization', 'desktopSessionOrphanRecovery', 'playbookRetention',
   // Helper-uploaded screenshot retention (per-device storage quota).
@@ -423,6 +423,16 @@ describe('workerEntrypointClosure contract (#4086 Task 5)', () => {
         reason:
           "unlinks purged devices' screenshot files under SCREENSHOT_DIR, which defaults to the api " +
           "container's own /tmp tmpfs (not shared with the worker container)",
+      },
+      // Chunked package uploads stage their bytes under tmpdir()/breeze-uploads
+      // on the api container that received them. The api and worker containers
+      // each mount their own /tmp tmpfs, so a reap or orphan sweep run from the
+      // worker container would list and unlink an empty directory.
+      {
+        name: 'softwareUploadSessionCleanup',
+        reason:
+          "unlinks upload session temp files and sweeps orphans under tmpdir()/breeze-uploads, which is " +
+          "the api container's own /tmp tmpfs (not shared with the worker container)",
       },
     ];
 

@@ -251,6 +251,9 @@ describe('a parked device receives nothing (real Postgres)', () => {
     });
 
     it('mark-offline writes the parked device offline, counts it as a transition, and persists no effect', async () => {
+      // mark-offline only flips a device that is still past the offline threshold.
+      await getTestDb().update(devices).set({ lastSeenAt: new Date(Date.now() - 10 * 60_000) })
+        .where(eq(devices.id, f.parked));
       const [row] = await getTestDb().select({ lastSeenAt: devices.lastSeenAt, orgId: devices.orgId })
         .from(devices).where(eq(devices.id, f.parked)).limit(1);
       const observed = row!.lastSeenAt!.toISOString();

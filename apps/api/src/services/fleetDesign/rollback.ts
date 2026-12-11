@@ -28,7 +28,7 @@ import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
 import { requestDeviceGroupReevaluationAfterCommit } from '../../jobs/deviceGroupJobs';
 import { requestLikeFromSnapshot, writeAuditEvent, type RequestLike } from '../auditEvents';
 import { listFeatureLinks, policyAccessCondition, updateConfigPolicy } from '../configurationPolicy';
-import { deleteDeviceGroup } from '../deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError } from '../deviceGroupDelete';
 import { restoreDeviceFunction } from '../deviceFunction';
 import { addManualGroupMemberships, removeManualGroupMemberships, validateManualMembershipDevices } from '../groupMembership';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
@@ -61,6 +61,12 @@ interface RollbackCtx {
   canWriteScripts: boolean;
   /** The stored design, for a role row written before the ledger recorded the role it applied. */
   outcome: FleetDesignOutcome | null;
+  /**
+   * Policies of this design that this rollback has archived and unassigned. An
+   * assignment of any other policy (one handed back by an earlier rollback
+   * included) is someone else's.
+   */
+  ownPolicyIds: Set<string>;
 }
 
 export interface FleetDesignRollbackOptions {
@@ -83,6 +89,7 @@ export async function rollbackFleetDesign(
     auth, orgId, reportRunId, userId: auth.user.id, audit, groupsStillTargeted: new Set(), functionsNotRestored: [],
     canWriteScripts: options.canWriteScripts === true,
     outcome: locked.outcome,
+    ownPolicyIds: new Set(),
   };
   const rolledBack: string[] = [];
   const refused: Refusal[] = [];
@@ -115,6 +122,7 @@ export async function rollbackFleetDesign(
         await markRolledBack([row.id, ...group.map((g) => g.id)], orgId, ctx.userId);
       });
       rolledBack.push(row.itemRef, ...group.map((g) => g.itemRef));
+      if (row.itemKind === 'policy' && row.createdRefs?.policyId) ctx.ownPolicyIds.add(row.createdRefs.policyId);
       const notRestored = ctx.functionsNotRestored.splice(0);
       writeAuditEvent(audit, {
         orgId, action: 'fleet_design.rollback.item', resourceType: 'report_run', resourceId: reportRunId,
@@ -198,6 +206,9 @@ async function rollbackScript(ctx: RollbackCtx, row: FleetDesignLedgerRow): Prom
 // ---------------------------------------------------------------------------
 // Step 3 ← policy: archive + unassign when links still equal the snapshot
 // ---------------------------------------------------------------------------
+/** The feature links apply writes on a policy it creates (`snapshotLinks` compares them). */
+const APPLY_LINK_TYPES: ReadonlySet<string> = new Set(['monitors', 'monitoring', 'alert_rule']);
+
 async function rollbackPolicy(ctx: RollbackCtx, row: FleetDesignLedgerRow): Promise<void> {
   const policyId = row.createdRefs?.policyId;
   if (!policyId) throw new RollbackRefused('policy_missing');
@@ -219,7 +230,15 @@ async function rollbackPolicy(ctx: RollbackCtx, row: FleetDesignLedgerRow): Prom
     throw new RollbackRefused('legacy_source_retired');
   }
   if (policy.status === 'archived') throw new RollbackRefused('modified_since_apply');
-  const current = canonical(snapshotLinks(await listFeatureLinks(policyId)));
+  const liveLinks = await listFeatureLinks(policyId);
+  // Apply writes monitoring links only, and the snapshot compares those. Any
+  // other link (Privileged Access, automation, compliance, ...) added since
+  // means someone owns the policy now; rolling back would unassign and
+  // archive it, handing its devices to another policy's PAM settings or
+  // scripts without the authority those changes need. (A policy made by
+  // apply has no parent, so its own links are all it carries.)
+  if (liveLinks.some((link) => !APPLY_LINK_TYPES.has(link.featureType))) throw new RollbackRefused('modified_since_apply');
+  const current = canonical(snapshotLinks(liveLinks));
   if (!expected || JSON.stringify(current) !== JSON.stringify(canonical(expected))) throw new RollbackRefused('modified_since_apply');
   // Rollback archives and unassigns the policy but never deletes the monitor
   // definitions it created (like scripts, they stay for history and reuse);
@@ -301,6 +320,18 @@ async function rollbackFunction(ctx: RollbackCtx, row: FleetDesignLedgerRow): Pr
   const groupId = refs.groupId;
   if (!groupId) throw new RollbackRefused('modified_since_apply');
   if (ctx.groupsStillTargeted.has(groupId)) throw new RollbackRefused('modified_since_apply');
+  // Deleting a group the design created also removes every assignment on it
+  // (deviceGroupDelete.ts). An assignment of any policy other than the ones this
+  // rollback has just archived means someone relies on the group now: removing it
+  // would take that policy's settings (Privileged Access among them) away from the
+  // group's devices. Hand the group back, as the policy row does, before any write.
+  if (refs.groupCreated) {
+    const assignments = await db
+      .select({ configPolicyId: configPolicyAssignments.configPolicyId })
+      .from(configPolicyAssignments)
+      .where(and(eq(configPolicyAssignments.level, 'device_group'), eq(configPolicyAssignments.targetId, groupId)));
+    if (assignments.some((a) => !ctx.ownPolicyIds.has(a.configPolicyId))) throw new RollbackRefused('modified_since_apply');
+  }
 
   // 1. Assessments: only devices whose ACTIVE row is one this apply wrote.
   const written = new Set(refs.assessmentIds ?? []);
@@ -342,7 +373,18 @@ async function rollbackFunction(ctx: RollbackCtx, row: FleetDesignLedgerRow): Pr
 
   if (refs.groupCreated && sameAsSnapshot) {
     // Guards (children / billing / quotes) throw DeviceGroupDeleteError → refused.
-    const result = await deleteDeviceGroup(groupId, { orgId: ctx.orgId });
+    // The early assignment read above is only a fast path: the delete itself
+    // refuses (and rolls back) when it finds an assignment of a policy this
+    // rollback did not archive, including one committed after that read.
+    let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
+    try {
+      result = await deleteDeviceGroup(groupId, { orgId: ctx.orgId }, { allowAssignmentsOf: ctx.ownPolicyIds });
+    } catch (error) {
+      if (error instanceof DeviceGroupDeleteError && error.code === 'HAS_OTHER_ASSIGNMENTS') {
+        throw new RollbackRefused('modified_since_apply');
+      }
+      throw error;
+    }
     for (const deviceId of result.affectedDeviceIds) {
       await schedulePeripheralPolicyDevice(deviceId, 'manual_membership_changed').catch((error) => {
         console.error(`[fleetDesign] failed to schedule peripheral reconciliation for ${deviceId}:`, error);

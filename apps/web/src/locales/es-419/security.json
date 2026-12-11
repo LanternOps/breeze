@@ -2451,6 +2451,14 @@
       "created": "Creado",
       "expires": "Vence",
       "actions": "Acciones"
+    },
+    "baselineState": {
+      "changed": "La línea base cambió desde que se hizo esta solicitud. Envíe una nueva solicitud para aplicar la configuración actual.",
+      "notRecorded": "Esta solicitud no registra la configuración de línea base que cubre. Envíe una nueva solicitud."
+    },
+    "recordedSettings": {
+      "summary": "Configuración registrada ({{count}})",
+      "target": "Sistema operativo: {{osType}} · Perfil: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2873,5 +2881,46 @@
       "deletePolicy": "Eliminar la política {{name}}",
       "togglePolicyActive": "Activa: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Confirma tu segundo factor",
+    "introRecoveryKeyReveal": "Para mostrar esta clave de recuperación se necesita una nueva verificación del segundo factor.",
+    "introRecoveryCredentialMint": "Para crear esta credencial de recuperación se necesita una nueva verificación del segundo factor.",
+    "ssoNote": "Usa un factor de tu cuenta de Breeze. Iniciar sesión mediante inicio de sesión único no cuenta como esta verificación.",
+    "code": "Código de autenticación",
+    "smsCode": "Código por mensaje de texto",
+    "sendSms": "Enviar código",
+    "smsSent": "Se envió un código a tu teléfono.",
+    "smsSendFailed": "No se pudo enviar el código. Vuelve a intentarlo en unos minutos.",
+    "passkey": "Se te pedirá que uses tu llave de acceso.",
+    "enrollIntro": "Esto requiere un segundo factor en tu cuenta y todavía no tienes ninguno. Configura una app de autenticación o una llave de acceso en tu perfil y luego selecciona Reintentar.",
+    "noUsableFactor": "Tu cuenta no tiene un segundo factor que esta solicitud pueda usar. Configura una app de autenticación o una llave de acceso en tu perfil y luego selecciona Reintentar.",
+    "enrollLink": "Configurar la autenticación de dos factores",
+    "enrollStillRequired": "Tu cuenta todavía no tiene un segundo factor. Configura uno y vuelve a intentarlo.",
+    "failed": "No se aceptó la verificación. Vuelve a intentarlo.",
+    "unavailable": "No se pudo iniciar la verificación. Vuelve a intentarlo.",
+    "useAnotherMethod": "Usar otro método",
+    "methodPasskey": "Usar tu llave de acceso",
+    "methodCode": "Usar un código de la aplicación de autenticación",
+    "methodSms": "Usar un código por mensaje de texto"
+  },
+  "pamRemediationApproval": {
+    "device": "Dispositivo",
+    "script": "Script a ejecutar",
+    "action": "Acción",
+    "runAs": "Se ejecuta como",
+    "parameters": "Parámetros",
+    "variables": "Variables (versión)",
+    "variableNotSet": "sin definir",
+    "coverage": "La aprobación cubre exactamente esto. Cualquier cambio posterior requiere una nueva aprobación.",
+    "values": "Valores que recibe el script",
+    "sourceRuntime": "sugerencia",
+    "sourceTenantVariable": "variable del inquilino",
+    "sourceDeviceCustomField": "campo personalizado del dispositivo",
+    "sourceBuiltin": "dato del dispositivo",
+    "sourceTenantSecret": "secreto",
+    "secretHidden": "oculto (secreto)",
+    "variableWithheld": "definido por su variable del inquilino",
+    "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
   }
 }

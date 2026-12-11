@@ -1079,6 +1079,57 @@
       "more_specific_level": "ela é definida em um nível mais específico",
       "lower_priority_number": "mesmo nível, número de prioridade menor",
       "assigned_earlier": "mesmo nível e prioridade, atribuída antes"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} está restrito por",
+      "throughGroup": "por meio do grupo \"{{group}}\".",
+      "explain": "O grupo se baseia em dados informados pelo próprio dispositivo, então esta política só pode tornar as configurações mais rígidas. O dispositivo recebe o valor mais rígido de cada configuração:",
+      "promptUnreadable": "Não foi possível ler as configurações do aviso de sessão, então as sessões remotas não serão iniciadas até que a política seja salva novamente.",
+      "restrictionUnreadable": "Não foi possível ler as configurações da política que restringe, então o dispositivo não recebe destinos extras enquanto estiver isolado.",
+      "remoteRestrictionUnreadable": "Não foi possível ler as configurações da política que restringe, então todos os recursos remotos ficam desativados neste dispositivo até a política ser salva novamente.",
+      "value": {
+        "minutes": "{{value}} minutos",
+        "hours": "{{value}} horas",
+        "none": "Nenhuma",
+        "never": "Nunca"
+      },
+      "on": "Ativado",
+      "off": "Desativado",
+      "settings": {
+        "webrtcDesktop": "Área de trabalho remota",
+        "vncRelay": "Relay VNC",
+        "remoteTools": "Ferramentas remotas",
+        "enableProxy": "Proxy de rede",
+        "clipboardHostToViewer": "Área de transferência do dispositivo",
+        "clipboardViewerToHost": "Área de transferência para o dispositivo",
+        "sessionPromptMode": "Aviso de sessão",
+        "consentUnavailableBehavior": "Quando ninguém responde",
+        "requireSignedReleaseToken": "Token de liberação assinado obrigatório",
+        "autoEnableProxy": "Ativar o proxy automaticamente para dispositivos descobertos",
+        "defaultAllowedPorts": "Portas permitidas padrão",
+        "maxConcurrentTunnels": "Máximo de túneis simultâneos",
+        "idleTimeoutMinutes": "Tempo limite de inatividade",
+        "maxSessionDurationHours": "Duração máxima da sessão",
+        "notifyOnSessionEnd": "Aviso de término de sessão",
+        "showActiveIndicator": "Indicador de sessão ativa",
+        "technicianIdentityLevel": "Identidade do técnico",
+        "allowUserEndSession": "Permitir que o usuário encerre a sessão",
+        "deadManMinutes": "Liberação dead-man"
+      },
+      "promptMode": {
+        "off": "Desativado",
+        "notify": "Notificar",
+        "consent": "Pedir consentimento"
+      },
+      "noAnswer": {
+        "block": "Bloquear a sessão",
+        "proceed": "Iniciar a sessão"
+      },
+      "identity": {
+        "name_email": "Nome e e-mail",
+        "name": "Somente nome",
+        "generic": "Genérico"
+      }
     }
   },
   "deviceEventLogViewer": {
@@ -1331,8 +1382,6 @@
     "deviceGroups2": "Grupos de dispositivos",
     "organizeDevicesIntoStaticAndDynamic": "Organize dispositivos em grupos estáticos e dinâmicos para realizar ações direcionadas.",
     "createGroup": "Criar grupo",
-    "group": "grupo",
-    "s": "s",
     "selected": "selecionado",
     "runScript": "Executar script",
     "applyPolicy": "Aplicar política",
@@ -1343,12 +1392,10 @@
     "selectGroup": "Selecionar grupo {{name}}",
     "dynamic": "Dinâmico",
     "static": "Estático",
-    "device": "dispositivo",
     "policy": "Política:",
     "edit": "Editar",
     "delete": "Excluir",
     "autoMembershipRules": "Regras de associação automática",
-    "matches": "Corresponde a",
     "noRulesDefined": "Nenhuma regra definida.",
     "devices": "Dispositivos",
     "dragDevicesBetweenGroups": "Arraste dispositivos entre grupos",
@@ -1372,21 +1419,15 @@
     "createGroup2": "Criar grupo",
     "saveChanges": "Salvar alterações",
     "deleteGroup": "Excluir grupo",
-    "areYouSureYouWantTo": "Tem certeza de que deseja excluir",
-    "thisWillRemove": "? Isso removerá",
-    "fromTheGroup": "do grupo.",
     "reassignDevicesOptional": "Reatribuir dispositivos (opcional)",
     "leaveUnassigned": "Deixar sem atribuição",
     "deleting": "Excluindo...",
     "deleteGroup2": "Excluir grupo",
     "runScriptOnGroups": "Executar script em grupos",
-    "chooseAScriptToRunOn": "Escolha um script para executar em",
-    "selectedGroup": "grupo",
     "script": "Script",
     "selectAScript": "Selecione um script",
     "running": "Executando...",
     "applyPolicyToGroups": "Aplicar política a grupos",
-    "assignAPolicyTo": "Atribuir uma política a",
     "policy2": "Política",
     "selectAPolicy": "Selecione uma política",
     "applying": "Aplicando...",
@@ -1399,7 +1440,25 @@
     "partnerDeleteWarning": "Isso remove o grupo de todas as organizações e exclui suas atribuições de políticas.",
     "policyRefusedForGroup": "Nada foi aplicado. {{group}}: {{reason}}",
     "monitorThisGroup": "Monitorar este grupo",
-    "moreActionsFor": "Mais ações para {{name}}"
+    "moreActionsFor": "Mais ações para {{name}}",
+    "groupsSelected_one": "{{count}} grupo selecionado",
+    "groupsSelected_many": "{{count}} de grupos selecionados",
+    "groupsSelected_other": "{{count}} grupos selecionados",
+    "deviceCount_one": "{{count}} dispositivo",
+    "deviceCount_many": "{{count}} de dispositivos",
+    "deviceCount_other": "{{count}} dispositivos",
+    "matchesDevices_one": "Corresponde a {{count}} dispositivo",
+    "matchesDevices_many": "Corresponde a {{count}} de dispositivos",
+    "matchesDevices_other": "Corresponde a {{count}} dispositivos",
+    "deleteConfirm_one": "Tem certeza de que deseja excluir {{name}}? {{count}} dispositivo será removido do grupo.",
+    "deleteConfirm_many": "Tem certeza de que deseja excluir {{name}}? {{count}} de dispositivos serão removidos do grupo.",
+    "deleteConfirm_other": "Tem certeza de que deseja excluir {{name}}? {{count}} dispositivos serão removidos do grupo.",
+    "scriptOnGroupsPrompt_one": "Escolha um script para executar em {{count}} grupo selecionado.",
+    "scriptOnGroupsPrompt_many": "Escolha um script para executar em {{count}} de grupos selecionados.",
+    "scriptOnGroupsPrompt_other": "Escolha um script para executar em {{count}} grupos selecionados.",
+    "policyOnGroupsPrompt_one": "Atribua uma política a {{count}} grupo selecionado.",
+    "policyOnGroupsPrompt_many": "Atribua uma política a {{count}} de grupos selecionados.",
+    "policyOnGroupsPrompt_other": "Atribua uma política a {{count}} grupos selecionados."
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Falha ao buscar o inventário de hardware",
@@ -2250,6 +2309,7 @@
       "pending": "Aprovação pendente",
       "needsApprovalRingTitle": "O anel de atualização {{ring}} não aprova este patch automaticamente. Aprove-o manualmente para instalá-lo.",
       "needsApprovalNoRingTitle": "Nenhum anel de atualização está vinculado à política de patches deste dispositivo, então este patch só é instalado após uma aprovação manual.",
+      "needsApprovalDeviceReportTitle": "Aguardando este dispositivo relatar esta atualização novamente: a categoria ainda não é conhecida, então as regras de categoria e a aprovação automática não se aplicam. Após uma aprovação manual, Instalar neste dispositivo a instala agora. As instalações agendadas a deixam de fora se o anel de atualização do dispositivo tiver listas de categorias, ou se as atualizações de recursos estiverem bloqueadas ou fixadas (bloqueadas é o padrão, também para um dispositivo sem anel) e for uma atualização do Windows cujo título este dispositivo não relatou ou que indica uma versão do Windows. A primeira execução agendada após a próxima verificação do dispositivo a inclui se a categoria relatada for permitida.",
       "unnamedRing": "o anel de atualização vinculado",
       "ringLine": "As aprovações seguem o anel de atualização: {{ring}}",
       "noRingLine": "Nenhum anel de atualização se aplica a este dispositivo. Os patches só são instalados após uma aprovação manual.",
@@ -3255,6 +3315,13 @@
       "logShippingFailing": "Envio de logs com falha",
       "networkIsolation": {
         "active": "Isolado"
+      },
+      "helperVersion": "Versão do Assist",
+      "deviceFunction": "Função do dispositivo",
+      "hostsWorkloads": "Hospeda cargas de trabalho",
+      "workloadRuntimes": "Runtimes de cargas de trabalho",
+      "warranty": {
+        "status": "Status da garantia"
       }
     }
   },
@@ -4833,6 +4900,7 @@
       "cap_exceeded": "Este envio excede o limite permitido.",
       "feature_disabled": "A mensagem para endpoints não está habilitada para esta organização.",
       "queue_failed": "Não foi possível colocar a mensagem na fila para este dispositivo.",
+      "TENANT_INACTIVE": "A organização ou o parceiro deste dispositivo não está ativo, por isso a mensagem não foi enviada.",
       "in_progress": "Esta mensagem já está sendo enviada. Aguarde um momento e verifique o resultado.",
       "unavailable": "O envio de mensagens está temporariamente indisponível. Tente novamente em instantes.",
       "no_devices_resolved": "Nenhum dispositivo corresponde a esta seleção.",

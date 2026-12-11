@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -171,6 +173,12 @@ func parseProgramDataSecurity(sd *windows.SECURITY_DESCRIPTOR, path string, sec 
 // every subtree is swept; otherwise only dir's direct entries and the
 // subtrees under entries that failed. It returns the links it could not
 // remove, and the first other error.
+//
+// In the data folder, a direct entry another account wrote is not re-owned
+// and kept: it is set aside (dataRootAside), as the Unix repair does,
+// because the agent acts on files there (the rollback state and journal).
+// An entry whose owner cannot be checked is left untouched and the folder is
+// reported untrusted for this pass.
 func resetProgramDataTreeContents(dir string, full bool) ([]string, error) {
 	var stuck []string
 	var firstErr error
@@ -179,6 +187,9 @@ func resetProgramDataTreeContents(dir string, full bool) ([]string, error) {
 			firstErr = err
 		}
 	}
+	dataRoot := strings.EqualFold(filepath.Clean(dir), filepath.Clean(programDataSetAsideRootFn()))
+	aside := dataRootAside{dir: dir}
+	recordAside, stateAside := false, false
 	var walk func(d string, all bool)
 	walk = func(d string, all bool) {
 		entries, err := os.ReadDir(d)
@@ -186,15 +197,40 @@ func resetProgramDataTreeContents(dir string, full bool) ([]string, error) {
 			note(fmt.Errorf("list %s: %w", d, err))
 			return
 		}
+		top := dataRoot && d == dir
 		for _, e := range entries {
 			p := filepath.Join(d, e.Name())
-			sec, err := readProgramDataPathSecurity(p)
+			var sec programDataPathSecurity
+			if top {
+				// An entry that denies the agent is reported, not an error.
+				sec, err = readEntrySecurity(p)
+			} else {
+				sec, err = readProgramDataPathSecurity(p)
+			}
 			if err != nil {
 				note(err)
 				continue
 			}
 			if !sec.Exists {
 				continue
+			}
+			if top {
+				switch dataRootEntryDecisionFor(e.Name(), sec) {
+				case dataRootSetAside:
+					err := aside.move(e.Name(), sec.OwnerSID)
+					note(err)
+					if err == nil && isDataRootRecord(e.Name()) {
+						recordAside = true
+						if isDataRootStateRecord(e.Name()) {
+							stateAside = true
+						}
+					}
+					continue
+				case dataRootUndecided:
+					log.Warn("Left an entry in the agent data folder unchanged: its owner could not be checked; it is decided again on the next start", "path", p, "owner", sec.OwnerSID)
+					note(fmt.Errorf("the owner %s of %s could not be checked", sec.OwnerSID, p))
+					continue
+				}
 			}
 			if sec.NameSurrogate {
 				if err := removeProgramDataLink(p); err != nil {
@@ -216,7 +252,140 @@ func resetProgramDataTreeContents(dir string, full bool) ([]string, error) {
 		}
 	}
 	walk(dir, full)
+	if recordAside {
+		// The rollback records belong together: recovery must never act on
+		// a journal or note another account could change, so the note and
+		// journal go with the one set aside. A state that passed its own
+		// check stays (isDataRootStateRecord). A record already moved is
+		// gone from the listing.
+		if entries, err := os.ReadDir(dir); err != nil {
+			note(fmt.Errorf("list %s: %w", dir, err))
+		} else {
+			for _, e := range entries {
+				if isDataRootRecord(e.Name()) && (stateAside || !isDataRootStateRecord(e.Name())) {
+					note(aside.move(e.Name(), "set aside with the other rollback records"))
+				}
+			}
+		}
+	}
 	return stuck, firstErr
+}
+
+// programDataSetAsideRootFn names the folder whose direct entries another
+// account wrote are set aside rather than re-owned: the data folder. A seam
+// for tests.
+var programDataSetAsideRootFn = GetDataDir
+
+// dataRootAside moves entries out of the data folder into a sibling folder,
+// <data>.untrusted-<time>, created on first use with the hardened
+// SYSTEM/Administrators descriptor. The entries keep their own owner and
+// DACL there; nothing reads that folder.
+type dataRootAside struct {
+	dir, to string
+}
+
+func (a *dataRootAside) move(name, owner string) error {
+	from := filepath.Join(a.dir, name)
+	if a.to == "" {
+		// Prune before making this pass's folder, so it is never among the
+		// folders pruned (after a clock step back it sorts oldest).
+		pruneDataRootAside(a.dir)
+		to := a.dir + dataRootAsideInfix + time.Now().UTC().Format("20060102T150405.000000000Z")
+		if err := createMainAgentDirectory(to, windowsProgramDataDirCreateSDDL); err != nil {
+			return fmt.Errorf("create %s: %w", to, err)
+		}
+		a.to = to
+	}
+	if err := renameEntry(from, filepath.Join(a.to, name)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if _, lerr := os.Lstat(from); errors.Is(lerr, os.ErrNotExist) {
+				return nil // removed since the listing
+			}
+			// The entry is still there, so the destination folder is gone:
+			// the next move makes a new one.
+			a.to = ""
+		}
+		return fmt.Errorf("set aside %s: %w", from, err)
+	}
+	log.Warn("Set aside an entry another account wrote in the agent data folder; it was not adopted", "path", from, "owner", owner, "keptIn", a.to)
+	return nil
+}
+
+// pruneDataRootAside removes the set-aside folders of dataDir the agent
+// made, beyond the newest few (dataRootAsideToRemove). Whether a folder is
+// one the agent made is read on its own handle (readDataRootAsideFolder,
+// checkDataRootAsideFolder). A folder with the set-aside name that the agent
+// did not make is never removed: it is reported once per pass and left; its
+// disk use is charged to the account that owns it. os.RemoveAll removes
+// relative to open handles and never enters a link or junction it meets.
+// Failures are logged and retried on the next set-aside.
+func pruneDataRootAside(dataDir string) {
+	parent := filepath.Dir(dataDir)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		log.Warn("Could not list older set-aside folders of the agent data folder", "path", parent, "error", err.Error())
+		return
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	remove, left := dataRootAsideToRemove(dataDir, names, func(name string) error {
+		full := filepath.Join(parent, name)
+		sec, protected, err := readDataRootAsideFolder(full)
+		if err != nil {
+			return err
+		}
+		return checkDataRootAsideFolder(full, sec, protected)
+	})
+	if len(left) > 0 {
+		log.Warn("Left folders with the set-aside name that the agent did not make; they are not removed", "path", parent, "folders", strings.Join(left, ", "))
+	}
+	for _, name := range remove {
+		full := filepath.Join(parent, name)
+		if err := os.RemoveAll(full); err != nil {
+			log.Warn("Could not remove an older set-aside folder of the agent data folder", "path", full, "error", err.Error())
+		}
+	}
+}
+
+// readDataRootAsideFolder reads a folder's attributes, owner, access list and
+// whether that list is protected, from a handle opened without following a
+// reparse point. Anything that is not a real folder is reported as a link so
+// the check refuses it.
+func readDataRootAsideFolder(path string) (programDataPathSecurity, bool, error) {
+	p16, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return programDataPathSecurity{}, false, err
+	}
+	h, err := windows.CreateFile(p16, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return programDataPathSecurity{}, false, fmt.Errorf("open %s: %w", path, err)
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var data windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &data); err != nil {
+		return programDataPathSecurity{}, false, fmt.Errorf("read attributes of %s: %w", path, err)
+	}
+	sec := programDataPathSecurity{Exists: true}
+	if data.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || data.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		sec.Reparse, sec.NameSurrogate = true, true
+		return sec, false, nil
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return programDataPathSecurity{}, false, fmt.Errorf("get security info on %s: %w", path, err)
+	}
+	if err := parseProgramDataSecurity(sd, path, &sec); err != nil {
+		return programDataPathSecurity{}, false, err
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return programDataPathSecurity{}, false, fmt.Errorf("read security control of %s: %w", path, err)
+	}
+	return sec, control&windows.SE_DACL_PROTECTED != 0, nil
 }
 
 func resetNestedProgramDataEntry(path string) error {

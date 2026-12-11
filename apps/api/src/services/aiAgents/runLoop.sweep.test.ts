@@ -665,7 +665,27 @@ describe('sweep profile exposure and context in the run loop (P2-2)', () => {
     // Empty kinds, never a throw — the sweeper guarantees the list, but a
     // hand-enqueued or half-migrated run must still finish cleanly.
     expect(loadSweepEvidence).toHaveBeenCalledWith(ORG_ID, []);
-    expect(finalTransition()?.to).toBe('completed');
+    expect(finalTransition()?.to).toBe('skipped');
+  });
+
+  it('a sweep whose every check matched nothing is skipped no_evidence with no model call (#12954)', async () => {
+    loadSweepEvidence.mockResolvedValue({
+      kinds: {
+        disk_pressure: { rows: [], total: 0, truncated: false },
+        service_down: { rows: [], total: 0, truncated: false },
+      },
+      truncated: false,
+    });
+    seedRows({ profile: 'sweep' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(finalTransition()).toEqual({
+      to: 'skipped', patch: expect.objectContaining({ errorCode: 'no_evidence', summary: 'no_evidence' }),
+    });
+    expect(publishEvent).toHaveBeenCalledWith(
+      'ai.agent.run.skipped', ORG_ID, expect.objectContaining({ reason: 'no_evidence' }), expect.any(String));
   });
 
   it('never loads sweep evidence for a non-sweep run (negative control)', async () => {

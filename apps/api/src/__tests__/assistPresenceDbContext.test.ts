@@ -6,6 +6,7 @@ import * as auth from '../middleware/auth';
 import { helperRoutes } from '../routes/helper';
 import { ticketsRoutes } from '../routes/tickets';
 import * as thread from '../services/assistRequests/thread';
+import * as credentialLookupSourceLimit from '../services/credentialLookupSourceLimit';
 import * as helperSettings from '../services/helperSettings';
 import * as jwt from '../services/jwt';
 import * as permissions from '../services/permissions';
@@ -48,6 +49,8 @@ describe('Assist presence handler database context', () => {
     vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
     vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
     vi.spyOn(redis, 'getRedis').mockReturnValue(null);
+    // Without Redis the Helper source budget fails closed; this case is about the handler behind it.
+    vi.spyOn(credentialLookupSourceLimit, 'enforceCredentialLookupSourceLimit').mockResolvedValue(null);
     vi.spyOn(tenantStatus, 'getAgentTenantState').mockResolvedValue('active');
     vi.spyOn(helperSettings, 'buildHelperConfigUpdate').mockResolvedValue({
       enabled: true, showRequestSupport: true, showDeviceInfo: true, showOpenPortal: true,

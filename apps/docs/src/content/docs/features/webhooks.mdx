@@ -505,7 +505,7 @@ Retry state lives in Postgres, with BullMQ delayed jobs waking each attempt. A w
 
 Editing or disabling a webhook stops its scheduled retries; each is marked `failed` (`superseded_by_edit:`) when it next comes due, including retries re-driven by the recovery sweep. Replay it manually if needed. A delivery keeps the payload version it was recorded at; this also applies to manual replays and legacy rows.
 
-The Redis dead-letter queue is retired. On first start after upgrading, Breeze drains the old Redis delivery list and DLQ: pending rows and old in-memory retries are re-driven; entries whose delivery no longer exists or already finished are dropped and counted. DLQ entries become `failed` deliveries available for manual replay when their webhook still exists. Entries that fail to process stay in Redis and are retried by the recovery sweep.
+The Redis dead-letter queue is retired. On first start after upgrading, Breeze drains the old Redis delivery list and DLQ once. A list entry only points at a stored delivery: when that delivery is still waiting, or failed on the attempt the entry recorded, it is re-driven with its stored payload and configuration, unless it failed, was recorded without a generation, and its webhook was edited after it was recorded; entries whose delivery no longer exists or already finished are dropped and counted. DLQ entries are dropped, and none is created from an entry. An entry whose delivery is stored loses nothing: that delivery is a `failed` delivery you can retry manually. An entry left by a replay from the old DLQ has no stored delivery, so that replay is not sent; the `WEBHOOK_LEGACY_QUEUE_CUTOVER` log line counts these entries as `dlqDropped` (and the others as `dlqAlreadyPresent`). Entries that fail to process stay in Redis and are retried by the recovery sweep. Once the lists are empty the drain is finished and never runs again.
 
 <Aside type="caution">
   Redirects are rejected (`redirect: "error"`). If your endpoint returns a 3xx redirect, the delivery will be treated as a failure and retried.
@@ -887,7 +887,7 @@ All webhook routes require authentication and are scoped to `organization`, `par
 | `attempts` | integer | Number of delivery attempts made |
 | `next_retry_at` | timestamp | Due time (`scheduled`), execution lease (`retrying`), or the recovery sweep’s 15-minute lease on a re-driven `pending` row |
 | `failed_at` | timestamp, nullable | When the delivery became `failed`; null on legacy rows |
-| `webhook_generation` | integer, nullable | Webhook approval generation when recorded; retries stop after an edit. Legacy null rows fall back to the webhook’s current generation |
+| `webhook_generation` | integer, nullable | Webhook approval generation when recorded; retries stop after an edit. The delivery worker reads it from this row, never from the queued job. An upgrade migration decides each legacy row that was still waiting to be sent: when its webhook was edited after the row was recorded, the row is closed as failed with `superseded_by_edit:` (any edit counts, a rename included; a manual retry sends it again with the current configuration), otherwise it gets the webhook’s current generation. A remaining null (a legacy delivered or failed row) means the webhook’s current generation |
 | `response_status` | integer | HTTP response status code from the endpoint |
 | `response_body` | text | Response body (truncated to 1,000 characters) |
 | `response_time_ms` | integer | Round-trip time in milliseconds |

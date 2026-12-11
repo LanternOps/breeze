@@ -51,6 +51,7 @@ import {
 import { fireEscalationLatch } from './monitors/escalationLatch';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
+import { isDeviceEligibleForAlertEvaluation } from './alertSweepEligibility';
 import { runWithDiskRunwayDay } from './alertConditions/handlers/diskRunway';
 import { refreshOpenDiskRunwayAlertMessages } from './monitors/diskRunway/messageRefresh';
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
@@ -1390,6 +1391,13 @@ export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today:
  */
 async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluationMode): Promise<string[]> {
   const prelude = await withSystemDbAccessContext(async () => {
+    // Re-check the sweep's eligibility filter at run time (live org, not Quick
+    // Support, not the holding org, device not ephemeral): a queued job may
+    // outlive the state it was queued under.
+    if (!(await isDeviceEligibleForAlertEvaluation(deviceId))) {
+      return null;
+    }
+
     // Match policy maintenance semantics before any monitor evaluation can
     // create an alert, subject alert, episode or escalation. Component recovery
     // shares this evaluator, so it must still run without admitting new breaches.

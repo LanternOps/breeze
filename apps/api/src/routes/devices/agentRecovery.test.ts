@@ -81,6 +81,7 @@ import { agentRecoveryRoutes } from './agentRecovery';
 import { getDeviceWithOrgCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { requirePermission } from '../../middleware/auth';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 // Gates are built when the route module loads; capture them before
 // beforeEach's clearAllMocks wipes the call log.
@@ -297,5 +298,35 @@ describe('POST /devices/:id/agent-recovery', () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toMatchObject({ code: 'ENQUEUE_FAILED' });
     expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active, and writes no audit row", async () => {
+    enqueueWatchdogCommandMock.mockResolvedValue({
+      status: 'failed',
+      reason: 'tenant_inactive',
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+    });
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('keeps answering 409 WATCHDOG_REFUSED for a device waiting to be assigned', async () => {
+    enqueueWatchdogCommandMock.mockResolvedValue({
+      status: 'failed',
+      reason: 'refused',
+      error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+    });
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+      code: 'WATCHDOG_REFUSED',
+    });
   });
 });

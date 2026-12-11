@@ -39,7 +39,7 @@
  * Run:
  *   DATABASE_URL=postgresql://breeze_test:breeze_test@localhost:5433/breeze_test_w4 \
  *   DATABASE_URL_APP=postgresql://breeze_app:breeze_test@localhost:5433/breeze_test_w4 \
- *   REDIS_URL=redis://localhost:6380 NODE_ENV=test \
+ *   REDIS_URL=redis://:breeze_test@localhost:6380 NODE_ENV=test \
  *   pnpm --filter=@breeze/api exec vitest run --config vitest.integration.config.ts \
  *     src/__tests__/integration/remote-ws-durability.integration.test.ts
  */

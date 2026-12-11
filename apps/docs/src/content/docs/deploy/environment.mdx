@@ -88,11 +88,12 @@ Together, these detect and reclaim database connections stuck at session start (
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `REDIS_URL` | `redis://localhost:6379` | Yes (prod) | Redis connection URL. **Must carry a password in production** (e.g., `redis://:password@localhost:6379`) — the API refuses to boot if it doesn't. |
+| `REDIS_URL` | `redis://localhost:6379` | Yes (prod) | Redis connection URL. **Must carry a password in production** (e.g., `redis://:password@localhost:6379`) — the API refuses to boot if it doesn't. With `IS_HOSTED=true` the password is required whatever `NODE_ENV` says. |
 | `REDIS_COMMAND_TIMEOUT_MS` | `5000` | No | Timeout per command on the shared API Redis client, in milliseconds (integer from 250 to 60000). |
 | `REDIS_PORT` | `6379` | | Redis port |
 | `REDIS_PASSWORD` | — | Yes (prod) | Password for Redis authentication. Set in docker-compose and include in `REDIS_URL`. |
 | `REDIS_PASSWORD_FILE` | — | | Path to a file containing the Redis password (Docker secret style). Used in place of `REDIS_PASSWORD` when secrets are mounted as files. |
+| `REDIS_METRICS_PASSWORD` | — | | Password for the read-only `breeze-metrics` Redis user that the monitoring overlay's Redis exporter uses. Guided setup generates it on install and on `--upgrade`. No whitespace, quotes or backslashes. When unset or empty, no such user exists (Redis and the rest of the stack start as before) and the exporter stops with a message; adding `docker-compose.monitoring.legacy-redis.yml` makes it fall back to `REDIS_PASSWORD` with a warning instead. See [Redis exporter credentials](/monitoring/stack/#redis-exporter-credentials). |
 
 ## Authentication & Security
 
@@ -103,6 +104,7 @@ Together, these detect and reclaim database connections stuck at session start (
 | `AGENT_ENROLLMENT_SECRET` | — | Yes | Shared secret for agent enrollment. Generate: `openssl rand -hex 32` |
 | `APP_ENCRYPTION_KEY` | — | Yes | AES encryption key for sensitive data at rest |
 | `APP_ENCRYPTION_KEY_ID` | — | | Identifier for the active encryption key (letters, digits, `.`/`_`/`-`). Setting it enables versioned, context-bound ciphertext for newly stored secrets. **The API refuses to start without it** whenever `M365_GRAPH_ACTIONS_TOOLS_ENABLED=true` (since v0.106.0 — the write-action reveal path seals its temporary credential with key-bound ciphertext and fails closed) **or `BREEZE_ROLE` is `api` or `worker`** (the [worker split](/deploy/worker-split/) encrypts commands relayed between the two processes). **From v0.113.0, every other deployment gets a boot-time warning instead of a refusal when it is unset, and saving integration credentials fails with `503`** until it is set: the Discord, Teams, Grafana, OpsGenie, PagerDuty, monitoring-webhook, ticketing and PSA settings pages seal each credential with key-bound ciphertext and refuse to fall back to unbound ciphertext. Existing installs whose `guided-setup.sh` run predates this key keep running otherwise; generate any `[A-Za-z0-9._-]+` identifier (changing it later does not rotate `APP_ENCRYPTION_KEY`). Not present in older compose files: add it to `.env` **and** to the `api` (and `worker`) service `environment:` block. |
+| `APP_ENCRYPTION_KEYRING` | — | | JSON map of key ID to key string. During a key change it holds the new key next to every key already in use, so values written under any listed key stay readable; the entry for `APP_ENCRYPTION_KEY_ID`, when there is one, is the key new values are written with. Password-reset links (1 hour) and user and portal invites (7 days) are checked against the active key and every key listed here, so they keep working through a rotation done as described in [Secret Rotation](/security/secrets/#rotating-app-encryption-key); keep old entries configured. Unset, only the active key is accepted. Older compose files do not pass it through: add it to `.env` **and** to the `api` (and `worker`) service `environment:` block. |
 | `MFA_ENCRYPTION_KEY` | — | Yes | Encryption key for MFA secrets |
 | `ENROLLMENT_KEY_PEPPER` | — | Yes | Pepper for enrollment key and installer token hashing. Rotating it invalidates all outstanding installer links (no legacy-pepper fallback, unlike enrollment keys) |
 | `MFA_RECOVERY_CODE_PEPPER` | — | Yes | HMAC pepper for recovery code hashing |
@@ -124,12 +126,16 @@ Together, these detect and reclaim database connections stuck at session start (
 | `PARTNER_API_ENROLLMENT_KEY_MAX_TTL_MINUTES` | `525600` (365 days) | | Ceiling on the lifetime a caller may request when creating an enrollment key through `POST /partner-api/v1/enrollment-keys` |
 | `AGENT_ENROLL_RATE_LIMIT` | `10` | | Agent enrollments allowed per source IP per window on `POST /api/v1/agents/enroll`. Machines behind one NAT address share the bucket, so raise it before enrolling a site with more than ~10 machines at once. Must be a positive integer (the API refuses to boot otherwise) |
 | `AGENT_ENROLL_RATE_WINDOW_SECONDS` | `60` | | Window, in seconds, for `AGENT_ENROLL_RATE_LIMIT`. Maximum 230 (it is the `Retry-After` agents are told to wait) |
+| `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT` | `256` | | Public installer and agent-binary downloads (`/api/v1/agents/download/*`, the Quick Support client, the Viewer) that one API process serves at once. A download past the limit gets `503` with `Retry-After: 10`, which the generated install scripts (`install.sh`, `install.ps1`, the macOS installer zip) wait out and retry up to 5 times; redirects to GitHub or object storage do not count. A missing, non-integer or non-positive value uses the default |
+| `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE` | `64` | | Of those downloads, the most one client address holds at once (an IPv6 /64 counts as one address, as in the download rate limits). A download past it gets the same `503` with `Retry-After: 10`. Raise it before rolling out more than 64 machines behind one address at the same moment. A missing, non-integer or non-positive value uses the default |
+| `PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE` | `1048576` (1 MiB) | | A public download that delivers less than this in any one-minute window is ended, and a download that delivers nothing for two minutes is ended in any case. At the default, a link of about 140 kbit/s or faster completes any installer (a 256 MiB installer in about 4 h 16 min). `0` turns the per-minute floor off |
 | `PARTNER_API_ENROLLMENT_KEY_WRITE_RATE_LIMIT` | `10` | | Enrollment-key creations per hour per service principal on the Partner API |
 | `PARTNER_API_ENROLLMENT_KEY_WRITE_PARTNER_RATE_LIMIT` | `100` | | Enrollment-key creations per hour per partner, across all of that partner's service principals |
 | `PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR` | `1200` | | Ticket writes (create, update, status, assign, comment) per hour per service principal on the Partner API, still capped by the key's own rate limit. Ticket writes have their own bucket, separate from the 120-per-hour provisioning writes. v0.122.1+ |
 | `PARTNER_API_TICKET_WRITE_PARTNER_RATE_LIMIT_PER_HOUR` | `6000` | | Ticket writes per hour per partner, across all of that partner's service principals. Never lower than the per-principal limit. v0.122.1+ |
 | `PARTNER_API_IDEMPOTENCY_RETENTION_ENABLED` | `true` | | Daily cleanup of stored `X-Idempotency-Key` claims for Partner API writes. `false` or `0` turns the cleanup off. v0.122.1+ |
 | `PARTNER_API_IDEMPOTENCY_RETENTION_DAYS` | `7` | | Days an idempotency claim is kept. A retry that arrives after the window creates a new resource instead of replaying the first response. v0.122.1+ |
+| `SSO_SHARED_CALLBACK_CUTOFF` | — (unset) | | Moment from which the shared SSO callback address (`/api/v1/sso/callback`) stops completing sign-ins for providers that have not switched to their own redirect URI. Unset means the shared address keeps working for those providers. From the cutoff on, new sign-ins for an unswitched provider ask the identity provider to return to the provider's own address. Accepts an ISO 8601 date (`YYYY-MM-DD`, read as 00:00 UTC) or a date-time with a time zone; the API refuses to start on any other value. See [Single Sign-On: redirect URIs](/reference/sso/#redirect-uris). Mapped in both stock compose files. |
 | `WEBAUTHN_RP_ID` | derived from `PUBLIC_APP_URL` | | Set only when the browser reaches the app on a different host than `PUBLIC_APP_URL` (for example `WEBAUTHN_RP_ID=localhost` on a local stack). Without a correct value, every passkey ceremony fails with "The RP ID ... is invalid for this domain." |
 | `WEBAUTHN_ORIGIN` | derived from `PUBLIC_APP_URL` | | Companion to `WEBAUTHN_RP_ID` — set together when passkeys are served from a non-default host. |
 | `WEBAUTHN_RP_NAME` | `Breeze RMM` | | Display name shown to the user during a passkey registration/sign-in ceremony. |
@@ -148,7 +154,7 @@ deployment env vars.
 | `API_PORT` | `3001` | | API server port |
 | `WEB_PORT` | `4321` | | Web dashboard port |
 | `BREEZE_API_ROLE` | `all` | | Which work the `api` container takes on. `all` (the default) keeps the single-container behaviour: the API serves requests, holds agent connections, and runs every background job itself. Set it to `api` only when you also run a separate worker container, so the two do not both run the same scheduled jobs. See [Worker Split](/deploy/worker-split/). |
-| `BREEZE_ROLE` | `all` | | The role the process itself runs as. You normally set `BREEZE_API_ROLE` instead and let the compose file map it; the optional worker container fixes this to `worker` for you. |
+| `BREEZE_ROLE` | `all` | | The role the process itself runs as. You normally set `BREEZE_API_ROLE` instead and let the compose file map it; the optional worker container fixes this to `worker` for you. Any value other than `all`, `api` or `worker` (or empty) stops the process at start; earlier versions ran it as `all` with a warning. |
 | `PUBLIC_API_URL` | `https://${BREEZE_DOMAIN}` (bundled compose only) | | Public API URL used for generated agent installers and shareable links. The bundled `docker-compose.yml` derives this from `BREEZE_DOMAIN`. If you use a custom compose file, you must set `PUBLIC_API_URL` in `.env` **and** map it into the `api` service `environment:` block, or **Generate Link** / **Download Installer** will fail with `Server URL not configured`. |
 | `API_URL` | — | | Legacy fallback for `PUBLIC_API_URL`, honored only by enrollment, installer, and MCP-invite code paths. Auto-update, dev-push, and a few other routes read `PUBLIC_API_URL` only — prefer setting `PUBLIC_API_URL`. |
 | `BREEZE_DOMAIN` | — | Yes (prod) | Domain for Caddy TLS provisioning. Also the default source for `PUBLIC_API_URL` and `PUBLIC_PORTAL_URL` in the bundled compose file, so it's required even when you front TLS yourself. |
@@ -161,6 +167,7 @@ deployment env vars.
 | `TRUSTED_PROXY_CIDRS` | — | When `TRUST_PROXY_HEADERS=true` | Comma-separated CIDRs of trusted reverse proxies (e.g., `10.0.0.0/8,172.16.0.0/12`).  Required when proxy headers are trusted. At startup the API compares the list with the subnets it is attached to and logs one `[proxy-trust]` warning if none overlap — usually a pinned container address that went stale after a recreate or host reboot. It is a warning only (a proxy outside the attached networks is a valid topology); fix it by setting the proxy's current `/32` or by pinning the proxy to a static address. |
 | `INTERNAL_SERVICE_CIDRS` | — (compose: `BREEZE_DOCKER_SUBNET`) | | Private CIDRs of in-cluster callers (portal and web server-side rendering) whose plain-HTTP calls to `INTERNAL_API_HOSTS` are let through `FORCE_HTTPS`. The API checks the socket source address and never exempts a trusted proxy. Empty disables the exemption; public or all-address ranges refuse startup. |
 | `INTERNAL_API_HOSTS` | `api:3001` | | Comma-separated `host:port` values that in-cluster callers use to reach the API (the host in `INTERNAL_API_URL`). |
+| `PORTAL_SSR_RELAY_HOSTS` | — (compose: `portal`) | | Comma-separated exact IP addresses or host names of the customer portal. A name is resolved to the portal container's current address. Only calls from the portal may relay the visitor's address for the global rate limit, so portal server-side calls are rate-limited per visitor. Ranges are ignored, a trusted proxy never qualifies, and a resolved address counts only inside the subnet of one of the API's own network interfaces. Unset or empty in the API's environment: no relay is accepted and portal server-side calls share one bucket. The bundled compose files pass `portal` when it is unset in `.env`; set it to an empty value there to turn the relay off. See [TLS](/deploy/tls/#rate-limits-for-customer-portal-pages). |
 | `TRUST_CF_CONNECTING_IP` | `false` | `true` / `false`, `1` / `0`, `yes` / `no`, `on` / `off` (empty or unset is allowed) | Set to `true` **only** when Breeze is fronted by Cloudflare. Cloudflare overwrites the `CF-Connecting-IP` header at its edge, but a non-Cloudflare reverse proxy (including the bundled Caddy) does not strip it — so trusting it without a Cloudflare front would let a client spoof the header to defeat IP allowlists and per-IP rate limits. When off, client IPs are resolved from `X-Forwarded-For` instead. If you are behind Cloudflare and leave this unset, client-IP attribution (rate limits, audit logs, IP allowlists) falls back to `X-Forwarded-For`; the API logs a startup warning in that case. **From v0.106.0 a value outside the list above stops the API from starting** — previously a typo here was silently read as "off", quietly attributing every client IP to the wrong address. |
 | `IP_ALLOWLIST_ENFORCEMENT_MODE` | `enforce` | | Partner dashboard IP allowlist mode. Use `off` only as a break-glass switch if an allowlist locks everyone out. The allowlist only enforces when a partner has entries configured and proxy trust is working through `TRUST_PROXY_HEADERS` plus `TRUSTED_PROXY_CIDRS`. Only `enforce`, `off` or an empty/whitespace-only value (treated as unset) are accepted — anything else refuses startup rather than silently enforcing while you believe enforcement is off. |
 | `DASHBOARD_URL` | — | | URL for links in emails |
@@ -185,6 +192,7 @@ deployment env vars.
 | `SMTP_PASS` | — | SMTP password |
 | `SMTP_FROM` | `noreply@breeze.local` | SMTP-specific sender address |
 | `SMTP_SECURE` | `false` | Use TLS for SMTP |
+| `SMTP_REQUIRE_TLS` | `false` | When `SMTP_SECURE` is `false` (for example port 587), refuse to send unless the server offers STARTTLS and the upgrade succeeds. Unset or `false` keeps the default: STARTTLS is used only when offered. Any value other than true/false, 1/0, yes/no or on/off leaves email unconfigured |
 | `MAILGUN_API_KEY` | — | Mailgun API key |
 | `MAILGUN_DOMAIN` | — | Mailgun sending domain |
 | `MAILGUN_BASE_URL` | `https://api.mailgun.net` | Mailgun API base URL |
@@ -298,7 +306,7 @@ From v0.118.0 each user may request 30 TURN credentials per 10 minutes. Tune it 
 
 | Variable | Default | Description |
 |---|---|---|
-| `METRICS_SCRAPE_TOKEN` | — | Bearer token for `/metrics/scrape`. The same token also guards the optional worker container's own `/metrics` endpoint — a separate scrape target. See [Worker Split](/deploy/worker-split/). |
+| `METRICS_SCRAPE_TOKEN` | — | Bearer token for `/metrics/scrape`. The same token also guards the optional worker container's own `/metrics` endpoint — a separate scrape target. See [Worker Split](/deploy/worker-split/). An unset token disables both endpoints (they answer 503). In production, or with `IS_HOSTED=true` whatever `NODE_ENV` says, the development placeholder from `docker-compose.dev.yml` counts as unset too. |
 | `METRICS_INCLUDE_ORG_ID` | `false` | Include org IDs in Prometheus labels |
 | `METRICS_SCRAPE_IP_ALLOWLIST` | — | Restrict metrics scraping by IP |
 | `LOG_LEVEL` | `info` | Log verbosity: `debug`, `info`, `warn`, `error` |
@@ -332,6 +340,7 @@ Breeze prunes its own operational tables nightly so a long-running instance does
 | `AGENT_LOG_RETENTION_DAYS` | `7` | Days to keep uploaded agent diagnostic logs, clamped to 1–365 |
 | `AGENT_LOG_RETENTION_BATCH_SIZE` | `10000` | Rows deleted per batch |
 | `AGENT_LOG_RETENTION_MAX_BATCHES` | `200` | Maximum batches per nightly run |
+| `AGENT_LOG_RETENTION_MAX_FOLLOW_UPS` | `23` | When a run stops at the batch limit with logs left, it runs again five minutes later, up to this many extra runs |
 | `AI_INVOCATIONS_RETENTION_DAYS` | `400` | Days to keep AI invocation ledger rows, capped at 3650 |
 | `AI_INVOCATIONS_RETENTION_BATCH_SIZE` | `5000` | Rows deleted per batch |
 | `AI_INVOCATIONS_RETENTION_MAX_BATCHES` | `200` | Maximum batches per daily run |
@@ -601,6 +610,11 @@ Any database pool-acquire timeout or RLS-prologue timeout in the last 30
 seconds holds the level at 2 or higher and blocks recovery below it. Only
 agent WebSocket requests that carry `Upgrade: websocket` are paced; other
 requests to the WebSocket path are not counted against the connection budget.
+Admission counts only agent requests: a request without an agent bearer token
+(`Authorization: Bearer brz_…`), or one for a [Network Proxy](/deploy/network-proxy-tunnel-origin/)
+tunnel host, is never counted or refused by it. A WebSocket connection that is
+accepted but never opens gives its setup place back as soon as the connection
+closes.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -801,7 +815,7 @@ Most per-endpoint rate limits (MFA, dashboard usage) are fixed in code and not c
 | `AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_CAPACITY` | general capacity | Burst capacity for update-status messages. |
 | `AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_REFILL_PER_SECOND` | general refill rate | Refill rate for update-status messages. |
 
-**Daily ingest budgets.** Agent log, event-log and change-log uploads are counted per device and per organization per day. An upload over budget is refused with `429`.
+**Daily ingest budgets.** Agent log, event-log and change-log uploads are counted per device and per organization per day; peripheral events are counted per device per day (only events actually stored count). An upload over budget is refused with `429`. The device budget is checked first: an upload its device's own budget refuses is not counted against the organization's budget, so one device cannot use up the budget its organization shares. New IP history records are also counted per device per day; past that budget the heartbeat is still accepted and new addresses are written over the device's oldest inactive records.
 
 | Variable | Default |
 |---|---|
@@ -816,6 +830,9 @@ Most per-endpoint rate limits (MFA, dashboard usage) are fixed in code and not c
 | `AGENT_CHANGES_MAX_BYTES_PER_DEVICE_PER_DAY` | `209715200` (200 MiB) |
 | `AGENT_CHANGES_MAX_ROWS_PER_ORG_PER_DAY` | `5000000` |
 | `AGENT_CHANGES_MAX_BYTES_PER_ORG_PER_DAY` | `2147483648` (2 GiB) |
+| `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY` | `20000` |
+| `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY` | `52428800` (50 MiB) |
+| `IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY` | `2000` (new IP history records; see [IP History](/features/ip-history/)) |
 
 Event-log rows per device are already limited by the event-log policy's hourly rate, so there is no per-device row budget for event logs.
 
@@ -863,7 +880,7 @@ The four `OFFLINE_DETECTOR_REEVAL_*` variables were removed in v0.118.0. The job
 
 ## Breeze Assist rollout
 
-**Unreleased.** Two switches turn on [Breeze Assist requests and per-person sign-in](/agents/helper/#requests) for partners on this server. They are rollout switches, not settings: move one partner at a time from `off` to `canary` to `on`. All four are mapped in both shipped Compose files, and leaving them out of `.env` keeps every partner at `off`.
+**v0.132.0+.** Two switches turn on [Breeze Assist requests and per-person sign-in](/agents/helper/#requests) for partners on this server. They are rollout switches, not settings: move one partner at a time from `off` to `canary` to `on`. All four are mapped in both shipped Compose files, and leaving them out of `.env` keeps every partner at `off`.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -874,7 +891,7 @@ The four `OFFLINE_DETECTOR_REEVAL_*` variables were removed in v0.118.0. The job
 
 - A change takes effect when the API restarts with the new value. No further agent release is needed once devices run this release's agent and Assist.
 - The rollout values are `off`, `canary` and `on`, in lower case, and a partner list holds UUIDs only. Any other value stops the API from booting. A blank value means `off` or an empty list.
-- Each switch also needs this release's agent and Breeze Assist on the device; see [What requests need](/agents/helper/#what-requests-need) and the [upgrade notes](/deploy/upgrades/#unreleased--breeze-assist-requests-and-per-person-sign-in).
+- Each switch also needs this release's agent and Breeze Assist on the device; see [What requests need](/agents/helper/#what-requests-need) and the [upgrade notes](/deploy/upgrades/#v01320-breeze-assist-requests-and-per-person-sign-in).
 
 ## Database
 
@@ -895,6 +912,8 @@ The four `OFFLINE_DETECTOR_REEVAL_*` variables were removed in v0.118.0. The job
 | `PATCH_REPORT_ORPHAN_MIN_AGE_MS` | `3600000` (1 hour) | How old a `<uuid>.csv` file in `PATCH_REPORT_STORAGE_PATH` that no report owns (for example, left behind when an organization was erased and the file could not be removed at the time) must be before the daily job removes it. Never below 10 minutes. |
 | `TUNNEL_ORIGIN_TEMPLATE` | unset | Serves Network Proxy content from a dedicated origin per tunnel (host mode), in the form `https://{id}.<suffix>`. Unset keeps path mode. The suffix must be on a different registrable domain from every app, API, portal, WebAuthn and CORS origin; a malformed template, or one that shares a registrable domain with any of them, stops the API from booting. Each partner also opts in under **Settings → Partner → Remote Access**. Pass it to the `web` service too: the dashboard's `frame-src` allows the tunnel origin only when the web container has it. See [Network Proxy Dedicated Origin](/deploy/network-proxy-tunnel-origin/). |
 | `TUNNEL_FRAME_ANCESTOR` | origin of `PUBLIC_APP_URL` (else `DASHBOARD_URL`) | Exact `https://` origin allowed to frame tunnel content when `TUNNEL_ORIGIN_TEMPLATE` is set. Boot fails if it is unset and neither default exists. |
+| `TUNNEL_REWRITE_MAX_BYTES` | `2097152` (2 MiB) | Largest decoded HTML or CSS body from a device that the Network Proxy rewrites (both modes) so the page's links and assets load through the proxy. Between `65536` and `33554432`; a value out of range is clamped, and one that is not a plain positive integer falls back to the default. Rewriting takes time on the API in proportion to the body, so raising this lets one large page hold the API for longer. |
+| `TUNNEL_REWRITE_OVERSIZE` | `passthrough` | What happens to a body larger than `TUNNEL_REWRITE_MAX_BYTES`: `passthrough` sends it unrewritten (the page loads, but links and assets that start with `/` may not), `refuse` answers `502` with a short explanation. Either way the response carries an `x-breeze-tunnel-rewrite` header (`skipped; reason=size` or `refused; reason=size`), visible in the browser's network panel, and the metric `tunnel_http_rewrite_oversize_total{mode,action}` counts it. |
 | `TUNNEL_SITE_ADDRESS` | `http://tunnel-disabled.invalid` (matches nothing) | Caddy site address for the tunnel domain, for example `*.us.tunnel.example.net, *.*.us.tunnel.example.net` (use `http://` forms behind Cloudflare Tunnel). Must be on a different registrable domain from `CADDY_SITE_ADDRESS`. Never set it empty. |
 | `TUNNEL_HOST_SUFFIX` | `tunnel-disabled.invalid` (matches nothing) | Caddy: the bare tunnel suffix (`<region>.<tunnel-domain>`). Tunnel-domain hosts that miss the wildcards get `421` instead of being served as the app. Never set it empty. |
 | `TUNNEL_TLS_DIRECTIVE` | empty | Caddy: a full `tls <cert> <key>` line when Caddy terminates TLS for the tunnel domain with your own certificate. |
@@ -941,7 +960,7 @@ with its own rollout gate. See [Rollout Modes](/deploy/rollout-modes/).
 | `ENABLE_REGISTRATION` | `true` | Allow new user registration |
 | `PENDING_ACCOUNT_MEETING_URL` | — | Optional absolute `http(s)` URL to a scheduling page. When set, a partner whose account is still **pending** sees it as a secondary link beside the billing call-to-action on the account-inactive screen, so a partner who cannot complete payment is not left at a dead end. Values that are not `http`/`https` are ignored. |
 | `PENDING_ACCOUNT_MEETING_LABEL` | `Book a call with us` | Optional link text for the pending-account booking link above. |
-| `ENABLE_2FA` | `true` | Enable two-factor authentication |
+| `ENABLE_2FA` | `true` | Enable two-factor authentication. With `false`, revealing disk-encryption recovery keys and creating bare-metal recovery tokens and codes are refused, because they need a proven second factor |
 | `ENABLE_API_DOCS_UI` | on outside production, off in production | Serve the interactive Swagger UI and OpenAPI spec at `/api/v1/docs`. The UI loads its scripts and styles from unpkg, which is why it defaults off in production. (The former `ENABLE_API_DOCS` variable was never read and has been removed.) |
 | `USE_AGENT_SDK` | — | Use Claude Agent SDK for AI chat |
 | `PORTAL_STATE_BACKEND` | `memory` | Portal state backend: `memory` or `redis` (auto `redis` in production) |
@@ -966,10 +985,10 @@ with its own rollout gate. See [Rollout Modes](/deploy/rollout-modes/).
 | `LEARNED_NETWORKS_INGEST_ENABLED` | `true` | **v0.131.0+.** The server records the network attachments agents report in their heartbeat. This is groundwork: no screen uses it yet. Set `false` to stop recording. Any value other than a boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`) stops the API at boot. Mapped in both Compose files. |
 | `BACKUP_INDEX_DELTA_PUBLISH` | `off` | **v0.131.0+, not available yet.** Rollout switch for a new backup file index format. Leave it unset. Mapped in both Compose files. |
 | `BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS` | empty | **v0.131.0+, not available yet.** Organization IDs for the rollout above. Leave it unset. Mapped in both Compose files. |
-| `BACKUP_HYPERV_CHECKPOINT` | `off` | **Next release, not available yet.** Rollout switch for the Hyper-V checkpoint backup method: `off`, `canary` (only the organizations in `BACKUP_HYPERV_CHECKPOINT_ORG_IDS`) or `on`. With `off`, a policy set to the checkpoint method runs the export method; restores are never blocked. Leave it unset. Mapped in both Compose files. |
-| `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` | empty | **Next release, not available yet.** Comma-separated organization IDs that have the Hyper-V checkpoint method when `BACKUP_HYPERV_CHECKPOINT` is `canary`. Leave it unset. Mapped in both Compose files. |
+| `BACKUP_HYPERV_CHECKPOINT` | `off` | **v0.132.0+, not available yet.** Rollout switch for the Hyper-V checkpoint backup method: `off`, `canary` (only the organizations in `BACKUP_HYPERV_CHECKPOINT_ORG_IDS`) or `on`. With `off`, a policy set to the checkpoint method runs the export method; restores are never blocked. Leave it unset. Mapped in both Compose files. |
+| `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` | empty | **v0.132.0+, not available yet.** Comma-separated organization IDs that have the Hyper-V checkpoint method when `BACKUP_HYPERV_CHECKPOINT` is `canary`. Leave it unset. Mapped in both Compose files. |
 | `AI_TOOL_EXAMPLES` | `auto` | **v0.131.0+.** Accepted (`auto` or `off`), but it has no effect yet. Leave it unset. Mapped in both Compose files. |
-| `SAVED_FILTER_CONVERSION_MODE` | `report` | **Next release.** Hourly job that turns saved device filters into dynamic device groups. `off` stops it. `report` logs how many filters it would convert or skip, and why, and writes nothing. `enforce` converts each saved filter into a dynamic device group. Nothing is converted until you set `enforce`. Any other value runs `report` and logs a warning. Mapped in both Compose files. |
+| `SAVED_FILTER_CONVERSION_MODE` | `report` | **v0.132.0+.** Hourly job that turns saved device filters into dynamic device groups. `off` stops it. `report` logs how many filters it would convert or skip, and why, and writes nothing. `enforce` converts each saved filter into a dynamic device group. Nothing is converted until you set `enforce`. Any other value runs `report` and logs a warning. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST` | empty (all partners) | **v0.127.0+.** Comma-separated partner IDs. When set, only those partners get vendor updates. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_DISABLED_LANES` | empty | **v0.127.0+.** Kill switch: comma-separated makers (`dell`, `surface`, `hp`, `lenovo`) whose new runs stop after the API restarts. An unknown maker stops the API at boot. Mapped in both Compose files. |
 | `BREEZE_VENDOR_CANARY_PARTNER_IDS` | empty (off) | **v0.130.0+, canary only.** Comma-separated partner IDs (UUIDs, at most 3) allowed to run the read-only vendor observe steps for vendor updates, Wake-on-LAN and HP warranty on Surface, HP and Lenovo hardware. The steps report what a device would be offered or whether prerequisites are present; they never install, flash or reboot. Empty keeps every vendor canary off. A malformed value or more than 3 IDs stops the API at boot. Leave it unset unless you are asked to canary. Mapped in both Compose files. |
@@ -1088,6 +1107,8 @@ Both variables are validated when the API starts. An invalid mode or an unknown 
   These variables are optional. When unset, the C2C connection wizard falls back to manual credential entry (Client ID, Secret, Tenant ID). Setting both enables a streamlined "Grant Access" button that redirects to Microsoft's admin consent flow.
 </Aside>
 
+On the app registration, add `https://<your-breeze-domain>/api/v1/c2c/m365/callback` as a redirect URI under the **Web** platform (Authentication → Add a platform → Web), not under Single-page application or Mobile and desktop. The API builds this URI from `PUBLIC_URL`, then `PUBLIC_APP_URL`, then `DASHBOARD_URL`. Connecting a tenant has two steps: the admin consent, then a sign-in to the consented tenant, whose authorization code Breeze redeems on the server with the client secret. Microsoft accepts that redemption only for a Web-platform redirect URI, so with the URI registered under another platform the sign-in step fails and Breeze records `c2c.connection.tenant_verification_failed` in the audit log. During the sign-in the customer may be asked to allow the app to **Sign you in and read your profile** and **Read directory data**. Under **API permissions**, add the **delegated** permission `Directory.Read.All` alongside the application permissions. Breeze links the tenant only when the person who signs in is a Global Administrator or Privileged Role Administrator: it reads that from the ID token's `wids` claim, or, when the token carries none, from the person's directory roles in Microsoft Graph, which needs `Directory.Read.All`. Without it, connecting a tenant whose sign-in token carries no `wids` claim fails and records `c2c.connection.tenant_verification_failed`. Do not grant tenant-wide admin consent for `Directory.Read.All`; it is used only during this sign-in.
+
 ## Inbound email-to-ticket (Mailgun)
 
 These power the **native inbound address** — the `partner@yourdomain` address shown on the Inbound email card, which customers mail directly (or which you forward an existing support mailbox to). This is the self-hosted equivalent of what we configure once, centrally, on hosted Breeze. It is **independent** of the Microsoft 365 mailbox path below: you can run either, both, or neither.
@@ -1193,6 +1214,8 @@ flag-on rollout order.
 | `M365_SYNC_CONCURRENCY` | No | Positive integer (default `4`) | Sync jobs processed concurrently per API instance. The Graph fetch holds no database connection, so this bounds persist work, not fetch work. |
 | `M365_SYNC_MAX_BACKLOG` | No | Positive integer (default `500`) | Queue depth (`waiting + prioritized + delayed + active`) above which the ticker skips a tick. Due rows keep their past due time and are picked up next tick. |
 | `M365_SYNC_TICK_BATCH` | No | Positive integer (default `200`) | Rows claimed per 60-second tick. This is the capacity dial: target at most 50 % utilisation of `batch × 1440` runs per day. |
+
+Each executor refuses an internal request token it has already accepted, until the token expires (at most 60 seconds). The record of accepted tokens is kept in each executor process's memory, so with several replicas of an executor a token can be accepted once per replica, and a restart clears it. The record holds at most 50 000 tokens; if it ever fills with unexpired ones, the executor refuses new requests and logs that its token store is full until they expire. The same applies to the Graph-actions executor below.
 
 ### Executor-side tenant-sync tuning (v0.113.0+)
 

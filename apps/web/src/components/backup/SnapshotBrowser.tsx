@@ -28,6 +28,7 @@ import { formatBytes } from './backupDashboardHelpers';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { useTranslation } from 'react-i18next';
+import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
 import '../../lib/i18n';
 
 type BackupType = 'file' | 'system_image' | 'database' | 'application';
@@ -63,7 +64,8 @@ type Snapshot = {
   immutabilityEnforcement: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement: 'application' | 'provider' | null;
   immutabilityFallbackReason: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'immutable_until' | null;
+  /** What keeps retention from removing it; a value this build does not know reads as a generic message. */
+  retentionBlockedReason?: RetentionBlockedReason | (string & {}) | null;
   // GET /backup/snapshots; absent on an older API.
   integrityStatus?: string | null;
   bareMetalRestorable?: boolean | null;
@@ -763,7 +765,7 @@ export default function SnapshotBrowser() {
                 {t('snapshotBrowser.theseActionsApplyToTheSelectedSnapshotOnly')} </p>
               {selectedSnapshot.retentionBlockedReason && (
                 <p className="text-xs text-muted-foreground">
-                  {t('snapshotBrowser.retentionCleanupIsCurrentlyBlockedBy')} {selectedSnapshot.retentionBlockedReason === 'legal_hold' ? 'legal hold' : 'immutability'} {t('snapshotBrowser.forThisSnapshot')} </p>
+                  {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
               )}
               <div>
                 <label className="text-xs font-medium text-muted-foreground">{t('snapshotBrowser.reason2')}</label>

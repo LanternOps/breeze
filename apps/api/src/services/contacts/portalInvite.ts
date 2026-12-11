@@ -249,7 +249,12 @@ export interface BindContactLoginInput {
   normalizedEmail: string;
   /** Name the MSP typed, if any. */
   name: string | null;
-  actor: { userId: string };
+  /**
+   * The inviting staff member. `reportRecipientAuthority` is their own
+   * authority: the portal role the bind adds can make a report series name
+   * the contact, which is held to the scheduled-report recipient rule.
+   */
+  actor: { userId: string; reportRecipientAuthority?: ContactActor['reportRecipientAuthority'] };
   now: Date;
 }
 

@@ -1698,7 +1698,10 @@ describe('patch profile prompts (AI patch agent W01)', () => {
         focusDeviceId: '00000000-0000-4000-8000-0000000000d1',
       },
     }));
-    expect(task).toContain('Trigger: patch alert [high] "Patch job failed on WS-01');
+    expect(task).toContain('Trigger: patch alert [high]');
+    expect(task).toContain('Alert (data): "Patch job failed on WS-01');
+    expect(task.indexOf('Alert (data):')).toBeGreaterThan(task.indexOf('<untrusted_data source='));
+    expect(task.indexOf('Alert (data):')).toBeLessThan(task.indexOf('</untrusted_data>'));
     expect(task).toContain('focus device: 00000000-0000-4000-8000-0000000000d1');
     expect(task.split('\n').filter((l) => l.startsWith('- forged line'))).toEqual([]);
     expect(task).toContain('Plan for the whole organization');

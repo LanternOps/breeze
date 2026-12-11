@@ -187,19 +187,31 @@ it('hides the Files tab when the workspace capability is unavailable', () => {
   expect(screen.queryByRole('tab', { name: 'Files' })).not.toBeInTheDocument();
 });
 
-it('the slim header shows the logo, the app name and the tabs on every tab but Home', () => {
+it('the header shows the logo, the app name and the tabs the same way on every tab; the band only on Home', () => {
   setWorkspaceState({ available: true });
   render(<AppShell />);
-  expect(header()).toHaveAttribute('data-variant', 'band');
+  const look = () => ({
+    className: header().className,
+    style: header().getAttribute('style'),
+    variant: header().getAttribute('data-variant'),
+    firstTwo: Array.from(header().children)
+      .slice(0, 2)
+      .map((el) => `${el.tagName}.${el.className}`),
+  });
+  const home = look();
+  expect(home.firstTwo[1]).toMatch(/^NAV\.ws-shell-tabs/);
+  expect(screen.getByTestId('home-band')).toBeInTheDocument();
   for (const name of ['Assistant', 'This computer', 'Files']) {
     fireEvent.click(tab(name));
-    expect(header()).toHaveAttribute('data-variant', 'slim');
+    expect(look()).toEqual(home);
+    expect(screen.queryByTestId('home-band')).not.toBeInTheDocument();
     expect(within(header()).getByTestId('shell-logo')).toBeInTheDocument();
     expect(within(header()).getByText('Breeze Assist')).toBeInTheDocument();
     expect(within(header()).getByRole('tablist')).toBeInTheDocument();
   }
   fireEvent.click(tab('Home'));
-  expect(header()).toHaveAttribute('data-variant', 'band');
+  expect(look()).toEqual(home);
+  expect(screen.getByTestId('home-band')).toBeInTheDocument();
 });
 
 it('switches tabs without unmounting the shell header', () => {

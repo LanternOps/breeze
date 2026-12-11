@@ -1079,6 +1079,57 @@
       "more_specific_level": "daha belirgin bir düzeyde ayarlanmış",
       "lower_priority_number": "aynı düzey, daha düşük öncelik numarası",
       "assigned_earlier": "aynı düzey ve öncelik, daha önce atanmış"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} şu ilkeyle kısıtlanıyor:",
+      "throughGroup": "\"{{group}}\" grubu üzerinden.",
+      "explain": "Grup, cihazın kendi bildirdiği bilgilere göre eşleşir; bu yüzden bu ilke ayarları yalnızca daha sıkı yapabilir. Cihaz her ayarın daha sıkı değerini alır:",
+      "promptUnreadable": "Oturum istemi ayarları okunamadı; ilke yeniden kaydedilene kadar uzak oturumlar başlamaz.",
+      "restrictionUnreadable": "Kısıtlayan ilkenin ayarları okunamadı; cihaz yalıtılmışken ek hedef almaz.",
+      "remoteRestrictionUnreadable": "Kısıtlayan ilkenin ayarları okunamadı; ilke yeniden kaydedilene kadar bu cihazda tüm uzak erişim özellikleri kapalıdır.",
+      "value": {
+        "minutes": "{{value}} dk",
+        "hours": "{{value}} sa",
+        "none": "Yok",
+        "never": "Hiçbir zaman"
+      },
+      "on": "Açık",
+      "off": "Kapalı",
+      "settings": {
+        "webrtcDesktop": "Uzak masaüstü",
+        "vncRelay": "VNC aktarımı",
+        "remoteTools": "Uzak araçlar",
+        "enableProxy": "Ağ proxy'si",
+        "clipboardHostToViewer": "Cihazdan pano",
+        "clipboardViewerToHost": "Cihaza pano",
+        "sessionPromptMode": "Oturum istemi",
+        "consentUnavailableBehavior": "Kimse yanıt vermezse",
+        "requireSignedReleaseToken": "İmzalı serbest bırakma belirteci gerekli",
+        "autoEnableProxy": "Keşfedilen cihazlar için proxy'yi otomatik etkinleştir",
+        "defaultAllowedPorts": "Varsayılan izin verilen bağlantı noktaları",
+        "maxConcurrentTunnels": "Maksimum eşzamanlı tünel",
+        "idleTimeoutMinutes": "Boşta kalma zaman aşımı",
+        "maxSessionDurationHours": "Maksimum oturum süresi",
+        "notifyOnSessionEnd": "Oturum sonu bildirimi",
+        "showActiveIndicator": "Aktif oturum göstergesi",
+        "technicianIdentityLevel": "Teknisyen kimliği",
+        "allowUserEndSession": "Kullanıcının oturumu sonlandırmasına izin ver",
+        "deadManMinutes": "Dead-man ile serbest bırakma"
+      },
+      "promptMode": {
+        "off": "Kapalı",
+        "notify": "Bildir",
+        "consent": "Onay iste"
+      },
+      "noAnswer": {
+        "block": "Oturumu engelle",
+        "proceed": "Oturumu başlat"
+      },
+      "identity": {
+        "name_email": "Ad ve e-posta",
+        "name": "Yalnızca ad",
+        "generic": "Genel"
+      }
     }
   },
   "deviceEventLogViewer": {
@@ -1331,8 +1382,6 @@
     "deviceGroups2": "Cihaz Grupları",
     "organizeDevicesIntoStaticAndDynamic": "Hedeflenen eylemler için cihazları statik ve dinamik gruplar halinde düzenleyin.",
     "createGroup": "Grup Oluştur",
-    "group": "grubu",
-    "s": "s",
     "selected": "seçildi",
     "runScript": "Komut dosyasını çalıştır",
     "applyPolicy": "Politikayı uygula",
@@ -1343,12 +1392,10 @@
     "selectGroup": "{{name}} grubunu seç",
     "dynamic": "Dinamik",
     "static": "Statik",
-    "device": "cihaz",
     "policy": "Politika:",
     "edit": "Düzenle",
     "delete": "Sil",
     "autoMembershipRules": "Otomatik üyelik kuralları",
-    "matches": "Eşleşmeler",
     "noRulesDefined": "Tanımlanmış kural yok.",
     "devices": "Cihazlar",
     "dragDevicesBetweenGroups": "Cihazları gruplar arasında sürükleyin",
@@ -1372,21 +1419,15 @@
     "createGroup2": "Grup oluştur",
     "saveChanges": "Değişiklikleri kaydet",
     "deleteGroup": "Grubu Sil",
-    "areYouSureYouWantTo": "Silmek istediğinizden emin misiniz?",
-    "thisWillRemove": "? Bu kaldıracak",
-    "fromTheGroup": "gruptan.",
     "reassignDevicesOptional": "Cihazları yeniden atayın (isteğe bağlı)",
     "leaveUnassigned": "Atanmamış olarak bırak",
     "deleting": "Siliniyor...",
     "deleteGroup2": "Grubu sil",
     "runScriptOnGroups": "Gruplarda Komut Dosyasını Çalıştır",
-    "chooseAScriptToRunOn": "Çalıştırılacak bir komut dosyası seçin",
-    "selectedGroup": "seçili grup",
     "script": "Komut Dosyası",
     "selectAScript": "Bir komut dosyası seçin",
     "running": "Koşuyor...",
     "applyPolicyToGroups": "Politikayı Gruplara Uygula",
-    "assignAPolicyTo": "Şuna bir politika atayın:",
     "policy2": "Politika",
     "selectAPolicy": "Bir politika seçin",
     "applying": "Başvuruluyor...",
@@ -1399,7 +1440,25 @@
     "partnerDeleteWarning": "Bu işlem grubu tüm kuruluşlardan kaldırır ve ilke atamalarını siler.",
     "policyRefusedForGroup": "Hiçbir şey uygulanmadı. {{group}}: {{reason}}",
     "monitorThisGroup": "Bu grubu izle",
-    "moreActionsFor": "{{name}} için diğer işlemler"
+    "moreActionsFor": "{{name}} için diğer işlemler",
+    "groupsSelected_one": "{{count}} grup seçildi",
+    "groupsSelected_many": "{{count}} grup seçildi",
+    "groupsSelected_other": "{{count}} grup seçildi",
+    "deviceCount_one": "{{count}} cihaz",
+    "deviceCount_many": "{{count}} cihaz",
+    "deviceCount_other": "{{count}} cihaz",
+    "matchesDevices_one": "{{count}} cihazla eşleşiyor",
+    "matchesDevices_many": "{{count}} cihazla eşleşiyor",
+    "matchesDevices_other": "{{count}} cihazla eşleşiyor",
+    "deleteConfirm_one": "{{name}} silinsin mi? {{count}} cihaz gruptan çıkarılacak.",
+    "deleteConfirm_many": "{{name}} silinsin mi? {{count}} cihaz gruptan çıkarılacak.",
+    "deleteConfirm_other": "{{name}} silinsin mi? {{count}} cihaz gruptan çıkarılacak.",
+    "scriptOnGroupsPrompt_one": "Seçili {{count}} grupta çalıştırılacak bir betik seçin.",
+    "scriptOnGroupsPrompt_many": "Seçili {{count}} grupta çalıştırılacak bir betik seçin.",
+    "scriptOnGroupsPrompt_other": "Seçili {{count}} grupta çalıştırılacak bir betik seçin.",
+    "policyOnGroupsPrompt_one": "Seçili {{count}} gruba bir politika atayın.",
+    "policyOnGroupsPrompt_many": "Seçili {{count}} gruba bir politika atayın.",
+    "policyOnGroupsPrompt_other": "Seçili {{count}} gruba bir politika atayın."
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Donanım envanteri getirilemedi",
@@ -2250,6 +2309,7 @@
       "pending": "Onay bekliyor",
       "needsApprovalRingTitle": "{{ring}} güncelleme halkası bu yamayı otomatik onaylamıyor. Yüklemek için el ile onaylayın.",
       "needsApprovalNoRingTitle": "Bu cihazın yama ilkesine bağlı bir güncelleme halkası yok; bu yüzden bu yama yalnızca el ile onaydan sonra yüklenir.",
+      "needsApprovalDeviceReportTitle": "Bu cihazın bu güncellemeyi yeniden bildirmesi bekleniyor: kategorisi henüz bilinmiyor, bu nedenle kategori kuralları ve otomatik onay uygulanmıyor. Manuel onaydan sonra bu cihazdaki Yükle düğmesi güncellemeyi hemen yükler. Cihazın güncelleme halkasında kategori listeleri varsa ya da özellik güncelleştirmeleri engellenmiş veya sabitlenmişse (engelleme varsayılandır, halkası olmayan bir cihaz için de) ve bu, başlığını bu cihazın bildirmediği ya da başlığı bir Windows sürümünü belirten bir Windows güncellemesiyse, zamanlanmış yüklemeler onu dışarıda bırakır. Cihazın bir sonraki taramasından sonraki ilk zamanlanmış çalıştırma, bildirilen kategoriye izin veriliyorsa onu dahil eder.",
       "unnamedRing": "bağlı güncelleme halkası",
       "ringLine": "Onaylar şu güncelleme halkasını izler: {{ring}}",
       "noRingLine": "Bu cihaz için geçerli bir güncelleme halkası yok. Yamalar yalnızca el ile onaydan sonra yüklenir.",
@@ -3255,6 +3315,13 @@
       "logShippingFailing": "Günlük gönderimi başarısız",
       "networkIsolation": {
         "active": "Yalıtılmış"
+      },
+      "helperVersion": "Assist sürümü",
+      "deviceFunction": "Cihaz İşlevi",
+      "hostsWorkloads": "İş Yüklerini Barındırır",
+      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
+      "warranty": {
+        "status": "Garanti Durumu"
       }
     }
   },
@@ -4833,6 +4900,7 @@
       "cap_exceeded": "Bu gönderim izin verilen sınırı aşıyor.",
       "feature_disabled": "Bu kuruluş için uç nokta mesajlaşması etkin değil.",
       "queue_failed": "Mesaj bu cihaz için kuyruğa alınamadı.",
+      "TENANT_INACTIVE": "Bu cihazın kuruluşu veya iş ortağı etkin olmadığından mesaj gönderilmedi.",
       "in_progress": "Bu mesaj zaten gönderiliyor. Biraz bekleyin, ardından sonucu kontrol edin.",
       "unavailable": "Mesaj gönderimi geçici olarak kullanılamıyor. Kısa süre sonra tekrar deneyin.",
       "no_devices_resolved": "Bu seçimle eşleşen cihaz bulunamadı.",

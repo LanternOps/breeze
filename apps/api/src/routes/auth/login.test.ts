@@ -2414,6 +2414,22 @@ describe('POST /login — SR2-23: a locked account is publicly indistinguishable
     expect(releaseAccountAttempt).not.toHaveBeenCalled();
   });
 
+  it('stores the lockout reset grant sealed by the API, not as a bare JSON envelope', async () => {
+    vi.mocked(db.select).mockReturnValue(selectChain([lockedUserRow]) as any);
+    vi.mocked(reserveAccountAttempt).mockResolvedValue({ allowed: true, count: 5, reachesLimit: true });
+    vi.mocked(verifyPassword).mockResolvedValue(false);
+    const setexMock = vi.fn(async (_key: string, _ttlSeconds: number, _value: string) => 'OK');
+    vi.mocked(getRedis).mockReturnValue({ setex: setexMock } as any);
+
+    await postLogin({ email: 'admin@msp.com', password: 'nope' });
+
+    await vi.waitFor(() => {
+      expect(setexMock).toHaveBeenCalledWith(expect.stringMatching(/^reset:sealed:[0-9a-f]{64}$/), 3600, expect.any(String));
+    });
+    const call = setexMock.mock.calls.find(([key]) => key.startsWith('reset:'))!;
+    expect(() => JSON.parse(call[2])).toThrow();
+  });
+
   it('gives the reserved attempt back after a correct password', async () => {
     vi.mocked(db.select).mockReturnValue(selectChain([lockedUserRow]) as any);
     vi.mocked(verifyPassword).mockResolvedValue(true);

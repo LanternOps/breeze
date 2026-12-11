@@ -4,12 +4,13 @@ import { isIP } from 'node:net';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, desc, inArray, isNull, lt, or } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, tunnelAllowlists, devices, users, remoteSessions, sites, auditLogs, discoveredAssets } from '../db/schema';
 import { captureException } from '../services/sentry';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { releaseTunnelRelayState } from './tunnelRelayState';
 import {
   checkRemoteAccess,
   resolveDesktopSessionPolicy,
@@ -1189,6 +1190,9 @@ tunnelRoutes.delete(
       .update(tunnelSessions)
       .set({ status: 'disconnected', endedAt: new Date() })
       .where(eq(tunnelSessions.id, id));
+    // Only once the row is ended for good: a rolled-back close keeps the
+    // tunnel open, and its relay state with it.
+    runAfterDbContextCommit('tunnels.close.releaseRelayState', () => releaseTunnelRelayState(id));
 
     // Spec §4: Close cancels this tunnel's in-flight proxied requests so no
     // device response lands after the user saw "disconnected".

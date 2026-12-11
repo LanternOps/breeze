@@ -1,0 +1,159 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const { effectiveLinkRows, groupNameRows, resolveExecutionSafeGroupIdsMock } = vi.hoisted(() => ({
+  effectiveLinkRows: { value: [] as Array<{ featureType: string }> },
+  groupNameRows: { value: [] as Array<{ id: string; name: string }>, fail: false },
+  resolveExecutionSafeGroupIdsMock: vi.fn(),
+}));
+
+vi.mock('../db', () => ({
+  db: {
+    selectDistinct: () => ({
+      from: () => ({ where: async () => effectiveLinkRows.value }),
+    }),
+    select: () => ({
+      from: () => ({
+        where: async () => {
+          if (groupNameRows.fail) throw new Error('name read failed');
+          return groupNameRows.value;
+        },
+      }),
+    }),
+  },
+  withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
+}));
+
+vi.mock('./executionTargetGating', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionTargetGating')>()),
+  resolveExecutionSafeGroupIds: resolveExecutionSafeGroupIdsMock,
+}));
+
+import {
+  selfReportedGroupAssignmentWarnings,
+  warningsForSelfReportedGroupAssignment,
+} from './configPolicyGroupGating';
+
+const GROUP = { id: 'grp-1', refusedFields: ['hostname', 'tags'], reason: 'refused_fields' as const, causeGroupId: 'grp-1' };
+
+const msg = (featureTypes: string[], groups = [GROUP], names = new Map<string, string>()) =>
+  warningsForSelfReportedGroupAssignment(featureTypes, groups, names).map((w) => w.message);
+
+describe('warningsForSelfReportedGroupAssignment', () => {
+  it('names the group by its name, and returns the parts a client can translate', () => {
+    const [warning] = warningsForSelfReportedGroupAssignment(['remote_access', 'containment', 'automation', 'helper'], [GROUP], new Map([['grp-1', 'Kiosks']]));
+    expect(warning).toEqual({
+      code: 'self_reported_group',
+      groupId: 'grp-1',
+      groupName: 'Kiosks',
+      refusedFields: ['hostname', 'tags'],
+      restrictOnly: ['containment', 'remote_access'],
+      helperCeiling: true,
+      notApplied: ['automation'],
+      message: expect.stringContaining('Kiosks'),
+    });
+    expect(warning!.message).not.toContain('grp-1');
+  });
+
+  it('falls back to the group id when its name is not readable', () => {
+    expect(msg(['remote_access'])[0]).toMatch(/grp-1/);
+  });
+
+  it('says remote access can only restrict through such a group', () => {
+    const [warning] = msg(['remote_access', 'security']);
+    expect(warning).toMatch(/grp-1/);
+    expect(warning).toMatch(/hostname, tags/);
+    expect(warning).toMatch(/remote_access/);
+    expect(warning).toMatch(/only restrict/i);
+    // Protective features apply as usual and are not mentioned.
+    expect(warning).not.toMatch(/security/);
+  });
+
+  it('says other execution-gated features do not apply through such a group', () => {
+    const [warning] = msg(['automation', 'maintenance']);
+    expect(warning).toMatch(/automation, maintenance/);
+    expect(warning).toMatch(/will not apply/i);
+  });
+
+  it('names both outcomes in one warning when the policy carries both kinds', () => {
+    const warnings = msg(['remote_access', 'pam']);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/remote_access/);
+    expect(warnings[0]).toMatch(/pam/);
+  });
+
+  it('says the helper permission level can only be lowered and nothing else of helper applies', () => {
+    const [warning] = msg(['helper', 'automation']);
+    expect(warning).toMatch(/helper applies only its permission level/);
+    expect(warning).toMatch(/^.*automation will not apply/m);
+    expect(warning).not.toMatch(/helper, automation will not apply|automation, helper will not apply/);
+  });
+
+  it('returns nothing for a policy with only protective features', () => {
+    expect(msg(['security', 'patch', 'monitors'])).toEqual([]);
+  });
+
+  it('returns nothing when no group is refused', () => {
+    expect(msg(['remote_access'], [])).toEqual([]);
+  });
+});
+
+describe('selfReportedGroupAssignmentWarnings', () => {
+  beforeEach(() => {
+    resolveExecutionSafeGroupIdsMock.mockReset();
+    effectiveLinkRows.value = [{ featureType: 'remote_access' }];
+  });
+
+  it('checks only device-group targets', async () => {
+    const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [
+      { level: 'organization', targetId: 'org-1' },
+      { level: 'device', targetId: 'dev-1' },
+    ]);
+    expect(warnings).toEqual([]);
+    expect(resolveExecutionSafeGroupIdsMock).not.toHaveBeenCalled();
+  });
+
+  it('warns for a device group keyed on a field the device reports', async () => {
+    resolveExecutionSafeGroupIdsMock.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [GROUP] });
+    const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }]);
+    expect(resolveExecutionSafeGroupIdsMock).toHaveBeenCalledWith(['grp-1'], { members: { scope: 'group' } });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.message).toMatch(/only restrict/i);
+  });
+
+  it('reads the group names for the message', async () => {
+    resolveExecutionSafeGroupIdsMock.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [GROUP] });
+    groupNameRows.value = [{ id: 'grp-1', name: 'Kiosks' }];
+    const [warning] = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }]);
+    expect(warning).toMatchObject({ groupName: 'Kiosks' });
+    groupNameRows.value = [];
+  });
+
+  it('a failed group-name read still gives the notice, naming the group by its id', async () => {
+    const err = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    resolveExecutionSafeGroupIdsMock.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [GROUP] });
+    groupNameRows.fail = true;
+    try {
+      const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatchObject({ groupId: 'grp-1', groupName: null, restrictOnly: ['remote_access'] });
+      expect(warnings[0]!.message).toMatch(/grp-1/);
+    } finally {
+      groupNameRows.fail = false;
+      err.mockRestore();
+    }
+  });
+
+  it('a failed lookup gives no warnings instead of failing the assignment', async () => {
+    const err = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    resolveExecutionSafeGroupIdsMock.mockRejectedValue(new Error('lookup failed'));
+    await expect(selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }])).resolves.toEqual([]);
+    err.mockRestore();
+  });
+
+  it('skips the group lookup when the policy has no execution-gated feature', async () => {
+    effectiveLinkRows.value = [{ featureType: 'security' }];
+    const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }]);
+    expect(warnings).toEqual([]);
+    expect(resolveExecutionSafeGroupIdsMock).not.toHaveBeenCalled();
+  });
+});

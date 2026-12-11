@@ -63,6 +63,12 @@ cd apps/api && npx vitest run src/routes/auth.test.ts
 # They need real Postgres+Redis. Per-worktree copy (safe alongside other sessions):
 pnpm test-stack up       # private pg+redis for this worktree (docker-compose.test.yml under -p)
 pnpm test-stack down     # tear it down when finished — nothing does this for you
+# The test Redis requires the fixed test password `breeze_test` (docker-compose.test.yml):
+# REDIS_URL=redis://:breeze_test@localhost:<port>. `pnpm test-stack up` writes it into
+# .env.test and CI passes it; a hand-written .env.test or an exported REDIS_URL without it
+# fails with NOAUTH, and any suite that sets IS_HOSTED fails on the API's password refusal.
+# An old shared :6380 container started before the password was added must be recreated
+# (`docker compose -f docker-compose.test.yml up -d --force-recreate redis-test`).
 
 # The RLS COVERAGE contract (rls-coverage.integration.test.ts) has its OWN config and is
 # EXCLUDED from both of the others — pointing either at it prints "No test files found"

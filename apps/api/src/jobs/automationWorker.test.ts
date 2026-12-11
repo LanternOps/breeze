@@ -21,6 +21,8 @@ vi.mock('../services/automationRuntime', async () => ({
   isCronDue: (await import('../services/cronDue')).isCronDue,
   normalizeAutomationTrigger: vi.fn((trigger: unknown) => trigger),
   automationTargetIncludesDevice: targetIncludesMock,
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createRunMock,
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -58,6 +60,14 @@ vi.mock('../services/flows/conversion/shadow', async (importOriginal) => ({
   observeShadowRun: vi.fn(async () => undefined),
 }));
 import { observeShadowRun, recordShadow } from '../services/flows/conversion/shadow';
+// The managed branch reads the triggering alert's row; here it is an open
+// alert of the event's device.
+vi.mock('../services/automationTriggerAlert', () => ({
+  loadOpenTriggerAlert: vi.fn(async (alertId: unknown) => (
+    typeof alertId === 'string' ? { id: alertId, severity: 'critical', ruleId: null } : null
+  )),
+}));
+
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -82,6 +92,16 @@ import {
   shouldTriggerEventAutomation,
   shouldTriggerScheduleAutomation,
 } from './automationWorker';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-09T03:00:30.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 describe('automationWorker trigger helpers', () => {
   it('matches due schedule slots using cron + timezone', () => {

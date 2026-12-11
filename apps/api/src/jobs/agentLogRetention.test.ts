@@ -4,6 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 
 const {
   addMock,
+  getJobsMock,
   getRepeatableJobsMock,
   removeRepeatableByKeyMock,
   queueCloseMock,
@@ -14,6 +15,7 @@ const {
   capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
+  getJobsMock: vi.fn(),
   getRepeatableJobsMock: vi.fn(),
   removeRepeatableByKeyMock: vi.fn(),
   queueCloseMock: vi.fn(),
@@ -27,6 +29,7 @@ const {
 vi.mock('bullmq', () => ({
   Queue: class {
     add = (...args: unknown[]) => addMock(...(args as []));
+    getJobs = (...args: unknown[]) => getJobsMock(...(args as []));
     getRepeatableJobs = () => getRepeatableJobsMock();
     removeRepeatableByKey = (...args: unknown[]) => removeRepeatableByKeyMock(...(args as []));
     close = () => queueCloseMock();
@@ -78,6 +81,7 @@ describe('Agent log retention worker', () => {
     getRepeatableJobsMock.mockResolvedValue([]);
     removeRepeatableByKeyMock.mockResolvedValue(undefined);
     addMock.mockResolvedValue(undefined);
+    getJobsMock.mockResolvedValue([]);
     queueCloseMock.mockResolvedValue(undefined);
     workerCloseMock.mockResolvedValue(undefined);
     dbExecuteMock.mockResolvedValue({ rowCount: 0 });
@@ -161,6 +165,87 @@ describe('Agent log retention worker', () => {
     });
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0][0]).toContain('agent_logs');
+  });
+
+  it('queues a follow-up run on the same queue when rows remain after the batch cap', async () => {
+    dbExecuteMock
+      .mockResolvedValueOnce({ rowCount: 4 })
+      .mockResolvedValueOnce({ rowCount: 4 });
+    createAgentLogRetentionWorker();
+
+    const result = await capturedWorkerProcessor.current!({
+      data: { retentionDays: 7, batchSize: 4, maxBatches: 2 },
+    });
+
+    expect(result).toMatchObject({ hasMore: true, followUpQueued: true });
+    expect(addMock).toHaveBeenCalledTimes(1);
+    const [name, data, opts] = addMock.mock.calls[0] as [string, Record<string, unknown>, Record<string, unknown>];
+    expect(name).toBe('cleanup-follow-up');
+    // The follow-up carries only its position in the chain: window and batch
+    // bounds come from the server again, never copied from the payload.
+    expect(data).toEqual({ followUp: 1 });
+    expect(opts).toMatchObject({ delay: __testOnly.FOLLOW_UP_DELAY_MS });
+  });
+
+  it('gives each follow-up a job id from its chain position, freed when it finishes', async () => {
+    dbExecuteMock.mockResolvedValue({ rowCount: 4 });
+    createAgentLogRetentionWorker();
+
+    await capturedWorkerProcessor.current!({ data: { batchSize: 4, maxBatches: 2, followUp: 3 } });
+
+    const [, data, opts] = addMock.mock.calls[0] as [string, Record<string, unknown>, Record<string, unknown>];
+    expect(data).toEqual({ followUp: 4 });
+    expect(opts).toMatchObject({
+      jobId: 'agent-log-retention-follow-up-4',
+      removeOnComplete: true,
+      removeOnFail: true,
+    });
+  });
+
+  it('does not start a second chain while a follow-up is already waiting', async () => {
+    dbExecuteMock.mockResolvedValue({ rowCount: 4 });
+    getJobsMock.mockResolvedValue([
+      { name: 'cleanup', data: {} },
+      { name: 'cleanup-follow-up', data: { followUp: 7 } },
+    ]);
+    createAgentLogRetentionWorker();
+
+    const result = await capturedWorkerProcessor.current!({ data: { batchSize: 4, maxBatches: 2 } });
+
+    expect(result).toMatchObject({ hasMore: true, followUpQueued: false });
+    expect(addMock).not.toHaveBeenCalled();
+    expect(getJobsMock).toHaveBeenCalledWith(expect.arrayContaining(['waiting', 'delayed']));
+  });
+
+  it('stops queueing follow-ups once the chain reaches its bound', async () => {
+    dbExecuteMock.mockResolvedValue({ rowCount: 4 });
+    createAgentLogRetentionWorker();
+
+    const result = await capturedWorkerProcessor.current!({
+      data: { batchSize: 4, maxBatches: 2, followUp: __testOnly.MAX_FOLLOW_UPS },
+    });
+
+    expect(result).toMatchObject({ hasMore: true, followUpQueued: false });
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a follow-up after a clean drain', async () => {
+    dbExecuteMock.mockResolvedValueOnce({ rowCount: 1 });
+    createAgentLogRetentionWorker();
+
+    const result = await capturedWorkerProcessor.current!({ data: { batchSize: 4, maxBatches: 2 } });
+
+    expect(result).toMatchObject({ hasMore: false, followUpQueued: false });
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a malformed chain position as the start of a chain, never as unbounded', async () => {
+    dbExecuteMock.mockResolvedValue({ rowCount: 4 });
+    createAgentLogRetentionWorker();
+
+    await capturedWorkerProcessor.current!({ data: { batchSize: 4, maxBatches: 2, followUp: -1_000_000 } });
+
+    expect(addMock).toHaveBeenCalledWith('cleanup-follow-up', { followUp: 1 }, expect.anything());
   });
 
   // The cutoff is the value that decides which rows die, and nothing else in

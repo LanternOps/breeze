@@ -1730,6 +1730,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-ordinary',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-1',
       partnerId: null,
       name: 'Ordinary automation',
@@ -1797,10 +1799,10 @@ describe('executeAutomationRun durable dispatch', () => {
   it('re-locks the current owner boundary around a standalone software deployment batch', async () => {
     const run = {
       id: 'run-deploy-lock', automationId: 'auto-deploy-lock', status: 'running',
-      triggeredBy: 'scheduler', logs: [],
+      triggeredBy: 'scheduler', logs: [], targetDeviceIds: ['dev-1'],
     };
     const automation = {
-      id: 'auto-deploy-lock', orgId: 'org-1', partnerId: null, name: 'Deploy lock',
+      id: 'auto-deploy-lock', enabled: true, retiredAt: null, orgId: 'org-1', partnerId: null, name: 'Deploy lock',
       trigger: { type: 'manual' }, conditions: null,
       actions: [{ type: 'deploy_software', catalogId: 'catalog-1' }],
       onFailure: 'stop', notificationTargets: null, createdBy: 'user-1',
@@ -1869,6 +1871,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-source-org',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-source',
       partnerId: null,
       name: 'Source organization automation',
@@ -1931,6 +1935,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-source-org',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-source',
       partnerId: null,
       name: 'Source organization automation',
@@ -2001,10 +2007,10 @@ describe('executeAutomationRun durable dispatch', () => {
   it('stops before the next action when a target moves outside the owner org during a run', async () => {
     const run = {
       id: 'run-mid-move', automationId: 'auto-mid-move', status: 'running',
-      triggeredBy: 'scheduler', logs: [],
+      triggeredBy: 'scheduler', logs: [], targetDeviceIds: ['dev-mid-move'],
     };
     const automation = {
-      id: 'auto-mid-move', orgId: 'org-source', partnerId: null,
+      id: 'auto-mid-move', enabled: true, retiredAt: null, orgId: 'org-source', partnerId: null,
       name: 'Mid-run movement automation', trigger: { type: 'manual' }, conditions: null,
       actions: [
         { type: 'execute_command', command: 'echo first' },
@@ -2071,6 +2077,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-cancelled',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-1',
       partnerId: null,
       name: 'Cancelled automation',

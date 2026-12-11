@@ -13,6 +13,7 @@
 import { RESEARCH_BUILTIN_PARAM_SCHEMAS, type ResearchBuiltinAction } from '@breeze/shared';
 import { CommandTypes, executeCommandWithSystemPrecheck, queueCommandForExecutionWithSystemPrecheck } from '../commandQueue';
 import { startSystemCleanupRun } from '../systemCleanup';
+import { isTenantInactiveRefusal, TENANT_INACTIVE_SEAM_REFUSAL } from '../tenantWorkEligibility';
 import { cleanupActionsForOs } from '../aiAgents/researchSubmission';
 
 export { BUILTIN_RISK_FLOOR, clampBuiltinRisk } from './builtinRisk';
@@ -20,25 +21,40 @@ export { BUILTIN_RISK_FLOOR, clampBuiltinRisk } from './builtinRisk';
 export type BuiltinDispatch =
   | { ok: true; commandId: string; cleanupRunId: null }
   | { ok: true; commandId: string; cleanupRunId: string }
-  | { ok: false; status: 400 | 403 | 409 | 503; error: string };
+  // `refusal` is set when the device's organization or partner is not active.
+  | { ok: false; status: 400 | 403 | 409 | 503; error: string; refusal?: typeof TENANT_INACTIVE_SEAM_REFUSAL };
+
+const tenantInactive = { refusal: TENANT_INACTIVE_SEAM_REFUSAL } as const;
 
 type Device = { id: string; orgId: string; osType: string; agentVersion: string | null; status: string };
 const OS: Record<string, 'windows' | 'macos' | 'linux'> = { windows: 'windows', macos: 'macos', darwin: 'macos', linux: 'linux' };
 
 async function queue(device: Device, type: string, payload: Record<string, unknown>, userId: string): Promise<BuiltinDispatch> {
   const res = await queueCommandForExecutionWithSystemPrecheck(device.id, type, payload, { userId, expectedOrgId: device.orgId });
-  if (!res.command) return { ok: false, status: 503, error: res.error ?? 'The command could not be queued' };
+  if (!res.command) {
+    return {
+      ok: false,
+      status: 503,
+      error: res.error ?? 'The command could not be queued',
+      ...(isTenantInactiveRefusal(res) ? tenantInactive : {}),
+    };
+  }
   return { ok: true, commandId: res.command.id, cleanupRunId: null };
 }
 
 /** kill_process takes a pid on the agent; resolve it from the name at execute time. */
-async function pidForName(device: Device, processName: string, userId: string): Promise<number | 'none' | 'many' | 'error'> {
+async function pidForName(
+  device: Device,
+  processName: string,
+  userId: string,
+): Promise<number | 'none' | 'many' | 'error' | typeof TENANT_INACTIVE_SEAM_REFUSAL> {
   const result = await executeCommandWithSystemPrecheck(
     device.id,
     CommandTypes.LIST_PROCESSES,
     { page: 1, limit: 500, search: processName },
     { userId, timeoutMs: 60_000, expectedOrgId: device.orgId },
   );
+  if (isTenantInactiveRefusal(result)) return TENANT_INACTIVE_SEAM_REFUSAL;
   if (result.status !== 'completed') return 'error';
   let processes: Array<{ pid?: unknown; name?: unknown }>;
   try {
@@ -72,6 +88,7 @@ export async function dispatchBuiltinAction(input: {
       if (pid === 'none') return { ok: false, status: 409, error: 'process_not_running' };
       if (pid === 'many') return { ok: false, status: 409, error: 'process_ambiguous' };
       if (pid === 'error') return { ok: false, status: 503, error: 'process_list_failed' };
+      if (pid === TENANT_INACTIVE_SEAM_REFUSAL) return { ok: false, status: 503, error: 'process_list_failed', ...tenantInactive };
       return queue(device, CommandTypes.KILL_PROCESS, { pid, force: false }, userId);
     }
     case 'disk_cleanup': {
@@ -84,7 +101,12 @@ export async function dispatchBuiltinAction(input: {
       const started = await startSystemCleanupRun({ device, requestedBy: userId, actionIds });
       if (!started.ok) {
         const status = started.status === 409 || started.status === 400 || started.status === 403 ? started.status : 503;
-        return { ok: false, status, error: started.error };
+        return {
+          ok: false,
+          status,
+          error: started.error,
+          ...('refusal' in started && isTenantInactiveRefusal(started) ? tenantInactive : {}),
+        };
       }
       return { ok: true, commandId: started.commandId, cleanupRunId: started.cleanupRunId };
     }

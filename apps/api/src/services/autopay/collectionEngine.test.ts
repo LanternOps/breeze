@@ -2,10 +2,10 @@ vi.mock('./scheduler', async importOriginal => ({...await importOriginal<typeof 
 vi.mock('./attemptProvenance', () => ({ resolveAttemptProvenance:h.accountProvenance }));
 import {withClientPaymentAuthority} from './clientPaymentAuthority';
 import {autopaySetupAttempts} from '../../db/schema/autopaySetupAttempts';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-const { client, h } = vi.hoisted(() => ({ client: vi.fn(), h: {
+const { client, chargeClient, h } = vi.hoisted(() => ({ client: vi.fn(), chargeClient: vi.fn(), h: {
   depth: 0, rows: new Map<unknown, any[]>(), writes: [] as { table: unknown; values: any }[],
   reads: [] as { table: unknown; where?: SQL; lock?: string }[],
   beforeRead: vi.fn(),
@@ -16,7 +16,7 @@ const { client, h } = vi.hoisted(() => ({ client: vi.fn(), h: {
   capture: vi.fn(), unusable: vi.fn(), provenance: vi.fn(), accountProvenance:vi.fn(), revocation: vi.fn(), persist: false, mappingError: false,
 } }));
 vi.mock('../sentry', () => ({ captureException: h.capture }));
-vi.mock('../partnerStripe', () => ({ getPartnerStripeClient: client }));
+vi.mock('../partnerStripe', () => ({ getPartnerStripeClient: client, getPartnerStripeChargeClient: chargeClient }));
 vi.mock('../stripeSettle', () => ({ assertNoHeldDbContextForStripe: () => {
   if (h.depth) throw new Error('Held DB context');
 }, settlePaymentIntent: h.settle }));
@@ -143,6 +143,8 @@ beforeEach(() => {
   h.retrieve.mockImplementation(async () => { expect(h.depth).toBe(0); return structuredClone(card); });
   client.mockResolvedValue({ stripeAccountId: 'acct_test', stripe: { paymentMethods: { retrieve: h.retrieve },
     paymentIntents: { create: h.create, retrieve: h.piRetrieve, confirm: h.confirm, cancel: h.cancel } } });
+  chargeClient.mockImplementation(async (_partnerId: string, accountId: string) => ({ stripeAccountId: accountId,
+    stripe: { paymentIntents: { create: h.create, retrieve: h.piRetrieve, confirm: h.confirm, cancel: h.cancel } } }));
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -165,6 +167,14 @@ it('reserves the noticed principal and fee under the invoice lock', async () => 
   expect(query.sql).toContain('invoice_payment_id'); expect(query.sql).toContain("<> 'revoked'");
   expect(h.writes).toContainEqual({ table: invoiceAutopaySchedules, values: { state: 'collecting', attemptCount: 1 } });
   expect(h.retrieve).toHaveBeenCalledWith('pm_test'); expect(h.create).not.toHaveBeenCalled();
+});
+it('records the staff user who started a charge-now on the attempt, and none for the scheduler', async () => {
+  const user = '91000000-0000-4000-8000-000000000001';
+  await reserveCollection({ ...input, initiatedBy: 'msp_charge_now', initiatedByUserId: user });
+  expect(attempts()[0]!.values).toMatchObject({ initiatedBy: 'msp_charge_now', initiatedByUserId: user });
+  h.writes.length = 0; update(invoiceAutopaySchedules, { state: 'scheduled', attemptCount: 0 });
+  await reserveCollection(input);
+  expect(attempts()[0]!.values).toMatchObject({ initiatedBy: 'scheduler', initiatedByUserId: null });
 });
 it('defers an unresolved Checkout mapping even after preflight succeeded', async () => {
   h.retrieve.mockImplementation(async () => { h.rows.set(invoiceStripePayments, [{ id: 'checkout' }]); return card; });
@@ -556,6 +566,31 @@ it.each(['skip', 'exclude', 'stop'])('reconciles pending %s only after verified 
   expect(h.cancel).toHaveBeenCalledOnce();
   if (control === 'skip') expect(h.staff).toHaveBeenCalledOnce();
 });
+it('reads pending controls in pages of 200 by attempt id', async () => {
+  const rows = Array.from({ length: 201 }, (_, i) => ({ ...attempt, id: `80000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}` }));
+  const originalSelect = db.select;
+  const queries: ReturnType<PgDialect['sqlToQuery']>[] = [];
+  vi.spyOn(db, 'select').mockImplementation(((projection?: Record<string, unknown>) => {
+    if (!projection || !('id' in projection && 'invoiceId' in projection && 'orgId' in projection)) return originalSelect(projection as never);
+    let predicate: SQL;
+    const chain = {
+      from: (table: unknown) => { expect(table).toBe(invoiceCollectionAttempts); return chain; },
+      where: (value: SQL) => { predicate = value; return chain; },
+      orderBy: (value: SQL) => { expect(new PgDialect().sqlToQuery(value).sql).toBe('"invoice_collection_attempts"."id" asc'); return chain; },
+      limit: async (limit: number) => {
+        expect(h.depth).toBe(1); expect(limit).toBe(200);
+        const query = new PgDialect().sqlToQuery(predicate); queries.push(query);
+        const cursor = query.sql.includes('"id" >') ? query.params.at(-1) as string : undefined;
+        return rows.filter(row => !cursor || row.id > cursor).slice(0, limit);
+      },
+    };
+    return chain;
+  }) as never);
+  await reconcilePendingControls();
+  expect(queries).toHaveLength(2);
+  expect(queries[0]!.sql).not.toContain('"id" >');
+  expect(queries[1]!.params.at(-1)).toBe(rows[199]!.id);
+});
 it('leaves processing money reserved while a control is pending', async () => {
   recovery(true); update(invoiceAutopaySchedules, { stateReason: 'control_pending:exclude', mspExcludedAt: new Date() });
   h.piRetrieve.mockResolvedValue({ ...pi, status: 'processing' });
@@ -943,6 +978,207 @@ it.each([
   expect(h.attemptNotice).toHaveBeenCalledWith(expect.anything(), attempt.id, unusable ? 'update' : 'pay');
   expect(h.unusable).toHaveBeenCalledTimes(unusable ? 1 : 0);
   expect(h.staff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ event: 'payment.failed_final' }));
+});
+it('creates and confirms only on the live connection of the attempt\'s account', async () => {
+  recovery();
+  await resumeCollectionAttempt(attempt.id);
+  expect(chargeClient).toHaveBeenCalledTimes(2);
+  expect(chargeClient).toHaveBeenNthCalledWith(1, invoice.partnerId, 'acct_test');
+  // The reconciliation client (which may hold a replaced key) is first asked for only after the create.
+  expect(Math.min(...client.mock.invocationCallOrder)).toBeGreaterThan(h.create.mock.invocationCallOrder[0]!);
+  expect(h.create).toHaveBeenCalledOnce(); expect(h.confirm).toHaveBeenCalledOnce();
+  expect(currentAttempt().state).toBe('succeeded');
+});
+it.each(['STRIPE_CONNECTION_CHANGED', 'NO_STRIPE_KEY'])(
+  'holds a reservation without creating a PaymentIntent when the live connection is unusable (%s)', async code => {
+    recovery();
+    chargeClient.mockRejectedValue(Object.assign(new Error('Stripe connection changed'), { name: 'PartnerStripeError', code }));
+    await resumeCollectionAttempt(attempt.id);
+    expect(h.create).not.toHaveBeenCalled(); expect(h.confirm).not.toHaveBeenCalled();
+    expect(currentAttempt()).toMatchObject({ state: 'reserved', stripePaymentIntentId: null });
+  });
+it('cancels instead of confirming when the live connection changed after the intent was created', async () => {
+  recovery(true);
+  chargeClient.mockRejectedValue(Object.assign(new Error('Stripe connection changed'), { name: 'PartnerStripeError', code: 'STRIPE_CONNECTION_CHANGED' }));
+  await resumeCollectionAttempt(attempt.id);
+  expect(h.confirm).not.toHaveBeenCalled(); expect(h.cancel).toHaveBeenCalledOnce();
+  expect(currentAttempt().state).toBe('canceled');
+});
+it('does not confirm for a partner suspended after the confirm decision committed', async () => {
+  recovery(true);
+  h.gate.mockResolvedValueOnce(true).mockResolvedValue(false);
+  await resumeCollectionAttempt(attempt.id);
+  expect(h.confirm).not.toHaveBeenCalled(); expect(h.cancel).toHaveBeenCalledOnce();
+  expect(currentAttempt().state).toBe('canceled');
+});
+it('does not confirm for a partner suspended before the confirm decision', async () => {
+  recovery(true);
+  h.gate.mockResolvedValue(false);
+  await resumeCollectionAttempt(attempt.id);
+  expect(h.confirm).not.toHaveBeenCalled(); expect(h.cancel).toHaveBeenCalledOnce();
+  expect(currentAttempt().state).toBe('canceled');
+});
+it('confirms when the partner stays active through the decision and the confirm', async () => {
+  recovery(true);
+  await resumeCollectionAttempt(attempt.id);
+  expect(h.gate).toHaveBeenCalledTimes(2);
+  expect(h.confirm).toHaveBeenCalledOnce(); expect(h.cancel).not.toHaveBeenCalled();
+  expect(currentAttempt().state).toBe('succeeded');
+});
+describe('a confirm the processor refuses for the live key', () => {
+  const providerError = (type: string, statusCode?: number) => Object.assign(new Error(type), { type, ...(statusCode ? { statusCode } : {}) });
+  it.each([['StripeAuthenticationError', 401], ['StripePermissionError', 403]] as const)(
+    'ends the attempt without a charge when the key is rejected (%s)', async (type, statusCode) => {
+      recovery(true);
+      h.confirm.mockRejectedValue(providerError(type, statusCode));
+      await expect(resumeCollectionAttempt(attempt.id)).resolves.toBeUndefined();
+      expect(h.confirm).toHaveBeenCalledOnce(); expect(h.cancel).toHaveBeenCalledOnce();
+      expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+      // A later reconcile pass finds a finished attempt and never confirms again.
+      await resumeCollectionAttempt(attempt.id);
+      expect(h.confirm).toHaveBeenCalledOnce();
+    });
+  // The usual case: the cancel needs the same key, so the processor refuses it as well.
+  it.each([['StripeAuthenticationError', 401], ['StripePermissionError', 403]] as const)(
+    'never confirms again when the cancel is refused as well, and cancels once a key works (%s)', async (type, statusCode) => {
+      recovery(true);
+      h.confirm.mockRejectedValue(providerError(type, statusCode));
+      h.cancel.mockRejectedValue(providerError(type, statusCode));
+      // A rolled key (401) with no working archived key: after the refused confirm, reads fail too.
+      if (type === 'StripeAuthenticationError') h.piRetrieve.mockResolvedValueOnce(structuredClone(pi)).mockRejectedValue(providerError(type, statusCode));
+      await expect(resumeCollectionAttempt(attempt.id)).resolves.toBeUndefined();
+      expect(h.confirm).toHaveBeenCalledOnce();
+      expect(currentAttempt()).toMatchObject({ state: 'confirming', failureCode: 'key_rejected' });
+      const reported = () => h.capture.mock.calls.filter(call => (call[2] as { autopay_phase?: string })?.autopay_phase === 'key_rejected_cancel').length;
+      expect(reported()).toBe(1);
+      const keyNotices = () => h.staff.mock.calls.filter(call => String((call[1] as { dedupeKey?: string }).dedupeKey).endsWith(':key_rejected'));
+      expect(keyNotices()).toHaveLength(1);
+      // Second pass: the attempt is only ever cancelled. A 401 fails at the first read and
+      // the sweep reports it; a 403 tries the cancel again and reports the refusal.
+      if (type === 'StripeAuthenticationError') await expect(resumeCollectionAttempt(attempt.id)).rejects.toMatchObject({ type });
+      else {
+        await expect(resumeCollectionAttempt(attempt.id)).resolves.toBeUndefined();
+        expect(h.cancel).toHaveBeenCalledTimes(2);
+        expect(reported()).toBe(2);
+      }
+      expect(h.confirm).toHaveBeenCalledOnce();
+      expect(currentAttempt()).toMatchObject({ state: 'confirming', failureCode: 'key_rejected' });
+      // A pass whose cancel is refused enqueues the held-payment notice again under the same
+      // dedupe key, so staff get it once (the 401 pass stops at its first read).
+      expect(keyNotices()).toHaveLength(type === 'StripeAuthenticationError' ? 1 : 2);
+      expect(new Set(keyNotices().map(call => (call[1] as { dedupeKey: string }).dedupeKey))).toEqual(
+        new Set([`autopay:${attempt.id}:key_rejected`]));
+      // Third pass with a working key: cancelled, never confirmed, and the invoice is released.
+      h.piRetrieve.mockResolvedValue(structuredClone(pi));
+      h.cancel.mockResolvedValue({ ...pi, status: 'canceled' });
+      await resumeCollectionAttempt(attempt.id);
+      expect(h.confirm).toHaveBeenCalledOnce();
+      expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+      expect(h.rows.get(invoiceAutopaySchedules)![0]).toMatchObject({ state: 'cancelled', stateReason: 'authority_changed' });
+    });
+  it('records the attempt as cancel-only before asking the processor to cancel it, so a stop in between never leads to a confirm', async () => {
+    recovery(true);
+    h.confirm.mockRejectedValue(providerError('StripePermissionError', 403));
+    // The process stops right after the cancel request leaves: nothing written after it is kept.
+    let atCancel: ReturnType<typeof currentAttempt> | null = null;
+    h.cancel.mockImplementationOnce(async () => {
+      atCancel = structuredClone(currentAttempt());
+      throw new Error('process stopped');
+    });
+    h.piRetrieve.mockResolvedValue(structuredClone(pi));
+    await resumeCollectionAttempt(attempt.id).catch(() => undefined);
+    expect(h.confirm).toHaveBeenCalledOnce();
+    expect(atCancel).not.toBeNull();
+    h.rows.set(invoiceCollectionAttempts, [atCancel!]);
+    // The next pass runs with a key that works again: it cancels, it never confirms.
+    h.confirm.mockReset();
+    h.cancel.mockResolvedValue({ ...pi, status: 'canceled' });
+    await resumeCollectionAttempt(attempt.id);
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+  });
+  it('records a processing outcome observed after the refused cancel in the same pass', async () => {
+    recovery(true);
+    // Time passes between loading the attempt and the refused confirm, as it does outside a frozen clock.
+    h.confirm.mockImplementation(async () => {
+      vi.setSystemTime(new Date('2026-10-20T00:01Z'));
+      throw providerError('StripePermissionError', 403);
+    });
+    h.cancel.mockRejectedValue(providerError('StripePermissionError', 403));
+    h.piRetrieve.mockResolvedValueOnce(structuredClone(pi)).mockResolvedValue({ ...structuredClone(pi), status: 'processing' });
+    await resumeCollectionAttempt(attempt.id);
+    expect(h.confirm).toHaveBeenCalledOnce();
+    expect(currentAttempt()).toMatchObject({ state: 'processing', failureCode: 'key_rejected' });
+  });
+  it('enqueues the held-payment notice on a later pass when the pass that marked the attempt stopped before it', async () => {
+    recovery(true);
+    // An earlier pass recorded the attempt as cancel-only and stopped before its notice.
+    update(invoiceCollectionAttempts, { state: 'confirming', failureCode: 'key_rejected' });
+    h.cancel.mockRejectedValue(providerError('StripePermissionError', 403));
+    h.piRetrieve.mockResolvedValue(structuredClone(pi));
+    await resumeCollectionAttempt(attempt.id);
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(currentAttempt()).toMatchObject({ state: 'confirming', failureCode: 'key_rejected' });
+    expect(h.staff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      event: 'autopay.needs_attention', dedupeKey: `autopay:${attempt.id}:key_rejected` }));
+  });
+  it('sends no held-payment notice when the cancel after a refused key goes through', async () => {
+    recovery(true);
+    h.confirm.mockRejectedValue(providerError('StripePermissionError', 403));
+    await resumeCollectionAttempt(attempt.id);
+    expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+    expect(h.staff.mock.calls.filter(call => String((call[1] as { dedupeKey?: string }).dedupeKey).endsWith(':key_rejected'))).toHaveLength(0);
+  });
+  it('cancels instead of confirming when another pass marked the attempt after this one loaded it', async () => {
+    recovery(true);
+    update(invoiceCollectionAttempts, { state: 'confirming' });
+    h.piRetrieve.mockImplementationOnce(async () => {
+      update(invoiceCollectionAttempts, { failureCode: 'key_rejected' });
+      return structuredClone(pi);
+    });
+    await resumeCollectionAttempt(attempt.id);
+    expect(h.confirm).not.toHaveBeenCalled(); expect(h.cancel).toHaveBeenCalledOnce();
+    expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+  });
+  it('does not confirm when another pass marked the attempt after the confirm decision committed', async () => {
+    recovery(true);
+    // The decision's own liveness read is the last moment before it commits; the other
+    // pass's marker lands right after.
+    h.gate.mockImplementationOnce(async () => {
+      update(invoiceCollectionAttempts, { failureCode: 'key_rejected' });
+      return true;
+    });
+    h.cancel.mockResolvedValue({ ...pi, status: 'canceled' });
+    await resumeCollectionAttempt(attempt.id);
+    expect(h.confirm).not.toHaveBeenCalled(); expect(h.cancel).toHaveBeenCalledOnce();
+    expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+  });
+  it('a cancel-only caller ends a marked attempt as a changed authority', async () => {
+    recovery(true);
+    update(invoiceCollectionAttempts, { state: 'confirming', failureCode: 'key_rejected' });
+    await resumeCollectionAttempt(attempt.id, true);
+    expect(h.confirm).not.toHaveBeenCalled(); expect(h.cancel).toHaveBeenCalledOnce();
+    expect(currentAttempt()).toMatchObject({ state: 'canceled', failureCode: 'authority_changed' });
+  });
+  it('keeps a card decline on its existing path', async () => {
+    recovery(true);
+    const declined = { ...pi, status: 'requires_payment_method',
+      last_payment_error: { type: 'card_error', code: 'card_declined', decline_code: 'do_not_honor' } };
+    h.confirm.mockImplementation(async () => {
+      h.piRetrieve.mockResolvedValue(structuredClone(declined));
+      throw Object.assign(new Error('Your card was declined.'), { type: 'StripeCardError', statusCode: 402, payment_intent: declined });
+    });
+    await resumeCollectionAttempt(attempt.id);
+    expect(currentAttempt()).toMatchObject({ state: 'failed', failureCode: 'card_declined' });
+  });
+  it.each([['StripeRateLimitError', 429], ['StripeConnectionError', undefined], ['StripeAPIError', 500]] as const)(
+    'keeps the attempt for the next pass after a %s', async (type, statusCode) => {
+      recovery(true);
+      h.confirm.mockRejectedValue(providerError(type, statusCode));
+      await expect(resumeCollectionAttempt(attempt.id)).rejects.toMatchObject({ type });
+      expect(h.cancel).not.toHaveBeenCalled();
+      expect(currentAttempt()).toMatchObject({ state: 'confirming', failureCode: null });
+    });
 });
 it('cancels an unconfirmed intent after a definitive confirm error', async () => {
   recovery(true);

@@ -52,7 +52,7 @@ A partner-wide group belongs to the partner (MSP), not to one organization. One 
 
 - **Dynamic only.** A partner-wide group is always a dynamic group built from a filter. It cannot be static, and devices cannot be added, removed or pinned by hand.
 - **No site, parent or organization filter.** The group has no site or parent group. Its filter can use any field except **Organization** (`orgId`) and **Device Group** (`groupId`). The **Site** field is allowed.
-- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. Unreleased: a **partner-wide automation** of the same partner can also target it, from the automation form or through the API (see [below](#partner-wide-groups-as-automation-targets)). Unreleased: a partner user with access to all organizations can also run a script on it (see [Running on device groups](/features/scripts/#running-on-device-groups)). An organization's own policies and an organization's own automations cannot target it, and other targets (maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
+- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. From v0.132.0, a **partner-wide automation** of the same partner can also target it, from the automation form or through the API (see [below](#partner-wide-groups-as-automation-targets)). From v0.132.0, a partner user with access to all organizations can also run a script on it (see [Running on device groups](/features/scripts/#running-on-device-groups)). An organization's own policies and an organization's own automations cannot target it, and other targets (maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
 - **Precedence.** An assignment to a partner-wide group is a device-group-level assignment. It takes precedence over organization- and site-level assignments of other policies, and a device-level assignment still overrides it.
 
 ### Who can create and change them
@@ -97,7 +97,7 @@ To reuse the group for another partner-owned configuration policy, open the poli
 
 ### Partner-wide groups as automation targets
 
-Unreleased: an automation created for **All organizations** (`ownerScope: 'partner'`) can use a `groups` target that names its own partner's partner-wide groups. In the automation form, open **Device Targeting** in **Advanced** mode and choose **Device Groups**: the list shows only your partner's partner-wide groups. Once the list has loaded, the form marks a stored organization group as not available and blocks saving until you remove it. The server refuses such a target on save in any case, and the form shows its reason. A groups target needs at least one group: with none selected, the form blocks saving and says why. **Save as group** on the **Advanced Filter** tab creates a partner-wide group, for users who can create one. Through the API, the target is:
+From v0.132.0, an automation created for **All organizations** (`ownerScope: 'partner'`) can use a `groups` target that names its own partner's partner-wide groups. In the automation form, open **Device Targeting** in **Advanced** mode and choose **Device Groups**: the list shows only your partner's partner-wide groups. Once the list has loaded, the form marks a stored organization group as not available and blocks saving until you remove it. The server refuses such a target on save in any case, and the form shows its reason. A groups target needs at least one group: with none selected, the form blocks saving and says why. **Save as group** on the **Advanced Filter** tab creates a partner-wide group, for users who can create one. Through the API, the target is:
 
 ```json
 { "conditions": { "type": "groups", "groupIds": ["PARTNER_GROUP_UUID"] } }
@@ -166,14 +166,14 @@ curl -X POST /api/v1/groups \
 
 ## Saving a filter as a group
 
-Unreleased: in the web app, a filter you build is kept by saving it as a dynamic group. Everything that targets the group then acts on the same set of devices, and changing the group's rule changes it everywhere.
+From v0.132.0, in the web app, a filter you build is kept by saving it as a dynamic group. Everything that targets the group then acts on the same set of devices, and changing the group's rule changes it everywhere.
 
 - **Devices list** -- build a filter, open the **Groups** menu and select **Save as group**. The list then shows the new group.
 - **Target pickers** -- where you choose the devices for a software deployment, an automation or a flow, the **Advanced Filter** tab has a **Save as group** button. It opens the same group form with your filter as the rule. When you save, the target switches to the new group (the **Device Groups** tab, with the group selected). For an automation or a flow, a group whose rule matches on a field the device reports about itself (such as the default **Hostname contains** rule) is not selected, because it cannot be used as an execution target (see [Dynamic groups as execution targets](#dynamic-groups-as-execution-targets)): the group is still saved and listed on the **Device Groups** tab with the reason, the target stays on your filter, and the picker says why. The button is offered only where the picker also accepts device groups. When the picker targets an organization, the group is created in that organization. When it does not (for example, a new automation in the All organizations view), the form asks you to choose the organization. Partner-wide groups cannot be created from a picker, except from the picker of a partner-wide automation: there **Save as group** creates a partner-wide group, and is offered only to users who can create one. A rule that names an organization or a device group cannot be saved as a partner-wide group. A target that was saved earlier as an advanced filter still opens as a filter and can still be edited as one.
 
 ## Saved filters
 
-Unreleased: saved filters are becoming device groups (see [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups)). The web app no longer creates, renames, edits or deletes saved filters:
+From v0.132.0, saved filters are becoming device groups (see [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups)). The web app no longer creates, renames, edits or deletes saved filters:
 
 - The **Saved Filters** settings screen has been removed. `/settings/filters` opens the **Device Groups** page.
 - Target pickers no longer offer **Load saved filter**, and the Alerts list's device filter bar no longer has a saved-filter list.
@@ -260,9 +260,19 @@ Each member record includes:
 - installed software (installed or not installed), software version and vendor;
 - any custom field.
 
-Such a group is skipped as a target of scripts, automations, software policies and update rings. It is also skipped by the automation, software, remote-access, PAM, maintenance, OneDrive and Assist policy features. Patch and backup assignments still resolve through it, and so does every non-execution use: listing members, filters, views and reports.
+Such a group is skipped as a target of scripts, automations, software policies and update rings. It is also skipped by the automation, software, PAM, maintenance, OneDrive and security-agent policy features. Patch and backup assignments still resolve through it, and so does every non-execution use: listing members, filters, views and reports.
 
-**Unreleased.** Breeze also skips a group as an execution target in these cases. The same checks apply to an inline filter target that references a group, and to an automation or flow step whose target conditions name a group: if such a group is skipped, the automation run or flow step runs on no devices, even where the condition excludes the group.
+A group like this can **restrict** a device but never grant it more:
+
+- **Remote access.** A remote-access policy assigned through the group applies only where it is stricter than what the device would otherwise get (the next assignment, or the defaults when there is none). Breeze compares each setting on its own: a capability stays on only if both allow it, the shorter idle timeout and session limit win, and for the session prompt the stricter choice wins (consent over notify over off, block over proceed). The technician identity shown in the prompt is not changed by such a group.
+- **Containment.** A containment policy assigned through the group applies only where it keeps the device more isolated than it would otherwise be. While isolated, the device can reach only the extra destinations both policies allow (same host or network, protocol and port), and a signed release token is required if either policy requires one. The dead-man release is off if either policy turns it off; otherwise the longer window applies. The relay and the isolation length are chosen when isolation starts, so such a group does not change them.
+- **Assist permission level.** The Assist permission level from such a group applies only when it is lower than the level the device would otherwise get. Its other Assist settings do not apply through the group.
+
+A group's policy restricts a device only where it is the policy that would otherwise have won; where a more specific assignment wins outright, it changes nothing. When a device is in several such groups with a policy for the same feature, only the highest-ranked one restricts it. If a restricting policy's settings cannot be read, the device gets the most restrictive settings instead (every remote capability off; for containment, no extra destinations, a signed release token and no dead-man release), and the **Configuration** tab and the audit log say so. A restricting remote-access or containment policy is shown on the device's **Configuration** tab, with the group and the settings the device gets, and on the policy's page as **Applies as a restriction on N devices**.
+
+Each skip, and each remote-access or containment restriction, is recorded in the audit log with the group, the fields that caused it, and the policy and feature it affected. The Assist permission level is recorded with the group and its fields only. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group. Assigning a configuration policy to such a group, from the policy's Applies to panel, the Device Groups page, the API or the AI assistant, shows a warning that names the group and the features that only restrict or do not apply through it. The assignment is still made.
+
+**From v0.132.0.** Breeze also skips a group as an execution target in these cases. The same checks apply to an inline filter target that references a group, and to an automation or flow step whose target conditions name a group: if such a group is skipped, the automation run or flow step runs on no devices, even where the condition excludes the group.
 
 | The group is skipped when | `reason` in the audit entry | What to do |
 |---|---|---|
@@ -455,7 +465,7 @@ Pinning is only supported on dynamic groups. Attempting to pin a device in a sta
 
 ## Saving a group
 
-Unreleased: the web app, the API (`POST` and `PATCH /api/v1/groups`, `PATCH /api/v1/devices/groups/:id`) and the AI assistant's `manage_groups` tool save a group the same way.
+From v0.132.0, the web app, the API (`POST` and `PATCH /api/v1/groups`, `PATCH /api/v1/devices/groups/:id`) and the AI assistant's `manage_groups` tool save a group the same way.
 
 ### Members after a save
 
@@ -516,7 +526,7 @@ A partner-wide group's members are evaluated after the save, one organization at
 
 ## Evaluation status and Refresh
 
-Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and `failedOrgs`. For an organization session viewing a partner-wide group, `evaluation` is `null`.
+From v0.132.0, group responses include `evaluation` with `state`, `evaluatedAt` and `failedOrgs`. For an organization session viewing a partner-wide group, `evaluation` is `null`.
 
 | Group | Evaluation status |
 |---|---|
@@ -693,7 +703,7 @@ Partner previews evaluate eligible organizations sequentially within a 5-second 
 
 Partner-owned configuration policies may target their own partner's groups. These assignments use device-group precedence (priority 4), above organization- and site-level assignments. Organization-owned policies cannot target partner groups.
 
-Unreleased: a partner-wide automation (`ownerScope: 'partner'`) may target its own partner's groups with a `groups` target (`conditions: { type: 'groups', groupIds: [...] }`) on `POST /automations` and `PATCH`/`PUT /automations/:id`. Another partner's group or an unknown id answers 400 `PARTNER_GROUP_TARGET_UNSUPPORTED`; an organization's group on a partner-wide automation answers 400 `INVALID_TARGET`. Organization-owned automations refuse partner groups with `PARTNER_GROUP_TARGET_UNSUPPORTED`. See [Partner-wide groups as automation targets](#partner-wide-groups-as-automation-targets).
+From v0.132.0, a partner-wide automation (`ownerScope: 'partner'`) may target its own partner's groups with a `groups` target (`conditions: { type: 'groups', groupIds: [...] }`) on `POST /automations` and `PATCH`/`PUT /automations/:id`. Another partner's group or an unknown id answers 400 `PARTNER_GROUP_TARGET_UNSUPPORTED`; an organization's group on a partner-wide automation answers 400 `INVALID_TARGET`. Organization-owned automations refuse partner groups with `PARTNER_GROUP_TARGET_UNSUPPORTED`. See [Partner-wide groups as automation targets](#partner-wide-groups-as-automation-targets).
 
 | Refusal | Response |
 |---|---|

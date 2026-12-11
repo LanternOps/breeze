@@ -5,6 +5,7 @@ import {
   SERVICES_DIR,
   SCHEMA_DIR,
   aiToolsSources,
+  axisReachingFunctions,
   blankComments,
   blankGuardedBlocks,
   delegatesToGuardedHelper,
@@ -191,6 +192,49 @@ function verifiedCrossFileDelegates(deviceBlanked = false): string[] {
   return verified;
 }
 
+// ------------------------------------------------ shared reach predicates
+
+/**
+ * Shared reach predicates: `[exported function, module path relative to
+ * services/]`. A predicate of a shared access module that a tool's query
+ * applies in the same statement, so the REST routes and the tools keep ONE
+ * rule rather than a tool-local copy that can drift from it.
+ *
+ * Verified like `CROSS_FILE_GUARDED_DELEGATES`, never trusted on its word, but
+ * through the module's own chain (`axisReachingFunctions`): the predicate
+ * counts while it reaches a SITE marker through same-file functions of its
+ * module. Take the site axis out of the module and the predicate stops
+ * counting; take the predicate out of the tool's query and the call site is
+ * reported. Both are pinned by the tests below.
+ */
+const SHARED_REACH_PREDICATES: ReadonlyArray<readonly [string, string]> = [
+  // The incident tools' admission (`findIncidentWithAccess`, `list_incidents`):
+  // `incidentAccessConditions` → `incidentDeviceReachCondition` →
+  // `deviceInReach` → `siteScopeCondition` + `deviceScopeCondition`, the same
+  // rule GET /incidents and GET /incidents/:id apply.
+  ['incidentAccessConditions', 'incidentAccess.ts'],
+  ['incidentDeviceReachCondition', 'incidentAccess.ts'],
+];
+
+/**
+ * @param deviceBlanked as for `verifiedCrossFileDelegates`.
+ * @param mutate applied to each module source first (mutation controls only).
+ */
+function verifiedSharedReachPredicates(deviceBlanked = false, mutate: (src: string) => string = (src) => src): string[] {
+  const verified: string[] = [];
+  for (const [fn, rel] of SHARED_REACH_PREDICATES) {
+    let src = mutate(blankComments(readFileSync(join(SERVICES_DIR, rel), 'utf8')));
+    if (deviceBlanked) src = blankDeviceGuarded(src);
+    if (axisReachingFunctions(src, namesSiteAxis).includes(fn)) verified.push(fn);
+  }
+  return verified;
+}
+
+/** The verified out-of-file helpers a table-scan call site may delegate to. */
+function tableScanHelpers(deviceBlanked = false): string[] {
+  return [...verifiedCrossFileDelegates(deviceBlanked), ...verifiedSharedReachPredicates(deviceBlanked)];
+}
+
 // --------------------------------------------- site-attributable tables
 
 const SITE_TABLES = siteAttributableTables();
@@ -345,7 +389,7 @@ function scanSource(
 function unguardedSiteTableCalls(opts: { reachable?: boolean } = {}): { all: string[]; total: number } {
   const all: string[] = [];
   let total = 0;
-  const crossFile = verifiedCrossFileDelegates(opts.reachable === true);
+  const crossFile = tableScanHelpers(opts.reachable === true);
   for (const file of AI_TOOLS_SOURCES) {
     const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
     const { hits, total: n } = scanSource(file, src, { ...opts, crossFile });
@@ -571,6 +615,32 @@ describe('contract: every cross-file site delegate is actually verified', () => 
 
   it('each entry still narrows on the no-device-axis path', () => {
     expect(verifiedCrossFileDelegates(true)).toHaveLength(CROSS_FILE_GUARDED_DELEGATES.length);
+  });
+});
+
+describe('contract: every shared reach predicate reaches the site axis in its own module', () => {
+  it('each SHARED_REACH_PREDICATES entry resolves to a site-axis chain', () => {
+    expect(verifiedSharedReachPredicates()).toHaveLength(SHARED_REACH_PREDICATES.length);
+  });
+
+  it('each entry still narrows on the no-device-axis path', () => {
+    expect(verifiedSharedReachPredicates(true)).toHaveLength(SHARED_REACH_PREDICATES.length);
+  });
+
+  it('an entry stops counting once its module no longer applies the site axis', () => {
+    const noSiteAxis = (src: string) => src.replace(/\bsiteScopeCondition\b/g, 'unscopedCondition');
+    expect(verifiedSharedReachPredicates(false, noSiteAxis)).toEqual([]);
+  });
+
+  it('the incident by-id read is covered only while its query applies the shared predicate', () => {
+    const file = 'aiToolsIncident.ts';
+    const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
+    const withoutPredicate = src.replace(/\bincidentAccessConditions\(/g, 'unscopedConditions(');
+    for (const reachable of [false, true]) {
+      const crossFile = tableScanHelpers(reachable);
+      expect(scanSource(file, src, { reachable, crossFile }).hits).not.toContain(`${file}:incidents#0`);
+      expect(scanSource(file, withoutPredicate, { reachable, crossFile }).hits).toContain(`${file}:incidents#0`);
+    }
   });
 });
 

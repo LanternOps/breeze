@@ -235,10 +235,18 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // match, so there is no user `permissions` context and no caller-supplied
   // device selector.
   'routes/agents/heartbeat.ts:POST /:id/heartbeat',
+  // Agent-token monitoring ingest (requireAgentRole): the device row is the
+  // bearer's own, read inside an org context built from the authenticated
+  // agent; no user `permissions` context and no caller-chosen device.
+  'routes/agents/heartbeat.ts:PUT /:id/monitoring-results',
   // Primary agent-token path: command lookup is pinned to the authenticated
   // device ID plus exact command ID/type/target role; no user site scope exists.
   'routes/agents/pamObservations.ts:POST /:id/commands/:commandId/pam-observations',
   'routes/agents/connections.ts:PUT /:id/connections',
+  // Agent-token peripheral-event ingest (requireAgentRole): every read and
+  // write, including the stored-duplicate lookup, is keyed on the bearer's own
+  // device row (org + device id); no user `permissions` context.
+  'routes/agents/peripherals.ts:PUT /:id/peripherals/events',
   'routes/agents/elevationRequests.ts:POST /:id/elevation-requests',
   'routes/agents/enrollment.ts:POST /enroll',
   'routes/agents/inventory.ts:PUT /:id/hardware',
@@ -267,8 +275,6 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // applies.
   'routes/agents/security.ts:PUT /:id/security/status',
   'routes/agents/sessions.ts:PUT /:id/sessions',
-  'routes/agents/state.ts:PUT /:id/config-state',
-  'routes/agents/state.ts:PUT /:id/registry-state',
   // Assist checks the device, install and org supplied by the authenticated credential.
   'routes/helper/requests.ts:POST /',
   'routes/helper/index.ts:DELETE /chat/sessions/:id',
@@ -336,6 +342,10 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // apply site scope directly (RMM-QA-221), as do the earlier metrics fixes.
   'routes/huntress.ts:GET /status',
   'routes/updateRings.ts:GET /:id/compliance',
+  // Same posture: requireScope('partner', 'system') refuses organization
+  // scope, the only scope that carries allowedSiteIds. The listing reads patch
+  // attributes reported by the ring's own devices, all in the ring's partner.
+  'routes/updateRings.ts:GET /:id/patches',
   // Same posture (#11039): requireScope('partner', 'system') at partner.ts:154
   // refuses organization scope, the only scope that carries allowedSiteIds
   // (auth.ts:859), and the rollups read only orgs that scope may already see.
@@ -407,6 +417,7 @@ const SITE_SCOPE_INPUT_EXEMPT_USER_SESSION_OK: ReadonlySet<string> = new Set<str
   // W18 PR A rewrote the handler — #6789.)
   'routes/backup/bmr.ts:POST /bmr/recover/authenticate',
   'routes/updateRings.ts:GET /:id/compliance',
+  'routes/updateRings.ts:GET /:id/patches',
   // Compliance list (see note in SITE_SCOPE_INPUT_EXEMPT). Reached via user
   // auth (requireScope) but exempt because the escrow enrichment is constrained
   // to the org- and site-scoped device set listStatusRows already resolved.

@@ -34,6 +34,8 @@ Remote Desktop streams the device's screen to your browser and forwards your mou
 
 3. A fullscreen viewer opens once the WebRTC connection is active.
 
+   The first time the Breeze Viewer on a computer connects to a Breeze server, it asks first. The dialog shows the server's address (for example `https://breeze.example.com`) and says it is the first connection from this computer. Choose **Connect** only if that is your Breeze address and you just started the session; **Cancel** is the default and sends nothing. The viewer remembers the server for your user account on that computer, so later sessions open without asking. After upgrading the viewer, expect this question once for each server you use.
+
 4. Mouse movement and clicks are captured and relayed to the device in real time.
 
 5. Keyboard input is forwarded directly — use the **Release Input** button or press **Escape** (if configured) to return control to your browser.
@@ -194,11 +196,15 @@ A session is refused most commonly when someone is signed in and **neither** ren
 | Setting | Options | Default | Effect |
 |---------|---------|---------|--------|
 | Session prompt mode | Off / Notify / Consent | **Notify** | Whether the user is notified and/or must consent. |
-| When consent can't be asked | Proceed / Block | **Proceed** | What happens when **no one is signed in** to the session being viewed, or when the signed-in user doesn't respond in time. **Proceed** connects anyway; **Block** refuses the session. An explicit **Deny** always blocks regardless of this setting. With current agents, a session where someone **is** signed in but the prompt can't be shown to them (neither Breeze Assist nor the native dialog can reach them) is always refused, whatever this is set to. |
+| When consent can't be asked | Proceed / Block | **Block** | What happens when **no one is signed in** to the session being viewed, or when the signed-in user doesn't respond in time. **Block** refuses the session; **Proceed** connects anyway and must be chosen explicitly. Policies saved before Block became the default keep the value they stored, including **Proceed**; check them if you want the new behaviour. An explicit **Deny** always blocks regardless of this setting. With current agents, a session where someone **is** signed in but the prompt can't be shown to them (neither Breeze Assist nor the native dialog can reach them) is always refused, whatever this is set to. |
 | Notify on session end | On / Off | **On** | Whether the "session ended" notice is shown. |
 | Show active-session indicator | On / Off | **On** | Whether the top-of-screen indicator appears during the session. |
 | Let the user end the session | On / Off | **On** | Whether the person at the device can end the session from the active-session indicator, after a confirmation. Unavailable while **Show active-session indicator** is off. See *Ending a session from the device* below. |
 | Technician identity shown | Name & email / Name only / Generic | **Name & email** | How much of the technician's identity is revealed to the end user, in the prompt and the notices. **Name & email** shows both, **Name only** omits the address, and **Generic** shows "*A technician*" with no name or email. |
+
+**Assigned through a dynamic group keyed on device-reported fields**
+
+A remote-access policy assigned to a dynamic group whose rules match on a field the device reports about itself (hostname, tags, custom fields and the like) can only make the device stricter. Each capability, limit and prompt setting applies only where it is stricter than what the device would otherwise get; the technician identity setting is left as it is. See [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets).
 
 **Ending a session from the device**
 
@@ -207,7 +213,7 @@ With **Let the user end the session** on, the active-session indicator offers **
 The policy field is `allow_user_end_session` (default on) on the Remote Access feature. This button is part of the newer on-device session indicator, which is opt-in: it appears only once your administrator enables the `remote.session` prompt kind with [`PROMPT_HOST_ENABLED_KINDS`](/deploy/environment/#agent-connection-switches). Nothing is enabled by default, so until then the setting has no effect on devices.
 
 <Aside>
-  These surfaces are drawn in the signed-in user's desktop session by Breeze Assist or, when Assist isn't running, by the Breeze user helper's native dialogs. On an unattended machine (no user signed in), there is no one to notify or ask — in **Consent** mode, Breeze then applies the *"When consent can't be asked"* fallback. With **Proceed** (the default), unattended and headless machines are never locked out. If a user is signed in but neither can show them the prompt, current agents refuse the session instead of connecting without asking. Only Windows reports whether the screen is locked, so on macOS and Linux a prompt that times out is refused.
+  These surfaces are drawn in the signed-in user's desktop session by Breeze Assist or, when Assist isn't running, by the Breeze user helper's native dialogs. On an unattended machine (no user signed in), there is no one to notify or ask — in **Consent** mode, Breeze then applies the *"When consent can't be asked"* fallback. With **Block** (the default), a Consent-mode session to an unattended or headless machine is refused; choose **Proceed** on the policy for machines that must accept sessions with nobody there to answer. If a user is signed in but neither can show them the prompt, current agents refuse the session instead of connecting without asking. Only Windows reports whether the screen is locked, so on macOS and Linux a prompt that times out is refused.
 </Aside>
 
 <Aside type="note">
@@ -363,6 +369,8 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 By default Network Proxy runs in **path mode**: the device's pages are served under your Breeze hostname, and Breeze rewrites links and sandboxes the frame. Some device UIs still misbehave, usually ones that build absolute URLs or depend on their own cookies or local storage.
 
+Links are rewritten only on pages and stylesheets up to 2 MiB (decoded) by default. A larger page is shown as the device sent it, so links that start with `/` may not work; the response carries an `x-breeze-tunnel-rewrite: skipped; reason=size` header you can see in the browser's network panel. Administrators can change the size, or refuse larger pages instead, with `TUNNEL_REWRITE_MAX_BYTES` and `TUNNEL_REWRITE_OVERSIZE` ([Environment Variables](/deploy/environment/)).
+
 If your administrator has set up a dedicated tunnel domain, a partner can turn on **Serve Network Proxy from a dedicated origin** in **Settings → Partner → Remote Access**. Each tunnel then gets its own origin, so the device UI behaves as it does on its own address. The setting applies to every organization under the partner. If your browser blocks cookies or storage for the embedded device page, a notice appears with an **Open In New Tab** button. Without a second domain, nothing changes and path mode keeps working. Administrators: see [Network Proxy Dedicated Origin](/deploy/network-proxy-tunnel-origin/).
 
 **Session lifetime:**
@@ -376,6 +384,7 @@ A proxy session stays alive as long as it's actively used: each request slides t
 - Idle timeout and an absolute 12-hour session cap apply to prevent long-lived, unattended sessions.
 - A built-in SSRF-safe blocklist prevents proxying to internal metadata endpoints and loopback addresses.
 - When partner trust enforcement restricts a partner's remote control, its open tunnels end at their next authorization check: the next proxied request for Network Proxy, and the next 30-second check for a VNC tunnel.
+- A VNC tunnel that no viewer connects to within 5 minutes of opening ends on its own, as does one whose agent disconnects before a viewer connects and does not reconnect within 30 seconds.
 - Each proxy session is associated with a specific user and fully audit logged.
 
 **Allowlist rule format:**

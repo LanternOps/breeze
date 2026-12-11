@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -215,6 +216,169 @@ func TestConfigWriteModeIgnoresUmask(t *testing.T) {
 			dir := w.run(t, func(string) { old = syscall.Umask(0o277) })
 			syscall.Umask(old)
 			assertRegularConfig(t, dir, w.want)
+		})
+	}
+}
+
+// Assist runs as the session user and must be able to read its config (#13233),
+// so the file goes to the owner of its session directory.
+func TestConfigWriteGivesFileToSessionDirOwner(t *testing.T) {
+	for _, w := range configWriters() {
+		t.Run(w.name, func(t *testing.T) {
+			got := -1
+			orig := chownConfigFile
+			chownConfigFile = func(f *os.File, uid int) error { got = uid; return orig(f, uid) }
+			t.Cleanup(func() { chownConfigFile = orig })
+
+			dir := w.run(t, func(string) {})
+			fi, err := os.Stat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := int(fi.Sys().(*syscall.Stat_t).Uid); got != want {
+				t.Fatalf("config chowned to uid %d, want session dir owner %d", got, want)
+			}
+		})
+	}
+}
+
+// As root, the file really ends up owned by the session user.
+func TestConfigWriteOwnerAsRoot(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to chown")
+	}
+	const sessionUID = 65534
+	dir := t.TempDir()
+	if err := os.Chown(dir, sessionUID, -1); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, configFileName)
+	if err := writeHelperConfigFile(path, []byte(helperConfigFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid := fi.Sys().(*syscall.Stat_t).Uid; uid != sessionUID || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("config uid=%d mode=%o, want uid=%d mode=600", uid, fi.Mode().Perm(), sessionUID)
+	}
+}
+
+// A failed chown leaves the file as before #13233 (the Agent's, mode 0600) and
+// still writes it, for both writers: it must not stop the config write, which
+// would also stop Assist from starting in that session.
+func TestConfigWriteChownFailureStillWrites(t *testing.T) {
+	for _, w := range configWriters() {
+		t.Run(w.name, func(t *testing.T) {
+			buf := captureLogs(t)
+			orig := chownConfigFile
+			chownConfigFile = func(*os.File, int) error { return syscall.EPERM }
+			t.Cleanup(func() { chownConfigFile = orig })
+
+			dir := w.run(t, func(string) {})
+			assertRegularConfig(t, dir, w.want)
+			if !strings.Contains(buf.String(), "could not give the Assist config to its session user") {
+				t.Fatalf("no warning logged for the failed chown; logs:\n%s", buf.String())
+			}
+		})
+	}
+}
+
+// Re-enrollment's branding clear rewrites each session config. It goes
+// through the same writer, so the file stays with the session user.
+func TestClearBrandingGivesFileToSessionDirOwner(t *testing.T) {
+	dir := t.TempDir()
+	p := sessionPath(dir, "1")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("show_open_portal: true\nbranding:\n  scope_id: s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := -1
+	orig := chownConfigFile
+	chownConfigFile = func(f *os.File, uid int) error { got = uid; return orig(f, uid) }
+	t.Cleanup(func() { chownConfigFile = orig })
+
+	if err := ClearBranding(dir); err != nil {
+		t.Fatal(err)
+	}
+	if want := dirOwnerUID(filepath.Dir(p)); got != want {
+		t.Fatalf("cleared config chowned to uid %d, want session dir owner %d", got, want)
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("cleared config mode = %o, want 600", fi.Mode().Perm())
+	}
+}
+
+// The owner comes from the directory, not from the process doing the write:
+// "/" belongs to root even when the tests run as another user. As root this
+// cannot tell the two apart; TestConfigWriteOwnerAsRoot covers that case.
+func TestDirOwnerUIDReadsTheDirectoryOwner(t *testing.T) {
+	if got := dirOwnerUID("/"); got != 0 {
+		t.Fatalf("dirOwnerUID(/) = %d, want 0", got)
+	}
+	dir := t.TempDir()
+	if got := dirOwnerUID(dir); got != os.Geteuid() {
+		t.Fatalf("dirOwnerUID(%s) = %d, want %d", dir, got, os.Geteuid())
+	}
+	if got := dirOwnerUID(filepath.Join(dir, "missing")); got != -1 {
+		t.Fatalf("dirOwnerUID(missing) = %d, want -1", got)
+	}
+}
+
+// As root, an entry the session user plants at the config path is replaced,
+// and the file it points to keeps its owner and content: only the new file,
+// through its own descriptor, goes to the session user.
+func TestConfigWriteOwnerAsRootLeavesPlantedTargetAlone(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to chown")
+	}
+	const sessionUID = 65534
+	plants := map[string]func(target, at string) error{
+		"symlink":  os.Symlink,
+		"hardlink": os.Link,
+	}
+	for name, plant := range plants {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Chown(dir, sessionUID, -1); err != nil {
+				t.Fatal(err)
+			}
+			// Same filesystem as dir, so a hard link is possible.
+			outside := filepath.Join(filepath.Dir(dir), name+"-outside.yaml")
+			if err := os.WriteFile(outside, []byte(outsideContent), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(outside) })
+			path := filepath.Join(dir, configFileName)
+			if err := plant(outside, path); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeHelperConfigFile(path, []byte(helperConfigFixture), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ofi, err := os.Lstat(outside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if uid := ofi.Sys().(*syscall.Stat_t).Uid; uid != 0 || ofi.Mode().Perm() != 0o644 {
+				t.Fatalf("planted target uid=%d mode=%o, want uid=0 mode=644", uid, ofi.Mode().Perm())
+			}
+			assertFileBytes(t, outside, outsideContent)
+			fi, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !fi.Mode().IsRegular() || fi.Sys().(*syscall.Stat_t).Uid != sessionUID || fi.Mode().Perm() != 0o600 {
+				t.Fatalf("config mode=%s uid=%d, want a regular file, uid=%d, mode 600", fi.Mode(), fi.Sys().(*syscall.Stat_t).Uid, sessionUID)
+			}
+			assertFileBytes(t, path, helperConfigFixture)
 		})
 	}
 }

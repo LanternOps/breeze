@@ -18,7 +18,8 @@ import {
   assignSecurityTraining,
   getUserRiskDetail,
   getUserRiskOrgMembership,
-  listUserRiskScores
+  listUserRiskScores,
+  UserRiskSubjectNotMemberError
 } from './userRiskScoring';
 import { sanitizeThrownToolError } from './aiToolErrors';
 import { filterToDeviceScope, runFrozenDeviceIds } from './aiToolsSiteScope';
@@ -381,6 +382,11 @@ export function registerUserRiskTools(aiTools: Map<string, AiTool>): void {
           ...result
         });
       } catch (error) {
+        // A member whose account is not active: refused before anything is
+        // written. Same answer as the training route.
+        if (error instanceof UserRiskSubjectNotMemberError) {
+          return JSON.stringify({ error: 'User not found in this organization' });
+        }
         return JSON.stringify({
           error: sanitizeThrownToolError('user-risk', error)
         });

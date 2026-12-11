@@ -1333,6 +1333,25 @@ describe('processRunScheduledReport', () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  it('after a recipient change re-stamps the report, the run is judged against the new execution user', async () => {
+    const EDITOR = '99999999-9999-4999-8999-999999999999';
+    const restamped = { ...report, executionScopeUserId: EDITOR, executionScopeCapturedAt: new Date('2026-07-26T12:00:00.000Z') };
+    selectMock.mockReturnValueOnce(selectChain([restamped]));
+    scopeState.liveResult = { ok: false, reason: 'permission_removed' };
+    const failedInsert = insertChain([{ id: RUN_ID }]);
+    insertMock.mockReturnValueOnce(failedInsert);
+
+    await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+
+    expect(resolveLiveReportAuthorityMock).toHaveBeenCalledWith(EDITOR, ORG_ID, 'export');
+    expect(resolveLiveReportAuthorityMock).not.toHaveBeenCalledWith(report.executionScopeUserId, ORG_ID, 'export');
+    expect(failedInsert.values).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', requestedByUserId: EDITOR }),
+    );
+    expect(generateReportMock).not.toHaveBeenCalled();
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it('records a suspended tenant as a permanent scope_tenant_inactive failure, not a retry (#6699)', async () => {
     selectMock.mockReturnValueOnce(selectChain([report]));
     scopeState.liveResult = { ok: false, reason: 'tenant_inactive' };

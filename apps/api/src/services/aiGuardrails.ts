@@ -54,6 +54,7 @@ import { iocHuntFourEyesDeviceThreshold } from './securityScanSweepConfig';
 import { IOC_HUNT_RUN_ACTION } from './iocHuntActions';
 import { PORTAL_TOOL_SENSITIVE_LABELS } from './portal/portalSensitiveParents';
 import { describeGroupSaveHeadline } from './deviceGroupRuleText';
+import { versionCreateChangesInstaller, versionUpdateChangesInstaller } from './softwareInstallerChange';
 
 // Re-exported so every existing importer of AGENT_HUMAN_ONLY_TOOLS keeps
 // working unchanged after the move to aiToolExposure.ts (W01 quorum
@@ -3134,6 +3135,16 @@ export const TOOL_ACTION_EXTRA_PERMISSIONS: Record<
   string,
   Record<string, { resource: string; action: string }[]>
 > = {
+  // POST /software/catalog/:id/versions/:versionId/promote needs devices:execute in its handler (a promote changes
+  // what armed auto-install and `latest` deployments run; services/softwareInstallerChange.ts).
+  manage_software_catalog: {
+    promote_version: [{ resource: 'devices', action: 'execute' }],
+    // POST/PATCH/DELETE /software/catalog/:id/install-methods require devices:execute: the auto-install resolver
+    // takes an enabled install method before the latest version, so each write changes what armed auto-install runs.
+    add_install_method: [{ resource: 'devices', action: 'execute' }],
+    update_install_method: [{ resource: 'devices', action: 'execute' }],
+    delete_install_method: [{ resource: 'devices', action: 'execute' }],
+  },
   // Full-control W18 PR B (#6789, Decision 5): a recipient add or convert is a scheduled delivery of report data out
   // of Breeze, the bulk output reports:export gates on the download and generate paths (recipientGate.ts). REST
   // requires it only on a series child's add; the tool requires it on every add and convert (tool-only, declared).
@@ -4173,6 +4184,30 @@ function automationPermissionDenial(auth: Pick<AuthContext, 'principal'>): strin
     : 'AI agent principals are never granted user permissions';
 }
 
+/** The refusal a service key gets while the user recorded as its creator is not an active member. */
+export const SERVICE_KEY_OWNER_INACTIVE_DENIAL =
+  'The user recorded as this service key\'s owner is no longer an active member of the organization, '
+  + 'so tools that need a permission are refused. An administrator can adopt the key '
+  + '(POST /service-principals/:id/migrate-key), which issues a new secret under their own account.';
+
+/**
+ * An org service-principal key acts over MCP with the role of the user recorded
+ * as its creator (who adopted or last rotated it). Authentication does not ask
+ * about that user (a service key outlives its people), so the role is used only
+ * while the user is an active member of the key's organization: the same test
+ * that lets an administrator adopt the key. A failed read throws; every caller
+ * of the permission check already refuses on a throw.
+ */
+async function serviceKeyOwnerDenial(auth: AuthContext): Promise<string | null> {
+  const principal = auth.principal;
+  if (principal?.kind !== 'api_key' || !principal.servicePrincipalId) return null;
+  if (!auth.orgId) return SERVICE_KEY_OWNER_INACTIVE_DENIAL;
+  // Loaded on use: keeps the database modules out of this module's import graph.
+  const { readApiKeyCreatorActiveMember } = await import('./apiKeyAuthorization');
+  const active = await readApiKeyCreatorActiveMember({ createdBy: auth.user.id, orgId: auth.orgId });
+  return active ? null : SERVICE_KEY_OWNER_INACTIVE_DENIAL;
+}
+
 export async function checkPermissionRequirements(
   auth: AuthContext,
   requirements: Array<{ resource: string; action: string }>
@@ -4184,6 +4219,16 @@ export async function checkPermissionRequirements(
     return automationPermissionDenial(auth);
   }
   if (requirements.length === 0) return null;
+  const ownerDenial = await serviceKeyOwnerDenial(auth);
+  if (ownerDenial) return ownerDenial;
+  return checkRoleRequirements(auth, requirements);
+}
+
+/** The role half of checkPermissionRequirements, once the principal checks have passed. */
+async function checkRoleRequirements(
+  auth: AuthContext,
+  requirements: Array<{ resource: string; action: string }>
+): Promise<string | null> {
   if (!auth.token) {
     const described = requirements.map((r) => `${r.resource}.${r.action}`).join(', ');
     console.warn(
@@ -4236,6 +4281,15 @@ function inputConditionalExtraPermissions(
     if (typeof patch === 'object' && patch !== null && !Array.isArray(patch)
       && changesOrgBillingContact(patch as Record<string, unknown>)) {
       return [{ resource: 'billing', action: 'manage' }];
+    }
+  }
+  // POST/PATCH /software/catalog/:id/versions (services/softwareCatalogOps.ts): a version write that changes what
+  // runs needs devices:execute. Every create does (it becomes latest); for an edit the resolver runs before the
+  // version row is loaded, so any installer field counts.
+  if (toolName === 'manage_software_catalog') {
+    if ((action === 'add_version' && versionCreateChangesInstaller(input))
+      || (action === 'update_version' && versionUpdateChangesInstaller(input))) {
+      return [{ resource: 'devices', action: 'execute' }];
     }
   }
   return [];
@@ -4331,6 +4385,10 @@ export async function checkToolPermission(
   if (isAutomationPrincipal(auth)) {
     return automationPermissionDenial(auth);
   }
+  // Before the token fallbacks below, so it never depends on the token's shape.
+  // Every tool that reaches this check has at least one requirement.
+  const ownerDenial = await serviceKeyOwnerDenial(auth);
+  if (ownerDenial) return ownerDenial;
   // Helper sessions use a synthetic auth with no roleId — tool access is
   // governed by the helper whitelist (helperToolFilter), not user RBAC.
   if (!auth.token) {
@@ -4345,7 +4403,7 @@ export async function checkToolPermission(
   // One getUserPermissions resolution covers the base requirement and every
   // extra permission; denials keep the same first-failure ordering as the
   // old per-requirement loop.
-  return checkPermissionRequirements(auth, resolution.requirements);
+  return checkRoleRequirements(auth, resolution.requirements);
 }
 
 /** Check a tool against an already-fresh permission resolution. */

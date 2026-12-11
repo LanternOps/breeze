@@ -26,7 +26,9 @@ export function isObservablePrincipal(username: string, p: SessionPrincipal | un
     && ((p!.sid !== undefined) !== (p!.uid !== undefined));
 }
 
-export async function observeSessionPrincipal(orgId: string, hostname: string, username: string, p: SessionPrincipal | undefined): Promise<void> {
+export async function observeSessionPrincipal(
+  orgId: string, device: { id: string; hostname: string }, username: string, p: SessionPrincipal | undefined,
+): Promise<void> {
   if (!isObservablePrincipal(username, p)) return;
   assertInTransaction('observeSessionPrincipal');
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`caller-identity:${orgId}`}))`);
@@ -37,6 +39,7 @@ export async function observeSessionPrincipal(orgId: string, hostname: string, u
   if (rows.length !== 1) return;
   await observeLogin({
     orgId, contactId: rows[0]!.contactId,
-    osPrincipal: p.sid ?? `uid:${p.uid}@${hostname}`, osUsername: p.username, upn: p.upn,
+    osPrincipal: p.sid ?? `uid:${p.uid}@${device.hostname}`, osUsername: p.username, upn: p.upn,
+    reportedBy: { deviceId: device.id, hostname: device.hostname },
   });
 }

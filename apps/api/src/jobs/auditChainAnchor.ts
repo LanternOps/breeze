@@ -55,7 +55,7 @@ import { Queue, Worker, Job } from 'bullmq';
 import { sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { incidents, type IncidentTimelineEntry } from '../db/schema/incidentResponse';
-import { captureException } from '../services/sentry';
+import { captureException, captureMessage } from '../services/sentry';
 import { publishEvent } from '../services/eventBus';
 import { getBullMQConnection } from '../services/redis';
 import {
@@ -118,6 +118,8 @@ export interface AnchorSweepStats {
   anchorsSigned: number;
   divergencesFound: number;
   incidentsRaised: number;
+  /** Chains that held rows at the last anchor and now hold none. */
+  chainsEmptied: number;
   errors: number;
   durationMs: number;
 }
@@ -269,8 +271,13 @@ async function verifyAnchor(orgId: string | null): Promise<DivergenceRow[]> {
       SELECT reason, anchor_seq, anchored_head_seq, anchored_entry_count,
              live_head_seq, live_entry_count, anchored_head_checksum, live_head_checksum
       FROM audit_chain_verify_anchor(${orgId}::uuid)
-    `)) as unknown as DivergenceRow[];
-    return Array.isArray(rows) ? rows : [];
+    `)) as unknown;
+    // A result that is not a row list is unreadable, not "no divergence":
+    // reading it as consistent would also move the anchor past whatever it hid.
+    if (!Array.isArray(rows)) {
+      throw new Error(`[AuditChainAnchor] anchor verify result for org=${orgId ?? 'SYSTEM'} is not a row list`);
+    }
+    return rows as DivergenceRow[];
   });
 }
 
@@ -388,6 +395,20 @@ async function anchorAndVerifyOrg(
             `anchoredHeadSeq=${toNum(d.anchored_head_seq)} liveHeadSeq=${toNum(d.live_head_seq)}`,
         ),
       );
+    } else if (toNum(d.live_entry_count) === 0 && toNum(d.live_head_seq) === 0) {
+      // The whole chain is gone. Retention can do this for an org with no
+      // activity inside its window, so it is not raised as tamper, but an
+      // emptied trail is never routine: alert the operator.
+      stats.chainsEmptied += 1;
+      const message =
+        `[AuditChainAnchor] org=${orgId ?? 'SYSTEM'} audit chain is now EMPTY ` +
+        `(anchored head seq ${toNum(d.anchored_head_seq)}, ${toNum(d.anchored_entry_count)} rows at the last anchor)`;
+      console.error(message);
+      captureMessage(message, {
+        eventCode: 'audit_chain_emptied',
+        level: 'warning',
+        tags: { chain: orgId === null ? 'system' : 'org' },
+      });
     } else {
       // count_shrank with an intact anchored head = expected after retention.
       console.log(
@@ -449,6 +470,7 @@ export async function runAnchorSweep(): Promise<AnchorSweepStats> {
     anchorsSigned: 0,
     divergencesFound: 0,
     incidentsRaised: 0,
+    chainsEmptied: 0,
     errors: 0,
     durationMs: 0,
   };

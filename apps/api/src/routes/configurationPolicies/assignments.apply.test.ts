@@ -23,10 +23,12 @@ const {
   writeRouteAuditMock,
   invalidateCacheMock,
   withDbTransactionMock,
+  groupWarningsMock,
   mfaState,
   permState,
   callLog,
 } = vi.hoisted(() => ({
+  groupWarningsMock: vi.fn(async (): Promise<unknown[]> => []),
   getConfigPolicyMock: vi.fn(),
   assignPolicyMock: vi.fn(),
   unassignPolicyMock: vi.fn(),
@@ -66,6 +68,7 @@ vi.mock('../../services/configPolicyReach', () => ({ computeAssignmentDelta: com
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: writeRouteAuditMock }));
 vi.mock('../../services/remoteAccessPolicy', () => ({ invalidateRemoteAccessCache: invalidateCacheMock }));
 vi.mock('../../db', () => ({ withDbTransaction: withDbTransactionMock }));
+vi.mock('../../services/configPolicyGroupGating', () => ({ selfReportedGroupAssignmentWarnings: groupWarningsMock }));
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => next()),
   requireScope: vi.fn(() => (c: any, next: any) => next()),
@@ -83,8 +86,13 @@ vi.mock('./assignmentGates', async (importOriginal) => {
 });
 
 import { assignmentRoutes } from './assignments';
+const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForceMock: vi.fn(async () => false) }));
+vi.mock('../../services/configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
+}));
 import { checkAddArming } from './assignmentGates';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../services/configurationPolicy';
+import { ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';
@@ -315,7 +323,7 @@ describe('POST /:id/assignments/apply', () => {
 
     expect(res.status).toBe(201);
     expect(validateAssignmentTargetMock).toHaveBeenCalledWith({ orgId: null, partnerId: PARTNER_ID }, 'partner', PARTNER_ID);
-    expect(assignPolicyMock).toHaveBeenCalledWith(POLICY_ID, 'partner', PARTNER_ID, 0, 'user-1', undefined, undefined);
+    expect(assignPolicyMock).toHaveBeenCalledWith(POLICY_ID, 'partner', PARTNER_ID, 0, 'user-1', undefined, undefined, undefined, { codeAuthority: expect.anything() });
   });
 
   it('refuses a partner-level add with no partner to derive', async () => {
@@ -339,6 +347,61 @@ describe('POST /:id/assignments/apply', () => {
     const allowed = await apply({ add: [{ level: 'site', targetId: SITE_A }, { level: 'site', targetId: SITE_B }] });
     expect(allowed.status).toBe(201);
     expect(checkAddArming).toHaveBeenCalledTimes(1);
+  });
+
+  it('Apply refuses to add a policy whose link enables a security agent without devices.execute and MFA', async () => {
+    const enabled = { id: 'agents-link', featureType: 'security_agents', inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true }] } };
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [enabled] }));
+
+    const refused = await apply({ add: [{ level: 'site', targetId: SITE_A }] });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'security_agents_execute_required' });
+    expectNoWrites();
+
+    permState.permissions = { permissions: [{ resource: 'devices', action: 'execute' }] } as any;
+    mfaState.satisfied = false;
+    const noMfa = await apply({ add: [{ level: 'site', targetId: SITE_A }] });
+    expect(noMfa.status).toBe(403);
+    expect(await noMfa.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    expectNoWrites();
+
+    mfaState.satisfied = true;
+    expect((await apply({ add: [{ level: 'site', targetId: SITE_A }] })).status).toBe(201);
+  });
+
+  it('Apply refuses to add a policy linking executable rules in force without pam.manage_policy', async () => {
+    const SW_LINK = { id: 'sw-link', featureType: 'software_policy', featurePolicyId: '77777777-7777-7777-7777-777777777777' };
+    const PAM_EXECUTE = { permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'pam', action: 'manage_policy' }] } as any;
+    executableRulesInForceMock.mockResolvedValue(true);
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [SW_LINK] }));
+    permState.permissions = { permissions: [{ resource: 'devices', action: 'execute' }] } as any;
+    const refused = await apply({ add: [{ level: 'site', targetId: SITE_A }] });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    expectNoWrites();
+    permState.permissions = PAM_EXECUTE;
+    expect((await apply({ add: [{ level: 'site', targetId: SITE_A }] })).status).toBe(201);
+    executableRulesInForceMock.mockResolvedValue(false);
+  });
+
+  it('Apply refuses to add a policy carrying a pam link without pam.manage_policy; with it the add is written', async () => {
+    const PAM_LINK = { id: 'pam-link', featureType: 'pam', featurePolicyId: null, inlineSettings: { uacInterceptionEnabled: true } };
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [PAM_LINK] }));
+    permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }] } as any;
+    const refused = await apply({ add: [{ level: 'site', targetId: SITE_A }] });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    expectNoWrites();
+
+    permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'pam', action: 'manage_policy' }] } as any;
+    expect((await apply({ add: [{ level: 'site', targetId: SITE_A }] })).status).toBe(201);
+  });
+
+  it('Apply of a policy with no pam link is unaffected for a caller without pam.manage_policy', async () => {
+    const LIFECYCLE = { id: 'l', featureType: 'device_lifecycle', featurePolicyId: null, inlineSettings: {} };
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [LIFECYCLE] }));
+    permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }] } as any;
+    expect((await apply({ add: [{ level: 'site', targetId: SITE_A }] })).status).toBe(201);
   });
 
   it('Apply skips the arming gates for removes and empty updates only', async () => {
@@ -517,6 +580,26 @@ describe('POST /:id/assignments/apply', () => {
     ]);
   });
 
+  it('returns the self-reported-field group warnings with the dry run and with the Apply', async () => {
+    const GROUP_ID = '77777777-7777-7777-7777-777777777777';
+    const detail = { code: 'self_reported_group', groupId: GROUP_ID, groupName: 'Kiosks', refusedFields: ['hostname'], restrictOnly: ['remote_access'], helperCeiling: false, notApplied: [], message: 'remote access can only restrict here' };
+    groupWarningsMock.mockResolvedValue([detail]);
+
+    const preview = await apply({ add: [{ level: 'device_group', targetId: GROUP_ID }], dryRun: true });
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ dryRun: true, warnings: ['remote access can only restrict here'], warningDetails: [detail] });
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+
+    groupWarningsMock.mockClear();
+    assignPolicyMock.mockClear();
+    const res = await apply({ add: [{ level: 'device_group', targetId: GROUP_ID }] });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ warnings: ['remote access can only restrict here'], warningDetails: [detail] });
+    // Worked out before the write, so it can never undo a written assignment.
+    expect(groupWarningsMock.mock.invocationCallOrder[0]).toBeLessThan(assignPolicyMock.mock.invocationCallOrder[0]!);
+    groupWarningsMock.mockResolvedValue([]);
+  });
+
   it('a dry run surfaces a partial delta', async () => {
     computeAssignmentDeltaMock.mockResolvedValue({ added: 9, removed: 0, partial: true });
     const res = await apply({ add: [{ level: 'site', targetId: SITE_B }], dryRun: true });
@@ -584,8 +667,30 @@ describe('POST /:id/assignments/apply', () => {
     expect(writeRouteAuditMock.mock.calls[0]![1]).toMatchObject({ orgId: null, partnerId: PARTNER_ID });
   });
 
+  it('passes the caller\'s code authority to every add and update', async () => {
+    permState.permissions = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'scripts', action: 'execute' }] } as any;
+    await apply({ update: [{ id: ROW_2, priority: 1 }], add: [{ level: 'site', targetId: SITE_B }] });
+    const options = { codeAuthority: expect.objectContaining({ scriptsExecute: true, devicesExecute: false }) };
+    expect(updateAssignmentMock).toHaveBeenCalledWith(ROW_2, POLICY_ID, { priority: 1 }, undefined, options);
+    expect(assignPolicyMock).toHaveBeenCalledWith(POLICY_ID, 'site', SITE_B, 0, 'user-1', undefined, undefined, undefined, options);
+  });
+
+  it('a policy whose code the caller may not author is refused with its own answer, and nothing is audited', async () => {
+    assignPolicyMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+    const res = await apply({ add: [{ level: 'site', targetId: SITE_B }] });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    expect(invalidateCacheMock).not.toHaveBeenCalled();
+
+    updateAssignmentMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('MFA_REQUIRED'));
+    const updateRes = await apply({ update: [{ id: ROW_2, priority: 1 }] });
+    expect(updateRes.status).toBe(403);
+    expect(await updateRes.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+  });
+
   it('passes an update patch through without inventing fields', async () => {
     await apply({ update: [{ id: ROW_2, osFilter: ['linux'] }] });
-    expect(updateAssignmentMock).toHaveBeenCalledWith(ROW_2, POLICY_ID, { osFilter: ['linux'] });
+    expect(updateAssignmentMock).toHaveBeenCalledWith(ROW_2, POLICY_ID, { osFilter: ['linux'] }, undefined, expect.anything());
   });
 });

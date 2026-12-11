@@ -82,6 +82,7 @@ import { assertDeviceExecuteAllowed } from '../partnerTrust.commands';
 import {
   assertOemRunAllowedForActor,
   dispatchOemUpdateRelease,
+  type OemReleaseRefusal,
   dispatchOemUpdateRun,
   type OemDispatchInput,
 } from './dispatch';
@@ -272,6 +273,7 @@ describe('dispatchOemUpdateRun: org binding', () => {
       ['device_offline', 'offline'],
       ['device_decommissioned', 'decommissioned'],
       ['device_pending_assignment', 'parked'],
+      ['tenant_inactive', 'tenant_inactive'],
       ['trust_denied', 'trust_denied'],
     ] as const;
     for (const [code, refusal] of cases) {
@@ -551,6 +553,38 @@ describe('dispatchOemUpdateRelease', () => {
     await expectReleaseRefusal('ephemeral');
     state.device = { ...eligibleDevice(), orgType: 'unassigned_pool' };
     await expectReleaseRefusal('parked');
+  });
+
+  it('maps the enqueue seam refusals, including a tenant that is not active', async () => {
+    // Every release refusal is named here, so a new one must be added on purpose.
+    const releaseRefusals: Record<OemReleaseRefusal, true> = {
+      agent_too_old: true,
+      ephemeral: true,
+      parked: true,
+      offline: true,
+      not_applicable: true,
+      device_not_found: true,
+      decommissioned: true,
+      trust_denied: true,
+      cancelled_at_claim: true,
+      tenant_inactive: true,
+      release_in_flight: true,
+    };
+    expect(Object.keys(releaseRefusals)).toContain('tenant_inactive');
+    const cases = [
+      ['device_not_found', 'device_not_found'],
+      ['device_offline', 'offline'],
+      ['device_decommissioned', 'decommissioned'],
+      ['device_pending_assignment', 'parked'],
+      ['tenant_inactive', 'tenant_inactive'],
+      ['trust_denied', 'trust_denied'],
+      ['backup_helper_update_required', 'not_applicable'],
+      ['bitlocker_suspend_not_allowed', 'not_applicable'],
+    ] as const;
+    for (const [code, refusal] of cases) {
+      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({ ok: false, code, error: 'x' });
+      await expect(release()).resolves.toEqual({ ok: false, refusal });
+    }
   });
 
   it('an existing pending or sent release is release_in_flight, after the per-device lock', async () => {

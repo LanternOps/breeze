@@ -22,13 +22,18 @@
  *    is evaluated as if it were active). Competitors must be `active`, as in the
  *    resolver, and the policy never competes with itself.
  *  - A device reaches a policy's EXECUTION-GATED feature only through rows that
- *    are not a refused dynamic group, exactly as the resolver drops such rows
- *    (see `resolveEffectiveConfigWithExecutor`, step 5b). So on a gated feature
- *    a refused group of this policy delivers nothing (any competitor wins), and
- *    a competitor's refused group never wins.
+ *    are not a refused dynamic group, exactly as the resolver holds such rows
+ *    back (see `resolveEffectiveConfigWithExecutor`, step 6). So on a gated
+ *    feature a refused group of this policy delivers nothing (any competitor
+ *    wins), and a competitor's refused group never wins.
+ *  - `restricting` (remote_access and containment only): where this policy's
+ *    refused-group row is the one that would have won, the resolver keeps it
+ *    as a restriction over the winner. Those devices are counted here, not as
+ *    outranked, with the policy's own groups that do it.
  *
  * WHAT IT REVEALS. Counts only: no competitor policy id, name, target or row
- * ever leaves this function. Competitors are read under RLS alone, with no
+ * ever leaves this function. The one list it returns, `restrictingGroups`,
+ * names this policy's own assignment targets. Competitors are read under RLS alone, with no
  * `policyAccessCondition`, because a policy the caller may not list (an
  * MSP-managed one, for an organization tech) still really wins on the caller's
  * devices. The number is about the policy the caller asked for, on devices the
@@ -49,7 +54,8 @@
  * under each row's OWN policy's owner clamp.
  *
  * COST (bounded). Six fixed reads (policy, features, own rows, the device read
- * over the reach, the competitor rows, the group gating), then one expansion
+ * over the reach, the competitor rows, the group gating), one read of this
+ * policy's own group names when one of them restricts, then one expansion
  * per distinct (row, owner) key, all charged to one REACH_STATEMENT_BUDGET.
  * Competitor rows are read only where they can touch a reached device (the
  * device, site, organization, partner or group of one), at most
@@ -66,6 +72,7 @@ import {
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
   deviceGroupMemberships,
+  deviceGroups,
   devices,
   organizations,
 } from '../db/schema';
@@ -80,6 +87,7 @@ import {
 import {
   RETIRED_CONFIG_FEATURE_TYPES,
   isExecutionGatedFeatureType,
+  isRestrictOnlyFromSelfReportedGroup,
   type ConfigFeatureType,
 } from './configFeatureTypes';
 import { resolveExecutionSafeGroupIds } from './executionTargetGating';
@@ -94,6 +102,15 @@ export const PRECEDENCE_COMPETITOR_ROW_LIMIT = 500;
 export interface FeaturePrecedence {
   reached: number;
   outranked: number;
+  /**
+   * Restrict-only features (remote_access, containment) only: devices where
+   * this policy's row from a group keyed on device-reported fields is the one
+   * that would have won, so it applies as a restriction over the winner. Those
+   * devices are not counted in `outranked`.
+   */
+  restricting?: number;
+  /** This policy's own groups that restrict at least one of those devices. */
+  restrictingGroups?: Array<{ id: string; name: string | null }>;
 }
 
 export type PolicyPrecedence =
@@ -117,7 +134,7 @@ const FIXED_READS = 6;
 
 /**
  * The resolver's level order (`LEVEL_PRIORITY` in configurationPolicy.ts,
- * `resolveEffectiveConfigWithExecutor` step 6). The parity integration test
+ * `resolveEffectiveConfigWithExecutor` step 5b). The parity integration test
  * pins the two together.
  */
 const LEVEL_RANK: Record<string, number> = {
@@ -185,10 +202,22 @@ export async function computePolicyPrecedence(
   const features = featureRows.map((row) => row.featureType as ConfigFeatureType);
   if (features.length === 0) return { capped: false, features: {} };
 
-  const counts = (reached: number, outranked: Map<ConfigFeatureType, Set<string>> = new Map()): PolicyPrecedence => ({
+  const counts = (
+    reached: number,
+    outranked: Map<ConfigFeatureType, Set<string>> = new Map(),
+    restricting: Map<ConfigFeatureType, { devices: Set<string>; groups: Array<{ id: string; name: string | null }> }> = new Map(),
+  ): PolicyPrecedence => ({
     capped: false,
     features: Object.fromEntries(
-      features.map((ft) => [ft, { reached, outranked: outranked.get(ft)?.size ?? 0 }]),
+      features.map((ft) => {
+        const entry: FeaturePrecedence = { reached, outranked: outranked.get(ft)?.size ?? 0 };
+        if (isRestrictOnlyFromSelfReportedGroup(ft)) {
+          const r = restricting.get(ft);
+          entry.restricting = r?.devices.size ?? 0;
+          entry.restrictingGroups = r?.groups ?? [];
+        }
+        return [ft, entry];
+      }),
     ) as Partial<Record<ConfigFeatureType, FeaturePrecedence>>,
   });
 
@@ -346,6 +375,14 @@ export async function computePolicyPrecedence(
 
   const featureSet = new Set<string>(features);
   const outranked = new Map<ConfigFeatureType, Set<string>>();
+  // Restrict-only features: devices where some competitor row, refused or not,
+  // ranks above this policy's best row overall (so that row would not have won).
+  const beatenOverall = new Map<ConfigFeatureType, Set<string>>();
+  const add = (map: Map<ConfigFeatureType, Set<string>>, ft: ConfigFeatureType, deviceId: string) => {
+    const bucket = map.get(ft) ?? new Set<string>();
+    bucket.add(deviceId);
+    map.set(ft, bucket);
+  };
   for (const row of competitors) {
     const rowRefused = isRefused(row);
     for (const deviceId of competitorDevices.get(row.id) ?? []) {
@@ -353,16 +390,53 @@ export async function computePolicyPrecedence(
       for (const raw of row.featureTypes) {
         if (!featureSet.has(raw)) continue;
         const ft = raw as ConfigFeatureType;
+        if (isRestrictOnlyFromSelfReportedGroup(ft)) {
+          const bestOverall = bestOwn.get(deviceId);
+          if (!bestOverall || outranks(row, bestOverall)) add(beatenOverall, ft, deviceId);
+        }
         const gated = isExecutionGatedFeatureType(ft);
         if (gated && rowRefused) continue;
         const own = gated ? bestOwnUngated.get(deviceId) : bestOwn.get(deviceId);
         if (own && !outranks(row, own)) continue;
-        const bucket = outranked.get(ft) ?? new Set<string>();
-        bucket.add(deviceId);
-        outranked.set(ft, bucket);
+        add(outranked, ft, deviceId);
       }
     }
   }
 
-  return counts(visible.size, outranked);
+  // This policy restricts a device when its best row there is a refused
+  // group's (the row the resolver keeps as a restriction), no competitor ranks
+  // above that row, and it is not also the winner through a trusted row.
+  const restricting = new Map<ConfigFeatureType, { devices: Set<string>; groups: Array<{ id: string; name: string | null }> }>();
+  const restrictingGroupIds = new Set<string>();
+  for (const ft of features) {
+    if (!isRestrictOnlyFromSelfReportedGroup(ft)) continue;
+    const devicesRestricted = new Set<string>();
+    for (const [deviceId, best] of bestOwn) {
+      if (!isRefused(best) || beatenOverall.get(ft)?.has(deviceId)) continue;
+      if (bestOwnUngated.has(deviceId) && !outranked.get(ft)?.has(deviceId)) continue;
+      devicesRestricted.add(deviceId);
+      outranked.get(ft)?.delete(deviceId);
+      restrictingGroupIds.add(best.targetId);
+    }
+    restricting.set(ft, { devices: devicesRestricted, groups: [] });
+  }
+  if (restrictingGroupIds.size > 0) {
+    // This policy's own targets only, read under the caller's RLS.
+    const groupRows = await db
+      .select({ id: deviceGroups.id, name: deviceGroups.name })
+      .from(deviceGroups)
+      .where(inArray(deviceGroups.id, [...restrictingGroupIds]));
+    const names = new Map(groupRows.map((row) => [row.id, row.name]));
+    for (const [ft, entry] of restricting) {
+      const ids = new Set<string>();
+      for (const deviceId of entry.devices) {
+        const best = bestOwn.get(deviceId);
+        if (best) ids.add(best.targetId);
+      }
+      entry.groups = [...ids].sort().map((id) => ({ id, name: names.get(id) ?? null }));
+      restricting.set(ft, entry);
+    }
+  }
+
+  return counts(visible.size, outranked, restricting);
 }

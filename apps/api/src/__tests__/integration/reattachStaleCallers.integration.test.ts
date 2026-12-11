@@ -49,6 +49,7 @@ import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '.
 import { DRAIN_CLAIM_TYPE_ALLOWLIST } from '../../services/drainClaimAllowlist';
 import { hashEnrollmentKey } from '../../services/enrollmentKeySecurity';
 import { getRedis } from '../../services/redis';
+import { flushAggregatedRefusals } from '../../services/refusalAuditAggregator';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -417,6 +418,9 @@ describe('own-row devices updates by a stale credential match 0 rows (#8318 §6.
     expect(await fresh.json()).toMatchObject({ recoveryMarkerAck: true });
     expect((await recoveryRow(recoveryId)).status).toBe('checked_in');
     await waitForAudit('bmr.recovery.checked_in', recoveryId, 1);
+    // The role-flip claim is counted by the refusal aggregator (one row per
+    // change); its flush writes the row, and would write the stale beat's too.
+    await flushAggregatedRefusals();
     await waitForAudit('device.role.self_reported_privileged_flip_blocked', device.deviceId, 1);
     expect(await auditCount('bmr.recovery.checked_in', recoveryId)).toBe(1);
     expect(await auditCount('device.role.self_reported_privileged_flip_blocked', device.deviceId)).toBe(1);

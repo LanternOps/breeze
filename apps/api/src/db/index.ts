@@ -685,6 +685,7 @@ function runInPoolSlot<T>(
           (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
         )
         .finally(() => {
+          dbContextMemos.set(pending, null);
           for (const task of pending.splice(0)) {
             if (task.commitOnly && !committed) continue;
             startAfterContextExitTask(task);
@@ -1417,10 +1418,12 @@ export function getCurrentDbAccessContext(): DbAccessContext | undefined {
   return dbContextMetaStorage.getStore();
 }
 
-// Keyed by the outermost context's deferral list: one list per outermost
-// context, shared by joined inner contexts and savepoints, and new for every
-// top-level transaction. The WeakMap lets a settled context's memos go.
-const dbContextMemos = new WeakMap<AfterContextExitTask[], Map<symbol, Map<string, unknown>>>();
+// Keyed by the outermost context's deferral list (one per outermost context,
+// shared by joined inner contexts and savepoints, new for every top-level
+// transaction), then by the active DbAccessContext object, so a scope change
+// inside one transaction gets its own maps. `null` once the context settled.
+type DbContextMemos = WeakMap<DbAccessContext, Map<symbol, Map<string, unknown>>>;
+const dbContextMemos = new WeakMap<AfterContextExitTask[], DbContextMemos | null>();
 
 /**
  * A map that belongs to the OUTERMOST DB context in this async
@@ -1433,27 +1436,30 @@ const dbContextMemos = new WeakMap<AfterContextExitTask[], Map<symbol, Map<strin
  * `namespace` keeps unrelated callers apart. A caller that changes the state
  * its memo describes, inside the same context, must clear its own map.
  *
- * WHAT MAY BE STORED: only values that are the same for every caller scope.
- * The scope can change inside one outermost context (withResolvedDbAccessContext
- * starts in system scope and narrows to the tenant on the same context), and
- * both phases share this map. So a memoised value must never depend on the
- * caller's org, partner, site or user, and must never be rows read under RLS:
- * that would hand one scope's answer to another. Put anything scope-dependent
- * in the key, or do not memoise it here. Use a module-private `Symbol()` as the
- * namespace, never `Symbol.for`, so two features cannot collide.
+ * The map also belongs to the active access context: when the scope changes
+ * inside one outermost context (withResolvedDbAccessContext narrowing from
+ * system to the tenant, or withSystemReadInReadOnlyTransaction), the new scope
+ * gets its own map, so one scope's answer is never handed to another. Use a
+ * module-private `Symbol()` as the namespace, never `Symbol.for`, so two
+ * features cannot collide.
  *
- * The map is released when the settled context is garbage collected, not at the
- * moment the context exits: a continuation that outlives the request can still
- * read it, but it is that same request's map.
+ * Released when the outermost transaction settles: a continuation that
+ * outlives it gets undefined.
  */
 export function getDbContextMemo<V>(namespace: symbol): Map<string, V> | undefined {
-  if (!dbContextStorage.getStore()) return undefined;
-  const owner = afterContextExitStorage.getStore();
-  if (!owner) return undefined;
-  let byNamespace = dbContextMemos.get(owner);
+  const owner = dbContextStorage.getStore() ? afterContextExitStorage.getStore() : undefined;
+  const scope = dbContextMetaStorage.getStore();
+  if (!owner || !scope) return undefined;
+  let byScope = dbContextMemos.get(owner);
+  if (byScope === null) return undefined;
+  if (!byScope) {
+    byScope = new WeakMap();
+    dbContextMemos.set(owner, byScope);
+  }
+  let byNamespace = byScope.get(scope);
   if (!byNamespace) {
     byNamespace = new Map();
-    dbContextMemos.set(owner, byNamespace);
+    byScope.set(scope, byNamespace);
   }
   let memo = byNamespace.get(namespace);
   if (!memo) {

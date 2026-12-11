@@ -188,7 +188,12 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
       })
       .returning();
     if (!patch) throw new Error('patch fixture insert failed');
-    await getTestDb().insert(devicePatches).values({ deviceId, patchId: patch.id, orgId: env.organization.id, status: 'pending' });
+    // The device's own classification: the shared row's is not read for
+    // Windows Update rows (services/patchSeverityOverlay.ts).
+    await getTestDb().insert(devicePatches).values({
+      deviceId, patchId: patch.id, orgId: env.organization.id, status: 'pending',
+      reportedSeverity: patch.severity, reportedCategory: patch.category,
+    });
     return patch;
   }
 
@@ -474,7 +479,10 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
       })
       .returning();
     for (const d of [a, b]) {
-      await getTestDb().insert(devicePatches).values({ deviceId: d.id, patchId: p!.id, orgId: env.organization.id, status: 'pending' });
+      await getTestDb().insert(devicePatches).values({
+        deviceId: d.id, patchId: p!.id, orgId: env.organization.id, status: 'pending',
+        reportedSeverity: 'critical', reportedCategory: 'security',
+      });
     }
     const job = await makeJob({ patchIds: [p!.id] }, [a.id, b.id]);
     expect((await dispatchDevice(job.id, a.id)).kind).toBe('queued');
@@ -713,6 +721,7 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
     await getTestDb().insert(devicePatches).values({
       deviceId: device!.id, patchId: driver!.id, orgId: env.organization.id, status: 'pending',
       reportedUpdateType: 'driver', reportedUpdateOwner: 'dell',
+      reportedSeverity: 'low', reportedCategory: 'driver',
     });
     await decide(driver!.id, 'approved');
     const job = await makeJob({ patchIds: [driver!.id] }, [device!.id]);

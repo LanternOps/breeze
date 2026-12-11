@@ -550,8 +550,16 @@ export type CopyConfigPolicyInput = z.infer<typeof copyConfigPolicySchema>;
  * - org_only_feature: the feature cannot be set on an MSP-managed policy.
  * - linked_item_unavailable: it uses an item the new owner cannot link.
  * - settings_not_valid: its stored settings no longer pass today's checks.
+ * - protected_values_withheld: an organization copying an MSP-managed policy
+ *   does not see the MSP's command text, script parameters, request details
+ *   or delivery ids, so a feature that holds any of them is not copied.
  */
-export const CONFIG_POLICY_COPY_DROP_REASONS = ['org_only_feature', 'linked_item_unavailable', 'settings_not_valid'] as const;
+export const CONFIG_POLICY_COPY_DROP_REASONS = [
+  'org_only_feature',
+  'linked_item_unavailable',
+  'settings_not_valid',
+  'protected_values_withheld',
+] as const;
 export type ConfigPolicyCopyDropReason = (typeof CONFIG_POLICY_COPY_DROP_REASONS)[number];
 
 /**
@@ -1228,6 +1236,7 @@ export * from './siteLocation';
 export * from './auditRetention';
 export * from './ticketPushPreferences';
 export * from './clientAiDlp';
+export * from './boundedRegex';
 export * from './quickSupport';
 
 // ============================================

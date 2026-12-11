@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 const selectMock = vi.fn();
 const updateMock = vi.fn();
 const insertMock = vi.fn();
+const executeMock = vi.fn(async (_query: unknown) => [] as unknown[]);
 const runOutsideDbContextMock = vi.fn(async (fn: () => unknown) => fn());
 const ingestRollbackObservationMock = vi.hoisted(() => vi.fn());
 
@@ -61,6 +62,7 @@ vi.mock('../../db', () => ({
     select: (...args: unknown[]) => selectMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
     insert: (...args: unknown[]) => insertMock(...(args as [])),
+    execute: (...args: unknown[]) => executeMock(...(args as [unknown])),
   },
   runOutsideDbContext: (...args: unknown[]) =>
     runOutsideDbContextMock(...(args as [any])),
@@ -280,7 +282,7 @@ vi.mock('./helpers', () => ({
   // Mirrors the real helper: only a flip INTO 'server' from a different role
   // is withheld from auto-apply; every other transition passes through.
   shouldAutoApplyAgentReportedDeviceRole: vi.fn((current: string | null | undefined, reported: string) =>
-    reported !== 'server' || current === 'server'),
+    current === reported || (current !== 'server' && reported !== 'server')),
 }));
 
 const refreshReadinessMock = vi.hoisted(() => vi.fn());
@@ -302,7 +304,9 @@ vi.mock('../../services/rebootUserActionAudit', () => ({
 }));
 
 vi.mock('../../services/deviceIpHistory', () => ({
-  processDeviceIPHistoryUpdate: vi.fn(),
+  processDeviceIPHistoryUpdate: vi.fn(async () => ({ insertedRows: 0 })),
+  checkIpHistoryNewRowBudget: vi.fn(async () => true),
+  recordIpHistoryNewRows: vi.fn(async () => undefined),
 }));
 
 const claimPendingCommandsForDeviceMock = vi.fn(async (): Promise<unknown[]> => []);
@@ -484,6 +488,11 @@ vi.mock('../../jobs/deviceGroupJobs', () => ({
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));
 vi.mock('../../jobs/reliabilityWorker', () => ({ enqueueDeviceReliabilityComputation: vi.fn() }));
+
+const raiseRenamedHostnameCollisionAlertMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+vi.mock('../../services/deviceIdentityCollisionAlert', () => ({
+  raiseRenamedHostnameCollisionAlert: raiseRenamedHostnameCollisionAlertMock,
+}));
 
 import { and, eq, notInArray, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -758,6 +767,48 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     expect(callOrder.lastIndexOf('systemCtx:enter', loaded)).toBeGreaterThan(-1);
     expect(callOrder.indexOf('systemCtx:exit', loaded)).toBeLessThan(opened);
     expect(withResolvedTopologyFlagsMock).toHaveBeenCalledWith({ orgId: 'org-1', flags }, expect.any(Function));
+  });
+
+  it('checks the daily address-history budget before the org transaction and charges the inserted rows after it', async () => {
+    const ipHistory = await import('../../services/deviceIpHistory') as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    ipHistory.checkIpHistoryNewRowBudget!.mockImplementation(async () => {
+      callOrder.push('ipBudget:checked');
+      return false;
+    });
+    ipHistory.processDeviceIPHistoryUpdate!.mockImplementation(async () => ({ insertedRows: 3 }));
+    ipHistory.recordIpHistoryNewRows!.mockImplementation(async () => {
+      callOrder.push('ipBudget:recorded');
+    });
+    callOrder.length = 0;
+    selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+    selectMock.mockReturnValue(selectChainResolving([]));
+    updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const response = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...minimalHeartbeatBody,
+        ipHistoryUpdate: {
+          currentIPs: [{ interfaceName: 'eth0', ipAddress: '10.0.0.5', ipType: 'ipv4' }],
+          changedIPs: [{ interfaceName: 'eth0', ipAddress: '10.0.0.5', ipType: 'ipv4' }],
+        },
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(ipHistory.processDeviceIPHistoryUpdate).toHaveBeenCalledWith(
+      'device-1', 'org-1', expect.any(Object), { newRowsAllowed: false },
+    );
+    const checked = callOrder.indexOf('ipBudget:checked');
+    const opened = callOrder.indexOf('dbContext:opened');
+    const released = callOrder.indexOf('dbContext:released');
+    const recorded = callOrder.indexOf('ipBudget:recorded');
+    expect(checked).toBeGreaterThan(-1);
+    expect(checked).toBeLessThan(opened);
+    expect(recorded).toBeGreaterThan(released);
+    expect(ipHistory.recordIpHistoryNewRows).toHaveBeenCalledWith('device-1', 3);
   });
 
   it('skips topology collection without a nested flag read when the pre-transaction resolution fails', async () => {
@@ -5637,6 +5688,46 @@ describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
     expect((await beat(V1)).helperSettings).toMatchObject(settings);
   });
 
+  describe('Assist portal link default (customer portal, not the technician app)', () => {
+    const NO_URL = { enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true };
+    function stubPortalEnv(appUrl: string) {
+      vi.stubEnv('PUBLIC_PORTAL_URL', '');
+      vi.stubEnv('DASHBOARD_URL', '');
+      vi.stubEnv('PORTAL_BASE_PATH', '');
+      vi.stubEnv('PUBLIC_APP_URL', appUrl);
+    }
+
+    it.each([undefined, V1])('a freshly resolved setting without a link sends the portal base (capabilities %o)', async (caps) => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ ...NO_URL });
+      expect((await beat(caps)).helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://app.example.test/portal' });
+    });
+
+    it('a cached setting without a link (cached before this default) sends the portal base', async () => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ ...NO_URL });
+      const body = await beat(V1);
+      expect(vi.mocked(helpers.buildHelperConfigUpdate)).not.toHaveBeenCalled();
+      expect(body.helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://app.example.test/portal' });
+    });
+
+    it('a policy-set link wins over the portal base', async () => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ ...NO_URL, portalUrl: 'https://support.example.test' });
+      expect((await beat(V1)).helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://support.example.test' });
+    });
+
+    it('a non-https portal base sends no link', async () => {
+      stubPortalEnv('http://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ ...NO_URL });
+      expect((await beat(V1)).helperSettings).toEqual(NO_URL);
+    });
+  });
+
   it('v1 beat + pam resolver throws: retainState has pam, no uacInterceptionEnabled key, Sentry still told', async () => {
     const helpers = await import('./helpers');
     const { captureException } = await import('../../services/sentry');
@@ -6552,14 +6643,12 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
     // deviceRole is not in the update set, so it is excluded from the
     // filterable-change list and never reaches dynamic-group re-evaluation.
     expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
+    // The claim is recorded through the refusal aggregator, once per change
+    // (rows: heartbeat.deviceRole.test.ts), not written on every beat.
     const { writeAuditEvent } = await import('../../services/auditEvents');
-    expect(vi.mocked(writeAuditEvent)).toHaveBeenCalledWith(
+    expect(vi.mocked(writeAuditEvent)).not.toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        action: 'device.role.self_reported_privileged_flip_blocked',
-        resourceId: 'device-1',
-        details: { from: 'workstation', reported: 'server' },
-      }),
+      expect.objectContaining({ action: 'device.role.self_reported_privileged_flip_blocked' }),
     );
   });
 
@@ -8508,40 +8597,28 @@ describe('PUT /:id/monitoring-results — secret redaction (#2434)', () => {
 // held idle-in-transaction across Redis round trips. The per-request result
 // count is bounded before any DB or Redis work.
 describe('PUT /:id/monitoring-results — DB context and per-request bounds', () => {
+  // The device's failure-counter hash (`svc-mon:failures:<deviceId>`), keyed
+  // by field; the route updates it in one script call.
   function recordingRedis(initial: Record<string, string> = {}) {
     const store = new Map<string, string>(Object.entries(initial));
-    const run = (cmd: string, key: string): unknown => {
-      callOrder.push(`redis:${cmd}`);
-      if (cmd === 'incr') {
-        const next = Number(store.get(key) ?? '0') + 1;
-        store.set(key, String(next));
-        return next;
-      }
-      if (cmd === 'expire') return 1;
-      if (cmd === 'get') return store.get(key) ?? null;
-      if (cmd === 'del') {
-        const had = store.has(key);
-        store.delete(key);
-        return had ? 1 : 0;
-      }
-      return null;
-    };
     const client = {
-      incr: vi.fn(async (key: string) => run('incr', key)),
-      expire: vi.fn(async (key: string) => run('expire', key)),
-      get: vi.fn(async (key: string) => run('get', key)),
-      del: vi.fn(async (key: string) => run('del', key)),
-      pipeline: vi.fn(() => {
-        const queued: Array<[string, string]> = [];
-        const p: Record<string, unknown> = {};
-        for (const cmd of ['incr', 'expire', 'get', 'del']) {
-          p[cmd] = (key: string) => {
-            queued.push([cmd, key]);
-            return p;
-          };
+      eval: vi.fn(async (_script: string, numKeys: number, ...rest: Array<string | number>) => {
+        callOrder.push('redis:eval');
+        expect(rest[0]).toBe('svc-mon:failures:device-1');
+        const args = rest.slice(numKeys).map(String);
+        const out: number[] = [];
+        for (let i = 3; i < args.length; i += 2) {
+          const field = args[i + 1]!;
+          if (args[i] === 'f') {
+            const next = Number(store.get(field) ?? '0') + 1;
+            store.set(field, String(next));
+            out.push(next);
+          } else {
+            out.push(Number(store.get(field) ?? '0'));
+            store.delete(field);
+          }
         }
-        p.exec = async () => queued.map(([cmd, key]) => [null, run(cmd, key)]);
-        return p;
+        return out;
       }),
     };
     return { client, store };
@@ -8591,7 +8668,7 @@ describe('PUT /:id/monitoring-results — DB context and per-request bounds', ()
   it('runs the failure-counter Redis work only after the DB context is released', async () => {
     mockDeviceLookup();
     insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
-    const { client, store } = recordingRedis({ 'svc-mon:device-1:nginx:failures': '3' });
+    const { client, store } = recordingRedis({ 'process:nginx': '3' });
     const { getRedis } = await import('../../services/redis');
     vi.mocked(getRedis).mockReturnValue(client as any);
 
@@ -8617,10 +8694,10 @@ describe('PUT /:id/monitoring-results — DB context and per-request bounds', ()
     expect(redisIdx.length).toBeGreaterThan(0);
     expect(Math.min(...redisIdx)).toBeGreaterThan(released);
 
-    // Same counter semantics as before: a failure increments with a 1h TTL, a
-    // recovery clears the counter and reports how many failures preceded it.
-    expect(store.get('svc-mon:device-1:sshd:failures')).toBe('1');
-    expect(store.has('svc-mon:device-1:nginx:failures')).toBe(false);
+    // Same counter semantics as before: a failure increments, a recovery
+    // clears the counter and reports how many failures preceded it.
+    expect(store.get('service:sshd')).toBe('1');
+    expect(store.has('process:nginx')).toBe(false);
 
     const { publishEvent } = await import('../../services/eventBus');
     expect(publishEvent).toHaveBeenCalledWith(
@@ -8680,6 +8757,402 @@ describe('PUT /:id/monitoring-results — DB context and per-request bounds', ()
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ accepted: 1000 });
     expect(values).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Monitoring results are bounded by what the device is configured to watch:
+// the main agent credential only, a per-element schema, results only for
+// configured watches, one failure-counter hash per device with a field cap,
+// and a cap on events per request.
+describe('PUT /:id/monitoring-results — configured watches and per-device bounds', () => {
+  function hashRedis(initial: Record<string, Record<string, string>> = {}) {
+    const hashes = new Map<string, Map<string, string>>(
+      Object.entries(initial).map(([k, v]) => [k, new Map(Object.entries(v))]),
+    );
+    const keysTouched = new Set<string>();
+    const client = {
+      eval: vi.fn(async (_script: string, numKeys: number, ...rest: Array<string | number>) => {
+        const key = String(rest[0]);
+        const args = rest.slice(numKeys).map(String);
+        keysTouched.add(key);
+        const cap = Number(args[0]);
+        const h = hashes.get(key) ?? new Map<string, string>();
+        hashes.set(key, h);
+        const out: number[] = [];
+        for (let i = 3; i < args.length; i += 2) {
+          const op = args[i]!;
+          const field = args[i + 1]!;
+          if (op === 'f') {
+            if (h.has(field) || h.size < cap) {
+              const next = Number(h.get(field) ?? '0') + 1;
+              h.set(field, String(next));
+              out.push(next);
+            } else {
+              out.push(-1);
+            }
+          } else {
+            const prev = Number(h.get(field) ?? '0');
+            h.delete(field);
+            out.push(prev);
+          }
+        }
+        return out;
+      }),
+      pipeline: vi.fn(() => {
+        throw new Error('per-name pipeline keys are not used');
+      }),
+      incr: vi.fn(),
+      expire: vi.fn(),
+      get: vi.fn(),
+      del: vi.fn(),
+    };
+    return { client, hashes, keysTouched };
+  }
+
+  function mockDeviceLookup() {
+    selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([
+            { id: 'device-1', orgId: 'org-1', siteId: 'site-1' },
+          ]),
+        }),
+      }),
+    });
+  }
+
+  async function configureWatches(watches: Array<{ watch_type: 'service' | 'process'; name: string }> | null) {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockResolvedValue(
+      watches === null
+        ? null
+        : {
+            check_interval_seconds: 60,
+            watches: watches.map((w) => ({
+              ...w,
+              alert_on_stop: true,
+              alert_after_consecutive_failures: 2,
+              auto_restart: false,
+              max_restart_attempts: 3,
+              restart_cooldown_seconds: 300,
+            })),
+          } as any,
+    );
+  }
+
+  function put(body: unknown, agentOverrides: Record<string, unknown> = {}) {
+    return buildApp(agentOverrides).request('/agents/agent-1/monitoring-results', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    // No queued answers carry over from one test to the next.
+    selectMock.mockReset();
+    insertMock.mockReset();
+    updateMock.mockReset();
+    callOrder.length = 0;
+    orgDbContexts.length = 0;
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(null);
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockResolvedValue(undefined as any);
+  });
+
+  it('refuses a watchdog credential before any DB work', async () => {
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] }, { role: 'watchdog' });
+    expect(res.status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('drops an element whose name exceeds the column instead of failing the batch', async () => {
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'x'.repeat(256), status: 'stopped' },
+        { watchType: 'service', name: 'sshd', status: 'running', cpuPercent: 1.5 },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 1, dropped: 1 });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string }>;
+    expect(inserted.map((r) => r.name)).toEqual(['sshd']);
+  });
+
+  it('drops elements with out-of-range numbers and keeps an oversized details object cut to the cap', async () => {
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: [
+        { watchType: 'process', name: 'a', status: 'running', pid: -5 },
+        { watchType: 'process', name: 'b', status: 'running', memoryMb: Number.MAX_VALUE },
+        { watchType: 'process', name: 'c', status: 'error', details: { blob: 'y'.repeat(20_000) } },
+        { watchType: 'process', name: 'd', status: 'running', pid: 4321 },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2, dropped: 2 });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string; details: Record<string, unknown> | null }>;
+    expect(inserted.map((r) => r.name)).toEqual(['c', 'd']);
+    expect(inserted[0]!.details).toMatchObject({ truncated: true });
+    expect(Buffer.byteLength(JSON.stringify(inserted[0]!.details), 'utf-8')).toBeLessThanOrEqual(2048);
+  });
+
+  function mockLatestRows(rows: Array<{ id: string; watchType: string; name: string; status?: string; timestamp: Date }>) {
+    selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockResolvedValue(rows),
+        }),
+      }),
+    });
+  }
+
+  it('replaces the latest row of a watch whose previous result is newer than the minimum interval, instead of adding a row', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }, { watch_type: 'service', name: 'cron' }]);
+    mockDeviceLookup();
+    mockLatestRows([
+      { id: 'row-sshd', watchType: 'service', name: 'sshd', timestamp: new Date(Date.now() - 2_000) },
+      { id: 'row-cron', watchType: 'service', name: 'cron', timestamp: new Date(Date.now() - 120_000) },
+    ]);
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'sshd', status: 'stopped' },
+        { watchType: 'service', name: 'cron', status: 'running' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2 });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0]![0]).toMatchObject({ status: 'stopped' });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string }>;
+    expect(inserted.map((r) => r.name)).toEqual(['cron']);
+  });
+
+  it('keeps the replaced row dated at its first reading, so a run of close results cannot keep one row alive', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const firstReading = new Date(Date.now() - 2_000);
+    mockLatestRows([{ id: 'row-sshd', watchType: 'service', name: 'sshd', status: 'stopped', timestamp: firstReading }]);
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] });
+
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0]![0]).toMatchObject({ status: 'stopped' });
+    expect(set.mock.calls[0]![0]).not.toHaveProperty('timestamp');
+  });
+
+  it('dates a replaced row at the new reading when the status changed, so a reader polling by time sees the change', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const firstReading = new Date(Date.now() - 2_000);
+    mockLatestRows([{ id: 'row-sshd', watchType: 'service', name: 'sshd', status: 'running', timestamp: firstReading }]);
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] });
+
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledTimes(1);
+    const written = set.mock.calls[0]![0] as { status: string; timestamp?: Date };
+    expect(written.status).toBe('stopped');
+    expect(written.timestamp).toBeInstanceOf(Date);
+    expect(written.timestamp!.getTime()).toBeGreaterThan(firstReading.getTime());
+  });
+
+  it('serializes one device\'s reports: the device lock is taken in the org transaction before the latest rows are read', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const order: string[] = [];
+    executeMock.mockImplementationOnce(async () => {
+      order.push(`execute:${callOrder.filter((e) => e === 'savepoint').length}`);
+      return [];
+    });
+    selectMock.mockImplementationOnce(() => {
+      order.push('latest');
+      return {
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) }),
+        }),
+      };
+    });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] });
+
+    expect(res.status).toBe(200);
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    const query = new PgDialect().sqlToQuery(executeMock.mock.calls[0]![0] as SQL);
+    expect(query.sql).toContain('pg_advisory_xact_lock(hashtextextended(');
+    expect(query.params).toContain('svc-mon-results:device-1');
+    expect(order[0]).toMatch(/^execute:/);
+    expect(order[1]).toBe('latest');
+  });
+
+  it('keeps results unfiltered and answers 200 when the watch-set resolver throws', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockRejectedValue(new Error('policy read failed'));
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const res = await put({ results: [{ watchType: 'service', name: 'anything', status: 'running' }] });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ accepted: 1 });
+      expect((values.mock.calls[0]![0] as Array<{ name: string }>).map((r) => r.name)).toEqual(['anything']);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps results unfiltered and answers 200 when the watch-set resolver returns nothing', async () => {
+    await configureWatches(null);
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({ results: [{ watchType: 'process', name: 'nginx', status: 'running' }] });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 1 });
+    expect((values.mock.calls[0]![0] as Array<{ name: string }>).map((r) => r.name)).toEqual(['nginx']);
+  });
+
+  it('stores only results for watches the device is configured to watch, under the configured name', async () => {
+    await configureWatches([
+      { watch_type: 'service', name: 'Spooler' },
+      { watch_type: 'process', name: 'nginx' },
+    ]);
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'spooler', status: 'stopped' },
+        { watchType: 'process', name: 'nginx', status: 'running' },
+        { watchType: 'service', name: 'not-configured-1', status: 'stopped' },
+        { watchType: 'process', name: 'Spooler', status: 'stopped' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2, dropped: 2 });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string; watchType: string }>;
+    expect(inserted.map((r) => `${r.watchType}:${r.name}`)).toEqual(['service:Spooler', 'process:nginx']);
+  });
+
+  it('stores nothing and opens no Redis work when the device watches nothing', async () => {
+    await configureWatches([]);
+    mockDeviceLookup();
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    const { client } = hashRedis();
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(client as any);
+
+    const res = await put({
+      results: Array.from({ length: 50 }, (_, i) => ({ watchType: 'service', name: `svc-${i}`, status: 'stopped' })),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 0, dropped: 50 });
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(client.eval).not.toHaveBeenCalled();
+    const { publishEvent } = await import('../../services/eventBus');
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps one result per configured watch from a batch that repeats it', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: Array.from({ length: 20 }, () => ({ watchType: 'service', name: 'sshd', status: 'stopped' })),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 1, dropped: 19 });
+    expect((values.mock.calls[0]![0] as unknown[]).length).toBe(1);
+  });
+
+  it('keeps failure counters in one hash per device and never past the field cap', async () => {
+    const { MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE } = await import('./heartbeat');
+    expect(MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE).toBeGreaterThan(0);
+    const full: Record<string, string> = {};
+    for (let i = 0; i < MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE; i++) full[`service:old-${i}`] = '1';
+    const { client, hashes, keysTouched } = hashRedis({ 'svc-mon:failures:device-1': full });
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(client as any);
+    mockDeviceLookup();
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'old-1', status: 'stopped' },
+        { watchType: 'service', name: 'brand-new', status: 'stopped' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect([...keysTouched]).toEqual(['svc-mon:failures:device-1']);
+    const h = hashes.get('svc-mon:failures:device-1')!;
+    expect(h.size).toBe(MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE);
+    expect(h.get('service:old-1')).toBe('2');
+    expect(h.has('service:brand-new')).toBe(false);
+
+    const { publishEvent } = await import('../../services/eventBus');
+    expect(publishEvent).toHaveBeenCalledTimes(1);
+    expect(publishEvent).toHaveBeenCalledWith(
+      'monitoring.check_failed',
+      'org-1',
+      { deviceId: 'device-1', name: 'old-1', watchType: 'service', status: 'stopped', consecutiveFailures: 2 },
+      'agent-monitoring',
+      { siteId: 'site-1' },
+    );
+  });
+
+  it('publishes at most the per-request event cap', async () => {
+    const { MAX_MONITORING_EVENTS_PER_REQUEST } = await import('./heartbeat');
+    expect(MAX_MONITORING_EVENTS_PER_REQUEST).toBeGreaterThan(0);
+    const { client } = hashRedis();
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(client as any);
+    mockDeviceLookup();
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const res = await put({
+      results: Array.from({ length: MAX_MONITORING_EVENTS_PER_REQUEST + 40 }, (_, i) => ({
+        watchType: 'service', name: `svc-${i}`, status: 'stopped',
+      })),
+    });
+
+    expect(res.status).toBe(200);
+    const { publishEvent } = await import('../../services/eventBus');
+    expect(vi.mocked(publishEvent).mock.calls.length).toBe(MAX_MONITORING_EVENTS_PER_REQUEST);
   });
 });
 
@@ -10354,5 +10827,57 @@ describe('heartbeat agent update isolation version floor', () => {
     expect(captureException).toHaveBeenCalledWith(failure, undefined, {
       phase: 'isolation_watchdog_upgrade_lookup', deviceId: 'device-1', orgId: 'org-1',
     });
+  });
+});
+
+// A heartbeat that renames the device runs the same hostname-collision check
+// enrollment runs, after the rename is written.
+describe('POST /agents/:id/heartbeat — hostname collision check on rename', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReturnValueOnce(selectChainResolving([watchdogDeviceRow]));
+    updateMock.mockReturnValue({
+      set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })),
+    });
+    insertMock.mockImplementation(() => ({ values: vi.fn(() => Promise.resolve(undefined)) }));
+    selectMock.mockReturnValue(selectChainResolving([]));
+  });
+
+  async function beat(hostname: string) {
+    return buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, hostname }),
+    });
+  }
+
+  it('checks the new hostname once the rename is written', async () => {
+    const resp = await beat('host-2');
+
+    expect(resp.status).toBe(200);
+    expect(raiseRenamedHostnameCollisionAlertMock).toHaveBeenCalledTimes(1);
+    expect(raiseRenamedHostnameCollisionAlertMock).toHaveBeenCalledWith({ deviceId: 'device-1', hostname: 'host-2' });
+  });
+
+  it('does not check a beat that repeats the stored hostname', async () => {
+    const resp = await beat('host-1');
+
+    expect(resp.status).toBe(200);
+    expect(raiseRenamedHostnameCollisionAlertMock).not.toHaveBeenCalled();
+  });
+});
+
+// The agent config read is main-agent only, by its own guard rather than by
+// where the router is mounted; the watchdog keeps its heartbeat.
+describe('GET /agents/:id/config — credential role', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('refuses the watchdog credential before any read', async () => {
+    const resp = await buildWatchdogApp().request('/agents/device-1/config');
+
+    expect(resp.status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
   });
 });

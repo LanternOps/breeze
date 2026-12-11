@@ -75,6 +75,10 @@ export const MAIL_PURPOSES = {
   // #9075 W2b: the request creator (MSP staff) is told the client signed or
   // declined an agreement request. Send site: services/agreementOutcomeNotify.ts.
   'staff.agreement_outcome': { lane: 'platform' },
+  // The partner's admins are told when an org's audit retention is shortened
+  // (at the change, and again when the grace period ends and it applies).
+  // Send site: services/auditRetentionNotice.ts.
+  'staff.audit_retention_reduction': { lane: 'platform' },
   // W03. The notice that a partner's own sending domain is verified / at risk
   // / failed / suspended / auto-removed. PLATFORM on purpose: a mail saying
   // "your sending domain is broken" must never be sent from that domain

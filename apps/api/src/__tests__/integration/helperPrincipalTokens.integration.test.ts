@@ -345,6 +345,49 @@ describe('mounted Assist request routes', () => {
     expect(await configState(alice.token)).toBe('off');
   });
 
+  // Assist sends the device credential on /config. Requests are offered there
+  // once the device signs people in per person (enforced, protocol 1 or later)
+  // and every feature gate holds; the personal routes still refuse it.
+  runDb('config offers requests on the device credential for a device that signs people in per person', async () => {
+    const { partner, device } = await fixture();
+    const signIn = (enforced: boolean, protocol: number) => admin(sql`
+      UPDATE devices
+         SET assist_identity_enforced_at = ${enforced ? sql`now()` : sql`NULL`},
+             assist_principal_protocol_version = ${protocol}
+       WHERE id = ${device.id}::uuid`);
+
+    await signIn(false, 0);
+    expect(await configState(device.helperToken)).toBe('off');
+    await signIn(true, 1);
+    expect(await configState(device.helperToken)).toBe('on');
+    // Re-enrollment keeps the stamp and resets the protocol to 0.
+    await signIn(true, 0);
+    expect(await configState(device.helperToken)).toBe('off');
+    await signIn(false, 1);
+    expect(await configState(device.helperToken)).toBe('off');
+    await signIn(true, 1);
+
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'off');
+    expect(await configState(device.helperToken)).toBe('off');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+
+    await admin(sql`UPDATE partners SET service_management_mode = 'off' WHERE id = ${partner.id}::uuid`);
+    expect(await configState(device.helperToken)).toBe('off');
+    await admin(sql`UPDATE partners SET service_management_mode = 'native' WHERE id = ${partner.id}::uuid`);
+    expect(await configState(device.helperToken)).toBe('on');
+
+    // The same device credential is still refused on the personal routes.
+    const create = await request(device.helperToken, '/requests', { entryPoint: 'form', text: 'Hello', clientNonce: randomUUID() });
+    expect(create.status).toBe(403);
+    expect(await create.json()).toEqual({ code: 'requests_unavailable' });
+    const list = await request(device.helperToken, '/requests');
+    expect(list.status).toBe(403);
+    expect(await list.json()).toEqual({ code: 'requests_unavailable' });
+    const chat = await request(device.helperToken, '/chat/sessions');
+    expect(chat.status).toBe(401);
+    expect(await chat.json()).toEqual({ code: 'principal_required' });
+  });
+
   runDb('the mounted API binds create, list, thread, reply and read to the presented credential', async () => {
     const { device, alice } = await fixture();
     const bob = await mint(device.id, 'win:S-1-5-21-1-2-3-1002');

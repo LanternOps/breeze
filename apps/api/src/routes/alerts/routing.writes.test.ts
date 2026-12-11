@@ -69,6 +69,11 @@ vi.mock('../../db/schema', () => ({
   notificationRoutingRules: { id: { name: 'id' }, orgId: { name: 'org_id' } },
 }));
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+// The channel check is covered against real rows in channelWriteScope.test.ts.
+vi.mock('../../services/delivery/routingRuleWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/delivery/routingRuleWrites')>()),
+  assertChannelsWritable: vi.fn(async () => undefined),
+}));
 
 import { routingRoutes } from './routing';
 

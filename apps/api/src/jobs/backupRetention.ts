@@ -3,7 +3,9 @@
  *
  * GFS (Grandfather-Father-Son) retention tags every completed backup snapshot
  * with daily/weekly/monthly/yearly labels. Retention cleanup respects legal
- * holds and immutability windows.
+ * holds (the row's own flag and any hold in effect now for its device) and
+ * immutability windows, and never retires the newest snapshot of a device and
+ * configuration that can still be restored.
  */
 
 import { db, withSystemDbAccessContext, assertOutsideHeldDbContext } from '../db';
@@ -20,8 +22,9 @@ import {
   devices,
 } from '../db/schema';
 import { recoveryTokens } from '../db/schema/recoveryTokens';
+import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { backupChains } from '../db/schema/applicationBackup';
-import { eq, and, or, lt, gt, gte, desc, inArray, notInArray, isNull, isNotNull, sql } from 'drizzle-orm';
+import { eq, and, or, lt, gt, gte, desc, inArray, notInArray, isNull, isNotNull, sql, type SQL } from 'drizzle-orm';
 import {
   resolveMsKnob,
   resolveBackupRestorePinLingerMs,
@@ -64,6 +67,9 @@ import {
   type BackupObjectListing,
 } from '../services/backupSnapshotStorage';
 import { asRecord, getStringValue } from '../services/recoveryBootstrap';
+import { attestationJoinColumns, evaluateRestoreIntegrity, joinedAttestation } from '../services/backupRestoreIntegrity';
+import { restoreGateRefusesSnapshot } from '../services/backupRestoreGate';
+import { findPolicyBackupLegalHoldInContext } from '../services/erasureBackupLegalHold';
 import { apiLocalBackupUnavailableReason } from '../services/apiLocalBackupStorage';
 import { normalizeStorageIdentity } from '../services/backupStorageIdentity';
 import {
@@ -246,9 +252,66 @@ export type RetentionCleanupResult = {
   // (services/backupKeyLayout.ts) is never retired: retiring it would hand
   // its prefix to storage GC. Left in place, and in its max-versions slot.
   skippedUnsupportedLayout: number;
+  // Each device and configuration keeps a snapshot that can still be restored
+  // (`retentionKeeperId`): an expired one is kept when it is the last such
+  // snapshot. Also counts a row left for a later run because that kept
+  // snapshot changed, went, or was locked by another transaction under it.
+  skippedLastRestorable: number;
 };
 
-type DeleteSnapshotOutcome = 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved';
+type DeleteSnapshotOutcome =
+  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable';
+
+/**
+ * Whether the snapshot row can still be restored, by the restore gate's own
+ * definition (services/backupRestoreGate.ts): false when the gate refuses it
+ * outright (it did not match its attestation, or is still being checked).
+ * Null when the row is gone, or when another transaction holds a lock on it.
+ *
+ * Takes FOR SHARE on the `backup_snapshots` row with SKIP LOCKED: it never
+ * waits. A row another transaction is updating or deleting (organization
+ * erasure, device purge, a hold change) reads as gone, so the caller keeps its
+ * candidate and the next run decides; retention never waits on a second
+ * snapshot row while holding its candidate's lock, which is what keeps it out
+ * of a lock cycle with erasure and purge (they lock a device's snapshot rows
+ * together, in no fixed order). Once taken, the share lock keeps the row from
+ * being deleted before the caller commits. It does not lock the attestation
+ * row; a non-pending attestation's status cannot change (the attestation
+ * status rules allow only pending -> verified | mismatch), so the integrity
+ * read here stays true until commit.
+ */
+async function readSnapshotRestorable(id: string): Promise<boolean | null> {
+  const [row] = await db
+    .select({
+      deviceId: backupSnapshots.deviceId,
+      jobId: backupSnapshots.jobId,
+      snapshotId: backupSnapshots.snapshotId,
+      storageIdentity: backupSnapshots.storageIdentity,
+      keyLayout: backupSnapshots.keyLayout,
+      integrityStatus: backupSnapshots.integrityStatus,
+      attestation: attestationJoinColumns(),
+    })
+    .from(backupSnapshots)
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(eq(backupSnapshots.id, id))
+    .limit(1)
+    .for('share', { of: backupSnapshots, skipLocked: true });
+  if (!row) return null;
+  return !restoreGateRefusesSnapshot(evaluateRestoreIntegrity(row, joinedAttestation(row.attestation)));
+}
+
+/**
+ * True when retiring snapshot `id` still leaves its device and configuration
+ * a snapshot that can be restored. `keeperId` is the group's kept restore
+ * point as enumerated (`retentionKeeperId`): it must still exist, be
+ * restorable and not be locked by another transaction now. With no keeper the group had nothing restorable, and the
+ * row may go only if it cannot be restored itself (it may have become
+ * restorable since it was enumerated).
+ */
+async function retirementLeavesRestorableSnapshot(id: string, keeperId: string | null): Promise<boolean> {
+  if (keeperId && keeperId !== id) return (await readSnapshotRestorable(keeperId)) === true;
+  return (await readSnapshotRestorable(id)) === false;
+}
 
 /**
  * Deletes a `backup_snapshots` ROW ONLY, after RE-READING legal hold /
@@ -303,12 +366,28 @@ async function deleteSnapshotRow(params: {
   reason: 'expired' | 'max_versions';
   /** The row's recorded key root (#7081; immutable, so the enumeration copy is current). */
   keyRoot: SnapshotKeyRoot;
+  /** The kept restore point of the row's device and configuration (`retentionKeeperId`), as enumerated. */
+  keeperId: string | null;
 }): Promise<DeleteSnapshotOutcome> {
   const now = new Date();
   const restoreLingerMs = resolveBackupRestorePinLingerMs();
   const restoreLingerCutoff = new Date(Date.now() - restoreLingerMs);
   const publishMarginMs = resolveBackupPublishMarginMs();
   const publishMarginCutoff = new Date(Date.now() - publishMarginMs);
+
+  // The device row first, before any snapshot row. The retirement insert below
+  // references the device, so it takes a key-share lock on that row anyway;
+  // taking it here puts retention in the same order as device purge and device
+  // deletion (services/deviceLifecycle.ts, services/deviceDeletion.ts, the
+  // purge jobs), which lock the device FOR UPDATE and then delete its snapshot
+  // rows. Taken last, the two could each hold what the other needs until
+  // Postgres aborted one. Taken first, retention waits behind a purge holding
+  // nothing, and a purge waits behind retention only for this one row's
+  // transaction. A key-share lock does not conflict with ordinary updates of
+  // the device row (heartbeats, status changes).
+  if (params.deviceId) {
+    await db.execute(sql`SELECT id FROM devices WHERE id = ${params.deviceId} FOR KEY SHARE`);
+  }
 
   const [locked] = await db
     .select({
@@ -329,6 +408,22 @@ async function deleteSnapshotRow(params: {
   // Re-read under the lock -- authoritative, not the enumeration pass's copy.
   if (locked.legalHold) return 'legalHold';
   if (locked.isImmutable && locked.immutableUntil && locked.immutableUntil > now) return 'immutable';
+
+  // A legal hold in effect now for the device covers every snapshot of it,
+  // including ones written before the hold was set (the row's own flag only
+  // records the hold that applied at creation). Resolved exactly as device
+  // purge resolves it -- a held backup policy the device's backups ran under,
+  // or a held configuration policy effective for the device -- with the rows
+  // that carry such a hold locked FOR SHARE, so a hold set concurrently
+  // cannot commit between this check and the delete.
+  if (
+    params.deviceId &&
+    await findPolicyBackupLegalHoldInContext(params.orgId, { deviceId: params.deviceId, lockForShare: true })
+  ) {
+    return 'legalHold';
+  }
+
+  if (!(await retirementLeavesRestorableSnapshot(params.id, params.keeperId))) return 'lastRestorable';
 
   if (!params.storageIdentity) return 'unresolved';
   const storageIdentity = params.storageIdentity;
@@ -467,6 +562,7 @@ async function tryDeleteSnapshotRow(snap: {
   backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
   reason: 'expired' | 'max_versions';
   keyRoot: SnapshotKeyRoot;
+  keeperId: string | null;
 }): Promise<DeleteSnapshotOutcome | 'failed'> {
   try {
     return await withSystemDbAccessContext(() => deleteSnapshotRow(snap));
@@ -493,7 +589,10 @@ async function tryDeleteSnapshotRow(snap: {
  * ONLY inside that call, re-read under the row's FOR UPDATE lock; the
  * enumeration selects below no longer fetch legalHold/isImmutable/
  * immutableUntil at all (review fix — the stale comment this replaces
- * claimed they were still fetched "incidentally"; they are not).
+ * claimed they were still fetched "incidentally"; they are not). The same
+ * per-row call also checks the legal hold in effect now for the row's device
+ * and that the group's kept restore point (`retentionKeeperId`) is still there
+ * and still restorable, and refuses to retire that snapshot itself.
  */
 function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnapshotOutcome | 'failed'): void {
   switch (outcome) {
@@ -503,8 +602,281 @@ function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnaps
     case 'legalHold': result.skippedLegalHold++; break;
     case 'immutable': result.skippedImmutable++; break;
     case 'unresolved': result.skippedUnresolved++; break;
+    case 'lastRestorable': result.skippedLastRestorable++; break;
     case 'failed': result.failed++; break;
   }
+}
+
+function retentionGroupKey(deviceId: string | null, configId: string | null): string {
+  return `${deviceId}:${configId ?? 'none'}`;
+}
+
+type RetentionGroupRow = {
+  id: string;
+  /** Its expiry had passed when this run started. */
+  expired: boolean;
+  snapshotId: string;
+  deviceId: string;
+  configId: string | null;
+  storageIdentity: string | null;
+  keyLayout: string;
+  keyPrefix: string | null;
+  backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
+  retention: unknown;
+  /** The restore gate refuses this snapshot outright. */
+  refused: boolean;
+  /** Its key layout is one this server can read (`gcRetirableKeyRoot`). */
+  readable: boolean;
+};
+
+type RetentionGroup = {
+  /** Newest first. */
+  rows: RetentionGroupRow[];
+  /** The group's restore point retention keeps whatever else it retires (`retentionKeeperId`). */
+  keeperId: string | null;
+};
+
+/**
+ * The snapshot of a device and configuration that guarantees it a restore
+ * point: the newest one that can still be restored (the restore gate does not
+ * refuse it outright, and it is in a key layout this server can read) and
+ * whose expiry has not passed. When every such snapshot has expired, the
+ * newest of them, which the age pass then keeps.
+ *
+ * Choosing a live snapshot first means the age pass keeps an expired one only
+ * when it is the last restorable snapshot left: with every row restorable,
+ * retention retires exactly what it retired before, except that a group whose
+ * snapshots have all expired keeps its newest. The keeper is never retired by
+ * either pass, and every retirement re-reads it under the candidate's lock.
+ *
+ * `rows` is newest first.
+ */
+export function retentionKeeperId(
+  rows: ReadonlyArray<{ id: string; refused: boolean; expired: boolean; readable: boolean }>,
+): string | null {
+  let newestRestorable: string | null = null;
+  for (const row of rows) {
+    if (row.refused || !row.readable) continue;
+    if (!row.expired) return row.id;
+    newestRestorable ??= row.id;
+  }
+  return newestRestorable;
+}
+
+/**
+ * The rows the version pass nominates, given the group's rows newest first.
+ * A row the restore gate does not refuse is kept when it is among the newest
+ * `maxVersions` such rows; a refused row (failed its integrity check, or
+ * still being checked) takes no slot, and is kept only when it is among the
+ * newest `maxVersions` rows, as every row was before. So failed snapshots
+ * never push usable ones out, and do not pile up either. With every row
+ * restorable this is the rows past the newest `maxVersions`, as before.
+ *
+ * The caller leaves out the rows the age pass kept as the group's last
+ * restorable snapshot: they take no slot and are not nominated.
+ */
+export function versionPassCandidates<T extends { refused: boolean }>(
+  rows: readonly T[],
+  maxVersions: number,
+): T[] {
+  const candidates: T[] = [];
+  let restorableKept = 0;
+  rows.forEach((row, index) => {
+    if (row.refused) {
+      if (index >= maxVersions) candidates.push(row);
+    } else if (restorableKept < maxVersions) {
+      restorableKept++;
+    } else {
+      candidates.push(row);
+    }
+  });
+  return candidates;
+}
+
+/**
+ * Every snapshot row of the org, grouped by device and configuration, newest
+ * first, with whether the restore gate refuses each one outright, whether its
+ * expiry had passed at `cutoff`, and the group's keeper (`retentionKeeperId`).
+ * A snapshot-in-time read: every retirement it nominates is re-verified under
+ * the row's own lock. Opens its own system context: call it with none held.
+ */
+async function loadRetentionGroups(orgId: string, cutoff: Date): Promise<Map<string, RetentionGroup>> {
+  return groupRetentionRows(await withSystemDbAccessContext(() => selectRetentionRows(orgId)), cutoff);
+}
+
+/** The rows `loadRetentionGroups` groups, read in the caller's DB context. */
+function selectRetentionRows(orgId: string, deviceIds?: readonly string[], narrowing?: SQL) {
+  return db
+    .select({
+      id: backupSnapshots.id,
+      snapshotId: backupSnapshots.snapshotId,
+      timestamp: backupSnapshots.timestamp,
+      deviceId: backupSnapshots.deviceId,
+      jobId: backupSnapshots.jobId,
+      configId: backupSnapshots.configId,
+      storageIdentity: backupSnapshots.storageIdentity,
+      keyLayout: backupSnapshots.keyLayout,
+      keyPrefix: backupSnapshots.keyPrefix,
+      backupType: backupSnapshots.backupType,
+      integrityStatus: backupSnapshots.integrityStatus,
+      expiresAt: backupSnapshots.expiresAt,
+      retention: configPolicyBackupSettings.retention,
+      attestation: attestationJoinColumns(),
+    })
+    .from(backupSnapshots)
+    .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
+    .leftJoin(
+      configPolicyBackupSettings,
+      eq(backupJobs.featureLinkId, configPolicyBackupSettings.featureLinkId),
+    )
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(
+      deviceIds
+        ? and(eq(backupSnapshots.orgId, orgId), inArray(backupSnapshots.deviceId, [...deviceIds]), narrowing)
+        : eq(backupSnapshots.orgId, orgId),
+    )
+    .orderBy(
+      backupSnapshots.deviceId,
+      backupSnapshots.configId,
+      desc(backupSnapshots.timestamp),
+      desc(backupSnapshots.id),
+    );
+}
+
+function groupRetentionRows(
+  rows: Awaited<ReturnType<typeof selectRetentionRows>>,
+  cutoff: Date,
+): Map<string, RetentionGroup> {
+  const groups = new Map<string, RetentionGroup>();
+  for (const row of rows) {
+    const refused = restoreGateRefusesSnapshot(evaluateRestoreIntegrity(row, joinedAttestation(row.attestation)));
+    const groupKey = retentionGroupKey(row.deviceId, row.configId);
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = { rows: [], keeperId: null };
+      groups.set(groupKey, group);
+    }
+    group.rows.push({
+      id: row.id,
+      expired: row.expiresAt != null && row.expiresAt < cutoff,
+      snapshotId: row.snapshotId,
+      deviceId: row.deviceId,
+      configId: row.configId,
+      storageIdentity: row.storageIdentity,
+      keyLayout: row.keyLayout,
+      keyPrefix: row.keyPrefix,
+      backupType: row.backupType,
+      retention: row.retention,
+      refused,
+      // A row this server cannot read is never retired, and is never the
+      // restore point kept for the group either.
+      readable: gcRetirableKeyRoot(row) !== null,
+    });
+  }
+  for (const group of groups.values()) group.keeperId = retentionKeeperId(group.rows);
+  return groups;
+}
+
+/**
+ * Snapshots of the given devices that retention keeps past their expiry
+ * because each is its device and configuration's last restore point (the
+ * keeper of a group whose restorable snapshots have all expired). Read in the
+ * caller's DB context, so under the caller's row-level security.
+ *
+ * A live keeper is not reported, even where retention keeps it past
+ * `maxVersions` because newer expired rows it cannot retire yet (immutable,
+ * pinned) take the version slots: whether that happens depends on pins read
+ * under each row's lock during the run, which this read does not repeat.
+ */
+export type ListedRetentionSnapshot = {
+  id: string;
+  deviceId: string | null;
+  configId: string | null;
+  timestamp: Date;
+  expiresAt: Date | null;
+};
+
+/**
+ * Expired groups read per statement by `snapshotsKeptPastExpiry`: each costs
+ * about five bind parameters plus its device id, far below the 65,535 a
+ * statement may carry.
+ */
+const KEPT_PAST_EXPIRY_GROUPS_PER_READ = 1_000;
+
+export async function snapshotsKeptPastExpiry(
+  orgId: string,
+  deviceIds: readonly string[],
+  /**
+   * The snapshot rows the caller lists. Given, only these are reported, and
+   * only the rows that can decide whether one of them is its group's keeper
+   * are read (see keptPastExpiryNarrowing); without it every snapshot of the
+   * devices is read.
+   */
+  listed?: readonly ListedRetentionSnapshot[],
+): Promise<Set<string>> {
+  const kept = new Set<string>();
+  if (deviceIds.length === 0) return kept;
+  const now = new Date();
+  const addKeepers = (groups: Map<string, RetentionGroup>, listedIds: Set<string> | null) => {
+    for (const group of groups.values()) {
+      const keeper = group.rows.find((row) => row.id === group.keeperId);
+      if (keeper?.expired && (!listedIds || listedIds.has(keeper.id))) kept.add(keeper.id);
+    }
+  };
+  if (!listed) {
+    addKeepers(groupRetentionRows(await selectRetentionRows(orgId, deviceIds), now), null);
+    return kept;
+  }
+  const listedIds = new Set(listed.map((row) => row.id));
+  const devices = new Set(deviceIds);
+  const expiredGroups = [...oldestExpiredListedByGroup(listed, now).values()]
+    .filter((group) => devices.has(group.deviceId));
+  // One statement per chunk of groups, naming only the chunk's devices, so a
+  // listing with very many expired groups stays within the database's bind
+  // parameter limit. Groups are disjoint, so the chunks' keepers are their union.
+  // In sequence: the caller may hold one connection (a savepoint).
+  for (let start = 0; start < expiredGroups.length; start += KEPT_PAST_EXPIRY_GROUPS_PER_READ) {
+    const chunk = expiredGroups.slice(start, start + KEPT_PAST_EXPIRY_GROUPS_PER_READ);
+    const chunkDeviceIds = [...new Set(chunk.map((group) => group.deviceId))];
+    addKeepers(groupRetentionRows(await selectRetentionRows(orgId, chunkDeviceIds, keptPastExpiryNarrowing(chunk, now)), now), listedIds);
+  }
+  return kept;
+}
+
+type ExpiredListedGroup = { deviceId: string; configId: string | null; timestamp: Date };
+
+/** Per (device, configuration) group, its oldest listed snapshot that has expired. */
+function oldestExpiredListedByGroup(listed: readonly ListedRetentionSnapshot[], now: Date): Map<string, ExpiredListedGroup> {
+  const oldestByGroup = new Map<string, ExpiredListedGroup>();
+  for (const row of listed) {
+    if (!row.deviceId || !row.expiresAt || !(row.expiresAt < now)) continue;
+    const key = retentionGroupKey(row.deviceId, row.configId);
+    const seen = oldestByGroup.get(key);
+    if (!seen || row.timestamp < seen.timestamp) {
+      oldestByGroup.set(key, { deviceId: row.deviceId, configId: row.configId, timestamp: row.timestamp });
+    }
+  }
+  return oldestByGroup;
+}
+
+/**
+ * The rows that decide whether a listed snapshot of these expired groups is
+ * kept past its expiry. A group's keeper is its newest restorable row that has
+ * not expired, else its newest restorable row (retentionKeeperId). So for the
+ * groups of the expired listed snapshots, the rows needed are those not
+ * expired (any age) and those at or after the group's oldest expired listed
+ * snapshot; older expired rows cannot change the answer for any of them.
+ */
+function keptPastExpiryNarrowing(groups: readonly ExpiredListedGroup[], now: Date): SQL | undefined {
+  return or(...groups.map((group) => and(
+    eq(backupSnapshots.deviceId, group.deviceId),
+    group.configId === null ? isNull(backupSnapshots.configId) : eq(backupSnapshots.configId, group.configId),
+    or(
+      isNull(backupSnapshots.expiresAt),
+      gte(backupSnapshots.expiresAt, now),
+      gte(backupSnapshots.timestamp, group.timestamp),
+    ),
+  )));
 }
 
 /**
@@ -540,7 +912,12 @@ export async function cleanupExpiredSnapshots(
     prunedByMaxVersions: 0,
     failed: 0,
     skippedUnsupportedLayout: 0,
+    skippedLastRestorable: 0,
   };
+
+  // One cutoff for the whole run: the expiry read and the keeper choice must
+  // agree on which rows have expired.
+  const cutoff = new Date();
 
   // D18 section 3.7: this read runs with no ambient context
   // (cleanupExpiredSnapshots is no longer called from inside one) -- a
@@ -563,15 +940,28 @@ export async function cleanupExpiredSnapshots(
       .where(
         and(
           eq(backupSnapshots.orgId, orgId),
-          lt(backupSnapshots.expiresAt, new Date())
+          lt(backupSnapshots.expiresAt, cutoff)
         )
       )
   );
+
+  // Read only when something has expired: each group's keeper.
+  const expiryGroups = expired.length > 0 ? await loadRetentionGroups(orgId, cutoff) : new Map<string, RetentionGroup>();
+  // Rows the age pass kept only as their group's last restorable snapshot:
+  // the version pass gives them no slot and does not nominate them, so they
+  // never push out a row the version pass would otherwise keep.
+  const keptAsLastRestorable = new Set<string>();
 
   for (const snap of expired) {
     const keyRoot = gcRetirableKeyRoot(snap);
     if (!keyRoot) {
       result.skippedUnsupportedLayout++;
+      continue;
+    }
+    const keeperId = expiryGroups.get(retentionGroupKey(snap.deviceId, snap.configId))?.keeperId ?? null;
+    if (keeperId === snap.id) {
+      result.skippedLastRestorable++;
+      keptAsLastRestorable.add(snap.id);
       continue;
     }
     const outcome = await tryDeleteSnapshotRow({
@@ -584,52 +974,23 @@ export async function cleanupExpiredSnapshots(
       backupType: snap.backupType,
       reason: 'expired',
       keyRoot,
+      keeperId,
     });
+    if (outcome === 'lastRestorable') keptAsLastRestorable.add(snap.id);
     applyDeleteOutcome(result, outcome);
   }
 
-  const versionBoundSnapshots = await withSystemDbAccessContext(() =>
-    db
-      .select({
-        id: backupSnapshots.id,
-        snapshotId: backupSnapshots.snapshotId,
-        timestamp: backupSnapshots.timestamp,
-        deviceId: backupSnapshots.deviceId,
-        configId: backupSnapshots.configId,
-        storageIdentity: backupSnapshots.storageIdentity,
-        keyLayout: backupSnapshots.keyLayout,
-        keyPrefix: backupSnapshots.keyPrefix,
-        backupType: backupSnapshots.backupType,
-        retention: configPolicyBackupSettings.retention,
-      })
-      .from(backupSnapshots)
-      .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
-      .leftJoin(
-        configPolicyBackupSettings,
-        eq(backupJobs.featureLinkId, configPolicyBackupSettings.featureLinkId),
-      )
-      .where(eq(backupSnapshots.orgId, orgId))
-      .orderBy(
-        backupSnapshots.deviceId,
-        backupSnapshots.configId,
-        desc(backupSnapshots.timestamp),
-      )
-  );
+  // Read after the expiry pass, so rows it retired no longer take a version
+  // slot.
+  const versionGroups = await loadRetentionGroups(orgId, cutoff);
 
-  const snapshotsByGroup = new Map<string, typeof versionBoundSnapshots>();
-  for (const row of versionBoundSnapshots) {
-    const groupKey = `${row.deviceId}:${row.configId ?? 'none'}`;
-    const existing = snapshotsByGroup.get(groupKey);
-    if (existing) existing.push(row);
-    else snapshotsByGroup.set(groupKey, [row]);
-  }
-
-  for (const groupRows of snapshotsByGroup.values()) {
+  for (const group of versionGroups.values()) {
+    const groupRows = group.rows.filter((row) => !keptAsLastRestorable.has(row.id));
     const retention = groupRows[0]?.retention as Record<string, unknown> | null | undefined;
     const maxVersions = typeof retention?.maxVersions === 'number' ? retention.maxVersions : null;
     if (!maxVersions || maxVersions < 1 || groupRows.length <= maxVersions) continue;
 
-    for (const snap of groupRows.slice(maxVersions)) {
+    for (const snap of versionPassCandidates(groupRows, maxVersions)) {
       const keyRoot = gcRetirableKeyRoot(snap);
       if (!keyRoot) {
         result.skippedUnsupportedLayout++;
@@ -645,6 +1006,7 @@ export async function cleanupExpiredSnapshots(
         backupType: snap.backupType,
         reason: 'max_versions',
         keyRoot,
+        keeperId: group.keeperId,
       });
       if (outcome === 'deleted') result.prunedByMaxVersions++;
       applyDeleteOutcome(result, outcome);
@@ -654,13 +1016,15 @@ export async function cleanupExpiredSnapshots(
   if (
     result.deleted > 0 || result.skippedLegalHold > 0 || result.skippedImmutable > 0 ||
     result.skippedPinned > 0 || result.skippedUnresolved > 0 || result.skippedChainBase > 0 ||
-    result.prunedByMaxVersions > 0 || result.failed > 0 || result.skippedUnsupportedLayout > 0
+    result.prunedByMaxVersions > 0 || result.failed > 0 || result.skippedUnsupportedLayout > 0 ||
+    result.skippedLastRestorable > 0
   ) {
     console.log(
       `[BackupRetention] Org ${orgId}: deleted ${result.deleted}, ` +
       `skipped ${result.skippedLegalHold} (legal hold), ${result.skippedImmutable} (immutable), ` +
       `${result.skippedPinned} (pinned), ${result.skippedUnresolved} (unresolved identity), ` +
       `${result.skippedChainBase} (active chain base), ` +
+      `${result.skippedLastRestorable} (kept restore point), ` +
       `pruned ${result.prunedByMaxVersions} by maxVersions` +
       (result.skippedUnsupportedLayout > 0
         ? `, kept ${result.skippedUnsupportedLayout} written in a key layout this server cannot read`

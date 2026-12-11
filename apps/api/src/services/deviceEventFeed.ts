@@ -116,11 +116,6 @@ export interface DeviceEventFeedFilters {
   limit: number;
   actions?: string[];
   includeAutomated: boolean;
-  /**
-   * Whether `search` also matches the free-form `details` JSON (REST: yes). The W13 AI tool passes false: it never
-   * returns `details`, actor emails or IPs (W13-D4), so matching on them would turn `search` into an oracle.
-   */
-  searchDetails?: boolean;
   withTotal: boolean;
 }
 
@@ -210,13 +205,16 @@ export async function queryDeviceEventFeed(
   // __tests__/integration/deviceEventsFeedIndexes.integration.test.ts.
   const commonConditions: SQL[] = [eq(auditLogs.orgId, device.orgId)];
 
+  // `search` matches only the fields the response returns as stored: the
+  // action and the resource name. The response returns `details` redacted
+  // (AI provenance ids and secrets removed), so the stored `details` JSON is
+  // not matched.
   if (search) {
     const term = `%${search}%`;
     commonConditions.push(
       or(
         ilike(auditLogs.action, term),
         ilike(auditLogs.resourceName, term),
-        ...(filters.searchDetails === false ? [] : [sql`${auditLogs.details}::text ILIKE ${term}`])
       )!
     );
   }
