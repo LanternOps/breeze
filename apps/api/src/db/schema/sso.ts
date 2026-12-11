@@ -57,6 +57,8 @@ export const ssoProviders = pgTable('sso_providers', {
   // authentication, SSO logins mint mfa:true (so the org can satisfy
   // Breeze MFA-gated routes via their IdP). Off by default — fail-safe.
   trustsIdpMfa: boolean('trusts_idp_mfa').notNull().default(false),
+  // Opt-in assurance context mapped by the IdP to mandatory fresh MFA.
+  stepUpAcr: varchar('step_up_acr', { length: 255 }),
 
   // Monotonic config generation (SR2-11). Bumped by PATCH /providers/:id and by
   // POST /providers/:id/status. Pending sso_sessions snapshot this value; the

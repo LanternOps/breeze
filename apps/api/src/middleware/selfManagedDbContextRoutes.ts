@@ -28,6 +28,10 @@ interface SelfManagedRoute {
 }
 
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
+  // OIDC device-move step-up owns short authorization reads around Redis work.
+  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/options\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/start\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/result\/[a-f0-9]{64}\/?$/ },
   // Human override of a failed script review (#10954). The proposal claim, the
   // audit row and the execution rows must all COMMIT before any command is sent
   // (#7103: an agent can otherwise answer a row the result path cannot see).

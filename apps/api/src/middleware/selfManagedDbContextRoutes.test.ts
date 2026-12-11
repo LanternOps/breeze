@@ -8,6 +8,9 @@ import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 // fails to match re-pins a pooled connection across the network call.
 describe('isSelfManagedDbContextRoute', () => {
   const MATCH: ReadonlyArray<[string, string]> = [
+    ['GET', '/api/v1/sso/step-up/device-move/options'],
+    ['POST', '/api/v1/sso/step-up/device-move/start'],
+    ['GET', `/api/v1/sso/step-up/device-move/result/${'a'.repeat(64)}`],
     ['POST', '/api/v1/devices/bulk/commands'],
     ['POST', '/api/v1/devices/bulk/commands/'],
     ['POST', '/api/v1/devices/abc-123/commands'],

@@ -95,10 +95,12 @@ export interface AuthorizationUrlParams {
   prompt?: string;
   /** OIDC `max_age` in seconds. 0 demands a fresh authentication. */
   maxAge?: number;
+  acrValues?: string;
+  claims?: Record<string, unknown>;
 }
 
 export function buildAuthorizationUrl(params: AuthorizationUrlParams): string {
-  const { config, state, nonce, redirectUri, pkce, prompt, maxAge } = params;
+  const { config, state, nonce, redirectUri, pkce, prompt, maxAge, acrValues, claims } = params;
 
   const url = new URL(config.authorizationUrl);
   url.searchParams.set('client_id', config.clientId);
@@ -121,6 +123,8 @@ export function buildAuthorizationUrl(params: AuthorizationUrlParams): string {
   if (maxAge != null) {
     url.searchParams.set('max_age', String(maxAge));
   }
+  if (acrValues) url.searchParams.set('acr_values', acrValues);
+  if (claims) url.searchParams.set('claims', JSON.stringify(claims));
 
   return url.toString();
 }
@@ -300,8 +304,9 @@ const IDP_MFA_AMR_VALUES: readonly string[] = ['mfa', 'phr'];
  * via `trustsIdpMfa`; an org that does not opt in never gets MFA credit from
  * the assertion (fail-safe). A session can still be policy-admitted when the
  * user holds no factor and policy does not require one (#11889), which does
- * not depend on this. Never used to satisfy the L4 step-up, which
- * independently re-verifies a Breeze-held factor.
+ * not depend on this. This assertion alone never satisfies fresh step-up:
+ * device moves additionally require the opted-in fresh-MFA ACR ceremony;
+ * other sensitive actions still independently verify a Breeze-held factor.
  */
 export function idpAssertedMfa(claims: Pick<IDTokenClaims, 'amr'>): boolean {
   return Array.isArray(claims.amr) && claims.amr.some((v) => IDP_MFA_AMR_VALUES.includes(v));

@@ -732,11 +732,12 @@ describe('sso routes', () => {
     app.route('/sso', ssoRoutes);
   });
 
-  it('gates provider mutations on sso:admin, not organizations:write', () => {
+  it('registers sso:admin for provider mutations and both write gates for device step-up', () => {
     // recordedPermissionGuards is populated at module load when sso.ts registers
     // its routes — before any beforeEach/clearAllMocks runs, so it survives resets.
     expect(recordedPermissionGuards).toContainEqual(['sso', 'admin']);
-    expect(recordedPermissionGuards).not.toContainEqual(['organizations', 'write']);
+    expect(recordedPermissionGuards).toContainEqual(['devices', 'write']);
+    expect(recordedPermissionGuards).toContainEqual(['organizations', 'write']);
   });
 
   it('returns providers for the organization', async () => {

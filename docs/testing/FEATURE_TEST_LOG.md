@@ -2,6 +2,26 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## OIDC fresh MFA for device moves (#11880) — 2026-12-11
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** Local implementation based on `9ddee03cf`; see the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PARTIAL — automated checks pass; live Keycloak verification remains required.
+
+### What was tested
+- [x] API: 1,026 tests across the affected SSO, device-move and middleware suites, including authorization, tenant/session binding, assurance claims, replay and revocation.
+- [x] Redis: all 48 device-move SSO tests passed with the two opt-in real-Redis concurrency/one-time-handoff tests enabled.
+- [x] Web: 422 tests across move-dialog, provider-settings, popup-client and mutation-guard suites, including cancellation, stale results, local-factor fallback and COOP-separated IdP windows.
+- [x] Database: 28 organization cascade/merge/export integration checks, 117 tenant RLS checks, migration replay and schema drift checks.
+- [x] Static checks: CI API project-reference typecheck, scoped changed web production-source typecheck and affected-file ESLint.
+- [ ] Browser + live Keycloak: verify the configured ACR actually forces a fresh second factor on two consecutive device moves from an already authenticated session.
+
+### Notes
+- No live IdP/browser result is implied by the automated checks. The provider must map the configured ACR to mandatory MFA with LoA Max Age 0 and emit accurate signed assurance claims; see the SSO reference.
+- Device moves only; other sensitive actions and existing MFA-enrollment requirements remain unchanged.
+- The isolated PostgreSQL/Redis test stack was removed after verification. No shared stack was changed.
+
 ## Wisp orchestrator (#9906, W01–W08) — 2026-10-25
 
 **Branch:** `qa/wisp-full-2026-10-25` (main `8d1871dfe1` + #10109)
