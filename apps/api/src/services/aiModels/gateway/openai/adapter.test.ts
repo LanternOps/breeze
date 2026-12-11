@@ -25,9 +25,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { __setUpstreamFetchForTests(null); await gw.close(); });
 
-function clientFor(models = ['qwen'], aiSessionId: string | null = null) {
+function clientFor(models = ['qwen'], aiSessionId: string | null = null, configVersion = 1) {
   const g = gw.grant({
-    config: { source: 'gateway', kind: 'openai_compatible', partnerId: 'p', connectionId: 'c', configVersion: 1, baseUrl: 'https://llm.example.com/v1' },
+    config: {
+      source: 'gateway', kind: 'openai_compatible', partnerId: 'p', connectionId: 'c', configVersion,
+      baseUrl: 'https://llm.example.com/v1',
+    },
     credential: { secret: 'sk-upstream-secret-1' }, wireModels: models, orgId: 'o', aiSessionId, purpose: 'dispatch',
   });
   return new Anthropic({ baseURL: g.baseUrl, apiKey: GATEWAY_PLACEHOLDER_KEY, maxRetries: 0 });
@@ -737,6 +740,32 @@ describe('the limit field is remembered per connection and model (#13774)', () =
     const second = await client.messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'again' }] });
     expect(sent).toEqual(['max_tokens', 'max_completion_tokens', 'max_completion_tokens']);
     expect(second.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+
+  it('does not reuse the memo for another model or a newer connection config', async () => {
+    const sent: string[] = [];
+    reply = (body) => {
+      const model = String(body.model);
+      const field = body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens';
+      sent.push(`${model}:${field}`);
+      if (model === 'qwen' && field === 'max_tokens' && sent.length === 1) return unsupported();
+      return ok();
+    };
+
+    await clientFor().messages.create({
+      model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'learn' }],
+    });
+    await clientFor(['qwen', 'mistral']).messages.create({
+      model: 'mistral', max_tokens: 64, messages: [{ role: 'user', content: 'other model' }],
+    });
+    await clientFor(['qwen'], null, 2).messages.create({
+      model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'updated config' }],
+    });
+
+    expect(sent).toEqual([
+      'qwen:max_tokens', 'qwen:max_completion_tokens',
+      'mistral:max_tokens', 'qwen:max_tokens',
+    ]);
   });
 
   it('keeps the remembered field when a later context-window retry lowers the limit', async () => {
