@@ -9,6 +9,9 @@
 # (missing values are NaN); the comparator rejects a window edge on such a row.
 # Next to it, <out minus .csv>.contexts.csv gets one row per breeze_db_contexts_total
 # series per sample (ts,label,scope,count) for the per-label transaction breakdown (#13611).
+# Redis (#13655), from one INFO call to the stack's redis container, Redis or Valkey:
+#   <out minus .csv>.redis.csv           ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok
+#   <out minus .csv>.redis-commands.csv  ts,command,calls,usec (one row per INFO commandstats entry)
 set -euo pipefail
 
 OUT="${1:-}"
@@ -22,6 +25,7 @@ PROJECT="$(jq -r .project "$DESC")"
 PG="$(jq -r .pgContainer "$DESC")"
 API="$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=api --format '{{.Names}}' | head -n1)"
 [ -n "$API" ] || { echo "sample.sh: no api container for $PROJECT" >&2; exit 1; }
+REDIS="$(jq -r '.redisContainer // empty' "$DESC")"
 
 INTERVAL="${INTERVAL:-10}"
 MAX_SAMPLES="${MAX_SAMPLES:-}"
@@ -31,6 +35,10 @@ trap '[ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null; exit 0' TERM INT
 echo "ts,cpu_seconds,xact_commit,ws_connections,elu,lag_max,pool_waiting,scrape_ok" >"$OUT"
 CTX_OUT="${OUT%.csv}.contexts.csv"
 echo "ts,label,scope,count" >"$CTX_OUT"
+REDIS_OUT="${OUT%.csv}.redis.csv"
+echo "ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok" >"$REDIS_OUT"
+CMD_OUT="${OUT%.csv}.redis-commands.csv"
+echo "ts,command,calls,usec" >"$CMD_OUT"
 
 n=0
 while true; do
@@ -39,6 +47,11 @@ while true; do
 SELECT xact_commit FROM pg_stat_database WHERE datname = current_database();
 SQL
 )"
+  # Redis or Valkey (#13655): whichever of valkey-cli and redis-cli the image has,
+  # authenticated with the compose secret. An unreachable server or an auth error
+  # leaves INFO without fields, so the row below gets ok=0 and no command rows.
+  INFO=""
+  [ -z "$REDIS" ] || INFO="$(docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r' || true)"
   # Value of an unlabelled series, or NaN.
   m() { awk -v n="$1" '$1==n {print $2; f=1; exit} END {if(!f) print "NaN"}' <<<"$SCRAPE"; }
   # Sum of every labelled sample of a series, or NaN when none is present.
@@ -62,6 +75,33 @@ SQL
       gsub(/,/, ";", l); gsub(/,/, ";", sc)
       printf "%s,%s,%s,%.15g\n", ts, l, sc, n
     }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
+  # Informational (#13655). engine is server_name (Valkey sets it) or "redis", plus
+  # its version. cpu_seconds sums the server's and its fork children's (AOF rewrite,
+  # RDB save) user and system time, the same counter shape as the API's CPU.
+  awk -F: -v ts="$NOW" '
+    { v[$1] = $2 }
+    END {
+      e = v["server_name"]; if (e == "") e = "redis"
+      ver = v[e "_version"]; if (ver == "") ver = v["redis_version"]
+      eng = ver == "" ? "unknown" : e "-" ver
+      gsub(/[^A-Za-z0-9._-]/, "_", eng)
+      ok = 1; cpu = 0
+      split("used_cpu_sys used_cpu_user used_cpu_sys_children used_cpu_user_children", c, " ")
+      for (i = 1; i <= 4; i++) { x = v[c[i]]; if (x ~ /^[0-9]+(\.[0-9]+)?$/) cpu += x; else ok = 0 }
+      row = ts "," eng "," (ok ? sprintf("%.15g", cpu) : "NaN")
+      split("used_memory used_memory_rss maxmemory", m, " ")
+      for (i = 1; i <= 3; i++) { x = v[m[i]]; if (x !~ /^[0-9]+$/) { x = "NaN"; ok = 0 } row = row "," x }
+      print row "," ok
+    }' <<<"$INFO" >>"$REDIS_OUT"
+  awk -F: -v ts="$NOW" '
+    index($1, "cmdstat_") == 1 {
+      cmd = substr($1, 9); calls = ""; usec = ""
+      n = split($2, kv, ",")
+      for (i = 1; i <= n; i++) { split(kv[i], p, "="); if (p[1] == "calls") calls = p[2]; else if (p[1] == "usec") usec = p[2] }
+      if (calls !~ /^[0-9]+$/ || usec !~ /^[0-9]+$/) next
+      gsub(/,/, ";", cmd)
+      print ts "," cmd "," calls "," usec
+    }' <<<"$INFO" >>"$CMD_OUT"
   n=$((n + 1))
   if [ -n "$MAX_SAMPLES" ] && [ "$n" -ge "$MAX_SAMPLES" ]; then break; fi
   sleep "$INTERVAL" &

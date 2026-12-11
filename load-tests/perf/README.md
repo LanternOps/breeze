@@ -1,6 +1,6 @@
 # Perf gate
 
-A regression gate for what an agent costs the API (scaling W07, #8146). It runs the Go agent simulator ([`../agentsim/`](../agentsim/README.md)) against a lab stack, samples the API and Postgres while the simulator runs, reduces the result to one KPI record, and compares it with a committed baseline.
+A regression gate for what an agent costs the API (scaling W07, #8146). It runs the Go agent simulator ([`../agentsim/`](../agentsim/README.md)) against a lab stack, samples the API, Postgres and Redis while the simulator runs, reduces the result to one KPI record, and compares it with a committed baseline.
 
 ## What it measures
 
@@ -18,7 +18,7 @@ Rules:
 - The comparator does not look at the simulator's request mix: it checks the three gated KPIs plus hardware, stack and profile name. Since #13617 the simulator polls like a current agent by default (`--cadence-profile current`), which lowers the mix from 5.2 to 2.5 requests per agent-minute. Expect the gated KPIs to read lower than the committed baseline (reported as `improved`, never a regression) until the baseline is re-recorded from a real run. `--cadence-profile legacy` reproduces the older mix.
 - An invalid run exits 2 instead of passing or failing on percentages. Causes: the simulator's acceptance check failed; a gated KPI is missing or not finite; `agentMinutes` is 0; a window edge has no good sample within 30 s, or the window has a gap of more than 30 s without one (the API was not observed); a counter went down inside the window (a restart); the report schema is not `breeze.agentsim.report/v1`; the hardware fingerprint is incomplete; or the hardware fingerprint (`cpuModel`, `cpus`, `memGiB`), `baselineGrade`, stack profile or role, or profile differs from the baseline.
 
-Idle CPU, p50/p99, request mix, event-loop and pool figures are recorded in the record for reading but are not gated.
+Idle CPU, p50/p99, request mix, event-loop and pool figures, and the Redis figures below, are recorded in the record for reading but are not gated.
 
 ### Transactions by context label (informational)
 
@@ -31,13 +31,33 @@ The API counts each top-level database transaction it opens in `breeze_db_contex
 
 `compare` adds a table to the step summary: when the baseline record has `dbTxByLabel`, the labels that moved most against it; otherwise the candidate's own top labels. Neither field is gated, a baseline without them is not an error, and when the breakdown cannot be produced (a counter that went backwards, a missing or unreadable sidecar, no rows sampled) the record omits it and says why in `notes` (`dbTxByLabel omitted: ...`) instead of failing the run. "Unattributed" means not counted by the scraped API process: it also holds commits from other containers, migrations and ad-hoc sessions. Each record lists only its top 15, so a label outside one list reads as 0 there.
 
+### Redis (informational)
+
+`sample.sh` also reads Redis with one `INFO server cpu memory commandstats` call per sample to the stack's `redis` container, so a run records the Redis load next to the API and Postgres (#13655). It uses `valkey-cli` or `redis-cli`, whichever the image has, and the same fields exist on Redis and Valkey, so the sampling works on either. Two sidecars are written beside the samples:
+
+- `samples.redis.csv` (`ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok`): `engine` is `server_name` and its version (`redis-8.12.0`, `valkey-9.2.1`). `cpu_seconds` is user plus system time of the server and its fork children (AOF rewrite, RDB save). A failed call writes `ok=0` with `NaN`.
+- `samples.redis-commands.csv` (`ts,command,calls,usec`): one row per `INFO commandstats` entry. The sampler's own `INFO` calls are counted there too, one per sample.
+
+`cli.mjs build --redis <csv> --redis-commands <csv>` adds `kpis.redis` over the steady window:
+
+| Field | Meaning |
+|---|---|
+| `engine` | Engine and version at the last sample in the window |
+| `cpuMsPerAgentMin` | Redis CPU-ms per agent-minute, the same unit as `agentCostCpuMsPerAgentMin` |
+| `usedMemoryMaxBytes`, `usedMemoryRssMaxBytes` | Highest `used_memory` and `used_memory_rss` sampled in the window |
+| `maxmemoryBytes` | The configured `maxmemory` (0 means no limit) |
+| `callsPerAgentMin` | Commands per agent-minute, all commands |
+| `commands` | The top 15 commands by server time: `callsPerAgentMin` and `usecPerCall` for each |
+
+Nothing here is gated or compared with the baseline. As with the context breakdown, a Redis restart, a window edge without a good sample, a gap of more than 30 s or an unreadable sidecar drops the field (or only `commands`) and says why in `notes` (`redis omitted: ...`), and the run stays valid.
+
 ## Files
 
 | File | Purpose |
 |---|---|
 | `run-perf.sh` | One measured run: stack up (dev images rebuilt from the checkout, `wt-stack up --rebuild`, so a persistent runner never measures an image from another commit), lab setup, idle sample, simulator under the sampler, acceptance check, hardware fingerprint, KPI record, stack down |
 | `storm-measured.sh` | Decides whether a failed storm report measured anything (every fault fired, every event ran its window, every failing gate has data); the workflow keeps only such a miss warn-only |
-| `sample.sh` | Every 10 s, scrapes `/metrics/scrape` inside the API container and reads `xact_commit` from Postgres into a CSV, plus the per-label `breeze_db_contexts_total` counters into `<name>.contexts.csv` |
+| `sample.sh` | Every 10 s, scrapes `/metrics/scrape` inside the API container and reads `xact_commit` from Postgres into a CSV, plus the per-label `breeze_db_contexts_total` counters into `<name>.contexts.csv`, and Redis CPU, memory and commandstats into `<name>.redis.csv` and `<name>.redis-commands.csv` |
 | `kpi.mjs` | Pure record builder and comparator (no I/O) |
 | `cli.mjs` | `build` and `compare` subcommands over the files |
 | `inject/slow-heartbeat.patch` | A deliberate 30 ms busy-wait in the heartbeat handler, for the self-test |
@@ -50,7 +70,7 @@ The API counts each top-level database transaction it opens in `breeze_db_contex
 load-tests/perf/run-perf.sh --profile smoke --out-dir /tmp/perf-smoke
 ```
 
-`smoke` is 20 agents for about 5 minutes. `nightly-200` is 200 agents for about 23 minutes plus stack up and down. Output: `kpi.json`, `agentsim.json`, `samples.csv`, `idle.csv`, `hardware.json`, `stack.json`.
+`smoke` is 20 agents for about 5 minutes. `nightly-200` is 200 agents for about 23 minutes plus stack up and down. Output: `kpi.json`, `agentsim.json`, `samples.csv` and its `.contexts.csv`, `.redis.csv` and `.redis-commands.csv` sidecars (the same for `idle.csv`), `hardware.json`, `stack.json`.
 
 The script needs no root `.env`. It generates a throwaway one with random secrets, uses it for the stack and deletes it on exit. If a root `.env` exists that it did not generate, it refuses and exits 2, because that file may hold real provider keys. On exit, including a cancel or job timeout (TERM/INT/HUP), it stops the simulator and the sampler, runs `pnpm wt-stack down` and removes `agentsim/.state`. If `down` fails, the run exits non-zero even if everything else passed.
 
@@ -73,6 +93,7 @@ After the simulator exits, `run-perf.sh` keeps the sampler running for `TAIL_SEC
 
 ```bash
 node load-tests/perf/cli.mjs build   --report agentsim.json --samples samples.csv --idle idle.csv \
+  [--contexts samples.contexts.csv] [--redis samples.redis.csv] [--redis-commands samples.redis-commands.csv] \
   --hardware hardware.json --stack stack.json --git-sha <sha> --profile <name> --out kpi.json
 node load-tests/perf/cli.mjs compare --baseline <kpi.json> --candidate <kpi.json> \
   [--confirm <kpi.json>] [--expect regression]
