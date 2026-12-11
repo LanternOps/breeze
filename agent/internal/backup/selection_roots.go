@@ -92,7 +92,7 @@ func parseRoot(root string, opts rootCompareOptions) (rootKey, bool) {
 		return rootKey{}, false
 	}
 	var raw []string
-	for _, seg := range strings.Split(s, "/") {
+	for seg := range strings.SplitSeq(s, "/") {
 		switch seg {
 		case "", ".":
 			continue

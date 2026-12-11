@@ -178,7 +178,7 @@ func TestPruneCoveredRoots_VetoKeepsTheRoot(t *testing.T) {
 	var asked [][2]string
 	canDrop := func(outer, inner string, rel []string) bool {
 		asked = append(asked, [2]string{outer, inner})
-		return !(outer == "/a" && inner == "/a/b") && !(outer == "/a" && inner == "/a/b/c")
+		return outer != "/a" || (inner != "/a/b" && inner != "/a/b/c")
 	}
 	kept, dropped := pruneCoveredRoots([]string{"/a", "/a/b", "/a/b/c"}, unixRoots, canDrop)
 	if want := []string{"/a", "/a/b"}; !reflect.DeepEqual(kept, want) {
