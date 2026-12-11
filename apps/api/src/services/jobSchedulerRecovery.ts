@@ -73,12 +73,15 @@ function installRecorder(): void {
     record(this, args[0], () => upsertJobScheduler.apply(this, args));
     return job;
   };
+  // Removals wait for a replay in flight, so the replay cannot undo them.
   proto.removeJobScheduler = async function (this: Queue, id: string) {
+    await checking;
     const removed = await removeJobScheduler.call(this, id);
     registrations.get(this)?.delete(id);
     return removed;
   };
   proto.removeRepeatableByKey = async function (this: Queue, key: string) {
+    await checking;
     const removed = await removeRepeatableByKey.call(this, key);
     registrations.get(this)?.delete(key);
     return removed;
@@ -117,6 +120,7 @@ async function replayIfLost(): Promise<void> {
   if (!redis) return;
   const lost = (await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS)) === 0;
   if (lost) await armSentinel();
+  if (!redis) return; // Stopped meanwhile: queues may be closing.
   const due = lost
     ? [...registrations].flatMap(([queue, forQueue]) => [...forQueue].map(([key, replay]) => ({ queue, key, replay })))
     : retries.filter(({ queue, key, replay }) => registrations.get(queue)?.get(key) === replay);
@@ -148,19 +152,19 @@ export function checkJobSchedulers(): Promise<void> {
 export function startJobSchedulerRecovery(connection: Redis = getRedisConnection()): void {
   installRecorder();
   redis = connection;
-  // Not awaited: ioredis sends commands in call order, so the SET still reaches
-  // Redis before any scheduler the workers register next.
+  // Not awaited: on the shared connection ioredis keeps call order, so the SET
+  // reaches Redis before the schedulers registered next. A queue on another
+  // connection may beat it, which costs at most one harmless replay.
   void armSentinel().catch((error) => console.error('[JobSchedulerRecovery] Could not write the sentinel:', error));
   timer ??= setInterval(() => void checkJobSchedulers(), CHECK_INTERVAL_MS).unref();
 }
 
 /**
- * Stops the checks and waits for one in flight, so no replay writes to a queue
- * being closed. The sentinel is left to expire: Redis may already be closing.
+ * Stops the checks; a check in flight skips its replay. Not awaited, so a hung
+ * Redis cannot hold up shutdown. The sentinel is left to expire.
  */
-export async function stopJobSchedulerRecovery(): Promise<void> {
+export function stopJobSchedulerRecovery(): void {
   if (timer) clearInterval(timer);
   timer = null;
   redis = null;
-  await checking;
 }

@@ -33,7 +33,7 @@ describe('job scheduler recovery', () => {
   });
 
   afterEach(async () => {
-    await stopJobSchedulerRecovery();
+    stopJobSchedulerRecovery();
     await queue.close();
     await redis.quit();
   });

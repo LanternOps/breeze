@@ -2414,8 +2414,8 @@ export function selectWorkers(role: BreezeRole): readonly WorkerRegistration[] {
 const loadedShutdowns = new Map<string, () => Promise<void>>();
 
 /** Set once `startRegisteredWorkers` starts scheduler recovery (#13592). */
-let stopSchedulerRecovery: (() => Promise<void>) | null = null;
-let recordSchedulersDuring: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
+let stopSchedulerRecovery: (() => void) | null = null;
+let recordDuring: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
 
 async function runEntries(
   entries: readonly WorkerRegistration[],
@@ -2428,7 +2428,7 @@ async function runEntries(
         if (mod.shutdown) {
           loadedShutdowns.set(entry.name, mod.shutdown);
         }
-        await recordSchedulersDuring(async () => mod.init());
+        await recordDuring(async () => mod.init());
         hooks.onResult(entry.name, true);
       } catch (error) {
         hooks.onResult(entry.name, false, error);
@@ -2455,7 +2455,7 @@ export async function startRegisteredWorkers(
     const recovery = await import('./jobSchedulerRecovery');
     recovery.startJobSchedulerRecovery();
     stopSchedulerRecovery = recovery.stopJobSchedulerRecovery;
-    recordSchedulersDuring = recovery.recordSchedulersDuring;
+    recordDuring = recovery.recordSchedulersDuring;
   } catch (error) {
     console.error('[workerRegistry] Job scheduler recovery did not start:', error);
   }
@@ -2512,7 +2512,8 @@ export async function buildWorkerShutdownTasks(
   role: BreezeRole,
 ): Promise<Array<() => Promise<void>>> {
   const selected = selectWorkers(role);
-  const tasks: Array<() => Promise<void>> = stopSchedulerRecovery ? [stopSchedulerRecovery] : [];
+  const stop = stopSchedulerRecovery;
+  const tasks: Array<() => Promise<void>> = stop ? [async () => stop()] : [];
   for (const entry of selected) {
     const shutdown = loadedShutdowns.get(entry.name);
     if (shutdown) tasks.push(shutdown);
