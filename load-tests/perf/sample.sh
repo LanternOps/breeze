@@ -26,6 +26,8 @@ PG="$(jq -r .pgContainer "$DESC")"
 API="$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=api --format '{{.Names}}' | head -n1)"
 [ -n "$API" ] || { echo "sample.sh: no api container for $PROJECT" >&2; exit 1; }
 REDIS="$(jq -r '.redisContainer // empty' "$DESC")"
+TIMEOUT=()
+if command -v timeout >/dev/null; then TIMEOUT=(timeout 5); fi
 
 INTERVAL="${INTERVAL:-10}"
 MAX_SAMPLES="${MAX_SAMPLES:-}"
@@ -47,11 +49,6 @@ while true; do
 SELECT xact_commit FROM pg_stat_database WHERE datname = current_database();
 SQL
 )"
-  # Redis or Valkey (#13655): whichever of valkey-cli and redis-cli the image has,
-  # authenticated with the compose secret. An unreachable server or an auth error
-  # leaves INFO without fields, so the row below gets ok=0 and no command rows.
-  INFO=""
-  [ -z "$REDIS" ] || INFO="$(docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r' || true)"
   # Value of an unlabelled series, or NaN.
   m() { awk -v n="$1" '$1==n {print $2; f=1; exit} END {if(!f) print "NaN"}' <<<"$SCRAPE"; }
   # Sum of every labelled sample of a series, or NaN when none is present.
@@ -75,6 +72,13 @@ SQL
       gsub(/,/, ";", l); gsub(/,/, ";", sc)
       printf "%s,%s,%s,%.15g\n", ts, l, sc, n
     }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
+  # Redis or Valkey (#13655), after the gated row so a slow server cannot delay it:
+  # whichever of valkey-cli and redis-cli the image has, authenticated with the compose
+  # secret and bounded to 5 s where timeout(1) exists. An unreachable server,
+  # an auth error or a timeout leaves INFO without fields, so the row below gets ok=0
+  # and no command rows.
+  INFO=""
+  [ -z "$REDIS" ] || INFO="$(${TIMEOUT[@]+"${TIMEOUT[@]}"} docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r' || true)"
   # Informational (#13655). engine is server_name (Valkey sets it) or "redis", plus
   # its version. cpu_seconds sums the server's and its fork children's (AOF rewrite,
   # RDB save) user and system time, the same counter shape as the API's CPU.
@@ -92,7 +96,7 @@ SQL
       split("used_memory used_memory_rss maxmemory", m, " ")
       for (i = 1; i <= 3; i++) { x = v[m[i]]; if (x !~ /^[0-9]+$/) { x = "NaN"; ok = 0 } row = row "," x }
       print row "," ok
-    }' <<<"$INFO" >>"$REDIS_OUT"
+    }' <<<"$INFO" >>"$REDIS_OUT" || echo "sample.sh: redis extraction failed at $NOW (informational)" >&2
   awk -F: -v ts="$NOW" '
     index($1, "cmdstat_") == 1 {
       cmd = substr($1, 9); calls = ""; usec = ""
@@ -101,7 +105,7 @@ SQL
       if (calls !~ /^[0-9]+$/ || usec !~ /^[0-9]+$/) next
       gsub(/,/, ";", cmd)
       print ts "," cmd "," calls "," usec
-    }' <<<"$INFO" >>"$CMD_OUT"
+    }' <<<"$INFO" >>"$CMD_OUT" || echo "sample.sh: redis command extraction failed at $NOW (informational)" >&2
   n=$((n + 1))
   if [ -n "$MAX_SAMPLES" ] && [ "$n" -ge "$MAX_SAMPLES" ]; then break; fi
   sleep "$INTERVAL" &

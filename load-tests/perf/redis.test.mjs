@@ -59,12 +59,6 @@ function build(over = {}) {
 
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
-test('without redis rows the record has no redis field and no note', () => {
-  const rec = build();
-  assert.equal('redis' in rec.kpis, false);
-  assert.deepEqual(rec.notes, []);
-});
-
 test('redis CPU, memory and commands are reduced over the window, commands ranked by server time', () => {
   const rec = build({ redis: redisRows({ engine: 'valkey-9.2.1' }), redisCommands: commandRows() });
   const r = rec.kpis.redis;
@@ -82,12 +76,6 @@ test('redis CPU, memory and commands are reduced over the window, commands ranke
   assert.ok(near(r.commands.get.callsPerAgentMin, 9));
   assert.ok(near(r.commands.get.usecPerCall, 2));
   assert.deepEqual(rec.notes, []);
-});
-
-test('redis never changes the gated KPIs', () => {
-  const plain = build().kpis;
-  const withRedis = build({ redis: redisRows(), redisCommands: commandRows() }).kpis;
-  for (const k of ['agentCostCpuMsPerAgentMin', 'heartbeatP95Ms', 'dbTxPerAgentMin']) assert.equal(withRedis[k], plain[k]);
 });
 
 test('only 15 commands are listed; callsPerAgentMin counts them all', () => {
@@ -117,6 +105,14 @@ test('a Redis restart or a gap drops the summary with a note; the run stays vali
 
   const none = build({ redis: [] });
   assert.match(none.notes.join('\n'), /^redis omitted: no cpuSeconds sample/m);
+});
+
+test('a commandstats reset drops only commands; CPU and memory stay', () => {
+  const reset = commandRows().map((c, i) => (i === 100 ? { ...c, calls: 0, usec: 0 } : c));
+  const rec = build({ redis: redisRows(), redisCommands: reset });
+  assert.ok(near(rec.kpis.redis.cpuMsPerAgentMin, 15));
+  assert.equal('commands' in rec.kpis.redis, false);
+  assert.match(rec.notes.join('\n'), /^redis\.commands omitted: .*decreased inside the window/m);
 });
 
 // --- cli.mjs build

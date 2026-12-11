@@ -161,14 +161,13 @@ function keyedDeltas(times, rows, keyOf, valueOf, start, end) {
 export const TOP_REDIS_COMMANDS = 15;
 
 /**
- * Redis or Valkey load over the window (#13655), from sample.sh's two redis
- * sidecars. Informational: InvalidRunError (a Redis restart, an uncovered
+ * Redis or Valkey load over the window (#13655), from sample.sh's redis
+ * sidecar. Informational: InvalidRunError (a Redis restart, an uncovered
  * window edge or gap) is turned into a note by the caller.
  *
  * redis: [{ ts: Date, engine, cpuSeconds, usedMemory, usedMemoryRss, maxmemory, scrapeOk }]
- * commands (optional): [{ ts: Date, command, calls, usec }]
  */
-function redisSummary(redis, commands, start, end, agentMinutes) {
+function redisSummary(redis, start, end, agentMinutes) {
   checkCoverage(redis, start, end, ['cpuSeconds'], 'Redis');
   const cpuDelta = counterDelta(redis, 'cpuSeconds', start, end);
   const inWindow = windowSamples(redis, start, end);
@@ -176,14 +175,21 @@ function redisSummary(redis, commands, start, end, agentMinutes) {
     const v = finiteValues(inWindow, field);
     return v.length ? Math.max(...v) : null;
   };
-  const summary = {
+  return {
     engine: inWindow.at(-1)?.engine ?? null,
     cpuMsPerAgentMin: (cpuDelta * 1000) / agentMinutes,
     usedMemoryMaxBytes: max('usedMemory'),
     usedMemoryRssMaxBytes: max('usedMemoryRss'),
     maxmemoryBytes: max('maxmemory'),
   };
-  if (!Array.isArray(commands)) return summary;
+}
+
+/**
+ * Per-command load over the window (#13655), on the redis rows' timestamps.
+ * commands: [{ ts: Date, command, calls, usec }]. Separate from redisSummary so a
+ * commandstats reset (CONFIG RESETSTAT) drops only these fields.
+ */
+function redisCommandsSummary(redis, commands, start, end, agentMinutes) {
   const times = redis.filter((s) => s.scrapeOk).map((s) => toMs(s.ts));
   const usec = keyedDeltas(times, commands, (c) => c.command, (c) => c.usec, start, end);
   const rows = [...keyedDeltas(times, commands, (c) => c.command, (c) => c.calls, start, end)]
@@ -191,11 +197,12 @@ function redisSummary(redis, commands, start, end, agentMinutes) {
     .map(([command, calls]) => ({ command, calls, usec: usec.get(command) ?? 0 }));
   // Ranked by server time: Redis runs commands on one thread, so time is what runs out.
   rows.sort((a, b) => b.usec - a.usec || b.calls - a.calls || (a.command < b.command ? -1 : 1));
-  summary.callsPerAgentMin = rows.reduce((sum, r) => sum + r.calls, 0) / agentMinutes;
-  summary.commands = Object.fromEntries(
-    rows.slice(0, TOP_REDIS_COMMANDS).map((r) => [r.command, { callsPerAgentMin: r.calls / agentMinutes, usecPerCall: r.usec / r.calls }]),
-  );
-  return summary;
+  return {
+    callsPerAgentMin: rows.reduce((sum, r) => sum + r.calls, 0) / agentMinutes,
+    commands: Object.fromEntries(
+      rows.slice(0, TOP_REDIS_COMMANDS).map((r) => [r.command, { callsPerAgentMin: r.calls / agentMinutes, usecPerCall: r.usec / r.calls }]),
+    ),
+  };
 }
 
 /** How many labels `dbTxByLabel` lists, and how many label moves the comparator shows (#13611). */
@@ -308,10 +315,18 @@ export function buildKpiRecord({ report, samples, idle, contexts, contextsNote, 
   } else if (Array.isArray(redis)) {
     if (redisCommandsNote) infoNotes.push(`redis.commands omitted: ${redisCommandsNote}`);
     try {
-      kpis.redis = redisSummary(redis, redisCommands, start, end, agentMinutes);
+      kpis.redis = redisSummary(redis, start, end, agentMinutes);
     } catch (e) {
       if (!(e instanceof InvalidRunError)) throw e;
       infoNotes.push(`redis omitted: ${e.message}`);
+    }
+    if (kpis.redis && Array.isArray(redisCommands)) {
+      try {
+        Object.assign(kpis.redis, redisCommandsSummary(redis, redisCommands, start, end, agentMinutes));
+      } catch (e) {
+        if (!(e instanceof InvalidRunError)) throw e;
+        infoNotes.push(`redis.commands omitted: ${e.message}`);
+      }
     }
   }
 

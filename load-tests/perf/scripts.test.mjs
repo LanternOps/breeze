@@ -247,7 +247,7 @@ test('sample.sh writes Redis CPU, memory and commandstats next to the samples (#
 
 test('sample.sh names a Valkey server by its server_name and version (#13655)', () => {
   const fx = makeFixture();
-  writeFileSync(fx.redisInfoFile, REDIS_INFO.replace('redis_version:7.2.4', '').replace('redis_version:8.12.0', 'redis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.1'));
+  writeFileSync(fx.redisInfoFile, REDIS_INFO.replace('redis_version:8.12.0', 'redis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.1'));
   const csv = path.join(fx.root, 'samples.csv');
   assert.equal(run(fx, 'sample.sh', [csv], { MAX_SAMPLES: '1' }).code, 0);
   const row = readFileSync(path.join(fx.root, 'samples.redis.csv'), 'utf8').trim().split('\n')[1].split(',');
