@@ -5688,6 +5688,46 @@ describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
     expect((await beat(V1)).helperSettings).toMatchObject(settings);
   });
 
+  describe('Assist portal link default (customer portal, not the technician app)', () => {
+    const NO_URL = { enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true };
+    function stubPortalEnv(appUrl: string) {
+      vi.stubEnv('PUBLIC_PORTAL_URL', '');
+      vi.stubEnv('DASHBOARD_URL', '');
+      vi.stubEnv('PORTAL_BASE_PATH', '');
+      vi.stubEnv('PUBLIC_APP_URL', appUrl);
+    }
+
+    it.each([undefined, V1])('a freshly resolved setting without a link sends the portal base (capabilities %o)', async (caps) => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ ...NO_URL });
+      expect((await beat(caps)).helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://app.example.test/portal' });
+    });
+
+    it('a cached setting without a link (cached before this default) sends the portal base', async () => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ ...NO_URL });
+      const body = await beat(V1);
+      expect(vi.mocked(helpers.buildHelperConfigUpdate)).not.toHaveBeenCalled();
+      expect(body.helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://app.example.test/portal' });
+    });
+
+    it('a policy-set link wins over the portal base', async () => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ ...NO_URL, portalUrl: 'https://support.example.test' });
+      expect((await beat(V1)).helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://support.example.test' });
+    });
+
+    it('a non-https portal base sends no link', async () => {
+      stubPortalEnv('http://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ ...NO_URL });
+      expect((await beat(V1)).helperSettings).toEqual(NO_URL);
+    });
+  });
+
   it('v1 beat + pam resolver throws: retainState has pam, no uacInterceptionEnabled key, Sentry still told', async () => {
     const helpers = await import('./helpers');
     const { captureException } = await import('../../services/sentry');
