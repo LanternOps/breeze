@@ -881,6 +881,10 @@ mod tests {
             assert_eq!((badged.width(), badged.height()), (512, 512));
             assert_eq!(badged.rgba(), &expected[..]);
         }
+        // The path the tray takes for the Breeze icon with unread replies.
+        let (via_tray, template) = tray_image(None, true);
+        assert!(!template);
+        assert_eq!(via_tray.rgba(), &expected[..]);
     }
 
     #[test]
