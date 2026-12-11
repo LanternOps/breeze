@@ -14,14 +14,17 @@ import (
 )
 
 const (
-	patchScanTimeout      = 2 * time.Minute
-	patchListTimeout      = 2 * time.Minute
-	patchMutateTimeout    = 30 * time.Minute
-	patchScannerLimit     = 1024 * 1024
-	patchOutputLimit      = 16 * 1024
-	patchFieldLimit       = 256
-	patchDescriptionLimit = 1024
-	patchResultItemLimit  = 5000
+	patchScanTimeout   = 2 * time.Minute
+	patchListTimeout   = 2 * time.Minute
+	patchMutateTimeout = 30 * time.Minute
+	// yumSecurityLookupTimeout bounds the best-effort `updateinfo list
+	// --security` lookup that follows check-update in a dnf/yum scan.
+	yumSecurityLookupTimeout = 45 * time.Second
+	patchScannerLimit        = 1024 * 1024
+	patchOutputLimit         = 16 * 1024
+	patchFieldLimit          = 256
+	patchDescriptionLimit    = 1024
+	patchResultItemLimit     = 5000
 )
 
 var validAptPkgName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:@~-]{0,127}$`)
