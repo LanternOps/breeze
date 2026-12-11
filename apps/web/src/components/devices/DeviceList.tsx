@@ -1896,6 +1896,8 @@ export default function DeviceList({
         return t("deviceList.helperInstallIssueTooltip.crashLoop");
       case "unmanagedInstall":
         return t("deviceList.helperInstallIssueTooltip.unmanagedInstall");
+      case "noDesktopSession":
+        return t("deviceList.helperInstallIssueTooltip.noDesktopSession");
       default:
         return t("deviceList.helperInstallIssueTooltip.unknown");
     }

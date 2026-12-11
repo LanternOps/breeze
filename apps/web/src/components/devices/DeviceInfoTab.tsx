@@ -309,6 +309,9 @@ function AssistStatusRow({
       case "unmanagedInstall":
         reason = t("deviceInfoTab.assistStatus.reason.unmanagedInstall");
         break;
+      case "noDesktopSession":
+        reason = t("deviceInfoTab.assistStatus.reason.noDesktopSession");
+        break;
       case "awaitingServerOffer":
         reason = t("deviceInfoTab.assistStatus.reason.awaitingServerOffer");
         break;
@@ -1549,6 +1552,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                   return t("deviceInfoTab.helperInstallIssue.crashLoop", { since });
                 case "unmanagedInstall":
                   return t("deviceInfoTab.helperInstallIssue.unmanagedInstall", { since });
+                case "noDesktopSession":
+                  return t("deviceInfoTab.helperInstallIssue.noDesktopSession", { since });
                 default:
                   return t("deviceInfoTab.helperInstallIssue.unknown", { since });
               }

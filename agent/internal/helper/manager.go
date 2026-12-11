@@ -138,6 +138,10 @@ var ErrNotInstalled = errors.New("breeze assist is not installed")
 // heartbeat reports crash_loop, so callers must not log it every heartbeat.
 var errCrashLoop = errors.New("breeze assist keeps crashing, not respawning until the crash-loop retry or a new version")
 
+// errNoDesktopSession: the Linux launch found no desktop session (display,
+// D-Bus, runtime dir) for the session's user, so Assist could not start.
+var errNoDesktopSession = errors.New("no desktop session")
+
 // Option configures a Manager.
 type Option func(*Manager)
 
@@ -621,7 +625,7 @@ func (m *Manager) Apply(settings *Settings) {
 				switch {
 				case errors.Is(err, ErrNotInstalled):
 					log.Debug("breeze assist not installed; skipping spawn", "session", si.Key)
-				case errors.Is(err, errWebView2Outdated), errors.Is(err, errCrashLoop):
+				case errors.Is(err, errWebView2Outdated), errors.Is(err, errCrashLoop), errors.Is(err, errNoDesktopSession):
 					// Logged once when it began; reported by InstallIssue.
 					log.Debug("breeze assist not started", "session", si.Key, "reason", err.Error())
 				case errors.Is(err, ErrNoActiveSession):
@@ -915,6 +919,7 @@ func (m *Manager) ensureRunningSession(state *sessionState) error {
 		log.Warn("retrying breeze assist after its watcher gave up", "session", state.key, "reason", reason)
 		state.watcherGaveUp = false
 	}
+	refusedBefore := state.launchIssue == InstallIssueNoDesktopSession
 	// #10183: an Assist that cannot render would crash-loop silently.
 	if !m.webview2GateLocked(state) {
 		return errWebView2Outdated
@@ -935,6 +940,14 @@ func (m *Manager) ensureRunningSession(state *sessionState) error {
 		pid, err = m.spawnFunc(state.key, m.binaryPath)
 	} else {
 		pid, err = m.spawnFunc(state.key, m.binaryPath, "--config", state.configPath)
+	}
+	if errors.Is(err, errNoDesktopSession) {
+		// #13216: reported as an install issue and warned once per episode,
+		// so a device that stays refused does not log every heartbeat.
+		if !refusedBefore {
+			log.Warn("breeze assist not started: no desktop session for the user", "session", state.key, "error", err.Error())
+		}
+		state.launchIssue = InstallIssueNoDesktopSession
 	}
 	if err != nil {
 		return err
