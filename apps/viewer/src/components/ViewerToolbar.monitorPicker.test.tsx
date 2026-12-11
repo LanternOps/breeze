@@ -24,8 +24,9 @@ const MONITORS = [
   { index: 1, name: 'Right', width: 2560, height: 1440, isPrimary: false },
 ];
 
-function render(extra: { multiMonitorAvailable?: boolean; monitors?: typeof MONITORS } = {}) {
+function render(extra: { multiMonitorAvailable?: boolean; monitors?: typeof MONITORS; sessions?: typeof SESSIONS; activeSessionId?: number | null } = {}) {
   const onSwitchMonitor = vi.fn();
+  const onSwitchSession = vi.fn();
   const noop = vi.fn();
   const props = {
     status: 'connected',
@@ -52,9 +53,9 @@ function render(extra: { multiMonitorAvailable?: boolean; monitors?: typeof MONI
     onConfigChange: noop,
     onBitrateChange: noop,
     onSwitchMonitor,
-    sessions: [],
-    activeSessionId: null,
-    onSwitchSession: noop,
+    sessions: extra.sessions ?? [],
+    activeSessionId: extra.activeSessionId ?? null,
+    onSwitchSession,
     onToggleAudio: noop,
     onSendKeys: noop,
     onSendSAS: noop,
@@ -71,8 +72,13 @@ function render(extra: { multiMonitorAvailable?: boolean; monitors?: typeof MONI
   act(() => {
     root!.render(<ViewerToolbar {...props} />);
   });
-  return { onSwitchMonitor };
+  return { onSwitchMonitor, onSwitchSession };
 }
+
+const SESSIONS = [
+  { sessionId: 1, username: 'alice', state: 'active', type: 'console', helperConnected: true },
+  { sessionId: 2, username: 'bob', state: 'disconnected', type: 'rdp', helperConnected: false },
+];
 
 const pickerButtons = () =>
   document.querySelectorAll<HTMLButtonElement>('button[title*="1920x1080"], button[title*="2560x1440"]');
@@ -115,5 +121,24 @@ describe('DesktopViewer display list wiring', () => {
 
   it('passes the flag to the toolbar', () => {
     expect(viewerSource).toContain('multiMonitorAvailable={multiMonitorAvailable}');
+  });
+});
+
+describe('ViewerToolbar session picker (#13600)', () => {
+  const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Session"]')!;
+
+  it('shows no user as selected while the attached session is unknown, and any session can be picked', () => {
+    const { onSwitchSession } = render({ sessions: SESSIONS, activeSessionId: null });
+    expect(select().selectedOptions[0]!.textContent).not.toMatch(/alice|bob/);
+    act(() => {
+      select().value = '1';
+      select().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onSwitchSession).toHaveBeenCalledWith(1);
+  });
+
+  it('shows the known session as selected', () => {
+    render({ sessions: SESSIONS, activeSessionId: 2 });
+    expect(select().selectedOptions[0]!.textContent).toContain('bob');
   });
 });
