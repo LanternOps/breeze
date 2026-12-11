@@ -2297,7 +2297,8 @@ func extractVolumes(paths []string) []string {
 // shadowRootForVolume looks up vol in a VSS session's volume -> shadow map.
 // The map is keyed on the spelling extractVolumes kept, so on Windows a
 // root written in another case (`c:\` against `C:`) is matched
-// case-insensitively; a miss would silently read the live volume (#13803).
+// case-insensitively; a miss would read the live volume, reported only as a
+// live-read warning (reportableLiveReads), with no shadow copy (#13803).
 func shadowRootForVolume(shadowPaths map[string]string, vol string) (string, bool) {
 	if shadow, ok := shadowPaths[vol]; ok {
 		return shadow, true

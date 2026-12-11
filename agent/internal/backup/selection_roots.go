@@ -23,8 +23,11 @@ import (
 // is not stored locally, and a root-relative exclusion pattern can match a
 // path under the covering root that it does not match under the nested root.
 // canDropCoveredRoot rejects every such case, and the nested root is then kept
-// and walked on its own exactly as before. Dropping is only ever done when the
-// covering root's walk provably yields every entry the nested root's would.
+// and walked on its own exactly as before. A root is dropped only when, as of
+// the check (run just before the scan, on the live paths, before any VSS
+// rewrite), the covering root's walk yields every entry the nested root's
+// would. The checkpoint-journal hard-exclude needs no check: both walks skip
+// the journal subtree alike.
 
 // rootCompareOptions selects how configured roots are compared.
 type rootCompareOptions struct {
@@ -134,7 +137,7 @@ func (outer rootKey) covers(inner rootKey) bool {
 // inside another root, and returns the surviving roots in their configured
 // order together with one coveredRoot per dropped root. Of equal roots the
 // first spelling survives; a dropped root is reported against the outermost
-// surviving root that covers it.
+// surviving root that covers it and that canDrop accepted.
 //
 // canDrop is asked before each drop with the covering root, the nested root
 // and the nested root's segments below the covering root (in the nested
@@ -197,6 +200,11 @@ func pruneCoveredRoots(roots []string, opts rootCompareOptions, canDrop func(out
 // this host's comparison rules and the walk-equivalence check below.
 func effectiveBackupRoots(roots []string, excludes []string) ([]string, []coveredRoot) {
 	excl := newExcludeMatcher(excludes)
+	// Stat the way the walk stats: with cloud placeholders exposed, so a
+	// directory the walk will not descend into (#7326) does not look like a
+	// plain directory here. Synchronous on this goroutine, like the walk.
+	releasePlaceholders := exposePlaceholdersForWalk()
+	defer releasePlaceholders()
 	return pruneCoveredRoots(roots, hostRootCompareOptions(), func(outer, _ string, rel []string) bool {
 		return canDropCoveredRoot(outer, rel, excl)
 	})
@@ -255,15 +263,17 @@ func outerWalkReaches(outer string, rel []string) bool {
 // or `Users/*/AppData/**` from `C:\` excludes files that a walk from
 // `C:\Users` keeps.
 //
-// The check is exact for the matcher's own semantics: base-name patterns are
+// The check never under-reports (it may over-report, which only keeps a root
+// that could have been dropped): base-name patterns are
 // tested against each component of rel (the walk tests every directory it
 // passes), and each path pattern is run over rel as a small automaton. The
 // walks differ if a pattern fully matches a component of rel (that directory,
 // and everything below it, is skipped) or if, after rel, the pattern can be in
 // a state the nested walk's start cannot be in (a match begun above the nested
-// root, which may complete below it). A walk from the covering root then never
-// excludes more than the nested walk, so dropping the nested root loses
-// nothing.
+// root, which may complete below it). It also tests the nested root's own
+// name, which the nested walk never tests; that is the over-report. When it
+// answers no, a walk from the covering root never excludes more than the
+// nested walk, so dropping the nested root loses nothing.
 func (m *excludeMatcher) excludesDifferentlyBelow(rel []string) bool {
 	if m == nil || len(rel) == 0 {
 		return false

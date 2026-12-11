@@ -362,3 +362,26 @@ func TestRunBackupContext_JournalOfUnprunedRootsIsNotResumed(t *testing.T) {
 		})
 	}
 }
+
+// A directory whose data is not stored locally is not descended by the walk
+// (#7326), so a nested root below it is not covered and must be kept.
+func TestOuterWalkReaches_OfflineDirectoryIsNotReached(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(pathpkg.Join(root, "cloud", "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !outerWalkReaches(root, []string{"cloud", "docs"}) {
+		t.Fatal("control: plain directories must be reached")
+	}
+	orig := rawWinAttrsFor
+	rawWinAttrsFor = func(info os.FileInfo) uint32 {
+		if info.Name() == "cloud" {
+			return winAttrOffline
+		}
+		return 0
+	}
+	t.Cleanup(func() { rawWinAttrsFor = orig })
+	if outerWalkReaches(root, []string{"cloud", "docs"}) {
+		t.Fatal("a nested root below an offline directory was treated as reached")
+	}
+}
