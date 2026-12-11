@@ -185,8 +185,8 @@ const REPORTED_CATEGORY_PICK_SQL = sql<string | null>`CASE
  * the most recent report too, but has no `feature`-wins rule.
  */
 export function catalogEffectivePatchCategorySql(deviceScope: SQL[] | null): SQL<string | null> {
-  // Local QA merge: the shared-category expression from the private line, with the
-  // feature-wins rule from #13576.
+  // The trusted shared category (SHARED_PATCH_CATEGORY_SQL) when set; otherwise
+  // the scoped device reports, with the feature-wins rule from #13576.
   if (!deviceScope) return sql<string | null>`${SHARED_PATCH_CATEGORY_SQL}`;
   const resolved = sql<string | null>`COALESCE(${SHARED_PATCH_CATEGORY_SQL}, (
     SELECT ${REPORTED_CATEGORY_PICK_SQL}
