@@ -1,10 +1,10 @@
 version: 2
 
 # Ecosystems are deliberately staggered across weekdays (npm Monday, Go
-# Tuesday, Actions Wednesday, Cargo Thursday) so the weekly batch doesn't
-# land as one Monday merge storm — on 2026-06-09 the storm churned the
-# lockfile 2,400+ lines mid-day, cancelled most main CI runs, and caused
-# PR-vs-main merge skew. Spreading the load keeps each day's batch small
+# Tuesday, Actions Wednesday, Cargo Thursday, Docker and Compose Friday) so
+# the weekly batch doesn't land as one Monday merge storm — on 2026-06-09
+# the storm churned the lockfile 2,400+ lines mid-day, cancelled most main CI
+# runs, and caused PR-vs-main merge skew. Spreading the load keeps each day's batch small
 # enough to review and merge calmly.
 #
 # Every entry sets `cooldown.default-days: 3`: a version update waits until the
@@ -159,6 +159,16 @@ updates:
       tauri:
         patterns:
           - "@tauri-apps/*"
+      # Catch-all, as in Go: the groups above claim their packages first, and
+      # majors stay separate PRs. On 2026-12-07 cron-parser, resend,
+      # @react-navigation/native and @aws-sdk/s3-request-presigner arrived as
+      # four PRs from the 15-PR budget.
+      npm-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 3
     labels:
@@ -180,6 +190,12 @@ updates:
       time: "09:00"
       timezone: "America/New_York"
     open-pull-requests-limit: 5
+    groups:
+      # playwright and @playwright/test must be the same version (#13466, #13468).
+      playwright:
+        patterns:
+          - "playwright"
+          - "@playwright/*"
     cooldown:
       default-days: 3
     labels:
@@ -249,8 +265,12 @@ updates:
       - "toddhebebrand"
 
   # GitHub Actions
+  # The composite actions in .github/actions pin actions too, and "/" alone
+  # only reads .github/workflows.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
       day: "wednesday"
@@ -303,6 +323,14 @@ updates:
         patterns:
           - "tauri"
           - "tauri-*"
+      # Catch-all for patches only: most crates are 0.x, where a minor is a
+      # breaking bump (windows 0.62 -> 0.101 and sysinfo 0.38 -> 0.40 are red
+      # in #13753 and #13751) and would hold the whole group red.
+      cargo-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
     cooldown:
       default-days: 3
     labels:
@@ -341,6 +369,14 @@ updates:
         patterns:
           - "tauri"
           - "tauri-*"
+      # Catch-all for patches only: most crates are 0.x, where a minor is a
+      # breaking bump (windows 0.62 -> 0.101 and sysinfo 0.38 -> 0.40 are red
+      # in #13753 and #13751) and would hold the whole group red.
+      cargo-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
     cooldown:
       default-days: 3
     labels:
@@ -367,10 +403,14 @@ updates:
       - "/apps/m365-graph-read-executor"
       - "/apps/m365-graph-actions-executor"
       - "/apps/m365-communications-executor"
+      - "/apps/portal"
       - "/docker"
+      - "/docker/ai-workspace"
     schedule:
       interval: "weekly"
-      day: "monday"
+      day: "friday"
+      time: "09:00"
+      timezone: "America/New_York"
     ignore:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
@@ -387,14 +427,16 @@ updates:
       prefix: "chore(deps):"
 
   # Compose files at the repo root (incl. docker-compose.monitoring.yml). The
-  # `docker` ecosystem above only reads Dockerfiles. Best effort: Dependabot may
-  # not parse the digest default inside `${X_IMAGE_REF:-image:tag@sha256:...}`,
-  # in which case the monitoring pins are refreshed by hand (#7812).
+  # `docker` ecosystem above only reads Dockerfiles. This entry also updates
+  # the tag and digest inside `${X_IMAGE_REF:-image:tag@sha256:...}` defaults
+  # (#12923). Refs with no default (`${X:?...}`) live in each operator's .env.
   - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
       interval: "weekly"
-      day: "monday"
+      day: "friday"
+      time: "09:00"
+      timezone: "America/New_York"
     cooldown:
       default-days: 3
     labels:
