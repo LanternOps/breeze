@@ -51,8 +51,8 @@ declare module 'hono' {
     /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
     helperSettings: HelperSettings;
     helperPromptPartnerName?: string;
-    /** The partner's support contact for the assistant prompt; the same values the app's contact card shows. */
-    helperPromptSupport?: PromptIdentitySupport;
+    /** The partner's support contact for the assistant prompt. `null`: none on file. Unset: the lookup failed. */
+    helperPromptSupport?: PromptIdentitySupport | null;
     /** Read-only recheck used by the personal chat tool at display time. */
     helperCanProposeRequest?: () => Promise<boolean>;
   }
@@ -265,7 +265,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       const { resolveDevicePromptIdentity } = await import('../services/promptIdentity');
       const identity = await resolveDevicePromptIdentity({ deviceId: device.id, orgId: device.orgId, partnerId: device.partnerId });
       if (identity.state === 'set' && identity.partnerName) c.set('helperPromptPartnerName', identity.partnerName);
-      if (identity.state === 'set' && identity.support) c.set('helperPromptSupport', identity.support);
+      c.set('helperPromptSupport', identity.state === 'set' ? identity.support ?? null : null);
     } catch (error) {
       captureException(error, c, { service: 'helperPromptIdentity', orgId: device.orgId });
     }

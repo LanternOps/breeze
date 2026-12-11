@@ -197,8 +197,9 @@ export type ProfilePrefixTokens = Readonly<Record<ProfiledSurface, Readonly<Reco
 export const PROFILE_PREFIX_TOKENS: ProfilePrefixTokens = Object.freeze({
   chat: { minimal: 3344, standard: 11037, full: 128300 },
   // Re-measured 2026-12-10: the helper prompt gained the "Reaching the IT team"
-  // section, on top of the request-proposal variants added since the first pin.
-  helper: { minimal: 3176, standard: 4987, full: 8986 },
+  // section (measured with a full contact, its largest form), on top of the
+  // request-proposal variants added since the first pin.
+  helper: { minimal: 3246, standard: 5057, full: 9056 },
   script_builder: { minimal: 3419, standard: 4238, full: 6372 },
   // Re-measured 2026-12-04 (#13236 W1): the whole-catalog grant
   // (`agent-full-whole-catalog`) is now one of the variants; its `full` is the largest.

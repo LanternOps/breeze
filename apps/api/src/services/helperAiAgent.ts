@@ -23,26 +23,40 @@ interface HelperContext {
   hasClientTools?: boolean;
   partnerName?: string;
   requestsAvailable?: boolean;
-  /** The partner's support contact as the app's "Your IT team" card shows it (promptIdentity.ts). */
-  support?: PromptIdentitySupport;
+  /**
+   * The partner's support contact (promptIdentity.ts). `null`: looked up, none on
+   * file. Absent: not known (the lookup failed), so the prompt says nothing about it.
+   */
+  support?: PromptIdentitySupport | null;
 }
 
 const ISO_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+/** Control, line-separator, zero-width and direction characters: never meaningful in a phone, email or zone name. */
+const PROMPT_UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g;
+
+/** Partner-set text as one quoted prompt line: it cannot start a line or hide characters. */
+function quoted(value: string): string {
+  return JSON.stringify(value.replace(PROMPT_UNSAFE_CHARS, ' ').replace(/ {2,}/g, ' ').trim());
+}
+
 /**
  * What the assistant may say about reaching the IT team. Without this section it
- * answered "how do I talk to them" with guesses, although the app shows the
- * contact beside it. Partner-set text is JSON-quoted so it cannot add prompt lines.
+ * answered "how do I talk to them" with guesses. Returns '' when the contact is
+ * not known, so a failed lookup is never reported to the person as "none on file".
+ * It does not point at the app's contact card: policy and the requests rollout
+ * decide whether any tab shows that card.
  */
-function reachingItTeamSection(support: PromptIdentitySupport | undefined, requestsAvailable: boolean): string {
+function reachingItTeamSection(support: PromptIdentitySupport | null | undefined, requestsAvailable: boolean): string {
+  if (support === undefined) return '';
   const lines: string[] = [];
-  if (support?.phone) lines.push(`- Phone: ${JSON.stringify(support.phone)}`);
-  if (support?.email) lines.push(`- Email: ${JSON.stringify(support.email)}`);
+  if (support?.phone) lines.push(`- Phone: ${quoted(support.phone)}`);
+  if (support?.email) lines.push(`- Email: ${quoted(support.email)}`);
   if (support?.hours?.days.length) {
     const days = [...support.hours.days]
       .sort((a, b) => a.day - b.day || a.open.localeCompare(b.open))
       .map(d => `${ISO_DAY_NAMES[d.day - 1]} ${d.open}–${d.close}`);
-    lines.push(`- Hours (times in ${JSON.stringify(support.hours.timezone)}; closed on days not listed): ${days.join(', ')}`);
+    lines.push(`- Hours (times in ${quoted(support.hours.timezone)}; closed on days not listed): ${days.join(', ')}`);
   }
   if (lines.length === 0) {
     return '\n## Reaching the IT team\n'
@@ -51,11 +65,11 @@ function reachingItTeamSection(support: PromptIdentitySupport | undefined, reque
       + ' Do not guess contact details, and do not name other apps, portals or people as a way to reach them.';
   }
   return '\n## Reaching the IT team\n'
-    + 'When the person asks how to reach, call, email or talk to their IT team, give these details as written:\n'
+    + 'When the person asks how to reach, call, email or talk to their IT team, give these details:\n'
     + lines.join('\n')
-    + '\nThis app also shows them under "Your IT team" (the app shows that label in the person’s language).'
-    + (requestsAvailable ? ' Offer a request as well.' : '')
-    + ' Do not suggest other ways to find the IT team.';
+    + '\n'
+    + (requestsAvailable ? 'Offer a request as well. ' : '')
+    + 'Do not suggest other ways to find the IT team.';
 }
 
 /**
@@ -145,7 +159,8 @@ export function buildHelperSystemPrompt(ctx: HelperContext): string {
     parts.push('\nUse propose_request when the issue remains unresolved after a real attempt to help or when the person asks for a person. Set wantsPerson to true when they ask for a person. Write the summary for a technician in the person’s language. Omit secrets, including passwords, keys and codes the person typed. Only the person can send the request by pressing Send. Never say a request was sent or exists.');
   }
 
-  parts.push(reachingItTeamSection(ctx.support, ctx.requestsAvailable === true));
+  const reaching = reachingItTeamSection(ctx.support, ctx.requestsAvailable === true);
+  if (reaching) parts.push(reaching);
 
   if (ctx.hasClientTools) {
     parts.push(
