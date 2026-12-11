@@ -267,7 +267,7 @@ function helperChoice() {
   };
 }
 
-function mockHelperAuthDevice() {
+function mockHelperAuthDevice(overrides: Record<string, unknown> = {}) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
@@ -286,6 +286,7 @@ function mockHelperAuthDevice() {
             previousHelperTokenExpiresAt: null,
             status: 'online',
             partnerId: 'partner-1',
+            ...overrides,
           }]),
         }),
       }),
@@ -2050,6 +2051,51 @@ describe('GET /helper/config capabilities', () => {
     const res = await apiApp.request('/api/v1/helper/config', { headers: { Authorization: 'Bearer brz_agent_token' } });
     expect((await res.json()).assistant).toEqual({ state: 'on' });
     expect(seen).toEqual({ model: 1, budget: 0 });
+  });
+
+  // The released Assist sends the device credential on /config, so the
+  // Requests tab is offered from the device's own state: it signs people in
+  // per person (enforced, protocol 1 or later) and every feature gate holds.
+  describe('requests.state on the device credential', () => {
+    const ENFORCED = new Date('2026-12-01T00:00:00Z');
+    const signedInDevice = { assistIdentityEnforcedAt: ENFORCED, assistPrincipalProtocolVersion: 1 };
+    const support = { enabled: true, showRequestSupport: true };
+
+    beforeEach(() => {
+      vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+      vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+      vi.mocked(getServiceManagementMode).mockResolvedValue('native');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('is on for an enforced device on protocol 1 with every gate on', async () => {
+      mockHelperAuthDevice(signedInDevice);
+      vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(support as never);
+      expect((await config()).requests).toEqual({ state: 'on' });
+      expect(lookupLivePrincipalToken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the device reports protocol 0', { ...signedInDevice, assistPrincipalProtocolVersion: 0 }, support, 'native', 'on'],
+      ['the device is not enforced', { ...signedInDevice, assistIdentityEnforcedAt: null }, support, 'native', 'on'],
+      ['the policy hides request support', signedInDevice, { enabled: true, showRequestSupport: false }, 'native', 'on'],
+      ['Service Management is off for the partner', signedInDevice, support, 'off', 'on'],
+      ['the requests rollout is off', signedInDevice, support, 'native', 'off'],
+    ] as const)('is off when %s', async (_label, device, policy, mode, rollout) => {
+      vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', rollout);
+      vi.mocked(getServiceManagementMode).mockResolvedValue(mode);
+      mockHelperAuthDevice(device);
+      vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy as never);
+      expect((await config()).requests).toEqual({ state: 'off' });
+    });
+
+    it('says nothing about who is signed in', async () => {
+      mockHelperAuthDevice(signedInDevice);
+      vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(support as never);
+      const body = await config();
+      expect(body.requests).toEqual({ state: 'on' });
+      expect(JSON.stringify(body)).not.toMatch(/principal|displayUsername|owner/i);
+    });
   });
 
   it('a firstTab the server does not know reads as home', async () => {
