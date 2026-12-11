@@ -345,6 +345,7 @@ import { getClusterCacheBus } from './services/clusterCacheBus';
 import { shutdownEventDispatcher } from './services/eventDispatcher';
 import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
+import { recordSchedulersDuring } from './services/jobSchedulerRecovery';
 import { shutdownEventDispatchQueue } from './services/eventDispatchQueue';
 import {
   claimAgentCommandRelayShard,
@@ -1418,7 +1419,8 @@ async function initializeWorkers(): Promise<void> {
   // twice. Under `all` this runs exactly as today (zero behavior change).
   if (breezeRole() !== 'api') {
     try {
-      await initializeEventDispatchWorker();
+      // Started outside the registry, so its schedulers are recorded here (#13592).
+      await recordSchedulersDuring(initializeEventDispatchWorker);
       workerStatus['eventDispatch'] = true;
     } catch (error) {
       workerStatus['eventDispatch'] = false;

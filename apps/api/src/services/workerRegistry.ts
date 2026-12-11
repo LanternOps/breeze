@@ -2415,6 +2415,7 @@ const loadedShutdowns = new Map<string, () => Promise<void>>();
 
 /** Set once `startRegisteredWorkers` starts scheduler recovery (#13592). */
 let stopSchedulerRecovery: (() => void) | null = null;
+let recordSchedulersDuring: <T>(fn: () => T) => T = (fn) => fn();
 
 async function runEntries(
   entries: readonly WorkerRegistration[],
@@ -2427,7 +2428,7 @@ async function runEntries(
         if (mod.shutdown) {
           loadedShutdowns.set(entry.name, mod.shutdown);
         }
-        await mod.init();
+        await recordSchedulersDuring(() => mod.init());
         hooks.onResult(entry.name, true);
       } catch (error) {
         hooks.onResult(entry.name, false, error);
@@ -2448,10 +2449,15 @@ export async function startRegisteredWorkers(
   hooks: StartWorkersHooks,
 ): Promise<void> {
   // #13592: before any init, so the schedulers it registers are re-registered
-  // if Redis later loses its data while this process runs.
-  const recovery = await import('./jobSchedulerRecovery');
-  recovery.startJobSchedulerRecovery();
-  stopSchedulerRecovery = recovery.stopJobSchedulerRecovery;
+  // if Redis later loses its data while this process runs. Never gates boot.
+  try {
+    const recovery = await import('./jobSchedulerRecovery');
+    recovery.startJobSchedulerRecovery();
+    stopSchedulerRecovery = recovery.stopJobSchedulerRecovery;
+    recordSchedulersDuring = recovery.recordSchedulersDuring;
+  } catch (error) {
+    console.error('[workerRegistry] Job scheduler recovery did not start:', error);
+  }
   await runEntries(selectWorkers(role), hooks);
 }
 

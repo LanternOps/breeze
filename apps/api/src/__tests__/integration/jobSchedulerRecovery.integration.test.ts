@@ -9,7 +9,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
-import { checkJobSchedulers, startJobSchedulerRecovery, stopJobSchedulerRecovery } from '../../services/jobSchedulerRecovery';
+import {
+  checkJobSchedulers,
+  recordSchedulersDuring,
+  startJobSchedulerRecovery,
+  stopJobSchedulerRecovery,
+} from '../../services/jobSchedulerRecovery';
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://:breeze_test@localhost:6380';
 const EVERY = { every: 60_000 };
@@ -34,18 +39,21 @@ describe('job scheduler recovery', () => {
   });
 
   it('re-registers both scheduler styles after FLUSHDB and leaves removed ones out', async () => {
-    const legacy = await queue.add('legacy', { n: 1 }, { repeat: EVERY });
-    await queue.upsertJobScheduler('modern', EVERY, { name: 'modern', data: { n: 2 } });
-    await queue.upsertJobScheduler('removed', EVERY);
+    const { legacy, legacyRemoved } = await recordSchedulersDuring(async () => {
+      const legacy = await queue.add('legacy', { n: 1 }, { repeat: EVERY });
+      await queue.upsertJobScheduler('modern', EVERY, { name: 'modern', data: { n: 2 } });
+      await queue.upsertJobScheduler('removed', EVERY);
+      const legacyRemoved = await queue.add('legacy-removed', {}, { repeat: { every: 120_000 } });
+      return { legacy, legacyRemoved };
+    });
+    // Removed outside the recording scope, as another code path would.
     await queue.removeJobScheduler('removed');
-    const legacyRemoved = await queue.add('legacy-removed', {}, { repeat: { every: 120_000 } });
     await queue.removeRepeatableByKey(legacyRemoved.repeatJobKey!);
+    // Registered outside the scope, like a scheduler a route creates for one run.
+    await queue.upsertJobScheduler('unrecorded', EVERY);
 
     const expected = [legacy.repeatJobKey!, 'modern'].sort();
-    expect(await schedulerKeys()).toEqual(expected);
-
-    await checkJobSchedulers();
-    expect(await schedulerKeys()).toEqual(expected);
+    expect(await schedulerKeys()).toEqual([...expected, 'unrecorded'].sort());
 
     await redis.flushdb();
     expect(await schedulerKeys()).toEqual([]);
@@ -59,9 +67,11 @@ describe('job scheduler recovery', () => {
 
   it('does not re-register the schedulers of a closed queue', async () => {
     const closed = new Queue(`jsr-closed-${Date.now()}`, { connection: redis });
-    await closed.upsertJobScheduler('gone', EVERY);
+    await recordSchedulersDuring(async () => {
+      await closed.upsertJobScheduler('gone', EVERY);
+      await queue.upsertJobScheduler('kept', EVERY);
+    });
     await closed.close();
-    await queue.upsertJobScheduler('kept', EVERY);
 
     await redis.flushdb();
     await checkJobSchedulers();

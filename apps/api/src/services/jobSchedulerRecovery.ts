@@ -9,35 +9,45 @@
  * nothing reports it: workers reconnect and readiness stays green.
  *
  * Those calls are spread over 200+ call sites, so this records them at the
- * `Queue` prototype instead. Every successful registration is kept per queue
- * and scheduler key; removing the scheduler, obliterating or closing the queue
- * drops it. A per-process sentinel key, written before the workers start,
- * stands for "Redis still holds what this process registered". A check every
- * 30 s refreshes its TTL; when the key is gone, Redis lost its data, and the
- * recorded registrations are replayed. Both calls are idempotent by key.
+ * `Queue` prototype instead, but only inside `recordSchedulersDuring` (each
+ * worker `init()`, and what it starts). A scheduler a route creates for one run
+ * and another process removes is never recorded, so it cannot come back. A
+ * successful removal, `obliterate` or `close` drops the record.
  *
- * Not covered: a partial loss that keeps the sentinel (a single queue's keys
- * deleted by hand). One-off delayed jobs and retries lost with the data are
- * not recorded and stay lost.
+ * A per-process sentinel key, written before the workers start, stands for
+ * "Redis still holds what this process registered". A check every 30 s
+ * refreshes its TTL; when the key is gone, Redis lost its data, and the
+ * recorded registrations replay. Both calls are idempotent by key. A replay
+ * that fails is retried alone on the next check.
+ *
+ * Not covered: a partial loss that keeps the sentinel (one queue's keys deleted
+ * by hand). One-off delayed jobs and retries lost with the data stay lost.
+ * BullMQ requires `noeviction`; under an evicting policy a lost sentinel only
+ * causes a harmless replay.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { getRedisConnection } from './redis';
 
 type Replay = () => Promise<unknown>;
+type Registration = { queue: Queue; key: string; replay: Replay };
 
 const SENTINEL_TTL_SECONDS = 24 * 60 * 60;
 const CHECK_INTERVAL_MS = 30_000;
 
+const recording = new AsyncLocalStorage<true>();
 const registrations = new Map<Queue, Map<string, Replay>>();
 const sentinelKey = `breeze:job-schedulers:sentinel:${randomUUID()}`;
 let installed = false;
 let redis: Redis | null = null;
 let timer: NodeJS.Timeout | null = null;
 let checking: Promise<void> | null = null;
+let retries: Registration[] = [];
 
 function record(queue: Queue, key: string, replay: Replay): void {
+  if (!recording.getStore()) return;
   const forQueue = registrations.get(queue) ?? new Map<string, Replay>();
   registrations.set(queue, forQueue.set(key, replay));
 }
@@ -62,16 +72,18 @@ function installRecorder(): void {
     return job;
   };
   proto.removeJobScheduler = async function (this: Queue, id: string) {
+    const removed = await removeJobScheduler.call(this, id);
     registrations.get(this)?.delete(id);
-    return removeJobScheduler.call(this, id);
+    return removed;
   };
   proto.removeRepeatableByKey = async function (this: Queue, key: string) {
+    const removed = await removeRepeatableByKey.call(this, key);
     registrations.get(this)?.delete(key);
-    return removeRepeatableByKey.call(this, key);
+    return removed;
   };
   proto.obliterate = async function (this: Queue, ...args: Parameters<Queue['obliterate']>) {
+    await obliterate.apply(this, args);
     registrations.delete(this);
-    return obliterate.apply(this, args);
   };
   proto.close = async function (this: Queue) {
     registrations.delete(this);
@@ -79,25 +91,31 @@ function installRecorder(): void {
   };
 }
 
+/** Records the schedulers `fn` registers, so they come back after a Redis data loss. */
+export function recordSchedulersDuring<T>(fn: () => T): T {
+  return recording.run(true, fn);
+}
+
 async function armSentinel(): Promise<void> {
   await redis?.set(sentinelKey, '1', 'EX', SENTINEL_TTL_SECONDS);
 }
 
 async function replayIfLost(): Promise<void> {
-  if (!redis || registrations.size === 0) return;
-  if ((await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS)) === 1) return;
-  const replays = [...registrations.values()].flatMap((forQueue) => [...forQueue.values()]);
-  const results = await Promise.allSettled(replays.map((replay) => replay()));
-  const failed = results.filter((r) => r.status === 'rejected');
+  if (!redis) return;
+  const lost = (await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS)) === 0;
+  if (lost) await armSentinel();
+  const due = lost
+    ? [...registrations].flatMap(([queue, forQueue]) => [...forQueue].map(([key, replay]) => ({ queue, key, replay })))
+    : retries.filter(({ queue, key, replay }) => registrations.get(queue)?.get(key) === replay);
+  retries = [];
+  if (due.length === 0) return;
+  const results = await Promise.allSettled(due.map(({ replay }) => replay()));
+  retries = due.filter((_, i) => results[i]?.status === 'rejected');
   console.warn(
-    `[JobSchedulerRecovery] Redis lost its data; re-registered ${replays.length - failed.length} of ${replays.length} job schedulers`,
+    `[JobSchedulerRecovery] ${lost ? 'Redis lost its data; re-registered' : 'Retried and re-registered'} ${due.length - retries.length} of ${due.length} job schedulers`,
   );
-  if (failed.length > 0) {
-    // Leave the sentinel unset so the next check retries; every call is idempotent.
-    console.error('[JobSchedulerRecovery] Re-registration failed:', (failed[0] as PromiseRejectedResult).reason);
-    return;
-  }
-  await armSentinel();
+  const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failure) console.error('[JobSchedulerRecovery] Re-registration failed; retrying on the next check:', failure.reason);
 }
 
 /** Re-registers the recorded schedulers if Redis lost its data. Runs one check at a time. */
