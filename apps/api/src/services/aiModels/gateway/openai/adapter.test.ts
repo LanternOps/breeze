@@ -8,7 +8,7 @@ import { __resetGatewayFailureNotesForTests, takeGatewayFailure, takeGatewayFail
 import { __setUpstreamFetchForTests } from '../forward';
 import { startModelGateway, type ModelGateway } from '../server';
 import './adapter';
-import { GATEWAY_PLACEHOLDER_KEY, openAiCompatibleAdapter } from './adapter';
+import { __resetLimitFieldMemoForTests, GATEWAY_PLACEHOLDER_KEY, openAiCompatibleAdapter } from './adapter';
 import { __resetContextWindowsForTests, contextSafetyMargin } from './contextWindow';
 
 let gw: ModelGateway;
@@ -16,6 +16,7 @@ let lastUpstream: { url: string; body: Record<string, unknown>; headers: Record<
 let reply: (body: Record<string, unknown>) => Response;
 
 beforeEach(async () => {
+  __resetLimitFieldMemoForTests();
   gw = await startModelGateway();
   __setUpstreamFetchForTests((async (url: string, init: { body: string; headers: Record<string, string> }) => {
     lastUpstream = { url, body: JSON.parse(init.body), headers: init.headers };
@@ -715,5 +716,56 @@ describe('max_tokens rejected as unsupported by a newer model (#13774)', () => {
     const msg = await clientFor().messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] });
     expect(sent).toEqual(['max_tokens', 'max_completion_tokens']);
     expect(msg.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+});
+
+describe('the limit field is remembered per connection and model (#13774)', () => {
+  const unsupported = () => new Response(JSON.stringify({ error: {
+    message: "Unsupported parameter: 'max_tokens'", type: 'invalid_request_error', param: 'max_tokens', code: 'unsupported_parameter',
+  } }), { status: 400 });
+  const ok = () => Response.json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }],
+    usage: { prompt_tokens: 5, completion_tokens: 1 } });
+
+  it('a later request sends max_completion_tokens directly, without a failed round trip', async () => {
+    const sent: string[] = [];
+    reply = (body) => {
+      sent.push(body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens');
+      return body.max_completion_tokens === undefined ? unsupported() : ok();
+    };
+    const client = clientFor();
+    await client.messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] });
+    const second = await client.messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'again' }] });
+    expect(sent).toEqual(['max_tokens', 'max_completion_tokens', 'max_completion_tokens']);
+    expect(second.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+
+  it('a 400 for another parameter is not retried', async () => {
+    const sent: string[] = [];
+    reply = (body) => {
+      sent.push(body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens');
+      return new Response(JSON.stringify({ error: { message: 'bad temperature', param: 'temperature', code: 'unsupported_parameter' } }), { status: 400 });
+    };
+    await expect(clientFor().messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow();
+    expect(sent).toEqual(['max_tokens']);
+  });
+
+  it('a non-JSON 400 is not retried', async () => {
+    const sent: string[] = [];
+    reply = (body) => {
+      sent.push(body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens');
+      return new Response('<html>bad request</html>', { status: 400 });
+    };
+    await expect(clientFor().messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow();
+    expect(sent).toEqual(['max_tokens']);
+  });
+
+  it('a second rejection on the retry is surfaced, not looped', async () => {
+    const sent: string[] = [];
+    reply = (body) => {
+      sent.push(body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens');
+      return unsupported();
+    };
+    await expect(clientFor().messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow();
+    expect(sent).toEqual(['max_tokens', 'max_completion_tokens']);
   });
 });
