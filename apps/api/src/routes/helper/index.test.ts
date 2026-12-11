@@ -337,7 +337,7 @@ describe('helper routes permission derivation', () => {
       const policy = { enabled: true, showRequestSupport: scenario.show, showDeviceInfo: true, showOpenPortal: false };
       vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy);
       vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
-        partnerId: 'partner-1', scopeId: 'scope' });
+        partnerId: 'partner-1', scopeId: 'scope', support: { phone: '+1 555 0100', email: 'help@example-msp.test' } });
       vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValueOnce('level' in scenario ? scenario.level : 'basic');
       mockHelperAuthDevice();
       vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{
@@ -391,6 +391,7 @@ describe('helper routes permission derivation', () => {
       expect(resolveDevicePromptIdentity).toHaveBeenCalledWith({ deviceId: 'device-1', orgId: 'org-1', partnerId: 'partner-1' });
       expect(buildHelperSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({
         requestsAvailable: scenario.offered, partnerName: 'Example MSP',
+        support: { phone: '+1 555 0100', email: 'help@example-msp.test' },
       }));
       const name = `mcp__${scenario.client ? 'client_tools' : 'breeze'}__propose_request`;
       expect(call[7]?.includes(name)).toBe(scenario.offered);
