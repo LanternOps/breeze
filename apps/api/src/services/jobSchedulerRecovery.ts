@@ -24,6 +24,8 @@
  *
  * Not covered: a partial loss that keeps the sentinel (one queue's keys deleted
  * by hand). One-off delayed jobs and retries lost with the data stay lost.
+ * A replay restarts a scheduler's `limit` count and fires `immediately` ones.
+ * The deprecated `removeRepeatable(name, opts)` does not drop a record.
  * BullMQ requires `noeviction`; under an evicting policy a lost sentinel only
  * causes a harmless replay.
  */

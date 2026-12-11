@@ -87,4 +87,15 @@ describe('job scheduler recovery', () => {
     expect(await schedulerKeys()).toEqual(['kept']);
     expect(await redis.keys(`bull:${closed.name}:*`)).toEqual([]);
   });
+
+  it('skips the replay of a check in flight once recovery stops', async () => {
+    await recordSchedulersDuring(() => queue.upsertJobScheduler('stopped', EVERY));
+    await redis.flushdb();
+
+    const check = checkJobSchedulers();
+    stopJobSchedulerRecovery();
+    await check;
+
+    expect(await schedulerKeys()).toEqual([]);
+  });
 });
