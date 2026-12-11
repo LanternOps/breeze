@@ -77,14 +77,15 @@ SQL
       gsub(/,/, ";", l); gsub(/,/, ";", sc)
       printf "%s,%s,%s,%.15g\n", ts, l, sc, n
     }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
-  # Redis or Valkey (#13655), after the gated row so a slow server cannot delay it:
+  # Redis or Valkey (#13655), after the gated row so a slow server cannot delay it (it
+  # delays the next sample by at most 6 s, well inside the 30 s gap limit):
   # whichever of valkey-cli and redis-cli the image has, authenticated with the compose
   # secret and bounded to 5 s here and 4 s inside the container. Output is kept only
   # when the call exits 0, so an unreachable server, an auth error or a timeout (even
   # one partway through commandstats) gives the row below ok=0 and no command rows.
   # Without a Redis container, or without timeout(1), no Redis rows are written.
   if [ -n "$REDIS" ]; then
-    INFO="$("$TIMEOUT" -k 1 5 docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; t="$(command -v timeout || true)"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec ${t:+"$t" -k 1 4} "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r')" || INFO=""
+    INFO="$("$TIMEOUT" -k 1 5 docker exec "$REDIS" sh -c 'p="$(cat /run/secrets/redis_password 2>/dev/null || true)"; [ -z "$p" ] || export REDISCLI_AUTH="$p" VALKEYCLI_AUTH="$p"; t="$(command -v timeout || true)"; cli="$(command -v valkey-cli || command -v redis-cli)" && exec ${t:+"$t" -k 1 4} "$cli" INFO server cpu memory commandstats' 2>/dev/null | tr -d '\r')" || { echo "sample.sh: redis INFO failed at $NOW (informational)" >&2; INFO=""; }
     # Informational (#13655). engine is server_name (Valkey sets it) or "redis", plus
     # its version. cpu_seconds sums the server's and its fork children's (AOF rewrite,
     # RDB save) user and system time, the same counter shape as the API's CPU.
