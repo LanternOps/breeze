@@ -164,6 +164,15 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       expect(within(rowFor('job-running')).getByTestId('backup-job-duration').textContent).toBe('17h 1m');
     });
 
+    it('shows 0s, not a dash, when the browser clock is a little behind the server', async () => {
+      const justStarted = { ...checkPassJob, startedAt: new Date(NOW.getTime() + 5_000).toISOString() };
+      mockTab({ status: { lastJob: justStarted, activeJobs: [] }, jobs: [justStarted] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+
+      expect(within(rowFor('job-running')).getByTestId('backup-job-duration').textContent).toBe('0s');
+    });
+
     it('shows the bytes processed so far once the run is uploading', async () => {
       const uploading = { ...checkPassJob, transferredSize: 5 * GIB };
       mockTab({ status: { lastJob: uploading, activeJobs: [] }, jobs: [uploading] });
@@ -206,6 +215,36 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       expect(details.hasAttribute('open')).toBe(false);
       expect(details.textContent).toContain(scanWarnings[0]);
     });
+    it('shows a degraded run\'s reason without a details control when the log is that one line', async () => {
+      const degraded = {
+        ...failedJob,
+        id: 'job-degraded',
+        status: 'completed_with_errors',
+        errorCount: 2,
+        errorLog: '2 files could not be read',
+        failureCategory: 'source_access',
+        failureCause: null,
+        failureSummary: '2 files could not be read',
+      };
+      mockTab({ status: { lastJob: degraded, lastFinishedJob: degraded }, jobs: [degraded] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+
+      const row = rowFor('job-degraded');
+      expect(within(row).getByTestId('backup-job-error-summary').textContent).toBe('2 files could not be read');
+      expect(within(row).queryByTestId('backup-job-error-details')).toBeNull();
+    });
+
+    it('keeps the raw-log fallback on an older API that sends no failureSummary', async () => {
+      const legacy = { ...failedJob, failureSummary: undefined };
+      mockTab({ status: { lastJob: legacy }, jobs: [legacy] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+
+      const row = rowFor('job-failed');
+      expect(within(row).getByTestId('backup-job-error-summary').textContent).toMatch(/^walk error for [\s\S]*\.\.\.$/);
+      expect(within(row).queryByTestId('backup-job-error-details')).toBeNull();
+    });
   });
 
   describe('5. Run backup now', () => {
@@ -229,6 +268,27 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       await flush();
 
       expect(screen.getByRole('button', { name: /Run backup now/i })).toBeDisabled();
+    });
+
+    it('does not call a refusal for a device that is not online "already running"', async () => {
+      mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob, activeJobs: [] }, jobs: [failedJob] });
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input) === '/backup/jobs/run/device-1') {
+          return json({ error: 'Device is updating, cannot execute backup' }, false, 409);
+        }
+        return base(input, init);
+      });
+      render(<DeviceBackupTab deviceId="device-1" deviceStatus="online" />);
+      await flush();
+
+      await act(async () => {
+        screen.getByRole('button', { name: /Run backup now/i }).click();
+      });
+      await flush();
+
+      expect(screen.queryByText('A backup is already running for this device.')).toBeNull();
+      expect(screen.getByText('Device is updating, cannot execute backup')).toBeTruthy();
     });
 
     it('is enabled for an online, protected device with no backup in flight', async () => {
@@ -266,6 +326,22 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       const chip = screen.getByTestId('device-backup-last-backup');
       expect(chip.textContent).toContain('No finished backup yet');
       expect(chip.textContent).not.toContain('Running');
+    });
+
+    it('on an older API, uses a finished lastJob when the job list did not load, never "none finished"', async () => {
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/status/device-1') return json({ data: { protected: true, lastJob: failedJob } });
+        if (url === '/backup/jobs?deviceId=device-1') return json({}, false, 500);
+        if (url === '/backup/snapshots?deviceId=device-1') return json({ data: [] });
+        return json({}, false, 404);
+      });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+
+      const chip = screen.getByTestId('device-backup-last-backup');
+      expect(chip.textContent).toContain('Failed');
+      expect(chip.textContent).not.toContain('No finished backup yet');
     });
 
     it('falls back to the newest finished job in the list on an older API', async () => {

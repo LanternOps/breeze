@@ -203,7 +203,9 @@ function ElapsedDuration({ startedAt }: { startedAt: string | null | undefined }
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [startedAt]);
-  return <>{formatDuration(startedAt, now)}</>;
+  // A browser clock a little behind the server would make it negative: 0s.
+  const startMs = startedAt ? new Date(startedAt).getTime() : NaN;
+  return <>{formatDuration(startedAt, Number.isFinite(startMs) ? Math.max(now, startMs) : now)}</>;
 }
 
 function protectionSummary(snapshot: Snapshot): string {
@@ -330,8 +332,13 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       const response = await fetchWithAuth(`/backup/jobs/run/${deviceId}`, { method: 'POST' });
 
       if (response.status === 409) {
-        // Informational, not a success — render in the neutral banner.
-        setActionInfo(t('deviceBackupTab.aBackupIsAlreadyRunningForThisDevice'));
+        // Informational, not a success — render in the neutral banner. The
+        // API also answers 409 "Device is <status>, cannot execute backup"
+        // when the device is not online (#13805); that is not a running
+        // backup, so show its own words.
+        const conflict = (await response.json().catch(() => ({}))) as { error?: unknown };
+        const notOnline = typeof conflict.error === 'string' && conflict.error.startsWith('Device is ');
+        setActionInfo(notOnline ? (conflict.error as string) : t('deviceBackupTab.aBackupIsAlreadyRunningForThisDevice'));
         return;
       }
 
@@ -571,15 +578,21 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
           ? t('deviceBackupTab.backupsStartOnlyWhenOnline')
           : undefined;
   // #13805: the chip reports the newest run that ENDED. lastJob can be the
-  // running one. An older API sends no lastFinishedJob; then the newest
-  // finished job in the history stands in.
-  const lastFinishedJob: FinishedBackupJob | null = status?.lastFinishedJob !== undefined
-    ? status.lastFinishedJob
-    : (jobs.find((job) => !IN_FLIGHT_STATUSES.includes(job.status)) ?? null);
+  // running one. An older API sends no lastFinishedJob; then a finished
+  // lastJob, or else the newest finished job in the history, stands in — and
+  // finding none there is "unknown", not "none finished" (the list may not
+  // have loaded).
+  const isFinished = (job: { status: string } | null | undefined) => !!job && !IN_FLIGHT_STATUSES.includes(job.status);
+  const apiSentLastFinished = status?.lastFinishedJob !== undefined;
+  const lastFinishedJob: FinishedBackupJob | null = apiSentLastFinished
+    ? (status?.lastFinishedJob ?? null)
+    : isFinished(status?.lastJob)
+      ? (status?.lastJob ?? null)
+      : (jobs.find(isFinished) ?? null);
   const lastFinishedCfg = lastFinishedJob
     ? (jobStatusConfig[lastFinishedJob.status] ?? jobStatusConfig.pending)
     : null;
-  const hasAnyJob = lastJob != null || hasActiveJobs;
+  const noneFinished = (apiSentLastFinished || jobs.length > 0) && (lastJob != null || hasActiveJobs);
 
   return (
     <div className="space-y-6">
@@ -637,7 +650,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   </span>
                 )}
               </div>
-            ) : hasAnyJob ? (
+            ) : noneFinished ? (
               <div data-testid="device-backup-last-backup" className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.lastBackup')}</span>
                 <span className="text-xs text-muted-foreground">{t('deviceBackupTab.lastBackupNoneFinished')}</span>
@@ -810,9 +823,9 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                                 className={cn(
                                   'text-xs',
                                   jobDiagnosticSeverity === 'warning' ? 'text-warning' : 'text-muted-foreground',
-                                  // The reason itself (at most 200 characters from
-                                  // the API) is shown whole; only legacy raw log text
-                                  // is cut to a cell's width.
+                                  // The API's reason line (capped at 200 characters
+                                  // there) is shown as sent; only legacy raw log
+                                  // text is cut to a cell's width.
                                   jobFailureSummary != null && 'max-w-md break-words',
                                 )}
                               >
