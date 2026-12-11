@@ -2942,7 +2942,7 @@
     "runNowNoOrg": "Bir yama planı çalıştırmak için bir kuruluş seçin.",
     "disableDialog": {
       "title": "{{name}} devre dışı bırakılsın mı?",
-      "message": "Gelecekteki çalıştırmalar durur, bağlı zamanlamalar tetiklenmez ve bu aracının kuruluş geçersiz kılmaları uygulanmaz. Hâlihazırda süren bir çalıştırma, süre sınırına kadar devam eder.",
+      "message": "Gelecekteki çalıştırmalar durur, bağlı zamanlamalar tetiklenmez ve bu aracının kuruluş geçersiz kılmaları uygulanmaz. Kuyruktaki ve çalışan çalıştırmalar durdurulur. Onay bekleyen bir çalıştırma, onayı karara bağlanana veya süresi dolana kadar bekler.",
       "retained": "Çalıştırma geçmişi ve kanıtlar korunur. Aracıyı daha sonra devre dışı listesinden yeniden etkinleştirebilirsiniz; kapalı olarak geri gelir."
     },
     "unsavedSchedule": {
