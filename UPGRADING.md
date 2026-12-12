@@ -1,5 +1,16 @@
 # Upgrading Breeze
 
+## Action required if you build from source: Node 26 is now the minimum
+
+The release images, tests, CI and local development all run Node 26, the
+current Active LTS. `package.json` requires Node `>=26.15.0`, and because
+`.npmrc` sets `engine-strict=true`, `pnpm install` on Node 22 or 24 now fails
+with an unsupported-engine error. Switch to the version in `.nvmrc`
+(`nvm install`, `fnm use`, or your package manager's Node 26) before
+installing.
+
+Docker deployments that pull the published images need no change.
+
 ## No action required: v0.109.0 migrations take brief locks on large tables
 
 v0.109.0 applies 53 idempotent migrations on boot. No operator action is needed,

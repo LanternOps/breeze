@@ -45,6 +45,51 @@ const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const LDH_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const ALL_DIGITS = /^\d+$/;
 
+/** RFC 3492 punycode decode of an A-label's payload; null when undecodable. */
+function decodePunycode(input: string): string | null {
+  const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700;
+  const delim = input.lastIndexOf('-');
+  const out = Array.from(input.slice(0, Math.max(delim, 0)), (c) => c.codePointAt(0)!);
+  let n = 128, i = 0, bias = 72;
+  for (let pos = delim > 0 ? delim + 1 : 0; pos < input.length;) {
+    const oldI = i;
+    for (let w = 1, k = base; ; k += base) {
+      if (pos >= input.length) return null;
+      const c = input.charCodeAt(pos++);
+      const digit = c >= 48 && c <= 57 ? c - 22 : c >= 97 && c <= 122 ? c - 97 : base;
+      if (digit >= base) return null;
+      i += digit * w;
+      const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+      if (digit < t) break;
+      w *= base - t;
+    }
+    let delta = oldI === 0 ? Math.floor((i - oldI) / damp) : (i - oldI) >> 1;
+    delta += Math.floor(delta / (out.length + 1));
+    let k = 0;
+    for (; delta > ((base - tMin) * tMax) >> 1; k += base) delta = Math.floor(delta / (base - tMin));
+    bias = Math.floor(k + ((base - tMin + 1) * delta) / (delta + skew));
+    n += Math.floor(i / (out.length + 1));
+    i %= out.length + 1;
+    if (n > 0x10ffff) return null;
+    out.splice(i++, 0, n);
+  }
+  return String.fromCodePoint(...out);
+}
+
+/**
+ * Node 24+'s URL parser passes `xn--` labels through without decoding them
+ * (Node 22 threw on malformed ones), so check each A-label round-trips.
+ */
+function isValidALabel(label: string): boolean {
+  const unicode = decodePunycode(label.slice(4));
+  if (unicode === null) return false;
+  try {
+    return new URL(`http://${unicode}.invalid`).hostname === `${label}.invalid`;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Trim, lowercase, strip trailing dots, reject structurally, then convert IDN
  * to its A-label via the WHATWG URL parser — which applies UTS-46 identically
@@ -97,6 +142,7 @@ export function normalizeSendingDomain(input: string): NormalizeSendingDomainRes
   for (const label of labels) {
     if (label.length === 0 || label.length > 63) return { ok: false, reason: 'label_length' };
     if (!LDH_LABEL.test(label)) return { ok: false, reason: 'label_charset' };
+    if (label.startsWith('xn--') && !isValidALabel(label)) return { ok: false, reason: 'idn_invalid' };
   }
   if (ALL_DIGITS.test(labels[labels.length - 1]!)) return { ok: false, reason: 'numeric_tld' };
 

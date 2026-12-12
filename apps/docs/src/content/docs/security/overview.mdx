@@ -328,7 +328,7 @@ The AI system has access to powerful tools. Every AI-initiated action passes thr
 
 | Control | Implementation |
 |---------|----------------|
-| **Base image** | `node:24-alpine` (current LTS, minimal attack surface) |
+| **Base image** | `node:26-alpine` (current LTS, minimal attack surface) |
 | **Multi-stage build** | `deps → builder → runner` (no build tools in production) |
 | **Non-root execution** | Dedicated `hono` user (UID 1001), `nodejs` group (GID 1001) |
 | **File ownership** | `--chown=hono:nodejs` on all copied assets |
