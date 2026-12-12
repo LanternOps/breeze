@@ -216,4 +216,55 @@ describe('AutomationRunHistory — loading from a source', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
     expect(fetchMock.mock.calls.length).toBe(calls);
   });
+
+  it('updates a running run on an older page after "Cancel run"', async () => {
+    let cancelled = false;
+    fetchMock.mockImplementation(async (url) => {
+      const path = String(url);
+      if (path === '/automations/runs/old/cancel') {
+        cancelled = true;
+        return json({ success: true, executionsStopped: 0, uncancellableActions: [] });
+      }
+      if (path === '/automations/a-1/runs') {
+        return json({ data: [apiRun('new')], pagination: { page: 1, limit: 1, total: 2 } });
+      }
+      return json({
+        data: [apiRun('old', { status: cancelled ? 'cancelled' : 'running' })],
+        pagination: { page: 2, limit: 1, total: 2 },
+      });
+    });
+    render(
+      <AutomationRunHistory
+        source={{ kind: 'automation', id: 'a-1' }}
+        permissions={[{ resource: 'automations', action: 'write' }]}
+        isOpen
+        onClose={noop}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId('run-history-load-more'));
+    fireEvent.click(await screen.findByTestId('cancel-run'));
+    fireEvent.click(await screen.findByTestId('confirm-cancel-run'));
+    await waitFor(() => expect(screen.queryByTestId('cancel-run')).not.toBeInTheDocument());
+    expect(screen.getAllByTestId('run-status').map((el) => el.textContent)).toEqual(['Success', 'Cancelled']);
+  });
+
+  it('shows a run once when a newer run shifts the numbered pages', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [apiRun('r2')], pagination: { page: 1, limit: 1, total: 2 } }))
+      .mockResolvedValueOnce(json({ data: [apiRun('r2'), apiRun('r1')], pagination: { page: 2, limit: 1, total: 3 } }));
+    render(<AutomationRunHistory source={{ kind: 'automation', id: 'a-1' }} isOpen onClose={noop} />);
+    fireEvent.click(await screen.findByTestId('run-history-load-more'));
+    await waitFor(() => expect(screen.getAllByTestId('run-status')).toHaveLength(2));
+  });
+
+  it('loads the per-device detail of an expanded run', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url) === '/automations/runs/r1'
+        ? json({ deviceResults: [{ deviceId: 'd-1', deviceName: 'WS-01', status: 'success' }] })
+        : json({ data: [apiRun('r1')], pagination: { nextCursor: null } }),
+    );
+    render(<AutomationRunHistory source={{ kind: 'config_policy', policyId: 'p-1' }} isOpen onClose={noop} />);
+    fireEvent.click((await screen.findByTestId('run-status')).closest('button')!);
+    expect(await screen.findByText('WS-01')).toBeInTheDocument();
+  });
 });

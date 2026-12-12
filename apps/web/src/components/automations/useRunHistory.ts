@@ -72,6 +72,10 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
   const generation = useRef(0);
   // Callers pass a fresh object on every render; the URL identifies the source.
   const key = source ? pageUrl(source, null) : null;
+  // Read by refresh: the loaded runs, and how many pages they came from.
+  const runsRef = useRef(runs);
+  runsRef.current = runs;
+  const pagesLoaded = useRef(1);
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -84,6 +88,7 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     const result = await fetchPage(current, ownerName, null);
     if (mine !== generation.current) return;
     if (result && result !== 'invalid_cursor') {
+      pagesLoaded.current = 1;
       setRuns(result.runs);
       setNext(result.next);
       setRunning(result.runs.some((run) => run.status === 'running'));
@@ -93,15 +98,30 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     setLoading(false);
   }, [ownerName]);
 
-  /** Re-reads the first page and keeps the older runs already loaded. */
+  /**
+   * Re-reads the newest page, and older loaded pages as far as needed to reach
+   * every run that was still running. Keeps the other loaded runs.
+   */
   const refresh = useCallback(async () => {
     const current = sourceRef.current;
     if (!current) return;
     const mine = generation.current;
-    const result = await fetchPage(current, ownerName, null);
-    if (mine !== generation.current || !result || result === 'invalid_cursor') return;
-    setRuns((previous) => mergeRuns(result.runs, previous));
-    setRunning(result.runs.some((run) => run.status === 'running'));
+    const waiting = new Set(runsRef.current.filter((run) => run.status === 'running').map((run) => run.id));
+    let fresh: AutomationRun[] = [];
+    let at: Next = null;
+    for (let page = 0; page < pagesLoaded.current; page += 1) {
+      const result = await fetchPage(current, ownerName, at);
+      if (mine !== generation.current) return;
+      if (!result || result === 'invalid_cursor') break;
+      fresh = mergeRuns(fresh, result.runs);
+      for (const run of result.runs) waiting.delete(run.id);
+      at = result.next;
+      if (!at || waiting.size === 0) break;
+    }
+    if (fresh.length === 0) return;
+    setRuns((previous) => mergeRuns(fresh, previous));
+    // A run no page returned any more (aged out) does not keep the poll alive.
+    setRunning(fresh.some((run) => run.status === 'running'));
   }, [ownerName]);
 
   const loadMore = useCallback(async () => {
@@ -117,6 +137,8 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     if (result === 'invalid_cursor') {
       void reload();
     } else if (result) {
+      pagesLoaded.current += 1;
+      if (result.runs.some((run) => run.status === 'running')) setRunning(true);
       setRuns((previous) => mergeRuns(previous, result.runs));
       setNext(result.next);
     } else {
