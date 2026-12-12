@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#13852
+---
+
 # One List Component, Devices First — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended)
@@ -129,8 +133,10 @@ another. "Merges after" is a merge-order gate, not a base branch.
 | W6b | Group B pages, one PR per page | web | L | W3a4, W6a (pages that need it) | each page merged |
 | W7 | `DeviceCell` in group C tables | web | M | W2a, W2b | merged |
 
-Branches: one per row, `feature/<parent#>-shared-list-component/wave-<sub-issue#>` once a feature is
-registered (not done by this plan). PR body: `Closes #<sub-issue#>`.
+Plan wave names map to the feature's sub-issues in table order (W1a → #13853 … W7 → #13869); O1 and O1b are operator steps without sub-issues.
+
+Branches: one per row, `feature/13852-shared-list-component/wave-<sub-issue#>`. PR body:
+`Closes #<sub-issue#>`.
 
 ### Issues this unblocks
 
@@ -158,13 +164,7 @@ registered (not done by this plan). PR body: `Closes #<sub-issue#>`.
 5. **W3b** waits for a release that carries W3a4, and starts after that release.
 6. **W4b, W5, W6b** need W3a4 merged (the device list is the default, so a page that mounts it shows
    the shipped list). Each W5 and W6b page is its own PR and may run in parallel with the others.
-7. **#13816 (UI coherence guard tests) is open, not merged** (verified, `gh pr view 13816`, state
-   OPEN on 2026-12-11). Its baselines are cited from its head branch. If it is still open when a wave
-   below would shrink one of its baselines, that wave skips the shrink and notes it in the PR; the
-   first wave after #13816 merges removes every already-fixed file from its baselines. W2c's guard is
-   written on #13816's `uiCoherenceGuard.ts` if merged, otherwise in the style of
-   `no-clipped-tables.test.ts` (shrink-only allowlist plus stale check, verified :37-40), and moved
-   onto the helper when #13816 merges.
+7. The UI coherence guard tests (#13816) are on `main`, so waves use `uiCoherenceGuard.ts` and shrink baselines in the same PR.
 8. `pnpm test` runs neither RLS coverage nor integration suites. W1a, W3a1, W4a and W6a run
    `pnpm test-stack up`, the named integration files, then `pnpm test-stack down`.
 
@@ -503,7 +503,9 @@ references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and
 `search` is set, for which `isExecutionRefusedFilterField` is true (for example `software.installed`,
 verified `filterEngine.ts:141-145`). A partner group whose rule the caller may not read (rules are
 redacted for non-partner callers, verified `routes/groups.ts:360-365`) contributes `'group:hidden'`
-instead of its field ids, and the confirmation shows the generic note (owner question 1).
+instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose
+rule may use values devices report about themselves." (owner answer 1). Exact field labels still appear
+for filters and groups the user can read.
 
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
@@ -542,7 +544,7 @@ source (reported). No wave changes `FILTER_FIELDS` or `EXECUTION_REFUSED_AGENT_F
 
 ## Guard baselines per wave
 
-From #13816's head (verified on `test/ui-coherence-guard-tests`, 2026-12-11) and `main`'s
+From the guard baselines in `apps/web/src/lib/__tests__/baselines/` (#13816, on `main`) and
 `no-clipped-tables`:
 
 | Wave | File | Baseline that shrinks |
@@ -902,7 +904,7 @@ switch near the list mount, reported :2736-2762); create
   entry. A report-only `hostname|deviceName` listing prints candidates. `no-new-fetch-all-devices.test.ts`:
   callers exactly `DevicesPage.tsx` and `integrations/unifi/unifiHelpers.ts` (reported :119). Both
   registered in `unit-always-tests.txt`. Both match on comment-stripped source (`stripComments` from
-  #13816's helper, or a copy of it until it merges), and the fetch-all guard matches imports and call
+  `uiCoherenceGuard.ts`), and the fetch-all guard matches imports and call
   sites only (`lib/scriptsFetch.ts:68` names it in a comment, reported). Add one line naming
   `DeviceListView` to `ui-coherence.md` §7 and to `CLAUDE.md` Key Patterns. Commit. **Sonnet.**
 - [ ] **Task 4 — Playwright.** `e2e-tests/tests/devices-list-v2.spec.ts` with the preview switched on
@@ -1176,7 +1178,7 @@ projection PR.
    and the API's `partnerPreviewableKeys.contract.test.ts` reads it (W2c, W3a4); and
    `deviceBulkActions.parity.test.ts` reads API constants (W1a).
 3. **`deviceSearchCondition` gains a field-set argument** rather than widening `GET /devices` search,
-   so the public endpoint's search does not change (spec §3.2 rule 4 says "extends"). Owner question 2.
+   so `GET /devices` search is unchanged (spec §3.2 rule 4 says "extends"; owner answer 2).
 4. **`PATCH /users/me` changes** (W1b): it stops writing `lists` and merges atomically. The spec
    placed the atomic write on the new route only; the advisor showed the general PATCH can still
    overwrite it.
@@ -1188,7 +1190,6 @@ projection PR.
   injection handling in `deviceCsvExport.ts`, `routes/preAssignment.ts`, the W6 source tables and
   one-row-per-device for each group B page: **not checked**; each task names where to read first.
 - Facts marked **reported** came from a read-only exploration pass and were not re-read by the author.
-- #13816 is open; its baselines may change before it merges.
 
 ## Advisor quorum
 
@@ -1219,22 +1220,15 @@ the drawer's hash prefix, projection benchmark cases and the W4 release note; `P
 write, as the spec says; the web typecheck command; comment-stripped guard matching; concrete
 assertions for W5 and W6a.
 
-**Where the advisor and the plan differ:** nowhere on substance after folding. One choice needs the
-owner (question 1).
+**Where the advisor and the plan differ:** nowhere on substance after folding.
 
-## Owner questions
+## Owner answers
 
-1. **What does the "select all matching" confirmation say when the set was chosen by a partner-wide
-   group whose rule the user may not read?** Today non-partner callers see such a group's rule and
-   `filterFieldsUsed` redacted (verified `routes/groups.ts:360-365`).
-   - A. A generic note: "Selected by a device group whose rule may use values devices report about
-     themselves." Keeps the redaction.
-   - B. Name the fields. Clearer, but discloses part of a rule the user cannot otherwise read.
-   - **Recommend A.** Exact field labels still appear for filters and groups the user can read.
-2. **Should `GET /devices` search widen to the list's fields?** Spec §3.2 rule 4 says W1a "extends"
-   `deviceSearchCondition`. The plan adds a field-set argument so the public `GET /devices` keeps
-   hostname and display name only, and only `/devices/query` searches serial, asset tag, last user and
-   IPs.
-   - A. Keep `GET /devices` unchanged (the plan). No change for integrations.
-   - B. Widen both. One search everywhere; integrations see more matches for the same term.
-   - **Recommend A.** The list contract is the new endpoint; the public endpoint's results stay stable.
+Answered 2026-12-12.
+
+1. **"Select all matching" confirmation when the set was chosen by a partner-wide group whose rule the
+   user may not read: option A, a generic note.** "Selected by a device group whose rule may use values
+   devices report about themselves." The rule stays redacted (verified `routes/groups.ts:360-365`);
+   exact field labels still appear for filters and groups the user can read.
+2. **`GET /devices` search: option A, unchanged.** It keeps matching hostname and display name only.
+   Only `POST /devices/query` also searches serial, asset tag, last user and IPs.
