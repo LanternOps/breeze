@@ -1146,14 +1146,21 @@ func (b *Broker) noteBackupRunResult(env *ipc.Envelope) {
 
 // StopBackupRunsForRestart asks the backup helper to stop every run it is
 // tracking, with the job-targeted backup_stop (#13812): the agent is about to
-// restart the machine. It returns how many runs it asked to stop, without
-// waiting for them to drain; the caller polls the idle signal
-// (StopBackupHelperIfIdle) for that, bounded by the helper's own drain.
+// restart the machine. It returns how many runs it marked (and, with a live
+// helper session, sent a stop), without waiting for them to drain; the caller
+// polls the idle signal (StopBackupHelperIfIdle) for that, bounded by the
+// helper's own drain.
 //
 // Each run is marked first, so its end is reported with the agent-restart text
-// (backupStoppedByAgentError) whichever way it ends: the helper's own stopped
-// result, or the helper's death when the restart takes it down before it
-// drained.
+// (backupStoppedByAgentError) when it ends by the stop: the helper's own
+// "backup stopped…" result (recordRestartStop), or the helper's death when the
+// restart takes it down before it drained. A run that completes or fails for
+// another reason meanwhile keeps its own result.
+//
+// The marks are not withdrawn if the restart is then cancelled: the stop has
+// already ended those runs. A run dispatched after this call is not marked or
+// stopped; if it is still running when the bounded drain ends, the restart
+// ends it and it is reported through the helper's shutdown notice (#13804).
 func (b *Broker) StopBackupRunsForRestart() int {
 	b.mu.RLock()
 	bh := b.backup
@@ -1209,7 +1216,11 @@ func sendBackupStopForRestart(session *Session, commandID string) {
 		return
 	}
 	var result backupipc.BackupCommandResult
-	if err := json.Unmarshal(env.Payload, &result); err != nil || !result.Success {
+	if err := json.Unmarshal(env.Payload, &result); err != nil {
+		backupLog.Warn("unparseable backup_stop reply for a restart", "commandId", commandID, "error", err.Error())
+		return
+	}
+	if !result.Success {
 		backupLog.Warn("backup_stop for a restart was not accepted", "commandId", commandID, "stderr", result.Stderr)
 		return
 	}
@@ -1217,7 +1228,11 @@ func sendBackupStopForRestart(session *Session, commandID string) {
 		Stopped bool `json:"stopped"`
 		Drained bool `json:"drained"`
 	}
-	if json.Unmarshal([]byte(result.Stdout), &state) == nil && state.Stopped && !state.Drained {
+	if err := json.Unmarshal([]byte(result.Stdout), &state); err != nil {
+		backupLog.Warn("unexpected backup_stop reply for a restart", "commandId", commandID, "error", err.Error())
+		return
+	}
+	if state.Stopped && !state.Drained {
 		backupLog.Warn("backup run still unwinding after backup_stop for a restart", "commandId", commandID)
 	}
 }
@@ -1239,12 +1254,11 @@ func recordRestartStop(env *ipc.Envelope, stderr string) {
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(env.Payload, &fields); err != nil {
+		backupLog.Warn("could not record a restart stop on a backup result; it keeps the helper's text",
+			"error", err.Error())
 		return
 	}
-	encoded, err := json.Marshal(text)
-	if err != nil {
-		return
-	}
+	encoded, _ := json.Marshal(text) // a string always marshals
 	fields["stderr"] = encoded
 	payload, err := json.Marshal(fields)
 	if err != nil {

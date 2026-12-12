@@ -104,7 +104,7 @@ type RebootState struct {
 	// RebootWaitingForBackupReason. On the get_reboot_status result only: the
 	// heartbeat's RebootStatusReport is unchanged.
 	WaitingForBackup bool      `json:"waitingForBackup,omitempty"`
-	BackupWaitUntil  time.Time `json:"backupWaitUntil,omitempty"`
+	BackupWaitUntil  time.Time `json:"backupWaitUntil,omitzero"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the

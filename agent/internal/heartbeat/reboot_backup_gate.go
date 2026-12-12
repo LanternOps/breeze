@@ -19,10 +19,14 @@ func (g rebootBackupGate) StopBackupsForRestart() {
 		stop = g.h.sessionBroker.StopBackupRunsForRestart
 	}
 	if stop == nil {
+		log.Warn("a restart wanted to stop a running backup, but there is no backup helper to ask; restarting after the bounded wait")
 		return
 	}
-	n := stop()
-	log.Info("asked the backup helper to stop its runs for a restart", "runs", n)
+	if n := stop(); n == 0 {
+		log.Warn("a restart asked the backup helper to stop its runs, but it is tracking none; restarting after the bounded wait")
+	} else {
+		log.Info("asked the backup helper to stop its runs for a restart", "runs", n)
+	}
 }
 
 // wireRebootBackupGate puts the backup gate in front of the reboot manager's

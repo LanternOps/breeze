@@ -382,3 +382,105 @@ func TestCircuitBreakerBlockedRestartLeavesTheBackupAlone(t *testing.T) {
 		t.Fatalf("LastError = %q, want the circuit-breaker block", got)
 	}
 }
+
+// reachBackupStop walks a deferrable schedule to the moment its backup wait
+// runs out and the stop is sent.
+func reachBackupStop(t *testing.T, rm *RebootManager, timers *fakeTimers, clock *fakeClock, gate *fakeBackupGate) {
+	t.Helper()
+	start := clock.now()
+	scheduleDeferrable(t, rm, clock, start.Add(gateTestDelay+time.Hour))
+	reachOSInvoke(rm, timers, clock, start)
+	clock.set(rm.State().BackupWaitUntil)
+	fireLatest(t, timers)
+	if gate.stopCount() != 1 {
+		t.Fatalf("stops = %d, want 1", gate.stopCount())
+	}
+}
+
+// A cancel after the backup was stopped calls the restart off: the drain
+// poll it orphaned must not reboot or stop again.
+func TestCancelDuringTheDrainCallsTheRebootOff(t *testing.T) {
+	rm, timers, _, osCalls, gate, clock := newGateTestManager(t, true)
+	reachBackupStop(t, rm, timers, clock, gate)
+	if err := rm.Cancel(); err != nil {
+		t.Fatalf("Cancel during the drain: %v", err)
+	}
+	gate.setBusy(false)
+	clock.set(clock.now().Add(backupStopDrainWait))
+	fireLatest(t, timers)
+	if len(*osCalls) != 0 || gate.stopCount() != 1 {
+		t.Fatalf("osCalls=%v stops=%d after a cancel during the drain", *osCalls, gate.stopCount())
+	}
+	if st := rm.State(); st.LastError != "" || st.WaitingForBackup {
+		t.Fatalf("a cancelled restart still reports the backup stop: %+v", st)
+	}
+}
+
+// Agent shutdown during the drain: the orphaned poll does nothing.
+func TestStopDuringTheDrainDoesNotReboot(t *testing.T) {
+	rm, timers, _, osCalls, gate, clock := newGateTestManager(t, true)
+	reachBackupStop(t, rm, timers, clock, gate)
+	rm.Stop()
+	clock.set(clock.now().Add(backupStopDrainWait))
+	armed := armedCount(timers)
+	fireLatest(t, timers)
+	if len(*osCalls) != 0 || gate.stopCount() != 1 || armedCount(timers) != armed {
+		t.Fatalf("osCalls=%v stops=%d armed=%d->%d after Stop", *osCalls, gate.stopCount(), armed, armedCount(timers))
+	}
+}
+
+// A postponement during the wait is a fresh schedule: its own ladder, and the
+// backup asked again when it is due, with no state left from the first.
+func TestPostponeDuringTheWaitStartsFresh(t *testing.T) {
+	rm, timers, notifications, osCalls, gate, clock := newGateTestManager(t, true)
+	rm.deferralLedger = func() string { return t.TempDir() + "/ledger.json" }
+	start := clock.now()
+	scheduleDeferrable(t, rm, clock, start.Add(gateTestDelay+3*time.Hour))
+	reachOSInvoke(rm, timers, clock, start)
+	if !rm.State().WaitingForBackup {
+		t.Fatal("precondition: not waiting for the backup")
+	}
+
+	delay, err := rm.Defer()
+	if err != nil {
+		t.Fatalf("Defer during the wait: %v", err)
+	}
+	st := rm.State()
+	if st.WaitingForBackup || st.LastError != "" || !st.BackupWaitUntil.IsZero() {
+		t.Fatalf("the postponed schedule kept the old wait: %+v", st)
+	}
+
+	// The backup has ended by the new time: the restart goes ahead with no
+	// stop and no resume notice from the old wait.
+	gate.setBusy(false)
+	before := len(*notifications)
+	plan := PlanReboot(delay)
+	clock.set(clock.now().Add(plan.OSInvokeAt))
+	timers.mu.Lock()
+	fns := timers.fns[plan.OSInvokeAt]
+	timers.mu.Unlock()
+	fns[len(fns)-1]()
+	if len(*osCalls) != 1 || gate.stopCount() != 0 {
+		t.Fatalf("osCalls=%v stops=%d after the postponed restart came due", *osCalls, gate.stopCount())
+	}
+	for _, n := range (*notifications)[before:] {
+		if n.title == backupResumeTitle {
+			t.Fatal("the postponed schedule sent the old wait's resume notice")
+		}
+	}
+}
+
+// The maximum deferral bounds the wait when it is tighter than the deadline.
+func TestBackupWaitIsCappedByTheMaximumDeferral(t *testing.T) {
+	rm, timers, _, _, _, clock := newGateTestManager(t, true)
+	start := clock.now()
+	opts := RebootOptions{Deferral: DeferralPolicy{Allowed: true, MaxDeferrals: 1, DeferralMinutes: 10}}
+	if err := rm.ScheduleWithOptions(gateTestDelay, start.Add(gateTestDelay+2*time.Hour), "Patch install", "patch_job", opts); err != nil {
+		t.Fatalf("ScheduleWithOptions: %v", err)
+	}
+	plan := reachOSInvoke(rm, timers, clock, start)
+	want := start.Add(gateTestDelay + 10*time.Minute - backupStopDrainWait - plan.OSGrace)
+	if got := rm.State().BackupWaitUntil; !got.Equal(want) {
+		t.Fatalf("BackupWaitUntil = %v, want %v (scheduled time + 1 x 10m, less the stop budget and grace)", got, want)
+	}
+}
