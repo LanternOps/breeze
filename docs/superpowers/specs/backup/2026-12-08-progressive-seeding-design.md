@@ -39,8 +39,8 @@ Facts v1 missed or got wrong (read on main `7226600702`):
 | A failed shadow copy falls back to live files; a UNC root never has one | `backup.go:797`, `backup.go:2335` | Same |
 | With the total unknown, a job with 2 h of no transfer or check progress is reaped | `staleCommandReaper.ts:144` | A long inventory dies before the first upload |
 | Object names depend on root order (`path_N`); storage identity leaves out the destination prefix | `snapshot.go:2358`, `backupStorageIdentity.ts:53` | A series must be tied to more than the storage identity |
-| SLA compliance is "no unresolved breach event" | `backupSlaSummary.ts:56` | Not recording a breach shows the device compliant |
-| The scheduler already reads the backup window | `routes/backup/helpers.ts:238-271` | v1 said nothing reads it |
+| SLA compliance is "no unresolved breach event", and RPO is measured per device, not per selection | `backupSlaSummary.ts:56`, `backupSlaWorker.ts:229-262` | Not recording a breach shows the device compliant |
+| The scheduler checks that a scheduled start falls inside the backup window; nothing computes when the window closes | `routes/backup/helpers.ts:238-271` | v1 said nothing reads it. A slice needs the close time |
 
 Raising the constants does not fix this. Each one protects something (section 6), and a
 bigger number only moves the failure to a bigger selection.
@@ -84,10 +84,11 @@ Rejected:
 One row per selection while a seed is open. The selection key is device + config + policy
 link + mode; one open series per key.
 
-A series opens when a job is created for a seed-capable selection that has no complete
-restore point (a first backup), so the phase and the retry state exist before the first
-checkpoint. It also opens when a later run stops at its slice bound instead of finishing
-(decision 5). A run that finishes inside one slice closes its series at once.
+A series opens when the first job is dispatched for a seed-capable selection that has no
+complete restore point (a first backup), so the phase and the retry state exist before the
+first checkpoint. It also opens when a later run publishes a checkpoint instead of finishing
+(decision 5). A run that finishes inside one slice closes its series as soon as its snapshot
+is promoted.
 
 The series records two fingerprints:
 
@@ -143,7 +144,8 @@ Failure paths:
   (`agent/internal/heartbeat/backup_result_outbox.go`).
 - **Manifest found only by storage reconciliation.** It has no attestation, so it is never
   promoted, and it is never recorded as a completed backup. It ages out.
-- **Verification fails.** The pending snapshot is dropped and the series stays on its base.
+- **Verification fails, or its attempts run out.** The pending snapshot is dropped and the
+  series stays on its base.
 
 In the last two cases that slice's files are uploaded again. v2 does not salvage a published
 snapshot that was not promoted: its id is immutable, and referring to objects under a prefix
@@ -201,10 +203,12 @@ due.
   doubling from 15 min to 6 h.
 - Agent self-update and agent-initiated reboot take the slice boundary. The agent does not
   start a slice while one of them is pending, and asks a running slice to stop first, which
-  publishes early (2.2). #13812 covers the reboot side.
+  publishes early (2.2). Today only an update that replaces the backup helper waits for a
+  running backup (`heartbeat.go:9577`); #13812 covers the reboot side.
 - Scheduled ticks and manual requests during an open seed join the series through the
   selection lock from #13539.
-- The window is the one the scheduler reads today. A slice's bound never passes its close.
+- The window is the policy's existing backup window. A slice's bound never passes its
+  close, which is new: today only the scheduled start is checked against it.
 
 ### 2.7 Order of work and the inventory
 User profile folders first, then small files before large, so the first checkpoint carries
@@ -276,9 +280,10 @@ records the view and shows it.
 - **Health:** a seeding device is graded `warning` with a "seeding" label, `critical` when
   stalled or overdue.
 - **SLA and RPO:** RPO stays unmet and the breach stays recorded until the series closes, so
-  compliance never counts a seeding device as compliant. Only the notification waits: one
-  alert when the grace runs out (default 30 days), or when the series stalls. A breach on
-  another selection of the same device is not delayed.
+  compliance never counts a seeding device as compliant. Only the notification waits, and
+  only for a device that has never had a restorable backup: one alert when the grace runs
+  out (default 30 days), or when the series stalls. RPO is measured per device, so a device
+  that had a restore point and lost it is notified as today, seeding or not.
 - **Coverage:** "restorable" counts only promoted checkpoints. Progress inside a slice is
   shown separately, as uploading. Stalled means no promotion in 72 h of open window.
 - **Verification:** a checkpoint can verify as passed for the files it lists;
@@ -318,9 +323,10 @@ records the view and shows it.
   gets an export-policy classification.
 - **Flat fields.** What the server needs from a result or a manifest to recognise a
   checkpoint is a top-level scalar. Result bounding drops top-level containers when a result
-  is over budget (`result_bounds.go:676`), the ingress schema silently removes undeclared
-  keys (`resultSchemas.ts:88`), and the manifest scanner rejects non-scalars
-  (`backupManifestScanner.ts:279`).
+  is over budget (`result_bounds.go:676`) and its last tier drops everything else
+  (`result_bounds.go:762`), so the helper keeps the seed fields in every tier. The ingress
+  schema silently removes undeclared keys (`resultSchemas.ts:88`), and the manifest scanner
+  rejects non-scalars (`backupManifestScanner.ts:279`).
 - A new per-device helper capability, `backupSeedProtocolVersion`, reported through the
   existing `--protocol-info` path. The write protocol number is **not** bumped (a bump makes
   older servers refuse every S3 backup, `backupHelperProtocols.ts:53-60`).
@@ -440,7 +446,7 @@ Approved by the maintainer, 2026-12-08:
 4. **SLA during seeding.** RPO is unmet until `protected`. The device shows "seeding"; the
    overdue alert fires only after a configurable grace (default 30 days). *Refined
    2026-12-12 (same): the breach is still recorded so compliance stays unmet; only its
-   notification waits for the grace.*
+   notification waits for the grace, and only for a device that never had a restore point.*
 5. **Which backups seed.** Any first backup of a selection whose inventory exceeds one slice
    at the measured rate, and any later backup whose delta does.
 6. **Tenant-wide usage metering** across sessions is deferred. The existing device and org
@@ -465,7 +471,7 @@ New in v2, for the maintainer's review:
 - That a single-part ETag equals the MD5 on each destination, with bucket encryption on.
 - How long sealing and attestation take between slices; that time is idle.
 - Whether the manifest records the root path behind each `path_N` label.
-- How breach events reach notifications, and how an SLA config maps to selections.
+- How breach events reach notifications after they are inserted.
 - What `partial` and `completed_with_errors` require today, case by case.
 - The memory and size limits in section 5 are read from code, not measured; the 4–7 GB is
   one observation.
