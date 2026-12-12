@@ -432,6 +432,12 @@ The v0.132.0 Compose files add optional mappings to both `docker-compose.yml` an
 |---|---|
 | A device group used as an execution target (scripts, automations, software policies, update rings, the execution-gated policy features, flows) is now also judged on its current rules, on every group its rules reference through **Device Group**, and, for a static group or a dynamic group with no rules, on whether its members were added by hand. A group that fails one of these checks is skipped as a target, audited with a `reason` and a `causeGroupId`, and named in a warning that says what to do. An automation or flow step whose target conditions name a group is checked the same way: when a named group is skipped, no longer exists or belongs to another organization, the run or step runs on no devices, even where the condition excludes the group, and a partner-wide automation whose target conditions name a group runs on no devices. No migration, setting or new audit action. | After upgrading, search the audit log for actions ending in `refused_agent_reported_fields`, and for `device.isolation.policy_group_refused`, and fix the groups they name; also review automations and flow steps whose target conditions name a group, and partner-wide automations with a group condition, as described in [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets). |
 
+### Unreleased — Promtail replaced by Grafana Alloy (monitoring overlay)
+
+| Change | Required action |
+|---|---|
+| `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy also no longer waits for the Loki healthcheck, which never passed on Loki 3.x images, so logs are shipped again. | Take the new monitoring file and `monitoring/alloy-config.alloy`, and bring the overlay up with `--remove-orphans` so `breeze-promtail` stops (`scripts/prod/deploy.sh` does this). Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions. |
+
 ### v0.132.0: request statement limit mapped
 
 | Change | Required action |

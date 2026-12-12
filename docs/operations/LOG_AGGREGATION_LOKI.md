@@ -1,11 +1,11 @@
-# Log Aggregation (Loki + Promtail)
+# Log Aggregation (Loki + Alloy)
 
-Breeze production compose includes Loki and Promtail by default.
+Breeze production compose includes Loki and Grafana Alloy by default.
 
 ## Components
 
 - Loki config: `monitoring/loki-config.yml`
-- Promtail config: `monitoring/promtail.yml`
+- Alloy config: `monitoring/alloy-config.alloy`
 - Grafana datasource: `monitoring/grafana/datasources.yml`
 
 ## Verify Ingestion
@@ -22,34 +22,30 @@ Breeze production compose includes Loki and Promtail by default.
 curl -fsS http://127.0.0.1:${LOKI_PORT:-3100}/ready
 ```
 
-3. Validate Promtail health:
+3. Check Alloy is shipping (no port is published; read its log):
 
 ```bash
-curl -fsS http://127.0.0.1:${PROMTAIL_PORT:-9080}/ready
+docker logs breeze-alloy 2>&1 | grep -E 'level=(error|warn)'
 ```
 
-4. In Grafana Explore, use Loki datasource and query:
+4. In Grafana Explore, use the Loki datasource and query:
 
 ```logql
-{compose_project="docker",service="api"}
+{job="docker"}
 ```
 
-If your compose project name is different, query by container label:
-
-```logql
-{container=~"breeze-.*"}
-```
+Each stream carries `job="docker"`, `stream` (`stdout` or `stderr`) and `filename` (the container's log file, which contains the container ID).
 
 ## Common Troubleshooting Queries
 
 ```logql
-{service="api"} |= "error"
-{service="api"} |= "[CRITICAL]"
-{service="caddy"} |= "tls"
+{job="docker", stream="stderr"} |= "error"
+{job="docker"} |= "[CRITICAL]"
+{job="docker"} |= "tls"
 ```
 
 ## Operational Notes
 
-- Promtail reads Docker JSON log files from `/var/lib/docker/containers` and does not mount the Docker socket.
+- Alloy reads Docker JSON log files from `/var/lib/docker/containers` read-only and does not mount the Docker socket. It runs as root with every capability dropped except `DAC_READ_SEARCH`, on a read-only root filesystem.
 - Keep Loki retention aligned with your compliance policy.
 - For long-term retention, ship Loki data to object storage.
