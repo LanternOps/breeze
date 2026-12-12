@@ -7,8 +7,13 @@ import './setup';
 import { getAppDb, getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { DeviceListQueryInput } from '@breeze/shared';
+import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
 import { customFieldDefinitions, deviceCustomFieldValues, devices } from '../../db/schema';
+import { runDeviceListQuery } from '../../services/deviceListQuery/run';
+import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { idsOf, insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -262,5 +267,44 @@ describe('POST /devices/query: custom field sort', () => {
       expect(ids.slice(0, 2)).toEqual(dir === 'desc' ? [dear, cheap] : [cheap, dear]);
       expect(new Set(ids.slice(2))).toEqual(new Set([none, otherOrgDevice]));
     }
+  });
+});
+
+describe('POST /devices/query: JIT compilation never spends the statement budget', () => {
+  // On a server with JIT support, a statement whose estimated cost passes
+  // jit_above_cost is compiled before it runs, and that time counts toward the
+  // 500 ms statement_timeout. The page statement with `disks` and `warranty`
+  // was estimated at about 1.4M on tables without statistics (CI truncates
+  // them between tests), so it was compiled with inlining and optimization:
+  // 103 functions, 1.2 to 2.0 s, for a read that runs in under 1 ms. Setting
+  // every JIT threshold to 0 puts any statement where that one was.
+  runDb('the page and the total are read with JIT off, under every JIT threshold', async () => {
+    const f = await seedTwoPartners();
+    const [id] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'jit-host' }]);
+    const orgIds = [f.p1.orgA, f.p1.orgB];
+    const auth = {
+      scope: 'partner',
+      orgId: null,
+      partnerId: f.p1.id,
+      partnerOrgAccess: 'all',
+      accessibleOrgIds: orgIds,
+      canAccessOrg: (orgId: string) => orgIds.includes(orgId),
+      orgCondition: (column: PgColumn) => inArray(column, orgIds),
+    } as DeviceListAuth;
+    const query = listQuery({ pageSize: 10, fields: ['disks', 'warranty'] }) as DeviceListQueryInput;
+
+    const outcome = await runOutsideDbContext(() => withDbAccessContext(
+      { scope: 'partner', orgId: null, accessibleOrgIds: orgIds, accessiblePartnerIds: [f.p1.id], userId: null },
+      async () => {
+        await db.execute(sql`SELECT set_config('jit', 'on', true), set_config('jit_above_cost', '0', true),
+          set_config('jit_inline_above_cost', '0', true), set_config('jit_optimize_above_cost', '0', true)`);
+        const page = await runDeviceListQuery(auth, undefined, query).catch((error: unknown) => error);
+        const [row] = await db.execute(sql`SELECT current_setting('jit') AS jit`) as unknown as Array<{ jit: string }>;
+        return { page, jit: row!.jit };
+      },
+    ));
+
+    expect(outcome.page).toMatchObject({ data: [{ id, disks: [], warrantyStatus: null }], pagination: { total: 1 } });
+    expect(outcome.jit).toBe('off');
   });
 });

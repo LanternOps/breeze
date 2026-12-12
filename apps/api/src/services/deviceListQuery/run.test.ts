@@ -8,6 +8,8 @@ vi.mock('../../db', () => ({ db: {} }));
 const helper = vi.hoisted(() => ({
   calls: [] as Array<{ timeoutMs: number | undefined }>,
   events: [] as string[],
+  /** Every statement each read's transaction received, in order (`jit-off`, then its read). */
+  statements: [] as string[],
   behaviour: [] as Array<'ok' | 'timeout' | 'dataException' | 'fault'>,
   groupRows: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
 }));
@@ -29,13 +31,20 @@ vi.mock('../filterEngine', async (importOriginal) => {
 
 function fakeTx(index: number) {
   const settle = async <T>(label: string, value: T): Promise<T> => {
+    helper.statements.push(`${index}:${label}`);
     helper.events.push(`start:${index}:${label}`);
     await new Promise((resolve) => setTimeout(resolve, 5));
     helper.events.push(`end:${index}:${label}`);
     return value;
   };
   return {
-    execute: () => settle('page', []),
+    execute: async (query: unknown) => {
+      if (query === LIST_READ_JIT_OFF) {
+        helper.statements.push(`${index}:jit-off`);
+        return [];
+      }
+      return settle('page', []);
+    },
     select: (shape: Record<string, unknown>) => ({
       from: () => ({
         where: () => ('total' in shape ? settle('count', [{ total: 7 }]) : settle('groups', helper.groupRows)),
@@ -44,7 +53,7 @@ function fakeTx(index: number) {
   };
 }
 
-import { iso, runDeviceListQuery, DEVICE_LIST_REQUEST_DEADLINE_MS } from './run';
+import { iso, runDeviceListQuery, DEVICE_LIST_REQUEST_DEADLINE_MS, LIST_READ_JIT_OFF } from './run';
 import { DeviceListQueryError } from './errors';
 import type { DeviceListAuth } from './scope';
 
@@ -72,6 +81,7 @@ function clockOf(...readings: number[]) {
 beforeEach(() => {
   helper.calls.length = 0;
   helper.events.length = 0;
+  helper.statements.length = 0;
   helper.behaviour.length = 0;
   helper.groupRows.length = 0;
 });
@@ -112,6 +122,14 @@ describe('runDeviceListQuery', () => {
   it('runs the count after the page, never concurrently', async () => {
     await runDeviceListQuery(partnerAuth(3), undefined, baseQuery);
     expect(helper.events).toEqual(['start:0:page', 'end:0:page', 'start:1:count', 'end:1:count']);
+  });
+
+  it('turns JIT off on each read\'s own transaction before its statement', async () => {
+    const groupId = '22222222-2222-4222-8222-222222222222';
+    const auth = partnerAuth(1);
+    helper.groupRows.push({ id: groupId, orgId: auth.accessibleOrgIds![0]!, partnerId: null, siteId: null });
+    await runDeviceListQuery(auth, undefined, { ...baseQuery, scope: { groupIds: [groupId] } } as DeviceListQueryInput);
+    expect(helper.statements).toEqual(['0:jit-off', '0:groups', '1:jit-off', '1:page', '2:jit-off', '2:count']);
   });
 
   it('maps FilterQueryTimeoutError to LIST_QUERY_TIMEOUT', async () => {

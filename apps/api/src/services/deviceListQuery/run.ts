@@ -13,8 +13,9 @@
  * None of them depends on how many organizations the caller can reach.
  *
  * Each read runs under `withFilterStatementTimeout` with what is left of a
- * whole-request deadline (at most 500 ms a statement). A spent deadline or a
- * cancelled statement is LIST_QUERY_TIMEOUT: never a partial page.
+ * whole-request deadline (at most 500 ms a statement), with JIT off (see
+ * `LIST_READ_JIT_OFF`). A spent deadline or a cancelled statement is
+ * LIST_QUERY_TIMEOUT: never a partial page.
  */
 import { and, sql, type SQL } from 'drizzle-orm';
 import type { DeviceListPage, DeviceListQueryInput, DeviceSummary } from '@breeze/shared';
@@ -90,7 +91,27 @@ export function compileDeviceListQuery(
 }
 
 /**
- * One read under what is left of the deadline; LIST_QUERY_TIMEOUT when nothing
+ * Turns JIT off for the read's transaction, before its statement.
+ *
+ * JIT compilation happens when the statement starts and counts toward its
+ * `statement_timeout`. The page statement is a handful of one-to-one joins and
+ * laterals over at most one page of rows, but its estimated cost can pass
+ * jit_above_cost (100,000) and the inline and optimize thresholds (500,000):
+ * on tables without statistics it is priced at about 1.4M. Postgres 16 then
+ * compiled 103 functions before running a statement that takes under 1 ms:
+ * 400 to 570 ms through the API (1.2 to 2.0 s under EXPLAIN ANALYZE), so
+ * such a request was LIST_QUERY_TIMEOUT about half the time. No read here can
+ * earn that back inside a 500 ms budget.
+ *
+ * Transaction-local, so it also lasts for the rest of the request's
+ * transaction once the read's savepoint is released (as
+ * `disableJitForIndexReads` does for the backup index readers). A no-op where
+ * Postgres has no JIT. No parameters: one simple-protocol message.
+ */
+export const LIST_READ_JIT_OFF = sql.raw(`SELECT set_config('jit', 'off', true)`);
+
+/**
+ * One read under what is left of the deadline, with JIT off; LIST_QUERY_TIMEOUT when nothing
  * is left or it is cancelled. A Postgres data exception (SQLSTATE class 22: a
  * filter value that is not a valid uuid, date, number or regular expression
  * for its field) comes from the request's own values, so it is the 400 the
@@ -101,7 +122,10 @@ export async function boundedRead<T>(deadline: number, clock: () => number, run:
   const remaining = Math.floor(deadline - clock());
   if (remaining < 1) throw listQueryTimeout();
   try {
-    return await withFilterStatementTimeout(run, { timeoutMs: Math.min(DEVICE_LIST_STATEMENT_TIMEOUT_MS, remaining) });
+    return await withFilterStatementTimeout(async (tx) => {
+      await tx.execute(LIST_READ_JIT_OFF);
+      return run(tx);
+    }, { timeoutMs: Math.min(DEVICE_LIST_STATEMENT_TIMEOUT_MS, remaining) });
   } catch (error) {
     if (error instanceof FilterQueryTimeoutError) throw listQueryTimeout(error);
     if (pgErrorCode(error)?.startsWith('22')) {
