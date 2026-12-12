@@ -1516,7 +1516,8 @@ automationRoutes.post(
         details: { enabled: automation.enabled },
       });
 
-      return c.json(shapeAutomationForResponse(automation), 201);
+      // Same shape as the software deployment saves: present only when a target group runs on no device.
+      return c.json({ ...shapeAutomationForResponse(automation), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) }, 201);
     } catch (error) {
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
@@ -1572,15 +1573,15 @@ async function handleUpdateAutomation(c: Context) {
 
   // #8598 — only when the update replaces the target; ownership never changes
   // on update, so the stored owner is the one to check against.
-  if (data.conditions !== undefined) {
-    const targetCheck = await validateAutomationTargetConditions({
+  const targetCheck = data.conditions !== undefined
+    ? await validateAutomationTargetConditions({
       owner: { orgId: automation.orgId, partnerId: automation.partnerId },
       conditions: data.conditions,
       caller: auth,
-    });
-    if (!targetCheck.ok) {
-      return automationTargetInvalid(c, targetCheck);
-    }
+    })
+    : { ok: true as const };
+  if (!targetCheck.ok) {
+    return automationTargetInvalid(c, targetCheck);
   }
 
   try {
@@ -1734,7 +1735,7 @@ async function handleUpdateAutomation(c: Context) {
       details: { changedFields: Object.keys(data) },
     });
 
-    return c.json(shapeAutomationForResponse(updated));
+    return c.json({ ...shapeAutomationForResponse(updated), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) });
   } catch (error) {
     if (error instanceof AutomationSaveRefused) return error.response;
     if (error instanceof AutomationValidationError) {

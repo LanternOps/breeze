@@ -37,6 +37,16 @@ function parseSummary(raw: unknown): GroupExecutionSummary | null {
   };
 }
 
+/**
+ * The `warnings` a target save answers with (a chosen group runs on no device
+ * until its rule changes). Empty when the field is absent, as from an API
+ * that does not send it.
+ */
+export function parseGroupTargetWarnings(body: unknown): string[] {
+  if (!isRecord(body) || !Array.isArray(body.warnings)) return [];
+  return body.warnings.filter((warning): warning is string => typeof warning === 'string' && warning.length > 0);
+}
+
 export function parseGroupVerdicts(body: unknown): GroupExecutionVerdict[] {
   if (!isRecord(body) || !Array.isArray(body.data)) return [];
   return body.data.flatMap((raw: unknown) => {
