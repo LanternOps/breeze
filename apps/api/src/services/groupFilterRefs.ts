@@ -4,26 +4,14 @@ import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
+import { collectGroupRefs, type FilterNode } from './groupFilterRefCollect';
 
 // #9179: dynamic groups can now exclude other groups (groupId notEquals /
 // notIn). A dynamic group that references itself, or two dynamic groups that
 // reference each other, would have membership that depends on its own previous
 // evaluation and can oscillate, so such filters are refused on save.
 
-type FilterNode = { conditions?: unknown[]; field?: string; operator?: string; value?: unknown };
-
-/** Every group id a filter references through `groupId` (any operator). */
-export function collectGroupRefs(filter: unknown, out: Set<string> = new Set()): Set<string> {
-  const node = filter as FilterNode | null;
-  if (!node || typeof node !== 'object') return out;
-  if (Array.isArray(node.conditions)) {
-    for (const c of node.conditions) collectGroupRefs(c, out);
-  } else if (node.field === 'groupId') {
-    const vals = Array.isArray(node.value) ? node.value : [node.value];
-    for (const v of vals) if (typeof v === 'string') out.add(v);
-  }
-  return out;
-}
+export { collectGroupRefs };
 
 /**
  * Depth-first search for a path from `selfId` back to itself. `directRefs` are

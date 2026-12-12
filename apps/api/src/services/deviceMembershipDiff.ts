@@ -16,7 +16,7 @@ import { db, runAfterDbContextCommit } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, organizations } from '../db/schema';
 import { deviceMatchesFilter } from './filterEngine';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
-import { collectGroupRefs } from './groupFilterRefs';
+import { collectGroupRefs } from './groupFilterRefCollect';
 import { acquireMembershipExportOrgLock } from './deviceGroupOwnership';
 import { isHiddenOrgType } from './unassignedPool/visibility';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
