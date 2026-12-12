@@ -72,8 +72,10 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * #13815 — how stale `last_evaluated_at` may get on a pair whose evaluation
- * changes nothing. Only the device/monitor pages display it, so an unchanged
- * monitor's "last evaluated" time can be up to this old.
+ * changes nothing. The column is informational only: the device monitors and
+ * monitor-definition APIs (and the AI monitor tools) report it, and nothing
+ * schedules or decides on it. An unchanged monitor's "last evaluated" time can
+ * be up to this old.
  */
 export const UNCHANGED_EVALUATION_REFRESH_MS = 10 * 60 * 1000;
 
@@ -214,19 +216,20 @@ async function recordMonitorEvaluationInTx(
   // (alertService catches it and keeps the device's alert).
   return db.transaction(async (tx) => {
     // ---- #13815 — unchanged ok/unknown: no row lock, no write. ----
-    // Alert evaluation runs every rule for every online device each minute,
-    // and nearly all of those observations repeat a healthy stored state.
-    // Taking the row lock for them is not free even without the UPDATE: a
-    // SELECT … FOR UPDATE stamps the row with this transaction's id, which
-    // gives the transaction an xid and makes its commit write and flush WAL.
+    // Every sweep tick evaluates every rule for every online device, and
+    // nearly all of those observations repeat a healthy stored state. Taking
+    // the row lock for them is not free even without the UPDATE: SELECT … FOR
+    // UPDATE assigns the transaction an xid and writes a row-lock WAL record,
+    // so even a transaction that updates nothing writes and flushes WAL at
+    // commit.
     // So this path reads WITHOUT a lock, and writes only a periodic refresh of
     // `last_evaluated_at`.
     //
     // Race: the same pair CAN be evaluated concurrently (the sweep's and an
     // on-demand evaluate-device job have different BullMQ ids, and the
-    // auto-resolve recovery observation runs from another job). If a
-    // concurrent breach opens an episode after this read, today's lock would
-    // have made this ok wait and then close it. Here the ok is reported as
+    // auto-resolve path records its own recovery observation). If a
+    // concurrent breach opens an episode after this read, the locked path
+    // would have made this ok wait and then close it. Here the ok is reported as
     // "nothing changed" from the committed row it read, and the next
     // evaluation (state now differs) takes the locked path and closes the
     // episode then: a just-opened episode closes one evaluation later. The

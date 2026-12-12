@@ -899,6 +899,26 @@ describe('recordMonitorEvaluation — unchanged evaluation fast path (#13815)', 
     expect(lockedPathRan()).toBe(false);
   });
 
+  it('does not refresh at exactly the interval (strictly older only)', async () => {
+    const exactly = new Date(NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS);
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: exactly })]];
+
+    await evaluate('ok');
+
+    expect(state.updates).toEqual([]);
+  });
+
+  it('binds the refresh cutoff to now minus the interval', async () => {
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: STALE })]];
+
+    await evaluate('ok');
+
+    const whereArgs = state.updates[0]?.find((c) => c.method === 'where')?.args[0];
+    expect(collectDates(whereArgs).map((d) => d.getTime())).toEqual([
+      NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS,
+    ]);
+  });
+
   it('does not refresh before the interval has passed', async () => {
     const justInside = new Date(NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS + 1000);
     state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: justInside })]];

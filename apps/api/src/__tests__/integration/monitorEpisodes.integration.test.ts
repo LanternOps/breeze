@@ -665,14 +665,40 @@ describe('unchanged evaluations do not rewrite monitor_device_state (#13815)', (
       let release!: () => void;
       const gate = new Promise<void>((resolve) => { release = resolve; });
       let evaluated!: () => void;
-      const ready = new Promise<void>((resolve) => { evaluated = resolve; });
+      let failed!: (error: unknown) => void;
+      const ready = new Promise<void>((resolve, reject) => { evaluated = resolve; failed = reject; });
       const done = withDbAccessContext(SYSTEM_CTX, async () => {
-        const result = await recordMonitorEvaluation({ monitor: monitorArg(monitorId), deviceId, orgId, observation: 'breach', now });
-        evaluated();
-        await gate;
-        return result;
+        try {
+          const result = await recordMonitorEvaluation({ monitor: monitorArg(monitorId), deviceId, orgId, observation: 'breach', now });
+          evaluated();
+          await gate;
+          return result;
+        } catch (error) {
+          failed(error);
+          throw error;
+        }
       });
       return { ready, release, done };
+    }
+
+    /** Resolves once some session of this database is waiting on a lock. */
+    async function someoneWaitsOnALock(timeoutMs = 10_000): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const rows = await getTestDb().execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if (((rows as unknown as Array<{ n: number }>)[0]?.n ?? 0) > 0) return;
+        if (Date.now() > deadline) throw new Error('no session reached a lock wait');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+
+    function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+      return Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what} did not finish within ${ms}ms`)), ms)),
+      ]);
     }
 
     it('an unchanged ok does not wait for a breach that is opening an episode; the next ok closes it', async () => {
@@ -683,15 +709,20 @@ describe('unchanged evaluations do not rewrite monitor_device_state (#13815)', (
       await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
 
       const breach = heldBreach(monitorId, f.deviceA, f.orgA, minutes(t0, 1));
-      await breach.ready;
-      // Today's FOR UPDATE would block here until the breach committed. The
-      // fast path answers from the committed (still healthy) row instead.
-      const ok = await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 1));
+      let ok;
+      try {
+        await breach.ready;
+        // The locked path's FOR UPDATE would block here until the breach
+        // committed. The fast path answers from the committed (still healthy)
+        // row instead, so it must finish while the breach is still held.
+        ok = await within(evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 1)), 5_000, 'the unchanged ok');
+      } finally {
+        breach.release();
+      }
       expect(ok).toEqual({
         episodeId: null, episodeOpened: false, episodeClosed: false, episodesInWindow: 0,
         latched: false, needsEscalationAlert: false, responsesPaused: false,
       });
-      breach.release();
       const opened = await breach.done;
       expect(opened.episodeOpened).toBe(true);
       expect((await stateFor(monitorId, f.deviceA))?.currentEpisodeId).toBe(opened.episodeId);
@@ -709,17 +740,24 @@ describe('unchanged evaluations do not rewrite monitor_device_state (#13815)', (
       const t0 = new Date(Date.now() - 60 * 60 * 1000);
       await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
 
-      const breachAt = minutes(t0, 30);
+      // The breach stamps t0+1, which is STILL older than the ok's cutoff
+      // (t0+31 − 10 min), so the time guard alone would let the refresh
+      // through: only the last_state / current_episode_id guards stop it.
+      const breachAt = minutes(t0, 1);
       const breach = heldBreach(monitorId, f.deviceA, f.orgA, breachAt);
-      await breach.ready;
-      // last_evaluated_at is 30+ minutes old, so this ok tries its guarded
-      // refresh. That UPDATE waits on the breach's row lock, then re-checks
-      // its guard against the committed breach row and matches nothing.
-      const ok = evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 31));
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      breach.release();
+      let ok;
+      try {
+        await breach.ready;
+        // last_evaluated_at (t0) is stale, so this ok tries its guarded
+        // refresh. That UPDATE waits on the breach's row lock, then re-checks
+        // its guard against the committed breach row and matches nothing.
+        ok = evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 31));
+        await someoneWaitsOnALock();
+      } finally {
+        breach.release();
+      }
       await breach.done;
-      expect((await ok).episodeId).toBeNull();
+      expect((await ok)?.episodeId).toBeNull();
 
       const state = await stateFor(monitorId, f.deviceA);
       expect(state?.lastState).toBe('breach');
