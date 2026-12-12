@@ -322,11 +322,13 @@ describe('POST /groups/execution-verdicts', () => {
       });
     });
 
-    it('reads the cause groups of one answer in one statement', async () => {
+    it('reads the refused groups and their cause groups of one answer in one statement', async () => {
       await verdicts({ groupIds: [SITE_1_REFS_SITE_2, SITE_1_REFS_SITE_1, CYCLE_1] });
-      const causeReads = (h.params.get(deviceGroups) ?? [])
-        .filter((params) => params.includes(SITE_2_HOST_G) && params.includes(SITE_1_HOST_G) && params.length === 2);
-      expect(causeReads).toHaveLength(1);
+      // The judge's own reads hold either the requested groups or the groups they reference, never both.
+      const disclosureReads = (h.params.get(deviceGroups) ?? [])
+        .filter((params) => params.includes(SITE_2_HOST_G) && params.includes(SITE_1_REFS_SITE_2));
+      expect(disclosureReads).toHaveLength(1);
+      expect(disclosureReads[0]).toEqual(expect.arrayContaining([SITE_1_HOST_G, SITE_1_REFS_SITE_1]));
     });
 
     it("counts members only in the caller's organizations", async () => {

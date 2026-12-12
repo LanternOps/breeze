@@ -460,7 +460,7 @@ describe('deployment routes', () => {
     } as any);
     const groupsBody = { targetType: 'groups', targetConfig: { type: 'groups', groupIds: [TARGET_GROUP_1, TARGET_GROUP_2] } };
 
-    // The disclosure rule's read of the cause groups (groupRefusalDisclosure.ts).
+    // The disclosure rule's read of the refused groups and their cause groups (groupRefusalDisclosure.ts).
     const causeRead = (rows: Array<Record<string, unknown>>) => vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }),
     } as any);
@@ -471,7 +471,10 @@ describe('deployment routes', () => {
         allowedGroupIds: [TARGET_GROUP_1],
         refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: TARGET_GROUP_1 }],
       });
-      causeRead([{ id: TARGET_GROUP_1, orgId: ORG_ID, partnerId: null, siteId: null }]);
+      causeRead([
+        { id: TARGET_GROUP_1, orgId: ORG_ID, partnerId: null, siteId: null },
+        { id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null },
+      ]);
       const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
@@ -489,6 +492,7 @@ describe('deployment routes', () => {
         allowedGroupIds: [TARGET_GROUP_1],
         refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['custom.site_code'], reason: 'refused_fields', causeGroupId: TARGET_GROUP_2 }],
       });
+      causeRead([{ id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null }]);
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment(groupsBody)]) }) }),
       } as any);

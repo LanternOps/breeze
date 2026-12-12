@@ -90,6 +90,12 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     hostname: 'hostname',
     displayName: 'displayName'
+  },
+  deviceGroups: {
+    id: 'deviceGroups.id',
+    orgId: 'deviceGroups.orgId',
+    partnerId: 'deviceGroups.partnerId',
+    siteId: 'deviceGroups.siteId'
   }
 }));
 
@@ -597,12 +603,18 @@ describe('deployment routes', () => {
     const TARGET_GROUP_1 = 'a0000000-0000-4000-8000-000000000001';
     const TARGET_GROUP_2 = 'a0000000-0000-4000-8000-000000000002';
     const groupsPayload = () => ({ ...validCreatePayload, targetType: 'groups', targetConfig: { type: 'groups', groupIds: [TARGET_GROUP_1, TARGET_GROUP_2] } });
+    // The disclosure rule's read of the refused groups and their cause groups (groupRefusalDisclosure.ts).
+    const groupRead = (rows: Array<Record<string, unknown>>) => vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }),
+    } as any);
+    const group2Row = { id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null };
 
     it('answers 400 GROUP_TARGET_BROKEN with the reason for a group with a broken definition, writing nothing', async () => {
       vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
         allowedGroupIds: [TARGET_GROUP_1],
         refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: [], reason: 'cycle', causeGroupId: TARGET_GROUP_2 }],
       });
+      groupRead([group2Row]);
       const res = await app.request('/deployments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
@@ -622,6 +634,7 @@ describe('deployment routes', () => {
         allowedGroupIds: [TARGET_GROUP_1],
         refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: TARGET_GROUP_2 }],
       });
+      groupRead([group2Row]);
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment({ targetType: 'groups' })]) }),
       } as any);

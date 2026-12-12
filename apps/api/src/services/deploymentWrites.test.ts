@@ -144,12 +144,17 @@ describe('createDraftDeployment', () => {
     const G2 = 'a0000000-0000-4000-8000-000000000002';
     const GROUPS_VALUES = { ...VALUES, targetType: 'groups', targetConfig: { type: 'groups', groupIds: [G1, G2] } };
     const unrestricted = { ...READER, scope: 'organization' as const, allowedSiteIds: undefined };
+    // The disclosure rule's read of the refused groups (groupRefusalDisclosure.ts).
+    const groupRead = () => select.mockReturnValueOnce({
+      from: () => ({ where: () => Promise.resolve([{ id: G2, orgId: VALUES.orgId, partnerId: null, siteId: null }]) }),
+    });
 
     it('refuses a group with a broken definition before inserting, naming it and its reason', async () => {
       vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
         allowedGroupIds: [G1],
         refusedGroups: [{ id: G2, refusedFields: [], reason: 'limit', causeGroupId: G2 }],
       });
+      groupRead();
       const err: unknown = await createDraftDeployment(unrestricted, GROUPS_VALUES).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(BrokenTargetGroupsError);
       expect((err as BrokenTargetGroupsError).body).toMatchObject({
@@ -164,6 +169,7 @@ describe('createDraftDeployment', () => {
         allowedGroupIds: [G1],
         refusedGroups: [{ id: G2, refusedFields: ['tags'], reason: 'refused_fields', causeGroupId: G2 }],
       });
+      groupRead();
       insert.mockReturnValue({ values: vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'dep-1' }]) })) });
       const result = await createDraftDeployment(unrestricted, GROUPS_VALUES);
       expect(result.deployment).toEqual({ id: 'dep-1' });

@@ -16,10 +16,15 @@
  * unknown id (an owner check that refuses it, or a resolver that drops it). A
  * group whose rules reference a group that is not found is broken.
  *
- * Which groups are refused, and whether the save is, does not depend on who
- * saves. What the answer says about a refusal decided by a referenced group the
- * caller may not read is narrowed (`groupRefusalDisclosure.ts`): reason
- * `unavailable`, no fields, no cause group.
+ * The requested ids come from the client, and no save path checks first that
+ * the caller may read them. A requested group the caller may not read (the
+ * group read routes' check, `groupRefusalDisclosure.ts`) is, to this rule, one
+ * that is not found, as on the verdict route: refusing the save for it, or
+ * warning about it, would tell the caller the group exists and is broken.
+ * Among the groups the caller may read, which are refused, and whether the
+ * save is, does not depend on who saves; what the answer says about a refusal
+ * decided by a referenced group the caller may not read is narrowed (reason
+ * `unavailable`, no fields, no cause group).
  *
  * A configuration policy assignment does not use this rule: its other
  * features still apply through a refused group, so it is saved with a notice
@@ -60,13 +65,16 @@ export function isBrokenGroupRefusal(group: RefusedExecutionGroup): boolean {
 }
 
 /**
- * Pure: the save rule over the gate's refusals. The decision reads the
- * refusals as the judge made them; the answer words them as `disclosure` allows.
+ * Pure: the save rule over the gate's refusals of the groups the caller may
+ * read (`disclosure.groupShown`; the others are left to the save path, above).
+ * The decision reads those refusals as the judge made them; the answer words
+ * them as `disclosure` allows.
  */
 export function groupTargetSaveCheck(
-  refusedGroups: readonly RefusedExecutionGroup[],
+  judgedRefusals: readonly RefusedExecutionGroup[],
   disclosure: RefusalDisclosure,
 ): GroupTargetSaveCheck {
+  const refusedGroups = judgedRefusals.filter((group) => disclosure.groupShown(group));
   const broken = refusedGroups.filter(isBrokenGroupRefusal);
   if (broken.length > 0) {
     return {
@@ -88,9 +96,9 @@ export function groupTargetSaveCheck(
 /**
  * Judges `groupIds` for a save. `orgId`: the organization the target belongs
  * to; a requested group of another organization is not found (left to the
- * caller, as above), and so is one the caller's DB context cannot see. Leave it
- * out for a partner's own groups. `caller`: who saves, which narrows what the
- * answer says about a referenced group (above). A failed read throws.
+ * caller, as above), and so is one the caller's DB context cannot see or the
+ * caller may not read. Leave it out for a partner's own groups. `caller`: who
+ * saves (above). A failed read throws.
  */
 export async function checkGroupTargetsForSave(
   groupIds: readonly string[],

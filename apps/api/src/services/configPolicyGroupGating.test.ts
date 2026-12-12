@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { effectiveLinkRows, groupNameRows, causeGroupRows, resolveExecutionSafeGroupIdsMock } = vi.hoisted(() => ({
   effectiveLinkRows: { value: [] as Array<{ featureType: string }> },
-  /** The cause-group read of the disclosure rule (groupRefusalDisclosure.ts): it selects `siteId`. */
+  /** The requested- and cause-group read of the disclosure rule (groupRefusalDisclosure.ts): it selects `siteId`. */
   causeGroupRows: { value: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }> },
   groupNameRows: { value: [] as Array<{ id: string; name: string }>, fail: false },
   resolveExecutionSafeGroupIdsMock: vi.fn(),
@@ -42,8 +42,8 @@ const orgCaller = {
   accessibleOrgIds: [ORG], canAccessOrg: (id: string) => id === ORG,
 };
 const siteCaller = { ...orgCaller, allowedSiteIds: ['site-1'] };
-const everyCauseShown = { causeShown: () => true };
-const noCauseShown = { causeShown: () => false };
+const everyCauseShown = { groupShown: () => true, causeShown: () => true };
+const noCauseShown = { groupShown: () => true, causeShown: () => false };
 
 const GROUP = { id: 'grp-1', refusedFields: ['hostname', 'tags'], reason: 'refused_fields' as const, causeGroupId: 'grp-1' };
 
@@ -183,6 +183,7 @@ describe('selfReportedGroupAssignmentWarnings', () => {
   beforeEach(() => {
     resolveExecutionSafeGroupIdsMock.mockReset();
     effectiveLinkRows.value = [{ featureType: 'remote_access' }];
+    causeGroupRows.value = [{ id: 'grp-1', orgId: ORG, partnerId: null, siteId: 'site-1' }];
   });
 
   it('checks only device-group targets', async () => {
@@ -245,7 +246,10 @@ describe('selfReportedGroupAssignmentWarnings', () => {
   describe('a referenced group on a site the caller cannot read', () => {
     const viaSite2 = { id: 'grp-1', refusedFields: [], reason: 'cycle' as const, causeGroupId: 'grp-3' };
     beforeEach(() => {
-      causeGroupRows.value = [{ id: 'grp-3', orgId: ORG, partnerId: null, siteId: 'site-2' }];
+      causeGroupRows.value = [
+        { id: 'grp-1', orgId: ORG, partnerId: null, siteId: 'site-1' },
+        { id: 'grp-3', orgId: ORG, partnerId: null, siteId: 'site-2' },
+      ];
       effectiveLinkRows.value = [{ featureType: 'automation' }];
       resolveExecutionSafeGroupIdsMock.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [viaSite2] });
     });
@@ -259,6 +263,32 @@ describe('selfReportedGroupAssignmentWarnings', () => {
     it('an unrestricted caller gets the reason and the cause group', async () => {
       const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }], orgCaller);
       expect(warnings).toEqual([expect.objectContaining({ code: 'broken_group', reason: 'cycle', causeGroupId: 'grp-3' })]);
+    });
+  });
+
+  // The assignment routes refuse a target the caller may not read before they
+  // ask; the notice does not rely on it.
+  describe('a requested group on a site the caller cannot read', () => {
+    beforeEach(() => {
+      causeGroupRows.value = [{ id: 'grp-3', orgId: ORG, partnerId: null, siteId: 'site-2' }];
+      effectiveLinkRows.value = [{ featureType: 'automation' }];
+    });
+
+    it.each([
+      ['broken', { id: 'grp-3', refusedFields: [], reason: 'cycle' as const, causeGroupId: 'grp-3' }],
+      ['refused for its fields', { id: 'grp-3', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'grp-3' }],
+    ])('a site-restricted caller gets no notice for it (%s), as for a group that is not found', async (_label, refused) => {
+      resolveExecutionSafeGroupIdsMock.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [refused] });
+      const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-3' }], siteCaller);
+      expect(warnings).toEqual([]);
+    });
+
+    it('control: an unrestricted caller gets the notice with the reason', async () => {
+      resolveExecutionSafeGroupIdsMock.mockResolvedValue({
+        allowedGroupIds: [], refusedGroups: [{ id: 'grp-3', refusedFields: [], reason: 'cycle', causeGroupId: 'grp-3' }],
+      });
+      const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-3' }], orgCaller);
+      expect(warnings).toEqual([expect.objectContaining({ code: 'broken_group', groupId: 'grp-3', reason: 'cycle' })]);
     });
   });
 

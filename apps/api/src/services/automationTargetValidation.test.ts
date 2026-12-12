@@ -186,7 +186,8 @@ describe('validateAutomationTargetConditions', () => {
         allowedGroupIds: [G1],
         refusedGroups: [{ id: G2, refusedFields: [], reason: 'cycle', causeGroupId: G3 }],
       });
-      queueSelect([{ id: G3, orgId: O1, partnerId: null, siteId: null }]);
+      // The disclosure rule's read: the refused group and its cause.
+      queueSelect([{ id: G2, orgId: O1, partnerId: null, siteId: null }, { id: G3, orgId: O1, partnerId: null, siteId: null }]);
       const r = await validateAutomationTargetConditions({ caller, owner: orgOwner, conditions: { type: 'groups', groupIds: [G1, G2] } });
       expect(r).toMatchObject({ ok: false, code: 'GROUP_TARGET_BROKEN', groupIds: [G2] });
       expect(r.ok === false && r.error).toMatch(/chain that leads back/);
@@ -199,7 +200,7 @@ describe('validateAutomationTargetConditions', () => {
         allowedGroupIds: [G1],
         refusedGroups: [{ id: G2, refusedFields: [], reason: 'cycle', causeGroupId: G3 }],
       });
-      queueSelect([{ id: G3, orgId: O1, partnerId: null, siteId: 'site-2' }]);
+      queueSelect([{ id: G2, orgId: O1, partnerId: null, siteId: 'site-1' }, { id: G3, orgId: O1, partnerId: null, siteId: 'site-2' }]);
       const r = await validateAutomationTargetConditions({
         caller: { ...caller, allowedSiteIds: ['site-1'] }, owner: orgOwner, conditions: { type: 'groups', groupIds: [G1, G2] },
       });
@@ -214,9 +215,23 @@ describe('validateAutomationTargetConditions', () => {
         allowedGroupIds: [],
         refusedGroups: [{ id: G1, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G1 }],
       });
+      queueSelect([{ id: G1, orgId: O1, partnerId: null, siteId: null }]);
       const r = await validateAutomationTargetConditions({ caller, owner: orgOwner, conditions: { type: 'groups', groupIds: [G1] } });
       expect(r.ok).toBe(true);
       expect(r.ok && r.warnings).toEqual([expect.stringContaining('hostname')]);
+    });
+
+    it('a site-restricted caller naming a broken group on another site is not refused for it (the route\'s site check answers)', async () => {
+      queueSelect([{ id: G2, orgId: O1 }]);
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [],
+        refusedGroups: [{ id: G2, refusedFields: [], reason: 'cycle', causeGroupId: G2 }],
+      });
+      queueSelect([{ id: G2, orgId: O1, partnerId: null, siteId: 'site-2' }]);
+      const r = await validateAutomationTargetConditions({
+        caller: { ...caller, allowedSiteIds: ['site-1'] }, owner: orgOwner, conditions: { type: 'groups', groupIds: [G2] },
+      });
+      expect(r).toEqual({ ok: true });
     });
 
     it('judges nothing when the owner check already refused the target', async () => {
@@ -232,7 +247,13 @@ describe('validateAutomationTargetConditions', () => {
         allowedGroupIds: [],
         refusedGroups: [{ id: G1, refusedFields: [], reason: 'unreadable_rules', causeGroupId: G1 }],
       });
-      const r = await validateAutomationTargetConditions({ caller, owner: partnerOwner, conditions: { type: 'groups', groupIds: [G1] } });
+      queueSelect([{ id: G1, orgId: null, partnerId: P1, siteId: null }]);
+      // Partner-wide automations are written only with full partner access (canManagePartnerWidePolicies).
+      const partnerCaller = {
+        scope: 'partner' as const, orgId: null, partnerId: P1, partnerOrgAccess: 'all' as const,
+        accessibleOrgIds: [O1], canAccessOrg: (id: string) => id === O1,
+      };
+      const r = await validateAutomationTargetConditions({ caller: partnerCaller, owner: partnerOwner, conditions: { type: 'groups', groupIds: [G1] } });
       expect(r).toMatchObject({ ok: false, code: 'GROUP_TARGET_BROKEN', groupIds: [G1] });
       expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([G1], { members: { scope: 'group' } });
     });

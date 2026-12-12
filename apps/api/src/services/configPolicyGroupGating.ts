@@ -94,8 +94,9 @@ function outcomeSentences(outcome: GatedFeatureOutcome): string[] {
 
 /**
  * Pure: the warning for each refused group, given the policy's feature types,
- * worded as `disclosure` allows. A requested group that is itself not found
- * gets none: the assignment's own target check answers for it.
+ * worded as `disclosure` allows. A requested group that is itself not found,
+ * or that the caller may not read (`disclosure.groupShown`), gets none: the
+ * assignment's own target check answers for it.
  */
 export function warningsForSelfReportedGroupAssignment(
   featureTypes: readonly string[],
@@ -113,7 +114,7 @@ export function warningsForSelfReportedGroupAssignment(
   const outcome: GatedFeatureOutcome = { restrictOnly, helperCeiling: helper, notApplied };
 
   return refusedGroups
-    .filter((group) => !isMissingRequestedGroup(group))
+    .filter((group) => !isMissingRequestedGroup(group) && disclosure.groupShown(group))
     .map((group): GroupAssignmentWarning => {
       const groupName = groupNames.get(group.id) ?? null;
       const label = groupName ? `"${groupName}"` : group.id;

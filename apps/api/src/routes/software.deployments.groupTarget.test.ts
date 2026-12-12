@@ -5,6 +5,7 @@ import { db } from '../db';
 import { resolveExecutionSafeGroupIds } from '../services/executionTargetGating';
 import { createSoftwareDeployment } from '../services/softwareDeployment';
 import { createSoftwareDeploymentFromRequest, resolveSoftwareTargetDeviceIds } from '../services/softwareDeploymentOps';
+import { deviceGroups, softwareCatalog, softwareVersions } from '../db/schema';
 
 const ORG_ID = 'a0000000-0000-4000-8000-0000000000a0';
 const GROUP_A = 'a0000000-0000-4000-8000-000000000001';
@@ -12,6 +13,15 @@ const GROUP_B = 'a0000000-0000-4000-8000-000000000002';
 const DEVICE_ID = 'a0000000-0000-4000-8000-000000000003';
 const VERSION_ID = 'a0000000-0000-4000-8000-000000000004';
 const CATALOG_ID = 'a0000000-0000-4000-8000-000000000005';
+const SITE_1 = 'e1000000-0000-4000-8000-000000000001';
+const SITE_2 = 'e2000000-0000-4000-8000-000000000002';
+
+// Rows each table answers (db.select().from(table)...), and the caller's
+// site allowlist for a test that needs one.
+const h = vi.hoisted(() => ({
+  rows: new Map<unknown, unknown[]>(),
+  allowedSiteIds: undefined as string[] | undefined,
+}));
 
 vi.mock('../services', () => ({}));
 
@@ -73,6 +83,7 @@ vi.mock('../db/schema', () => ({
   deviceCommands: { id: 'dc_id' },
   organizations: { id: 'id', name: 'name' },
   sites: { id: 'id', orgId: 'org_id', name: 'name' },
+  deviceGroups: { id: 'dg.id', orgId: 'dg.org_id', partnerId: 'dg.partner_id', siteId: 'dg.site_id' },
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -85,6 +96,7 @@ vi.mock('../middleware/auth', () => ({
       partnerId: null,
       accessibleOrgIds: ['a0000000-0000-4000-8000-0000000000a0'],
       canAccessOrg: () => true,
+      ...(h.allowedSiteIds ? { allowedSiteIds: h.allowedSiteIds } : {}),
     });
     return next();
   }),
@@ -126,6 +138,13 @@ describe('software deployment create routes: group target save rule', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    h.allowedSiteIds = undefined;
+    // GROUP_A is bound to SITE_1, GROUP_B to SITE_2 (the disclosure rule's group read).
+    h.rows = new Map<unknown, unknown[]>([[deviceGroups, [
+      { id: GROUP_A, orgId: ORG_ID, partnerId: null, siteId: SITE_1 },
+      { id: GROUP_B, orgId: ORG_ID, partnerId: null, siteId: SITE_2 },
+    ]]]);
+    vi.mocked(db.select).mockImplementation((() => ({ from: (table: unknown) => selectResult(h.rows.get(table) ?? []) })) as never);
     vi.mocked(createSoftwareDeploymentFromRequest).mockResolvedValue({ status: 201, body: { data: { id: 'dep-1' } } } as never);
     vi.mocked(resolveSoftwareTargetDeviceIds).mockResolvedValue({ deviceIds: [DEVICE_ID] } as never);
     app = new Hono();
@@ -190,9 +209,8 @@ describe('software deployment create routes: group target save rule', () => {
     const legacyBody = { softwareId: CATALOG_ID, version: '1.0.0', targets: { deviceGroupIds: [GROUP_A] } };
 
     beforeEach(() => {
-      vi.mocked(db.select)
-        .mockReturnValueOnce(selectResult([{ id: CATALOG_ID, orgId: ORG_ID, name: 'TestApp', integrationProvider: null }]))
-        .mockReturnValueOnce(selectResult([{ id: VERSION_ID, catalogId: CATALOG_ID, version: '1.0.0' }]));
+      h.rows.set(softwareCatalog, [{ id: CATALOG_ID, orgId: ORG_ID, name: 'TestApp', integrationProvider: null }]);
+      h.rows.set(softwareVersions, [{ id: VERSION_ID, catalogId: CATALOG_ID, version: '1.0.0' }]);
       vi.mocked(createSoftwareDeployment).mockResolvedValue({
         deploymentId: 'dep-legacy', deployment: { id: 'dep-legacy' }, status: 'pending', dispatchedDeviceIds: [DEVICE_ID],
       } as never);
@@ -233,5 +251,67 @@ describe('software deployment create routes: group target save rule', () => {
       expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP_A], { members: { scope: 'group' }, orgId: ORG_ID });
       expect(createSoftwareDeployment).toHaveBeenCalledTimes(1);
     });
+  });
+  // The ids come from the client. A group the caller may not read is, to the
+  // save rule, a group that is not found: the route answers as it did before
+  // the rule existed, saying nothing about that group.
+  describe('a site-restricted caller naming a group on another site', () => {
+    beforeEach(() => { h.allowedSiteIds = [SITE_1]; });
+
+    it('POST /software/deployments: a broken group is not answered with GROUP_TARGET_BROKEN or its reason', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [broken(GROUP_B)] } as never);
+
+      const res = await post(app, '/software/deployments', groupsBody('groups', [GROUP_B]));
+
+      const text = await res.text();
+      expect(text).not.toContain('GROUP_TARGET_BROKEN');
+      expect(text).not.toMatch(/cycle|chain/i);
+      expect(createSoftwareDeploymentFromRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('POST /software/deployments: a group refused for its fields gets no warning naming it or the fields', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [fieldsRefused(GROUP_B)] } as never);
+
+      const res = await post(app, '/software/deployments', groupsBody('groups', [GROUP_B]));
+
+      expect(res.status).toBe(201);
+      const text = await res.text();
+      expect(JSON.parse(text)).not.toHaveProperty('warnings');
+      expect(text).not.toContain('hostname');
+    });
+
+    it('POST /software/deploy: a broken group is not answered with GROUP_TARGET_BROKEN or its reason', async () => {
+      h.rows.set(softwareCatalog, [{ id: CATALOG_ID, orgId: ORG_ID, name: 'TestApp', integrationProvider: null }]);
+      h.rows.set(softwareVersions, [{ id: VERSION_ID, catalogId: CATALOG_ID, version: '1.0.0' }]);
+      vi.mocked(createSoftwareDeployment).mockResolvedValue({
+        deploymentId: 'dep-legacy', deployment: { id: 'dep-legacy' }, status: 'pending', dispatchedDeviceIds: [DEVICE_ID],
+      } as never);
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [broken(GROUP_B)] } as never);
+
+      const res = await post(app, '/software/deploy', { softwareId: CATALOG_ID, version: '1.0.0', targets: { deviceGroupIds: [GROUP_B] } });
+
+      const text = await res.text();
+      expect(text).not.toContain('GROUP_TARGET_BROKEN');
+      expect(text).not.toMatch(/cycle|chain/i);
+      expect(text).not.toContain('warnings');
+    });
+
+    it('control: a broken group on its own site is refused with its reason', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [broken(GROUP_A)] } as never);
+
+      const res = await post(app, '/software/deployments', groupsBody('groups', [GROUP_A]));
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groups: [{ groupId: GROUP_A, reason: 'cycle', causeGroupId: GROUP_A }] });
+    });
+  });
+
+  it('control: an unrestricted caller naming the same group on another site gets the full reason', async () => {
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [broken(GROUP_B)] } as never);
+
+    const res = await post(app, '/software/deployments', groupsBody('groups', [GROUP_B]));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groups: [{ groupId: GROUP_B, reason: 'cycle', causeGroupId: GROUP_B }] });
   });
 });

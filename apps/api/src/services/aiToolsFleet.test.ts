@@ -1886,6 +1886,10 @@ describe('manage_deployments:create refuses target device ids it cannot own (#12
       allowedGroupIds: [],
       refusedGroups: [{ id: GROUP_ID, refusedFields: [], reason: 'unreadable_rules', causeGroupId: GROUP_ID }],
     });
+    // The disclosure rule's read of the refused group (groupRefusalDisclosure.ts).
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => Promise.resolve([{ id: GROUP_ID, orgId: 'org-1', partnerId: null, siteId: null }]) }),
+    } as any);
     const result = JSON.parse(await deploymentsTool.handler(
       {
         action: 'create',

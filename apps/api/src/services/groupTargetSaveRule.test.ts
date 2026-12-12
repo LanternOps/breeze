@@ -55,6 +55,7 @@ beforeEach(() => {
   vi.mocked(resolveExecutionSafeGroupIds).mockReset();
   h.groups = [
     { id: G1, orgId: ORG, partnerId: null, siteId: SITE_1 },
+    { id: G2, orgId: ORG, partnerId: null, siteId: SITE_1 },
     { id: G3, orgId: ORG, partnerId: null, siteId: SITE_2 },
   ];
 });
@@ -147,11 +148,54 @@ describe('checkGroupTargetsForSave', () => {
     });
 
     it('a referenced group that is not found is not named', async () => {
-      h.groups = [];
+      h.groups = [{ id: G1, orgId: ORG, partnerId: null, siteId: SITE_1 }];
       judged([], [{ id: G1, refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G3 }]);
       const result = await checkGroupTargetsForSave([G1], { orgId: ORG }, orgCaller);
       if (result.ok) throw new Error('expected a refusal');
       expect(result.body.groups).toEqual([{ groupId: G1, reason: 'unavailable' }]);
+    });
+  });
+
+  // The ids come from the client: no save path checks the caller may read them
+  // first. A requested group the caller may not read is, to this rule, one that
+  // is not found, as on the verdict route: the save path's own handling of an
+  // unknown id answers for it, as it did before this rule existed.
+  describe('a requested group the caller cannot read', () => {
+    const cycleG3: RefusedExecutionGroup = { id: G3, refusedFields: [], reason: 'cycle', causeGroupId: G3 };
+
+    it('a site-restricted caller naming a broken group on another site is not refused for it, and told nothing', async () => {
+      judged([], [cycleG3]);
+      await expect(checkGroupTargetsForSave([G3], { orgId: ORG }, siteCaller)).resolves.toEqual({ ok: true, warnings: [] });
+    });
+
+    it('a site-restricted caller naming a group on another site refused for its fields gets no warning naming it or the fields', async () => {
+      judged([], [fields(G3)]);
+      await expect(checkGroupTargetsForSave([G3], { orgId: ORG }, siteCaller)).resolves.toEqual({ ok: true, warnings: [] });
+    });
+
+    it('a broken group on its own site still refuses, and the answer names only that group', async () => {
+      judged([], [{ id: G1, refusedFields: [], reason: 'cycle', causeGroupId: G1 }, cycleG3]);
+      const result = await checkGroupTargetsForSave([G1, G3], { orgId: ORG }, siteCaller);
+      if (result.ok) throw new Error('expected a refusal');
+      expect(result.body.groupIds).toEqual([G1]);
+      expect(result.body.groups).toEqual([{ groupId: G1, reason: 'cycle', causeGroupId: G1 }]);
+      expect(JSON.stringify(result.body)).not.toContain(G3);
+    });
+
+    it('control: an unrestricted caller naming the same group gets the full reason', async () => {
+      judged([], [cycleG3]);
+      const result = await checkGroupTargetsForSave([G3], { orgId: ORG }, orgCaller);
+      if (result.ok) throw new Error('expected a refusal');
+      expect(result.body.groups).toEqual([{ groupId: G3, reason: 'cycle', causeGroupId: G3 }]);
+    });
+
+    it('control: a site-restricted caller gets the full warning for a group on its own site', async () => {
+      judged([], [fields(G1)]);
+      const result = await checkGroupTargetsForSave([G1], { orgId: ORG }, siteCaller);
+      expect(result).toMatchObject({ ok: true });
+      if (!result.ok) return;
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toContain('hostname');
     });
   });
 
