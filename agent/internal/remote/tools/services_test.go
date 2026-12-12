@@ -1,6 +1,10 @@
 package tools
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/breeze-rmm/agent/internal/wire"
+)
 
 func TestValidateServiceName(t *testing.T) {
 	t.Parallel()
@@ -50,8 +54,12 @@ func TestValidateServiceName(t *testing.T) {
 			label, name := label, name
 			t.Run(label, func(t *testing.T) {
 				t.Parallel()
-				if got, err := validateServiceName(name); err == nil {
+				got, err := validateServiceName(name)
+				if err == nil {
 					t.Fatalf("validateServiceName(%q) = %q, want error", name, got)
+				}
+				if code := errorCodeOf(err); code != wire.ErrCodeInvalidArgument {
+					t.Fatalf("validateServiceName(%q) code = %q, want %q", name, code, wire.ErrCodeInvalidArgument)
 				}
 			})
 		}

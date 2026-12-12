@@ -94,6 +94,13 @@ test('1. buildKpiRecord computes the gated KPIs from the fixtures', () => {
   assert.deepEqual(rec.stack, STACK);
 });
 
+test('1a. idle CPU leaves out boot work in the first 30 s of the idle sample (#13769)', () => {
+  const at = (i) => new Date(Date.parse('2026-10-13T03:10:00Z') + i * 10_000);
+  // 300 ms every 10 s, after 3 s of boot work in the first two intervals.
+  const idle = Array.from({ length: 13 }, (_, i) => ({ ts: at(i), cpuSeconds: 41 + i * 0.3 + Math.min(i, 2) * 1.5, scrapeOk: true }));
+  assert.ok(Math.abs(build({ idle }).kpis.idleCpuMsPerMin - 1800) < 1);
+});
+
 test('1b. non-2xx outside crawl-config are recorded in notes; a clean report has none', () => {
   assert.deepEqual(build().notes, []);
   const report = readJson('agentsim-report.json');

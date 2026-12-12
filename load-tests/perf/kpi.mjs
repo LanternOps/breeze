@@ -107,9 +107,13 @@ function finiteValues(rows, field) {
   return rows.map((r) => r[field]).filter(isFiniteNumber);
 }
 
+const IDLE_SETTLE_MS = 30_000;
+
+/** Skips the first 30 s of the idle sample, which still holds boot work (#13769). */
 function idleCpuMsPerMin(idle) {
   if (!Array.isArray(idle)) return null;
-  const ok = idle.filter((s) => s.scrapeOk && isFiniteNumber(s.cpuSeconds)).sort((a, b) => toMs(a.ts) - toMs(b.ts));
+  const all = idle.filter((s) => s.scrapeOk && isFiniteNumber(s.cpuSeconds)).sort((a, b) => toMs(a.ts) - toMs(b.ts));
+  const ok = all.filter((s) => toMs(s.ts) >= toMs(all[0].ts) + IDLE_SETTLE_MS);
   if (ok.length < 2) return null;
   const minutes = (toMs(ok[ok.length - 1].ts) - toMs(ok[0].ts)) / 60_000;
   if (minutes <= 0) return null;
