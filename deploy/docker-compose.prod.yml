@@ -1251,7 +1251,7 @@ services:
       # secret: Compose refuses to start a service whose environment-sourced
       # secret names an unset variable, and an .env from before this setting
       # must keep starting Redis. Guided setup generates it (install and
-      # --upgrade). The wrapper unsets it before redis-server starts.
+      # --upgrade). The wrapper unsets it before valkey-server starts.
       REDIS_METRICS_PASSWORD: ${REDIS_METRICS_PASSWORD:-}
     secrets:
       - redis_password
