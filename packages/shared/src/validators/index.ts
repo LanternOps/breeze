@@ -1629,3 +1629,4 @@ export * from './oemObserve';
 export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
+export * from './deviceList';

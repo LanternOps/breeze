@@ -49,5 +49,9 @@
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Este e-mail pertence apenas a um login do Microsoft Entra. Não é possível enviar um convite do portal web para ele.",
   "approval_request_missing": "Esta ação não pode mais ser aprovada pelo chat. Peça novamente ao Breeze AI em uma nova mensagem.",
   "GROUP_REFRESH_RATE_LIMITED": "Este grupo foi atualizado há menos de um minuto. Tente novamente em instantes.",
-  "TENANT_INACTIVE": "A organização ou o parceiro deste dispositivo não está ativo. Ele só pode receber comandos de remoção e de interrupção."
+  "TENANT_INACTIVE": "A organização ou o parceiro deste dispositivo não está ativo. Ele só pode receber comandos de remoção e de interrupção.",
+  "INVALID_LIST_QUERY": "A solicitação da lista não é válida.",
+  "LIST_QUERY_TIMEOUT": "A lista demorou demais para carregar. Restrinja o filtro ou tente novamente.",
+  "DEVICE_GROUP_NOT_FOUND": "Grupo de dispositivos não encontrado.",
+  "EXPORT_TOO_LARGE": "Há linhas demais para exportar. Restrinja o filtro a 10.000 linhas ou menos."
 }

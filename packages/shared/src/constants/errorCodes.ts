@@ -82,6 +82,16 @@ export const ERROR_CODES = {
   // A preferences write would leave the user's stored preferences over 64 KB;
   // nothing was saved.
   PREFERENCES_TOO_LARGE: 'PREFERENCES_TOO_LARGE',
+  // The device list query (POST /devices/query) failed validation; the answer
+  // names the offending path.
+  INVALID_LIST_QUERY: 'INVALID_LIST_QUERY',
+  // The device list query ran past its deadline; narrow the filter or retry.
+  LIST_QUERY_TIMEOUT: 'LIST_QUERY_TIMEOUT',
+  // A device group named by a list scope or filter does not exist or is not
+  // readable by the caller.
+  DEVICE_GROUP_NOT_FOUND: 'DEVICE_GROUP_NOT_FOUND',
+  // An export matched more rows than the export cap allows.
+  EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
