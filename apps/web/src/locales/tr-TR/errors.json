@@ -38,6 +38,8 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Seçilen cihazlardan bazıları bu kuruluşun dışında",
   "GROUP_TARGET_BROKEN": "Bu hedefteki bir cihaz grubu cihaz seçemiyor: eksik bir gruba veya başka bir kuruluşun grubuna başvuruyor, gruplara döngü halinde ya da çok derin başvuruyor, kurallarının açıklamadığı üyeler içeriyor veya kuralları okunamıyor. Grubu düzeltin ya da başka bir grup seçin.",
   "PREFERENCES_TOO_LARGE": "Kayıtlı tercihleriniz çok büyük (en fazla 64 KB)",
+  "FILTER_TOO_LARGE": "Bu filtrede çok fazla koşul var veya çok derin iç içe geçmiş",
+  "TOO_MANY_DEVICES": "Tek bir istekte çok fazla cihaz var. Bunları daha küçük parçalar halinde gönderin.",
   "SCAN_ALREADY_QUEUED": "Bu cihaz için zaten kuyrukta bekleyen bir tarama var.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Bu kişi artık yok veya size açık değil.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Bu kişinin e-posta adresi yok. Önce bir adres ekleyin.",

@@ -127,13 +127,13 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `GET` | `/groups` | List groups; `ownerScope=organization` (default), `partner`, or `all` |
 | `GET` | `/groups/unconverted-saved-filters` | List saved filters with conversion blockers or evaluation failures in the caller's accessible organizations; optional `orgId` narrows to one of them (the web client sends the pinned organization). Requires `devices:read` |
 | `GET` | `/groups/:id` | Get group details |
-| `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only) |
-| `PATCH` | `/groups/:id` | Update group |
+| `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only); a static group's `deviceIds` holds at most 500 (`400` `TOO_MANY_DEVICES` above it), and `filterConditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `PATCH` | `/groups/:id` | Update group; `filterConditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `DELETE` | `/groups/:id` | Delete group |
 | `GET` | `/groups/:id/devices` | List devices in group |
-| `POST` | `/groups/:id/devices` | Add devices to group |
+| `POST` | `/groups/:id/devices` | Add up to 500 devices to a static group; body `{ deviceIds }`; more answer `400` with `code: "TOO_MANY_DEVICES"` and add none |
 | `DELETE` | `/groups/:id/devices/:deviceId` | Remove device from group |
-| `POST` | `/groups/:id/devices/remove` | Remove up to 500 devices from a static group; body `{ deviceIds }`; answers 200 with one outcome per device (`removed`, `not_member`, `forbidden`) |
+| `POST` | `/groups/:id/devices/remove` | Remove up to 500 devices from a static group; body `{ deviceIds }`; answers 200 with one outcome per device (`removed`, `not_member`, `forbidden`); more answer `400` `TOO_MANY_DEVICES` |
 | `POST` | `/groups/:id/preview` | Preview dynamic group membership |
 | `POST` | `/groups/:id/devices/:deviceId/pin` | Pin device to dynamic group |
 | `DELETE` | `/groups/:id/devices/:deviceId/pin` | Unpin device |
@@ -490,8 +490,8 @@ See [Running on device groups](/features/scripts/#running-on-device-groups) for 
 | `GET` | `/automations` | List automations |
 | `GET` | `/automations/runs/:runId` | Get automation run |
 | `GET` | `/automations/:id` | Get automation |
-| `POST` | `/automations` | Create automation |
-| `PATCH` | `/automations/:id` | Update automation |
+| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `DELETE` | `/automations/:id` | Delete automation |
 | `POST` | `/automations/:id/trigger` | Trigger automation |
 | `POST` | `/automations/:id/run` | Run automation immediately |
@@ -707,7 +707,7 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `PATCH` | `/software/catalog/:id` | Update software |
 | `DELETE` | `/software/catalog/:id` | Remove from catalog |
 | `GET` | `/software/deployments` | List deployments |
-| `POST` | `/software/deployments` | Create deployment |
+| `POST` | `/software/deployments` | Create deployment; a `targetFilter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/software/deployments/:id` | Get deployment |
 | `POST` | `/software/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/software/deployments/:id/results` | Get results |
@@ -927,7 +927,7 @@ Device-scoped management commands exposed as REST endpoints.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/deployments` | List deployments |
-| `POST` | `/deployments` | Create deployment |
+| `POST` | `/deployments` | Create deployment; a `targetConfig.filter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/deployments/:id` | Get deployment |
 | `PATCH` | `/deployments/:id` | Update deployment |
 | `DELETE` | `/deployments/:id` | Delete deployment |
@@ -1068,11 +1068,11 @@ The saved filter CRUD endpoints and saved filter preview are **deprecated** and 
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/filters/preview` | Preview ad-hoc filter results |
+| `POST` | `/filters/preview` | Preview ad-hoc filter results; `conditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (500 conditions, 200 levels), or `400` `FILTER_TOO_LARGE` |
 | `GET` | `/filters` | List saved filters (deprecated) |
-| `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details` |
+| `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`; a rule over the [filter limits](/reference/filters-and-search/#condition-group) returns `400` `FILTER_TOO_LARGE` |
 | `GET` | `/filters/:id` | Get filter (deprecated) |
-| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does |
+| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does, and so does one over the filter limits (`FILTER_TOO_LARGE`) |
 | `DELETE` | `/filters/:id` | Delete unconverted filter (deprecated) |
 | `POST` | `/filters/:id/preview` | Preview saved filter (deprecated). For converted filters, preview the group's current rule |
 

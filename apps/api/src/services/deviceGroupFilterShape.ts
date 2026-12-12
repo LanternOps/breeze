@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { FilterConditionGroup } from '@breeze/shared/types/filters';
+import { MAX_FILTER_DEPTH, jsonNestingExceeds } from '@breeze/shared';
 
 /**
  * The shape a device group rule must have before it is checked or stored: a
@@ -58,12 +59,14 @@ export function hasEvaluableRule(type: string, filterConditions: unknown): boole
  * person builds, and far below the depth at which the recursive walks of a
  * rule (the schema, `validateFilter`, the reference collection) and
  * `JSON.stringify` overflow the stack (several hundred nested groups for the
- * walks, about 1,800 for serialization, on Node 22 on Linux). The write paths
- * set no depth bound of their own; their validation fails somewhere past
- * several hundred nested groups. A stored rule deeper than this bound is
- * reported as an invalid rule and returned as null where it is read.
+ * walks, about 1,800 for serialization, on Node 22 on Linux). A stored rule
+ * deeper than this bound is reported as an invalid rule and returned as null
+ * where it is read.
+ *
+ * It is the shared `MAX_FILTER_DEPTH`, the depth a request's filter is limited
+ * to (`withFilterBounds`), so every rule a request may send reads back.
  */
-export const MAX_STORED_RULE_DEPTH = 200;
+export const MAX_STORED_RULE_DEPTH = MAX_FILTER_DEPTH;
 
 /**
  * Whether `value` nests objects and arrays more than `maxDepth` levels deep.
@@ -71,16 +74,7 @@ export const MAX_STORED_RULE_DEPTH = 200;
  * past the bound, so it answers for any value that was stored.
  */
 export function storedRuleTooDeep(value: unknown, maxDepth: number = MAX_STORED_RULE_DEPTH): boolean {
-  const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
-  while (pending.length > 0) {
-    const { value: current, depth } = pending.pop()!;
-    if (current === null || typeof current !== 'object') continue;
-    if (depth + 1 > maxDepth) return true;
-    for (const child of Array.isArray(current) ? current : Object.values(current)) {
-      if (child !== null && typeof child === 'object') pending.push({ value: child, depth: depth + 1 });
-    }
-  }
-  return false;
+  return jsonNestingExceeds(value, maxDepth);
 }
 
 /**
