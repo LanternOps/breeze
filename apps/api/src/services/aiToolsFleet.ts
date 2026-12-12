@@ -88,6 +88,7 @@ import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import {
   createDraftDeployment,
+  BrokenTargetGroupsError,
   ForeignTargetDeviceIdsError,
   foreignTargetDeviceRefusal,
   TooManyTargetDeviceIdsError,
@@ -1098,10 +1099,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // thrown error would reach sanitizeThrownToolError, whose generic
         // message would leave the model blind to the offending ids.
         // The over-cap refusal is mapped the same way, so the model sees
-        // the limit instead of a generic error.
-        let dep: Awaited<ReturnType<typeof createDraftDeployment>>;
+        // the limit instead of a generic error, and so is a target group
+        // whose definition is broken (the save rule, groupTargetSaveRule.ts).
+        let created: Awaited<ReturnType<typeof createDraftDeployment>>;
         try {
-          dep = await createDraftDeployment(auth, {
+          created = await createDraftDeployment(auth, {
             orgId,
             name: input.name as string,
             type: input.type as string,
@@ -1119,10 +1121,19 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           if (err instanceof TooManyTargetDeviceIdsError) {
             return JSON.stringify(tooManyTargetDeviceIdsRefusal(err.limit));
           }
+          if (err instanceof BrokenTargetGroupsError) {
+            return JSON.stringify(err.body);
+          }
           throw err;
         }
 
-        return JSON.stringify({ success: true, deploymentId: dep?.id, name: dep?.name });
+        const dep = created.deployment;
+        return JSON.stringify({
+          success: true,
+          deploymentId: dep?.id,
+          name: dep?.name,
+          ...(created.warnings.length > 0 ? { warnings: created.warnings } : {}),
+        });
       }
 
       if (action === 'start') {

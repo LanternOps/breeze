@@ -95,6 +95,44 @@ describe('warningsForSelfReportedGroupAssignment', () => {
   it('returns nothing when no group is refused', () => {
     expect(msg(['remote_access'], [])).toEqual([]);
   });
+
+  describe('a group refused for a broken definition', () => {
+    const CYCLE = { id: 'grp-2', refusedFields: [], reason: 'cycle' as const, causeGroupId: 'grp-3' };
+
+    it('gets a broken_group notice with its reason and the features that do not apply; the other features still apply', () => {
+      const [warning] = warningsForSelfReportedGroupAssignment(['software_policy', 'remote_access', 'patch'], [CYCLE], new Map([['grp-2', 'Front desk']]));
+      expect(warning).toEqual({
+        code: 'broken_group',
+        groupId: 'grp-2',
+        groupName: 'Front desk',
+        reason: 'cycle',
+        causeGroupId: 'grp-3',
+        restrictOnly: ['remote_access'],
+        helperCeiling: false,
+        notApplied: ['software_policy'],
+        message: expect.stringContaining('Front desk'),
+      });
+      expect(warning!.message).toContain('grp-3');
+      expect(warning!.message).not.toMatch(/reports about itself/);
+      expect(warning!.message).toMatch(/software_policy will not apply/);
+      expect(warning!.message).toMatch(/other features still apply/i);
+    });
+
+    it('gets the notice when a group its rules reference is unavailable', () => {
+      const [warning] = warningsForSelfReportedGroupAssignment(
+        ['automation'],
+        [{ id: 'grp-2', refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: 'grp-9' }],
+      );
+      expect(warning).toMatchObject({ code: 'broken_group', reason: 'unavailable', causeGroupId: 'grp-9', notApplied: ['automation'] });
+    });
+
+    it('gets no notice when the requested group itself is not found', () => {
+      expect(warningsForSelfReportedGroupAssignment(
+        ['automation'],
+        [{ id: 'grp-2', refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: 'grp-2' }],
+      )).toEqual([]);
+    });
+  });
 });
 
 describe('selfReportedGroupAssignmentWarnings', () => {
@@ -118,6 +156,16 @@ describe('selfReportedGroupAssignmentWarnings', () => {
     expect(resolveExecutionSafeGroupIdsMock).toHaveBeenCalledWith(['grp-1'], { members: { scope: 'group' } });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]!.message).toMatch(/only restrict/i);
+  });
+
+  it('a policy assignment to a broken group carries the warning (its other features apply)', async () => {
+    effectiveLinkRows.value = [{ featureType: 'automation' }, { featureType: 'patch' }];
+    resolveExecutionSafeGroupIdsMock.mockResolvedValue({
+      allowedGroupIds: [],
+      refusedGroups: [{ id: 'grp-1', refusedFields: [], reason: 'unreadable_rules', causeGroupId: 'grp-1' }],
+    });
+    const warnings = await selfReportedGroupAssignmentWarnings('policy-1', [{ level: 'device_group', targetId: 'grp-1' }]);
+    expect(warnings).toEqual([expect.objectContaining({ code: 'broken_group', reason: 'unreadable_rules', notApplied: ['automation'] })]);
   });
 
   it('reads the group names for the message', async () => {

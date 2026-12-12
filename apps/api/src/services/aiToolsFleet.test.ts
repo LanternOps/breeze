@@ -290,6 +290,13 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
   aiQueueCommandForExecution: mockAiQueue,
 }));
 
+// The deployment save rule's judge: the real one unless a test gives its answer.
+vi.mock('./executionTargetGating', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./executionTargetGating')>();
+  return { ...actual, resolveExecutionSafeGroupIds: vi.fn(actual.resolveExecutionSafeGroupIds) };
+});
+import { resolveExecutionSafeGroupIds } from './executionTargetGating';
+
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
 import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
@@ -1870,6 +1877,31 @@ describe('manage_deployments:create refuses target device ids it cannot own (#12
     expect(result.code).toBe('VALIDATION_FAILED');
     expect(result.limit).toBe(MAX_TARGET_DEVICE_IDS);
     expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns the broken-group refusal for a groups target instead of inserting', async () => {
+    const GROUP_ID = 'a0000000-0000-4000-8000-000000000001';
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+      allowedGroupIds: [],
+      refusedGroups: [{ id: GROUP_ID, refusedFields: [], reason: 'unreadable_rules', causeGroupId: GROUP_ID }],
+    });
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'groups',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groupIds: [GROUP_ID], groups: [{ groupId: GROUP_ID, reason: 'unreadable_rules' }] });
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP_ID], { members: { scope: 'group' }, orgId: 'org-1' });
     expect(db.insert).not.toHaveBeenCalled();
   });
 });

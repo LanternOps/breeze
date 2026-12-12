@@ -36,6 +36,7 @@
   "PARTNER_GROUP_READ_ONLY": "Questo gruppo di dispositivi a livello di partner non può essere modificato qui",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "I gruppi di dispositivi a livello di partner non possono essere usati nei filtri dei gruppi e i loro filtri non possono fare riferimento a gruppi o organizzazioni",
   "FOREIGN_TARGET_DEVICE_IDS": "Alcuni dei dispositivi selezionati non appartengono a questa organizzazione",
+  "GROUP_TARGET_BROKEN": "Un gruppo di dispositivi in questa destinazione non può selezionare dispositivi: fa riferimento a un gruppo mancante o di un'altra organizzazione, fa riferimento a gruppi in un ciclo o troppo in profondità, contiene membri che le sue regole non spiegano oppure ha regole che non possono essere lette. Correggi il gruppo o scegline un altro.",
   "SCAN_ALREADY_QUEUED": "Per questo dispositivo è già in coda una scansione.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Questo contatto non esiste più o non è disponibile per te.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Questo contatto non ha un indirizzo e-mail. Aggiungine uno prima.",

@@ -23,34 +23,71 @@ import {
   type ConfigFeatureType,
 } from './configFeatureTypes';
 import {
+  isMissingRequestedGroup,
   resolveExecutionSafeGroupIds,
-  UNRESOLVABLE_EXECUTION_GROUP_FIELD,
+  warningsForRefusedExecutionGroups,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import type { GroupTargetRefusalReason } from './deviceGroupTargetJudge';
 import type { AuthContext } from '../middleware/auth';
 import { readablePolicyIds } from './configPolicyReadable';
 
-/**
- * One assignment notice. The parts let a client word it in the user's
- * language; `message` is the same notice in English (API clients, the
- * assistant).
- */
-export interface GroupAssignmentWarning {
-  code: 'self_reported_group';
-  groupId: string;
-  /** Null when the caller cannot read the group's name. */
-  groupName: string | null;
-  refusedFields: string[];
+/** What the execution-gated features of a policy do through a refused group. */
+interface GatedFeatureOutcome {
   /** Features that apply through the group only where they are stricter. */
   restrictOnly: string[];
   /** The helper applies only its permission level, and only to lower it. */
   helperCeiling: boolean;
   /** Execution-gated features that do not apply through the group at all. */
   notApplied: string[];
-  message: string;
 }
 
-/** Pure: the warning for each refused group, given the policy's feature types. */
+/**
+ * One assignment notice. The parts let a client word it in the user's
+ * language; `message` is the same notice in English (API clients, the
+ * assistant).
+ *  - `self_reported_group`: the group's rules use fields the device reports
+ *    about itself;
+ *  - `broken_group`: the group's definition is broken (`reason`: a reference
+ *    that is unavailable, a cycle, the reference limit, members its rules do
+ *    not explain, rules that cannot be read), so it selects no execution target
+ *    until someone fixes it. The policy's other features still apply.
+ */
+export type GroupAssignmentWarning = GatedFeatureOutcome & {
+  groupId: string;
+  /** Null when the caller cannot read the group's name. */
+  groupName: string | null;
+  message: string;
+} & (
+  | { code: 'self_reported_group'; refusedFields: string[] }
+  | { code: 'broken_group'; reason: Exclude<GroupTargetRefusalReason, 'refused_fields'>; causeGroupId: string }
+);
+
+/** The sentences that say what the gated features do through a refused group. */
+function outcomeSentences(outcome: GatedFeatureOutcome): string[] {
+  const parts: string[] = [];
+  if (outcome.restrictOnly.length > 0) {
+    parts.push(
+      `Through this group, ${outcome.restrictOnly.join(', ')} can only restrict a device: each setting applies only where it is stricter than what the device otherwise gets.`,
+    );
+  }
+  if (outcome.helperCeiling) {
+    // helperPermissions.ts: the permission level is a ceiling, nothing else applies.
+    parts.push(
+      'Through this group, helper applies only its permission level, and only where it is lower than what the device otherwise gets; its other settings will not apply.',
+    );
+  }
+  if (outcome.notApplied.length > 0) {
+    parts.push(`${outcome.notApplied.join(', ')} will not apply to devices through this group.`);
+  }
+  return parts;
+}
+
+/**
+ * Pure: the warning for each refused group, given the policy's feature types.
+ * A requested group that is itself not found gets none: the assignment's own
+ * target check answers for it.
+ */
 export function warningsForSelfReportedGroupAssignment(
   featureTypes: readonly string[],
   refusedGroups: readonly RefusedExecutionGroup[],
@@ -63,37 +100,42 @@ export function warningsForSelfReportedGroupAssignment(
   const restrictOnly = gated.filter((ft) => isRestrictOnlyFromSelfReportedGroup(ft as ConfigFeatureType));
   const helper = gated.includes('helper');
   const notApplied = gated.filter((ft) => !isRestrictOnlyFromSelfReportedGroup(ft as ConfigFeatureType) && ft !== 'helper');
+  const outcome: GatedFeatureOutcome = { restrictOnly, helperCeiling: helper, notApplied };
 
   return refusedGroups
-    .filter((group) => !group.refusedFields.includes(UNRESOLVABLE_EXECUTION_GROUP_FIELD))
-    .map((group) => {
+    .filter((group) => !isMissingRequestedGroup(group))
+    .map((group): GroupAssignmentWarning => {
       const groupName = groupNames.get(group.id) ?? null;
+      const label = groupName ? `"${groupName}"` : group.id;
+      if (group.reason !== 'refused_fields') {
+        // The judge's own reason and fix text, about the group by name.
+        const [cause] = warningsForRefusedExecutionGroups([group]);
+        const intro = (cause ?? '').replace(`Device group ${group.id} `, `Device group ${label} `);
+        return {
+          code: 'broken_group',
+          groupId: group.id,
+          groupName,
+          reason: group.reason,
+          causeGroupId: group.causeGroupId,
+          ...outcome,
+          restrictOnly: [...restrictOnly],
+          notApplied: [...notApplied],
+          message: [intro, ...outcomeSentences(outcome), "The policy's other features still apply through this group."].join(' '),
+        };
+      }
       const parts = [
-        `Device group ${groupName ? `"${groupName}"` : group.id} matches on field(s) the device reports about itself (${group.refusedFields.join(', ')}).`,
+        `Device group ${label} matches on field(s) the device reports about itself (${group.refusedFields.join(', ')}).`,
+        ...outcomeSentences(outcome),
+        'Key the group on server-controlled fields (site, organization, OS) for these features to apply in full.',
       ];
-      if (restrictOnly.length > 0) {
-        parts.push(
-          `Through this group, ${restrictOnly.join(', ')} can only restrict a device: each setting applies only where it is stricter than what the device otherwise gets.`,
-        );
-      }
-      if (helper) {
-        // helperPermissions.ts: the permission level is a ceiling, nothing else applies.
-        parts.push(
-          'Through this group, helper applies only its permission level, and only where it is lower than what the device otherwise gets; its other settings will not apply.',
-        );
-      }
-      if (notApplied.length > 0) {
-        parts.push(`${notApplied.join(', ')} will not apply to devices through this group.`);
-      }
-      parts.push('Key the group on server-controlled fields (site, organization, OS) for these features to apply in full.');
       return {
-        code: 'self_reported_group' as const,
+        code: 'self_reported_group',
         groupId: group.id,
         groupName,
         refusedFields: [...group.refusedFields],
-        restrictOnly,
-        helperCeiling: helper,
-        notApplied,
+        ...outcome,
+        restrictOnly: [...restrictOnly],
+        notApplied: [...notApplied],
         message: parts.join(' '),
       };
     });

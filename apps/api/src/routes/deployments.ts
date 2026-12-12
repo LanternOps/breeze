@@ -18,6 +18,8 @@ import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import {
   assertOwnTargetDevices,
+  BrokenTargetGroupsError,
+  checkTargetGroups,
   createDraftDeployment,
   ForeignTargetDeviceIdsError,
   foreignTargetDeviceRefusal,
@@ -406,9 +408,9 @@ deploymentRoutes.post(
     // persisted. It surfaces here as a 400 with a code, matching the
     // partner-group refusal above — nothing about the caller's entitlements
     // is in question, only the ids they listed.
-    let deployment: Awaited<ReturnType<typeof createDraftDeployment>>;
+    let created: Awaited<ReturnType<typeof createDraftDeployment>>;
     try {
-      deployment = await createDraftDeployment(auth, {
+      created = await createDraftDeployment(auth, {
         orgId: orgId!,
         name: payload.name,
         type: payload.type,
@@ -423,9 +425,14 @@ deploymentRoutes.post(
       if (err instanceof ForeignTargetDeviceIdsError) {
         return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
       }
+      // A target group whose definition is broken never selects a device.
+      if (err instanceof BrokenTargetGroupsError) {
+        return c.json(err.body, 400);
+      }
       throw err;
     }
 
+    const { deployment, warnings } = created;
     if (!deployment) {
       return c.json({ error: 'Failed to create deployment' }, 500);
     }
@@ -442,7 +449,7 @@ deploymentRoutes.post(
       }
     });
 
-    return c.json({ data: mapDeploymentRow(deployment) }, 201);
+    return c.json({ data: mapDeploymentRow(deployment), ...(warnings.length > 0 ? { warnings } : {}) }, 201);
   }
 );
 
@@ -533,12 +540,17 @@ deploymentRoutes.put(
     // create applies — the shared writer already covers `POST /deployments`
     // and the AI tool; this is the third write path. The org the ids must
     // belong to is the deployment's, not the caller's choice.
+    let warnings: string[] = [];
     if (payload.targetConfig !== undefined) {
       try {
         await assertOwnTargetDevices(deployment.orgId, payload.targetConfig);
+        warnings = await checkTargetGroups(deployment.orgId, payload.targetConfig);
       } catch (err) {
         if (err instanceof ForeignTargetDeviceIdsError) {
           return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+        }
+        if (err instanceof BrokenTargetGroupsError) {
+          return c.json(err.body, 400);
         }
         throw err;
       }
@@ -565,7 +577,7 @@ deploymentRoutes.put(
       }
     });
 
-    return c.json({ data: mapDeploymentRow(updated) });
+    return c.json({ data: mapDeploymentRow(updated), ...(warnings.length > 0 ? { warnings } : {}) });
   }
 );
 

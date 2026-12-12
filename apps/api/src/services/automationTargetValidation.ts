@@ -21,6 +21,11 @@
  *
  * Org-owned automations keep refusing partner groups.
  *
+ * Once the owner check passes, a `groups` target is judged by the save rule
+ * (`groupTargetSaveRule.ts`): a group the execution-target judge refuses for a
+ * broken definition answers `GROUP_TARGET_BROKEN`; a group refused only for
+ * device-reported fields passes, and the result carries the warning.
+ *
  * Runs in the caller's DB context, except the partner-group read, which is
  * pinned to the automation's partner (`findPartnerOwnedGroupIdsOfPartner`). A
  * missing id and an id of another org or partner get the same message, so the
@@ -35,10 +40,25 @@ import {
   partnerGroupTargetRefusal,
 } from './deviceGroupOwnership';
 import { deviceGroups, devices } from '../db/schema';
+import { checkGroupTargetsForSave } from './groupTargetSaveRule';
 
 export type AutomationTargetValidationResult =
-  | { ok: true }
-  | { ok: false; error: string; code: 'INVALID_TARGET' | ReturnType<typeof partnerGroupTargetRefusal>['code']; groupIds?: string[]; deviceIds?: string[] };
+  /** `warnings`: present when a target group runs on no device until its rule changes. */
+  | { ok: true; warnings?: string[] }
+  | {
+    ok: false;
+    error: string;
+    code: 'INVALID_TARGET' | typeof ERROR_CODES.GROUP_TARGET_BROKEN | ReturnType<typeof partnerGroupTargetRefusal>['code'];
+    groupIds?: string[];
+    deviceIds?: string[];
+  };
+
+/** The save rule over a `groups` target whose owner check passed. */
+async function judgeGroupsTarget(groupIds: string[], orgId: string | null): Promise<AutomationTargetValidationResult> {
+  const check = await checkGroupTargetsForSave(groupIds, orgId ? { orgId } : {});
+  if (!check.ok) return { ok: false, error: check.body.error, code: check.body.code, groupIds: check.body.groupIds };
+  return check.warnings.length > 0 ? { ok: true, warnings: check.warnings } : { ok: true };
+}
 
 export const PARTNER_WIDE_ID_TARGET_ERROR =
   'Partner-wide automations cannot target specific devices or an organization\'s device groups, because each belongs to a single organization. Use one of the partner\'s device groups, "all devices" or a filter target instead.';
@@ -67,7 +87,7 @@ async function validatePartnerWideGroupsTarget(
   const requested = [...new Set(groupIds.map((id) => id.toLowerCase()))];
   const own = new Set(await findPartnerOwnedGroupIdsOfPartner(requested, partnerId));
   const others = requested.filter((id) => !own.has(id));
-  if (others.length === 0) return { ok: true };
+  if (others.length === 0) return judgeGroupsTarget(requested, null);
 
   // An organization group the caller can see keeps today's refusal and steer.
   const orgGroups = await db
@@ -137,7 +157,7 @@ export async function validateAutomationTargetConditions(input: {
     if (bad.length > 0) {
       return invalid(`Device group(s) not found in this automation's organization: ${bad.join(', ')}`, { groupIds: bad });
     }
-    return { ok: true };
+    return judgeGroupsTarget(requested, owner.orgId);
   }
 
   const requested = target.deviceIds ?? [];

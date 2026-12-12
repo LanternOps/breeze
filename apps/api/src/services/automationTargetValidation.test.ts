@@ -4,6 +4,13 @@ vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
   findPartnerOwnedGroupIdsOfPartner: vi.fn().mockResolvedValue([]),
 }));
 import { findPartnerOwnedGroupIds, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
+// The execution-target judge's verdicts are covered by its own suites; here the
+// gate's answer is given and the save rule (groupTargetSaveRule.ts) is real.
+vi.mock('./executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(),
+}));
+import { resolveExecutionSafeGroupIds } from './executionTargetGating';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
@@ -35,6 +42,8 @@ beforeEach(() => {
   vi.mocked(findPartnerOwnedGroupIds).mockReset().mockResolvedValue([]);
   vi.mocked(findPartnerOwnedGroupIdsOfPartner).mockReset().mockResolvedValue([]);
   vi.mocked(db.select).mockReset();
+  vi.mocked(resolveExecutionSafeGroupIds).mockReset()
+    .mockImplementation(async (groupIds) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] }));
 });
 
 describe('validateAutomationTargetConditions', () => {
@@ -163,5 +172,48 @@ describe('validateAutomationTargetConditions', () => {
       owner: partnerOwner,
       conditions: { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } },
     })).resolves.toEqual({ ok: true });
+  });
+
+  describe('the save rule for a group the execution-target judge refuses', () => {
+    it('a standalone automation saved with a group refused for a broken definition answers GROUP_TARGET_BROKEN with the reason', async () => {
+      queueSelect([{ id: G1, orgId: O1 }, { id: G2, orgId: O1 }]);
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [G1],
+        refusedGroups: [{ id: G2, refusedFields: [], reason: 'cycle', causeGroupId: G3 }],
+      });
+      const r = await validateAutomationTargetConditions({ owner: orgOwner, conditions: { type: 'groups', groupIds: [G1, G2] } });
+      expect(r).toMatchObject({ ok: false, code: 'GROUP_TARGET_BROKEN', groupIds: [G2] });
+      expect(r.ok === false && r.error).toMatch(/chain that leads back/);
+      expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([G1, G2], { members: { scope: 'group' }, orgId: O1 });
+    });
+
+    it('a group refused only for device-reported fields is saved and the response carries the warning', async () => {
+      queueSelect([{ id: G1, orgId: O1 }]);
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [],
+        refusedGroups: [{ id: G1, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G1 }],
+      });
+      const r = await validateAutomationTargetConditions({ owner: orgOwner, conditions: { type: 'groups', groupIds: [G1] } });
+      expect(r.ok).toBe(true);
+      expect(r.ok && r.warnings).toEqual([expect.stringContaining('hostname')]);
+    });
+
+    it('judges nothing when the owner check already refused the target', async () => {
+      queueSelect([{ id: G1, orgId: O2 }]);
+      const r = await validateAutomationTargetConditions({ owner: orgOwner, conditions: { type: 'groups', groupIds: [G1] } });
+      expect(r).toMatchObject({ ok: false, code: 'INVALID_TARGET' });
+      expect(resolveExecutionSafeGroupIds).not.toHaveBeenCalled();
+    });
+
+    it("judges a partner-wide automation's own partner groups without an organization", async () => {
+      vi.mocked(findPartnerOwnedGroupIdsOfPartner).mockResolvedValueOnce([G1]);
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [],
+        refusedGroups: [{ id: G1, refusedFields: [], reason: 'unreadable_rules', causeGroupId: G1 }],
+      });
+      const r = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G1] } });
+      expect(r).toMatchObject({ ok: false, code: 'GROUP_TARGET_BROKEN', groupIds: [G1] });
+      expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([G1], { members: { scope: 'group' } });
+    });
   });
 });
