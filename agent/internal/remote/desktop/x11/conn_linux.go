@@ -59,6 +59,18 @@ func openShared(target DisplayTarget) (*Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial X socket: %v", ErrConnectFailed, err)
 	}
+	// Talk only to a server run by root or the display's owner, checked on the
+	// connection itself, before the cookie is sent.
+	peerUID, err := xServerPeerUID(sock)
+	if err != nil {
+		_ = sock.Close()
+		return nil, fmt.Errorf("%w: X server credentials: %v", ErrConnectFailed, err)
+	}
+	if !xServerPeerAllowed(peerUID, target.OwnerUID) {
+		_ = sock.Close()
+		return nil, fmt.Errorf("%w: X server on %s runs as uid %d, not root or the display owner (uid %d)",
+			ErrConnectFailed, target.Display, peerUID, target.OwnerUID)
+	}
 
 	cookieHex := ""
 	if target.XauthPath != "" {
@@ -106,6 +118,30 @@ func Open(target DisplayTarget) (*Conn, error) {
 // fall back to the core-protocol path.
 func OpenBare(target DisplayTarget) (*Conn, error) {
 	return openShared(target)
+}
+
+// xServerPeerUID returns the uid of the process listening on the other end of
+// an X unix socket connection (SO_PEERCRED).
+func xServerPeerUID(c net.Conn) (int, error) {
+	uc, ok := c.(*net.UnixConn)
+	if !ok {
+		return 0, fmt.Errorf("not a unix socket")
+	}
+	raw, err := uc.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var cred *unix.Ucred
+	var credErr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, credErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil {
+		return 0, err
+	}
+	if credErr != nil {
+		return 0, credErr
+	}
+	return int(cred.Uid), nil
 }
 
 func displayNumber(display string) (string, error) {
