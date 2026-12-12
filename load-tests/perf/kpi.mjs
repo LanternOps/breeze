@@ -324,13 +324,13 @@ export function buildKpiRecord({ report, samples, idle, contexts, contextsNote, 
   } else if (Array.isArray(redis) && !redis.length) {
     infoNotes.push('redis omitted: no Redis rows were sampled');
   } else if (Array.isArray(redis)) {
-    if (redisCommandsNote) infoNotes.push(`redis.commands omitted: ${redisCommandsNote}`);
     try {
       kpis.redis = redisSummary(redis, start, end, agentMinutes);
     } catch (e) {
       if (!(e instanceof InvalidRunError)) throw e;
       infoNotes.push(`redis omitted: ${e.message}`);
     }
+    if (kpis.redis && redisCommandsNote) infoNotes.push(`redis.commands omitted: ${redisCommandsNote}`);
     if (kpis.redis && Array.isArray(redisCommands)) {
       try {
         Object.assign(kpis.redis, redisCommandsSummary(redis, redisCommands, start, end, agentMinutes));
