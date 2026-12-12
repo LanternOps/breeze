@@ -27,14 +27,14 @@ function ticket(trust: unknown) {
   } as never;
 }
 
-function renderBlock(trust: unknown, onContactConfirmed = vi.fn()) {
+function renderBlock(trust: unknown, onContactConfirmed = vi.fn(), onSave = vi.fn()) {
   render(
     <TicketRequesterBlock
       ticket={ticket(trust)}
       merged={false}
       callerRevision={0}
       onCallerChanged={vi.fn()}
-      onSave={vi.fn()}
+      onSave={onSave}
       onContactConfirmed={onContactConfirmed}
     />,
   );
@@ -49,6 +49,50 @@ describe('TicketRequesterBlock requester contact trust', () => {
       if (String(url).startsWith('/tickets/requesters')) return res({ data: [] });
       if (String(url).endsWith('/confirm-requester')) return res({ data: { confirmed: ['contact-1'], alreadyConfirmed: [], notFound: [] } });
       return res({}, 404);
+    });
+  });
+
+  describe('TicketRequesterBlock contact selection', () => {
+    beforeEach(() => {
+      fetchMock.mockReset();
+      fetchMock.mockImplementation(async (url: string) => String(url).startsWith('/tickets/requesters')
+        ? res({ data: [{ id: 'login-1', name: 'Portal User', email: 'portal@example.com' }] })
+        : res({ data: [{ id: 'contact-2', name: 'Contact Two', email: 'two@example.com' }], pagination: { total: 1 } }));
+    });
+
+    it('sends a contact link, not a portal login or stale snapshot, when the requester changes', async () => {
+      const onSave = vi.fn();
+      renderBlock(null, vi.fn(), onSave);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      await screen.findByRole('option', { name: 'Contact Two (two@example.com)' });
+      expect(screen.getByRole('option', { name: 'Portal User (portal@example.com)' })).toBeTruthy();
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-2' } });
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+      expect(onSave).toHaveBeenCalledWith({ submittedBy: null, requesterContactId: 'contact-2' });
+    });
+
+    it('keeps the existing contact when opening and saving without edits, even if it is not in the options', async () => {
+      const onSave = vi.fn();
+      renderBlock(null, vi.fn(), onSave);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      expect(screen.getByTestId('ticket-workbench-requester-select')).toHaveValue('contact:contact-1');
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+      expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it.each(['new@example.com', ''])('opts into contact creation only for a newly saved email (%s)', async (email) => {
+      const onSave = vi.fn();
+      renderBlock(null, vi.fn(), onSave);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: '__manual__' } });
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-name'), { target: { value: 'New Person' } });
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: email } });
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+      expect(onSave).toHaveBeenCalledWith({
+        submittedBy: null, submitterName: 'New Person', submitterEmail: email || null,
+        ...(email ? { saveRequesterContact: true } : { requesterContactId: null }),
+      });
     });
   });
 

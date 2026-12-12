@@ -1,4 +1,9 @@
 {
+  "requesterPicker": {
+    "contacts": "Kuruluş kişileri",
+    "saveContactHint": "Bir e-posta adresiyle kaydetmek, talep sahibini kuruluş kişisi olarak da kaydeder. Portal erişimi verilmez veya davet gönderilmez.",
+    "notLinked": "Bilet kaydedildi ancak talep sahibi erişilebilir tek bir kişiyle ilişkilendirilemedi. Gerekirse kişiyi açıkça seçin."
+  },
   "source": {
     "portal": "Portal üzerinden",
     "email": "E-posta ile",

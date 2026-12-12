@@ -10,7 +10,8 @@ import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
 import TicketAssistConversation from './TicketAssistConversation';
 import type { TicketAssistInfo, TicketDetail } from './ticketConfig';
-import type { UserOption } from './ticketWorkbenchTypes';
+import { contactRequesterValue, loadTicketRequesters, type TicketRequesterOption } from '../../lib/ticketRequesters';
+import TicketRequesterOptions from './TicketRequesterOptions';
 
 // Sentinel for the "type a requester manually" choice in the requester editor.
 const MANUAL_REQUESTER = '__manual__';
@@ -47,8 +48,8 @@ function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Rec
 export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
   const [confirming, setConfirming] = useState(false);
-  // Requester editor: picker options (portal users for the org) + edit state.
-  const [requesters, setRequesters] = useState<UserOption[]>([]);
+  // Requester editor: organization contacts, portal users and manual entry.
+  const [requesters, setRequesters] = useState<TicketRequesterOption[]>([]);
   const [editing, setEditing] = useState(false);
   const [reqSel, setReqSel] = useState('');
   const [reqName, setReqName] = useState('');
@@ -66,55 +67,51 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     }
   }, [conversationOpen]);
 
-  // Requester options track the ticket's org (a portal user is org-scoped).
-  // Failure degrades the editor to free-text only.
+  // Each source can fail independently without preventing manual entry.
   useEffect(() => {
     const orgId = ticket.orgId;
+    setRequesters([]);
     if (!orgId) return;
     let cancelled = false;
-    void fetchWithAuth(`/tickets/requesters?orgId=${orgId}`)
-      .then(async (r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (cancelled || !body) return;
-        const rows = (body as { data?: UserOption[] }).data;
-        if (Array.isArray(rows)) setRequesters(rows.filter((u) => u.id));
-      })
-      .catch(() => { /* free-text fallback */ });
+    void loadTicketRequesters(orgId).then((options) => { if (!cancelled) setRequesters(options); });
     return () => { cancelled = true; };
   }, [ticket.orgId]);
 
+  const initialSelection = ticket.submittedBy ?? (ticket.requesterContactId
+    ? contactRequesterValue(ticket.requesterContactId)
+    : (ticket.submitterName || ticket.submitterEmail) ? MANUAL_REQUESTER : '');
   const openEditor = useCallback(() => {
-    setReqSel(ticket.submittedBy ?? ((ticket.submitterName || ticket.submitterEmail) ? MANUAL_REQUESTER : ''));
+    setReqSel(initialSelection);
     setReqName(ticket.submitterName ?? '');
     setReqEmail(ticket.submitterEmail ?? '');
     setEditing(true);
-  }, [ticket]);
+  }, [ticket, initialSelection]);
 
   const save = useCallback(() => {
+    // Opening and saving must not reattribute an unchanged, contact-backed ticket.
+    if (reqSel === initialSelection && (reqSel !== MANUAL_REQUESTER ||
+      (reqName.trim() === (ticket.submitterName ?? '') && reqEmail.trim() === (ticket.submitterEmail ?? '')))) {
+      setEditing(false);
+      return;
+    }
     let patch: Record<string, unknown>;
     if (reqSel && reqSel !== MANUAL_REQUESTER) {
-      // Picked a portal user — send its name/email too so the local optimistic
-      // patch shows the new requester immediately (the API backfills the same).
+      // Contact snapshots come from the API; portal choices also have local copy.
       const opt = requesters.find((r) => r.id === reqSel);
-      patch = { submittedBy: reqSel, submitterName: opt?.name ?? null, submitterEmail: opt?.email ?? null };
+      patch = opt?.contactId
+        ? { submittedBy: null, requesterContactId: opt.contactId }
+        : { submittedBy: reqSel, submitterName: opt?.name ?? null, submitterEmail: opt?.email ?? null };
     } else if (reqSel === MANUAL_REQUESTER) {
-      patch = { submittedBy: null, submitterName: reqName.trim() || null, submitterEmail: reqEmail.trim() || null };
+      patch = {
+        submittedBy: null, submitterName: reqName.trim() || null, submitterEmail: reqEmail.trim() || null,
+        ...(reqEmail.trim() ? { saveRequesterContact: true } : { requesterContactId: null }),
+      };
     } else {
-      patch = { submittedBy: null, submitterName: null, submitterEmail: null };
+      patch = { submittedBy: null, submitterName: null, submitterEmail: null, requesterContactId: null };
     }
-    // Dirty check (#3258 W03). An emailed ticket has no portal login, so the
-    // editor opens on "someone else" with the snapshot pre-filled — opening it
-    // and saving without touching anything sent a full requester PATCH. That
-    // is not a cosmetic no-op: the API treats a requester edit as a statement
-    // about WHO the requester is, and the customer's own ticket disappeared
-    // from their portal. Send nothing when nothing changed.
-    const unchanged =
-      patch.submittedBy === (ticket.submittedBy ?? null) &&
-      patch.submitterName === (ticket.submitterName ?? null) &&
-      patch.submitterEmail === (ticket.submitterEmail ?? null);
-    if (!unchanged) onSave(patch);
+    onSave(patch);
     setEditing(false);
-  }, [ticket, reqSel, reqName, reqEmail, requesters, onSave]);
+  }, [ticket, initialSelection, reqSel, reqName, reqEmail, requesters, onSave]);
 
   const trust = ticket.requesterContactTrust;
   const needsConfirm = !!ticket.requesterContactId && !merged && !!trust && !trust.confirmed
@@ -150,13 +147,16 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
             aria-label={t('ticketWorkbench.requester.label')}
           >
             <option value="">{t('common:states.unknown')}</option>
-            {requesters.map((r) => (
-              <option key={r.id} value={r.id}>{r.name ? `${r.name} (${r.email})` : r.email}</option>
-            ))}
+            {reqSel === initialSelection && reqSel && reqSel !== MANUAL_REQUESTER &&
+              !requesters.some((option) => option.id === reqSel) && (
+              <option value={reqSel}>{ticket.submitterName || ticket.submitterEmail || reqSel}</option>
+            )}
+            <TicketRequesterOptions options={requesters} />
             <option value={MANUAL_REQUESTER}>{t('ticketWorkbench.requester.someoneElse')}</option>
           </select>
           {reqSel === MANUAL_REQUESTER && (
             <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">{t('requesterPicker.saveContactHint')}</p>
               <input
                 value={reqName}
                 onChange={(e) => setReqName(e.target.value)}

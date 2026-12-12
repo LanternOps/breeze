@@ -14,10 +14,12 @@ import type { TicketPriority } from './ticketConfig';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
+import { loadTicketRequesters, type TicketRequesterOption } from '../../lib/ticketRequesters';
+import TicketRequesterOptions from './TicketRequesterOptions';
+import { showToast } from '../shared/Toast';
 
 interface Option { id: string; name: string }
 interface CategoryOption { id: string; name: string; parentId: string | null }
-interface RequesterOption { id: string; name: string | null; email: string }
 interface AvailableTicketForm {
   id: string; name: string; description: string | null; categoryId: string | null;
   fields: TicketFormField[]; defaultPriority: TicketPriority | null; titleTemplate: string | null;
@@ -56,7 +58,7 @@ export default function CreateTicketPage() {
   const [priorityTouched, setPriorityTouched] = useState(false);
   // #7900: staff pick the type at creation; Incident is the default.
   const [ticketType, setTicketType] = useState<TicketType>('incident');
-  const [requesters, setRequesters] = useState<RequesterOption[]>([]);
+  const [requesters, setRequesters] = useState<TicketRequesterOption[]>([]);
   const [requesterId, setRequesterId] = useState('');
   const [requesterName, setRequesterName] = useState('');
   const [requesterEmail, setRequesterEmail] = useState('');
@@ -149,26 +151,17 @@ export default function CreateTicketPage() {
     setDeviceId('');
   }, [orgId]);
 
-  // Requester options follow the org (a portal user is scoped to one org). Reset
+  // Contacts and portal users follow the organization. Reset
   // the selection on org change so a stale requester from the previous org can't
   // be submitted — the API rejects a cross-org requester, but clear it up front.
   useEffect(() => {
     setRequesterId(''); setRequesterName(''); setRequesterEmail('');
-    if (!orgId) { setRequesters([]); return; }
+    setRequesters([]);
+    if (!orgId) return;
     // `cancelled` guards against a late response from a previous org clobbering
     // the current list (mirrors the device effect's reset intent).
     let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(`/tickets/requesters?orgId=${orgId}`);
-        const b = res.ok ? await res.json() : null;
-        if (cancelled) return;
-        // Requester is optional — degrade to free-text entry rather than blocking.
-        setRequesters((b?.data ?? []) as RequesterOption[]);
-      } catch {
-        if (!cancelled) setRequesters([]);
-      }
-    })();
+    void loadTicketRequesters(orgId).then((options) => { if (!cancelled) setRequesters(options); });
     return () => { cancelled = true; };
   }, [orgId]);
 
@@ -232,7 +225,8 @@ export default function CreateTicketPage() {
 
     setSaving(true);
     try {
-      const created = await runAction<{ data: { id: string; internalNumber: string | null } }>({
+      const pickedRequester = requesters.find((option) => option.id === requesterId);
+      const created = await runAction<{ data: { id: string; internalNumber: string | null }; requesterContactLinked?: boolean }>({
         request: () => fetchWithAuth('/tickets', {
           method: 'POST',
           body: JSON.stringify({
@@ -243,12 +237,13 @@ export default function CreateTicketPage() {
             categoryId: categoryId || undefined,
             ...(priorityTouched ? { priority } : {}),
             ticketType,
-            // Requester: a picked portal user, or a free-text name/email. Omit
+            // Requester: a selected contact/login or a free-text name/email. Omit
             // everything when left blank — the API then defaults the requester to
             // the creating staff member (legacy behaviour).
-            ...(requesterId && requesterId !== MANUAL_REQUESTER ? { submittedBy: requesterId } : {}),
+            ...(pickedRequester?.contactId ? { requesterContactId: pickedRequester.contactId }
+              : requesterId && requesterId !== MANUAL_REQUESTER ? { submittedBy: requesterId } : {}),
             ...(requesterId === MANUAL_REQUESTER && requesterName.trim() ? { submitterName: requesterName.trim() } : {}),
-            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? { submitterEmail: requesterEmail.trim() } : {}),
+            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? { submitterEmail: requesterEmail.trim(), saveRequesterContact: true } : {}),
             ...(selectedForm ? { formId: selectedForm.id, formResponses: responses } : {})
           })
         }),
@@ -256,13 +251,16 @@ export default function CreateTicketPage() {
         successMessage: (r) => t('createTicketPage.createdToast', { number: r.data.internalNumber ?? '' }),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
+      if (created.requesterContactLinked === false) {
+        showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
+      }
       void navigateTo(`/tickets#${created.data.internalNumber ?? created.data.id}`);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setSaving(false);
     }
-  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, selectedForm, formValues, t, deviceOptions.canSubmit]);
+  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, requesters, selectedForm, formValues, t, deviceOptions.canSubmit]);
 
   const selectCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
@@ -354,13 +352,12 @@ export default function CreateTicketPage() {
           data-testid="create-ticket-requester-input"
         >
           <option value="">{t('createTicketPage.defaultYou')}</option>
-          {requesters.map((r) => (
-            <option key={r.id} value={r.id}>{r.name ? `${r.name} (${r.email})` : r.email}</option>
-          ))}
+          <TicketRequesterOptions options={requesters} />
           <option value={MANUAL_REQUESTER}>{t('createTicketPage.someoneElse')}</option>
         </select>
         {requesterId === MANUAL_REQUESTER && (
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t('requesterPicker.saveContactHint')}</p>
             <input
               value={requesterName}
               onChange={(e) => setRequesterName(e.target.value)}

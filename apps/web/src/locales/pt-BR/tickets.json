@@ -1,4 +1,9 @@
 {
+  "requesterPicker": {
+    "contacts": "Contatos da organização",
+    "saveContactHint": "Ao salvar com um endereço de e-mail, o solicitante também é salvo como contato da organização. Nenhum acesso ao portal é concedido e nenhum convite é enviado.",
+    "notLinked": "Ticket salvo, mas não foi possível vincular o solicitante a um único contato acessível. Se necessário, selecione o contato explicitamente."
+  },
   "source": {
     "portal": "Pelo portal",
     "email": "Por e-mail",

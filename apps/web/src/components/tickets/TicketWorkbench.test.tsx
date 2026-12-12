@@ -2743,13 +2743,25 @@ describe('TicketWorkbench requester editing + device link', () => {
 
   function mockApiWithRequesters(
     ticket: TicketDetail,
-    requesters: Array<{ id: string; name: string | null; email: string }>
+    requesters: Array<{ id: string; name: string | null; email: string }>,
+    options: {
+      contacts?: Array<{ id: string; name: string; email: string }>;
+      saved?: Partial<TicketDetail>;
+      linked?: boolean;
+    } = {},
   ) {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
+      if (init?.method === 'PATCH' && options.saved) {
+        ticket = { ...ticket, ...options.saved };
+        return makeJsonResponse({ data: ticket, requesterContactLinked: options.linked });
+      }
       if (!init?.method || init.method === 'GET') {
         if (url.startsWith('/tickets/requesters?orgId=')) {
           return makeJsonResponse({ data: requesters });
+        }
+        if (/^\/orgs\/organizations\/[^/]+\/contacts\?/.test(url)) {
+          return makeJsonResponse({ data: options.contacts ?? [], pagination: { total: options.contacts?.length ?? 0 } });
         }
         const m = url.match(/^\/tickets\/([^/?]+)$/);
         if (m && m[1] === ticket.id) return makeJsonResponse({ data: ticket });
@@ -2796,6 +2808,37 @@ describe('TicketWorkbench requester editing + device link', () => {
     });
   });
 
+  it('uses the server contact snapshots after selecting a contact, and preserves the resulting identity on a no-op save', async () => {
+    mockApiWithRequesters(makeTicket(), [], {
+      contacts: [{ id: 'contact-1', name: 'Customer Contact', email: 'contact@example.com' }],
+      saved: { submittedBy: null, requesterContactId: 'contact-1', submitterName: 'Customer Contact', submitterEmail: 'contact@example.com' },
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-1' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-requester')).toHaveTextContent('Customer Contact'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    expect(mutationCalls()).toHaveLength(1);
+  });
+
+  it('warns when the ticket saved without a unique accessible contact', async () => {
+    mockApiWithRequesters(makeTicket(), [], {
+      saved: { requesterContactId: null, submitterEmail: 'shared@example.com' }, linked: false,
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: 'shared@example.com' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: expect.stringContaining('unique accessible contact'),
+    }));
+  });
+
   it('edits the requester to free text (PATCHes submittedBy:null + name)', async () => {
     mockTicketApi({ 'tk-1': makeTicket({ submittedBy: null, submitterName: 'Pat', submitterEmail: null }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
@@ -2809,7 +2852,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1', expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ submittedBy: null, submitterName: 'Walk-in User', submitterEmail: null })
+        body: JSON.stringify({ submittedBy: null, submitterName: 'Walk-in User', submitterEmail: null, requesterContactId: null })
       }));
     });
   });
@@ -2851,7 +2894,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1', expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ submittedBy: null, submitterName: 'Jane Doe', submitterEmail: 'bob@acme.test' })
+        body: JSON.stringify({ submittedBy: null, submitterName: 'Jane Doe', submitterEmail: 'bob@acme.test', saveRequesterContact: true })
       }));
     });
   });

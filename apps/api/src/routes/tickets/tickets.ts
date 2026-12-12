@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
 import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
@@ -11,7 +11,7 @@ import { ticketSearchCondition } from '../../services/ticketSearch';
 import { checklistCountsForTickets } from '../../services/ticketChecklistService';
 import { withBusinessMinutesRemaining } from '../../services/businessCalendars/remaining';
 import {
-  createTicketSchema, updateTicketSchema, changeTicketStatusSchema,
+  changeTicketStatusSchema,
   assignTicketSchema, addTicketCommentSchema, listTicketsQuerySchema,
   editCommentSchema,
   ERROR_CODES,
@@ -24,7 +24,13 @@ import {
   softDeleteTicket, restoreTicket,
   TicketServiceError
 } from '../../services/ticketService';
-import { ticketMergedResponse } from '../../services/ticketMerge/errors';
+import { assertTicketNotMerged, ticketMergedResponse } from '../../services/ticketMerge/errors';
+import { lockTicketForWrite } from '../../services/ticketRowLock';
+import { writeContactAudit } from '../../services/contacts/audit';
+import {
+  createStaffTicketSchema, updateStaffTicketSchema,
+  assertRequesterContactSiteAccess, saveManualRequesterContact,
+} from './requesterContacts';
 import {
   evaluateTicketTriage,
   getTicketTriageSuggestion,
@@ -471,10 +477,10 @@ ticketsRoutes.post(
   '/',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action),
-  zValidator('json', createTicketSchema),
+  zValidator('json', createStaffTicketSchema),
   async (c) => {
     const auth = c.get('auth');
-    const body = c.req.valid('json');
+    const { saveRequesterContact, ...body } = c.req.valid('json');
 
     // Mirror the alerts/rules convention: verify the caller can reach the target org.
     if (!auth.canAccessOrg(body.orgId)) {
@@ -489,12 +495,22 @@ ticketsRoutes.post(
     }
 
     try {
+      await assertRequesterContactSiteAccess(auth, body.orgId, body.requesterContactId);
       // W03: technician for an interactive session, api for a key or MCP token.
-      const ticket = await createTicket(
-        { ...body, source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
-        actorFrom(c),
-      );
-      return c.json({ data: ticket }, 201);
+      const save = async () => {
+        const contact = saveRequesterContact ? await saveManualRequesterContact(auth, body.orgId, body) : null;
+        const ticket = await createTicket(
+          { ...body, ...(contact?.contactId ? { requesterContactId: contact.contactId } : {}),
+            source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+          actorFrom(c),
+        );
+        if (contact?.outcome === 'created' && contact.contactId) {
+          writeContactAudit(c, { orgId: body.orgId, action: 'contact.create', contactId: contact.contactId,
+            contactName: body.submitterName, details: { source: 'ticket_requester', roles: [], isPrimary: false } });
+        }
+        return { data: ticket, ...(contact ? { requesterContactLinked: contact.contactId !== null } : {}) };
+      };
+      return c.json(saveRequesterContact ? await withDbTransaction(save) : await save(), 201);
     } catch (err) {
       return handleServiceError(c, err);
     }
@@ -802,11 +818,11 @@ ticketsRoutes.patch(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action),
   zValidator('param', idParam),
-  zValidator('json', updateTicketSchema),
+  zValidator('json', updateStaffTicketSchema),
   async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
+    const { saveRequesterContact, ...body } = c.req.valid('json');
     // zod strips unknown keys, so status/assignee changes sent here would silently
     // vanish — reject them outright and point at the dedicated routes.
     // c.req.json() re-reads Hono's memoized body (zValidator already consumed the
@@ -841,11 +857,29 @@ ticketsRoutes.patch(
     }
 
     try {
+      await assertRequesterContactSiteAccess(auth, found.orgId, body.requesterContactId);
       // W03: technician for an interactive session, api for a key or MCP token.
-      const ticket = await updateTicketFields(id, body, actorFrom(c), undefined, {
-        deviceLinkSource: staffRouteDeviceLinkSource(auth),
-      });
-      return c.json({ data: ticket });
+      const save = async () => {
+        // Contacts precede tickets: deleting a contact updates its linked tickets through the FK.
+        // A failed ticket recheck rolls this resolution back with the enclosing savepoint.
+        const contact = saveRequesterContact ? await saveManualRequesterContact(auth, found.orgId, body) : null;
+        if (saveRequesterContact) {
+          const locked = await lockTicketForWrite(db, id);
+          if (!locked || locked.deletedAt || locked.orgId !== found.orgId || !(await getScopedTicketOr404(auth, id))) {
+            throw new TicketServiceError('Ticket not found', 404);
+          }
+          assertTicketNotMerged(locked);
+        }
+        const ticket = await updateTicketFields(id, { ...body, ...(contact ? { submittedBy: null, requesterContactId: contact.contactId } : {}) }, actorFrom(c), undefined, {
+          deviceLinkSource: staffRouteDeviceLinkSource(auth),
+        });
+        if (contact?.outcome === 'created' && contact.contactId) {
+          writeContactAudit(c, { orgId: found.orgId, action: 'contact.create', contactId: contact.contactId,
+            contactName: body.submitterName, details: { source: 'ticket_requester', roles: [], isPrimary: false } });
+        }
+        return { data: ticket, ...(contact ? { requesterContactLinked: contact.contactId !== null } : {}) };
+      };
+      return c.json(saveRequesterContact ? await withDbTransaction(save) : await save());
     } catch (err) {
       return handleServiceError(c, err);
     }

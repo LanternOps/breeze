@@ -82,7 +82,8 @@ const RULES: ReadonlyArray<{ name: string; pattern: RegExp; allowed: readonly st
   {
     name: 'the staff-route source helper',
     pattern: /\bstaffRouteDeviceLinkSource\(/,
-    allowed: ['routes/tickets/tickets.ts'],
+    // The requester helper uses it only to require an interactive session, not to stamp device trust.
+    allowed: ['routes/tickets/requesterContacts.ts', 'routes/tickets/tickets.ts'],
   },
   {
     name: 'a verified requester value',
