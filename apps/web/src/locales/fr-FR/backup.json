@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "Le processus de sauvegarde sur l’appareil a été arrêté en cours d’exécution, généralement parce que l’appareil s’est mis en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la fenêtre de sauvegarde."
     },
+    "agent_restarted": {
+      "label": "Interrompue par un redémarrage de l’agent",
+      "hint": "L’agent a été mis à jour ou redémarré pendant cette sauvegarde, donc l’exécution s’est arrêtée. L’appareil n’a aucun problème. La prochaine exécution reprend là où celle-ci s’est arrêtée."
+    },
     "run_cancelled_on_device": {
       "hint": "L’exécution a été interrompue sur l’appareil, généralement par un redémarrage ou un arrêt."
     },

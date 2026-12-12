@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "Cihazdaki yedekleme işlemi çalıştırmanın ortasında durduruldu; bu genellikle cihazın uyku moduna geçmesi, yeniden başlaması veya kapanması nedeniyle olur. Yedekleme penceresi boyunca cihazı uyanık ve açık tutun."
     },
+    "agent_restarted": {
+      "label": "Aracının yeniden başlatılmasıyla kesildi",
+      "hint": "Bu yedekleme çalışırken aracı güncellendi veya yeniden başlatıldı, bu yüzden çalıştırma durdu. Cihazda bir sorun yok. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
+    },
     "run_cancelled_on_device": {
       "hint": "Çalıştırma cihazda kesintiye uğradı; bu genellikle yeniden başlatma veya kapatma nedeniyle olur."
     },

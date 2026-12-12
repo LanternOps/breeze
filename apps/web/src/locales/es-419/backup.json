@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "El proceso de copia de seguridad del dispositivo se detuvo a mitad de la ejecución, comúnmente porque el dispositivo entró en suspensión, se reinició o se apagó. Manténgalo activo y encendido durante la ventana de copia de seguridad."
     },
+    "agent_restarted": {
+      "label": "Interrumpida por un reinicio del agente",
+      "hint": "El agente se actualizó o se reinició mientras se ejecutaba esta copia de seguridad, por lo que la ejecución se detuvo. El dispositivo no tiene ningún problema. La siguiente ejecución continúa desde donde se detuvo esta."
+    },
     "run_cancelled_on_device": {
       "hint": "La ejecución se interrumpió en el dispositivo, comúnmente por un reinicio o apagado."
     },

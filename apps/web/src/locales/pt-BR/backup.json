@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "O processo de backup no dispositivo foi interrompido durante a execução, geralmente porque o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup."
     },
+    "agent_restarted": {
+      "label": "Interrompido por uma reinicialização do agente",
+      "hint": "O agente foi atualizado ou reiniciado enquanto este backup era executado, por isso a execução parou. Não há nenhum problema com o dispositivo. A próxima execução continua de onde esta parou."
+    },
     "run_cancelled_on_device": {
       "hint": "A execução foi interrompida no dispositivo, geralmente por uma reinicialização ou desligamento."
     },

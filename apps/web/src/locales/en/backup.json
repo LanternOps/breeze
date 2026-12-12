@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "The backup process on the device was stopped mid-run, commonly because the device slept, restarted or shut down. Keep it awake and on during the backup window."
     },
+    "agent_restarted": {
+      "label": "Interrupted by an agent restart",
+      "hint": "The agent was updated or restarted while this backup ran, so the run stopped. Nothing is wrong with the device. The next run continues from where this one stopped."
+    },
     "run_cancelled_on_device": {
       "hint": "The run was interrupted on the device, commonly by a restart or shutdown."
     },

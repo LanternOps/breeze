@@ -69,6 +69,11 @@ export default function BackupFailureCategoryBadge({
   const hint = cause && !isSkipped
     ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
     : t(/* i18n-dynamic */ `failureCategory.${display}.hint`);
+  // #13804: a run ended by the agent's own update or restart is a cancel with
+  // its own wording; the plain "Cancelled" reads as if someone stopped it.
+  const label = display === 'cancelled' && cause === 'agent_restarted'
+    ? t('failureCause.agent_restarted.label')
+    : t(/* i18n-dynamic */ `failureCategory.${display}.label`);
 
   const badge = (
     <span
@@ -81,7 +86,7 @@ export default function BackupFailureCategoryBadge({
         CATEGORY_TONE[display],
       )}
     >
-      {t(/* i18n-dynamic */ `failureCategory.${display}.label`)}
+      {label}
     </span>
   );
   if (!showHint) return badge;

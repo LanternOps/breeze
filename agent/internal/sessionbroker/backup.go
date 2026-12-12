@@ -71,6 +71,17 @@ const backupHelperDiedError = "backup helper exited unexpectedly"
 // it by this prefix, so the prefix is fixed.
 const backupHelperSessionClosedError = "agent closed the backup helper session"
 
+// backupStoppedByAgentError is the terminal error for a run that was executing
+// when the agent itself stopped the backup helper (StopBackupHelper, from the
+// agent's own shutdown: the service restart an agent update performs, a
+// service stop, a system shutdown), or when the helper exited on a shutdown
+// signal it announced first (backupHelperStoppingType). It is not a crash,
+// and reporting it as backupHelperDiedError showed an ordinary restart as
+// "Agent problem" (#13804). packages/shared backupFailureCategory.ts classifies it by its
+// "backup stopped because the agent was updated or restarted" lead as
+// cancelled / agent_restarted, so that lead is fixed.
+const backupStoppedByAgentError = "backup stopped because the agent was updated or restarted; the next run continues from where this one stopped"
+
 // backupSessionEndedError is the terminal error for a run whose backup helper
 // session ended mid-run: what the agent did when it closed the session itself,
 // otherwise backupHelperDiedError.
@@ -82,6 +93,34 @@ func backupSessionEndedError(session *Session) string {
 	}
 	return backupHelperDiedError
 }
+
+// executingRunEndedError is the terminal error for a run that had started when
+// its helper session ended. It is backupStoppedByAgentError when either side
+// says the stop was a shutdown, so the report does not depend on which comes
+// first on a reboot or service stop:
+//   - stopping, the helper's StopBackupHelper flag read under bh.mu: the agent
+//     itself is stopping the helper;
+//   - the helper announced, on the same connection ahead of its exit, that it
+//     is exiting on a shutdown signal (backupHelperStoppingType).
+//
+// A helper that is killed, crashes or is OOM-killed sends no notice, so with
+// the agent still running it stays backupSessionEndedError.
+func executingRunEndedError(session *Session, stopping bool) string {
+	if stopping || (session != nil && session.backupHelperStopSignalled.Load()) {
+		return backupStoppedByAgentError
+	}
+	return backupSessionEndedError(session)
+}
+
+// backupHelperStoppingType is the message breeze-backup sends on its IPC
+// connection when it exits because it received a shutdown signal (SIGTERM or
+// SIGINT; on Windows also the console close, logoff and shutdown events), so a
+// system restart or service stop that reaches the helper before the agent's
+// own StopBackupHelper is not reported as a crash (#13804). Duplicated as a
+// literal for the same reason as backupRunCommandType below; it must stay in
+// step with the helper's own literal in cmd/breeze-backup/main.go. An agent
+// that predates it logs the message as an unknown type and ignores it.
+const backupHelperStoppingType = "backup_helper_stopping"
 
 // backupRunCommandType is the wire value of the backup command that runs a
 // backup, duplicated here as a literal because internal/remote/tools (which
@@ -184,7 +223,8 @@ type backupHelper struct {
 	// stopping is set by StopBackupHelper (agent shutdown) and never cleared:
 	// a helper session that ends after it is the agent's own teardown, so a
 	// queued run is failed instead of being re-sent to a helper the agent
-	// would have to spawn behind its own shutdown.
+	// would have to spawn behind its own shutdown, and a started run is
+	// reported as stopped by the agent, not as a crash (#13804).
 	stopping bool
 }
 
@@ -923,8 +963,9 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 		return env, &backupRunTerminalError{msg: queuedRunLostFailure(session, stopping)}
 	case run.state == backupRunDoomed:
 		delete(bh.activeRuns, commandID)
+		stopping := bh.stopping
 		bh.mu.Unlock()
-		return env, &backupRunTerminalError{msg: backupSessionEndedError(session)}
+		return env, &backupRunTerminalError{msg: executingRunEndedError(session, stopping)}
 	case started || run.started:
 		run.state = backupRunExecuting
 		bh.mu.Unlock()

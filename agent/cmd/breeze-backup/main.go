@@ -358,6 +358,9 @@ func runBackupHelper() {
 	go func() {
 		<-sigCh
 		log.Info("received shutdown signal")
+		// Before cancel, so the notice precedes the connection's end and any
+		// result the cancelled runs send (#13804).
+		announceShutdownSignal(conn, shutdownNoticeWait)
 		cancel()
 	}()
 

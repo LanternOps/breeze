@@ -1329,6 +1329,10 @@
     "helper_stopped": {
       "hint": "Il processo di backup sul dispositivo è stato interrotto durante l’esecuzione, comunemente perché il dispositivo è andato in stop, si è riavviato o si è spento. Mantienilo attivo e acceso durante la finestra di backup."
     },
+    "agent_restarted": {
+      "label": "Interrotto da un riavvio dell’agente",
+      "hint": "L’agente è stato aggiornato o riavviato durante questo backup, quindi l’esecuzione si è fermata. Il dispositivo non ha alcun problema. L’esecuzione successiva riprende da dove si è fermata questa."
+    },
     "run_cancelled_on_device": {
       "hint": "L’esecuzione è stata interrotta sul dispositivo, comunemente da un riavvio o da uno spegnimento."
     },

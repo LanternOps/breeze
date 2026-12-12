@@ -145,3 +145,23 @@ describe('BackupFailureCategoryBadge skipped', () => {
     expect(screen.getByText(EN_COPY.cancelled.hint)).toBeTruthy();
   });
 });
+
+describe('BackupFailureCategoryBadge agent restart (#13804)', () => {
+  it('labels a run the agent restart ended as an interruption, not an agent problem', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" cause="agent_restarted" showHint />);
+
+    const badge = screen.getByTestId('backup-failure-category');
+    expect(badge.textContent).toBe('Interrupted by an agent restart');
+    expect(badge.getAttribute('data-category')).toBe('cancelled');
+    expect(badge.getAttribute('data-cause')).toBe('agent_restarted');
+    expect(badge.className).not.toContain('destructive');
+    expect(document.body.textContent).not.toContain(EN_COPY.agent.label);
+    expect(screen.getByText(/next run continues from where this one stopped/)).toBeTruthy();
+  });
+
+  it('keeps the crash presentation for a helper that stopped on its own', () => {
+    render(<BackupFailureCategoryBadge category="agent" cause="helper_stopped" />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe(EN_COPY.agent.label);
+  });
+});
