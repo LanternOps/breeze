@@ -341,9 +341,9 @@ function QueuedExpiry({
       title={formatUserDateTime(when, timezone ? { timeZone: timezone } : undefined)}
       className="mt-1 text-xs text-muted-foreground"
     >
-      {t(expired ? 'deviceScriptHistory.queuedExpired' : 'deviceScriptHistory.queuedExpires', {
-        when: formatRelativeTime(when),
-      })}
+      {expired
+        ? t('deviceScriptHistory.queuedExpired', { when: formatRelativeTime(when) })
+        : t('deviceScriptHistory.queuedExpires', { when: formatRelativeTime(when) })}
     </div>
   );
 }
