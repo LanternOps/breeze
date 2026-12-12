@@ -11,6 +11,7 @@ import { and, eq, inArray, isNull, ne, notExists, or, sql, type SQL } from 'driz
 import { db } from '../db';
 import { deviceGroupAdmissions, deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
 import type { DbExecutor } from './monitors/monitorCompiler';
+import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
 /** One device's row in one group, with the group's `filter_revision` when the group is visible here. */
 export interface DeviceGroupRow { deviceId: string; groupId: string; revision: number | null }
@@ -62,12 +63,14 @@ export async function readStoredGroupIds(
  * Where an `admitted` row counts: the device is not decommissioned, is in the
  * group's site when the group is site-bound, and is in the group's
  * organization (an org group) or in an organization of the group's partner (a
- * partner group).
+ * partner group) other than its holding organization (a parked device is not
+ * managed yet).
  */
 function admissionInEffect(): SQL {
   return and(
     eq(deviceGroupAdmissions.state, 'admitted'),
     ne(devices.status, 'decommissioned'),
+    notHoldingOrgCondition(),
     or(isNull(deviceGroups.siteId), eq(deviceGroups.siteId, devices.siteId)),
     or(
       eq(deviceGroups.orgId, devices.orgId),
