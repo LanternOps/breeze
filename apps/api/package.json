@@ -95,7 +95,7 @@
     "bullmq": "^5.81.2",
     "drizzle-orm": "catalog:",
     "fast-xml-parser": "^5.9.3",
-    "firebase-admin": "^14.5.0",
+    "firebase-admin": "^14.6.0",
     "google-auth-library": "^11.3.4",
     "hono": "^4.13.23",
     "i18next": "^26.3.6",
