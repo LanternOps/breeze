@@ -62,8 +62,36 @@
   overflow-x: auto;
   padding: 0 var(--ws-shell-gutter) 8px;
   background: var(--ws-surface);
+  scrollbar-width: none;
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+
+.ws-shell-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* At 360 px five tabs outgrow the window: the strip scrolls, labels stay on
+   one line, and a fade marks the end that hides a tab. */
+.ws-shell-tabs .ws-segmented {
+  flex: none;
+}
+
+.ws-shell-tabs .ws-segmented-item {
+  white-space: nowrap;
+}
+
+.ws-shell-tabs[data-fade-start] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--ws-shell-gutter));
+}
+
+.ws-shell-tabs[data-fade-end] {
+  mask-image: linear-gradient(to left, transparent, #000 var(--ws-shell-gutter));
+}
+
+.ws-shell-tabs[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--ws-shell-gutter),
+    #000 calc(100% - var(--ws-shell-gutter)), transparent);
 }
 
 .ws-band .ws-shell-titlebar,
