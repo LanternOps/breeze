@@ -1,7 +1,9 @@
 ---
 title: Reviewed group membership for execution targets; one job, several triggers
-status: Draft for owner review. Part A direction approved by the owner on #9900 (2026-12-04); open product calls in §8; advisor quorum Opus + Codex (§10)
+status: Approved by the owner on #9900 (2026-12-11), all nine decisions as recommended (rulings in §8). Part A direction approved 2026-12-04; advisor quorum Opus + Codex (§10). Code claims re-checked on 2026-12-11 (§0)
 date: 2026-12-06
+updated: 2026-12-11
+plan: docs/superpowers/plans/devices/2026-12-11-reviewed-group-membership-and-multiple-triggers.md
 issues: "#9900 (this spec)"
 related: "#13117 / #13184 (device groups absorb saved filters), #13370 (one save path for device groups), #13371 (one judge for execution targets), #13373 (static group keeps a dynamic group's field list), #12433 (flows completion, OD9), #10336 (config-policy automations on flows), #8837, #8957, #13119"
 ---
@@ -14,6 +16,51 @@ Evidence labels: **verified** means read in source; **inferred** means reasoned 
 (`origin/fix/group-target-judging`), both open on 2026-12-06. This spec treats their behaviour as the
 baseline. Paths are relative to `apps/api/src/` unless they start with `apps/`, `packages/` or `docs/`.
 
+## 0. Re-check on 2026-12-11
+
+Every claim about existing code was read again at `origin/main` `49f8db3f43`, after #13370
+(`1ad2218788`), #13371 (`c23db927dd`), the waves of #13184, #13425, #13449, #13481, #13534, #13622
+and #13674 (the fix for #13373) merged. Line numbers below are from that revision. What moved:
+
+- **Zero-device config-policy runs now write a row** (#13622): status `completed`, zero devices, the
+  reason in the run log, occurrence key `<item>:schedule:<slot>:not-run` (`jobs/automationWorker.ts:1588-1611`,
+  `services/automationRuntime.ts:5355`; verified). Slice A1 therefore adds the `skipped` status, the
+  reason column and the counts, and a place to read these runs: config-policy runs have no list view
+  today; the only read is one run by id (`routes/automations.ts:1149-1155`; verified).
+- **#13373 is fixed** (#13674): the judge ignores a static group's leftover rule and field list
+  (`services/deviceGroupTargetJudge.ts:194-203`; verified). A2 no longer waits on it.
+- **Refused fields** are `EXECUTION_REFUSED_AGENT_FIELDS` at `services/filterEngine.ts:130-151` and
+  `custom.*` at `:173`; the list also holds helper version and log-shipping state (verified).
+- **Decommission is a status change**, not a delete (`services/deviceDecommission.ts:24-34`; verified),
+  so it ends admissions by an explicit delete in the same transaction (§4.A.3).
+- **Device org move** removes memberships through the database trigger `breeze_cascade_device_org_id()`,
+  not through an application delete list (last defined in
+  `apps/api/migrations/2027-01-12-200100-device-group-membership-owner-integrity.sql`; verified).
+  Admissions follow the same mechanism (§5).
+- **Site move** deletes no memberships synchronously; it queues re-evaluation of dynamic groups
+  (`services/deviceSiteMove.ts:277-284`; verified). Admissions for a site-bound group the device leaves
+  are deleted in the move's transaction (§4.A.3).
+- **An organization changing partner** is refused by the API (`routes/orgs.ts:388`) and handled in the
+  database by `organizations_detach_partner_group_memberships` (verified). Admissions follow it.
+- **Config-policy automation rows are rewritten on every policy save** (delete and re-insert,
+  `services/configurationPolicy.ts:1579`; verified), so a trigger's stable id lives in the policy's
+  settings, not in a row id (§4.B.3).
+- **`config_policy_automations` carries the normalized policy-child partner-export triggers** and its
+  trigger columns are serialized by the canonical export projection (`apps/api/migrations/2027-01-28-100000-maintenance-window-day.sql:72-77`;
+  verified). The new trigger table needs both (§4.B.3, §5).
+- **Adding a run status** is an enum value, which needs a migration file of its own before anything
+  uses it (precedent `apps/api/migrations/2027-02-10-100500-invoice-status-refunded.sql`; verified).
+- **Run history** (`apps/web/src/components/automations/AutomationRunHistory.tsx`) is a modal fed by
+  `GET /automations/:id/runs`, not a list page (verified).
+- **Pickers** judge a group on the client from its field list (`apps/web/src/lib/executionRefusedFields.ts`);
+  the policy assignment warning text is `warningsForSelfReportedGroupAssignment`
+  (`services/configPolicyGroupGating.ts:51`; verified). A0 moves both onto the server's verdict.
+- Moved line numbers: `requireInteractiveSession` `middleware/auth.ts:121`; `requireMfa` `:1154`;
+  memberships `db/schema/devices.ts:825-846`, log `:858-871`; pinned rows kept `services/groupMembership.ts:441-445`;
+  pin rewrites `added_by` `:753`; cron check `services/automationRuntime.ts:559-564`; `device.online`
+  `routes/agentWs.ts:3571`; occurrence indexes `db/schema/automations.ts:202-205`; newest migration
+  `2027-02-16-210000-webhook-deliveries-generation-backfill.sql` (all verified).
+
 ## 1. Problem
 
 An MSP wants to install and keep software on the PCs in a device group, on a schedule and as soon as a
@@ -21,8 +68,8 @@ PC comes online. Two things stop it.
 
 **A group whose rule uses a value the device reports cannot be a target for anything that runs.** Host
 name, display name, tags, device role, last user, agent version, installed software, workload fields
-and custom fields are reported by the device's own agent (`services/filterEngine.ts:257-278`, `custom.*`
-always; verified). A device could report its way into such a group, or out of it, so the shared judge
+and custom fields are reported by the device's own agent (`services/filterEngine.ts:130-151`, `custom.*`
+always at `:173`; verified 2026-12-11). A device could report its way into such a group, or out of it, so the shared judge
 skips the group for scripts, automations, software deployments and the execution-gated policy features
 (#13371, `services/deviceGroupTargetJudge.ts`). The same group still works for patching, monitors and
 lists. In the reported case the group is "hostname contains `PC-`, OS is Windows 11", 133 PCs, the
@@ -37,8 +84,9 @@ devices into a static group. This spec does not reopen that.
 Two smaller faults sit on the same path:
 
 - Nothing on the target pickers says, before saving, that a feature will skip the group.
-- A scheduled config-policy automation that resolves to no devices returns `no_target_devices` from the
-  job and writes no run row (`jobs/automationWorker.ts:1353-1354`, verified). Run history shows nothing.
+- A scheduled config-policy automation that resolves to no devices writes a `completed` run of zero
+  devices with the reason in its log (#13622, `jobs/automationWorker.ts:1588-1611, :1667-1672`; verified
+  2026-12-11), and no screen lists config-policy runs. The person still sees nothing.
 
 **One job has one trigger.** A config-policy automation has one `trigger_type` with one cron or one
 event (`db/schema/configurationPolicies.ts:267-290`, verified). A standalone automation ("Job") has one
@@ -63,7 +111,8 @@ config-policy automations and flows, with de-duplication. Part A and Part B ship
 
 ## 3. Baseline this spec builds on
 
-All verified on the branches named above unless marked.
+All verified on the branches named above unless marked; all merged since and re-verified on `main`
+on 2026-12-11 (§0 lists what moved).
 
 - **One save path** (#13370): every group create and update goes through `services/deviceGroupSave.ts`,
   which evaluates the group and the groups that reference it in the same request. Clearing a rule or
@@ -75,15 +124,20 @@ All verified on the branches named above unless marked.
   `resolveExecutionSafeGroupIds` (`services/executionTargetGating.ts`) wraps it with a member scope
   (`device`, `group`, and a per-scan memo). The flows `fleetFilter.groupId` gate calls the judge
   directly (`services/flows/fleetFilterGroupGate.ts`).
-- **Membership.** `device_group_memberships` (`db/schema/devices.ts:795-816`): `org_id` is the device's
+- **The gate returns group ids only** (`resolveExecutionSafeGroupIds`, `services/executionTargetGating.ts:205`;
+  verified 2026-12-11); each caller then reads the members itself. The shared member reader (§4.A.4)
+  replaces those reads.
+- **Membership.** `device_group_memberships` (`db/schema/devices.ts:825-846`): `org_id` is the device's
   org, `is_pinned`, `added_by` `manual | dynamic_rule | policy`. Evaluation keeps pinned rows when the
-  rule stops matching (`services/groupMembership.ts:104-118`). Pinning rewrites `added_by` to `manual`
-  (`:714`). `group_membership_log` records `added | removed` with reasons `manual, filter_match,
-  filter_unmatch, pinned, unpinned` and carries no actor (`db/schema/devices.ts:819-840`).
-- **#13373** (open): a group changed from dynamic to static keeps its old field list and stays skipped.
-  This spec assumes it is fixed first, so a static group is never "reviewed".
-- **#13117** (approved, feature #13184): the device group is the one saved set; the Devices list menu
-  lists groups and chooses one as `groupId equals <id>`.
+  rule stops matching (`services/groupMembership.ts:441-445`). Pinning rewrites `added_by` to `manual`
+  (`:753`). `group_membership_log` records `added | removed` with reasons `manual, filter_match,
+  filter_unmatch, pinned, unpinned` and carries no actor (`db/schema/devices.ts:850-871`). Partner groups
+  cannot be pinned or hand-added (`routes/groups.ts:1080, :1408`). All verified 2026-12-11.
+- **#13373** (fixed by #13674, 2026-12-09): the judge ignores a static group's leftover rule
+  (`services/deviceGroupTargetJudge.ts:194-203`; verified), so a static group is never "reviewed".
+- **#13117** (feature #13184, waves merged): the device group is the one saved set; the Devices list
+  Groups menu (`apps/web/src/components/devices/DeviceGroupMenu.tsx`, mounted in `DeviceFilterToolbar.tsx`)
+  chooses one as `groupId equals <id>`; the shared group dialog is `DeviceGroupFormDialog.tsx` (verified).
 - **Flows completion** (`docs/superpowers/specs/ai-mcp/2026-11-21-flows-completion-spec.md`, OD9,
   approved 2026-11-21): #9900 is split. Group targeting proceeds engine-independently. Multiple triggers
   go to flows, not to Jobs, which R2 freezes. Config-policy automations (class C) move to flows later,
@@ -104,7 +158,7 @@ It is derived, not a switch: there is no per-group mode and nothing to opt into.
 - Broken definitions still refuse: `unavailable`, `cycle`, `limit`, `unreadable_rules` and
   `unexplained_members` win over review, at any depth. The judge must record "needs review" and keep
   walking the reference graph, instead of stopping at the first `refused_fields` row as it does now
-  (`deviceGroupTargetJudge.ts`, `judgeRow` and `stepWalk`).
+  (`deviceGroupTargetJudge.ts`, `judgeRow` `:190-205` and `stepWalk` `:230-244`; verified 2026-12-11).
 - A group whose rule references a reviewed group, with any operator, is itself reviewed and has its
   **own** admissions. Admitting a device to one group grants nothing to another.
 
@@ -176,12 +230,17 @@ In plain words:
   again keeps its device id is not checked; if it does not, the new record is a new proposal.
 - **Server-controlled events end an admission without review**, because the device no longer is what
   was admitted:
-  - the device is deleted or decommissioned (cascade);
-  - the device moves to another organization, also within the same partner (rows deleted by the org
-    move);
-  - the device leaves the site of a site-bound group (rows deleted by the site move);
-  - the organization leaves the partner of a partner-wide group (not checked whether such a move exists
-    today; if it does, it deletes the rows).
+  - the device is deleted (cascade) or decommissioned (the decommission transaction deletes its rows;
+    decommission is a status change, `services/deviceDecommission.ts:24-34`, verified 2026-12-11);
+  - the device moves to another organization, also within the same partner (the device-org trigger
+    deletes the rows, as it does memberships; verified 2026-12-11);
+  - the device leaves the site of a site-bound group (the site move deletes the rows in its transaction;
+    the member reader also never returns a device outside the group's site);
+  - the organization leaves the partner of a partner-wide group (the API refuses this, `routes/orgs.ts:388`;
+    the database trigger that detaches partner-group memberships deletes the rows too; verified
+    2026-12-11).
+  An organization **merge** is not a move: admissions are repointed with the merged organization, as
+  memberships are.
   Coming back is a new proposal.
 - Patching, monitors and other features that read stored members today keep reading them. Admission
   changes only what the execution-target judge's callers receive.
@@ -226,7 +285,7 @@ row at all.** A run that reaches some devices records how many proposals it did 
 #### 4.A.6 Admission, removal and bulk work
 
 - **Who may admit**: a person in an interactive session (`requireInteractiveSession()`,
-  `middleware/auth.ts:116`), with MFA, `devices:write` and `devices:execute`, access to the device's
+  `middleware/auth.ts:121`, verified 2026-12-11), with MFA (`requireMfa()`, `:1154`), `devices:write` and `devices:execute`, access to the device's
   organization and site. For a partner-wide group, `canManagePartnerWidePolicies` as well. Decision 2
   covers a dedicated permission; Decision 3 covers organization users and partner-wide groups.
 - **What may be admitted**: a current member of the group (a proposal, or a pinned member the person
@@ -271,9 +330,10 @@ devices at site X are proposed") through the rule itself.
 
 #### 4.A.9 Picker message (first slice)
 
-Every target picker that takes a group (`DeviceTargetSelector` groups mode, the policy **Applies to**
-`TargetPicker`, the flows `TargetSection`, and the other group pickers the plan lists) shows the
-judge's verdict for the chosen group before saving:
+Every target picker that takes a group (`DeviceTargetSelector` groups mode, used by automations,
+deployments, sweeps and the flows `TargetSection`; the policy **Applies to** `TargetPicker`; the scripts
+`GroupTargetPicker`; verified 2026-12-11) shows the server judge's verdict for the chosen group before
+saving, in place of today's client-side field-list check:
 
 - Before review exists (slice A0): "Scripts, automations and software deployments will skip this group:
   its rule uses host name, which the device reports itself." For a policy assignment it names which of
@@ -312,7 +372,7 @@ In `packages/shared/src/validators/` (one schema for both hosts):
 
 - `triggers`: 0 to 5 items, each with a stable `id`. An empty list means on demand only (today's
   `manual`); **Run now** is always available.
-- `schedule`: `cron` (five fields, as `automationRuntime.ts:539-544` checks today) and `timezone`. At
+- `schedule`: `cron` (five fields, as `automationRuntime.ts:559-564` checks today; verified 2026-12-11) and `timezone`. At
   most 3.
 - `event`: `eventType` from the existing catalogue (`packages/shared/src/constants/policyAutomationEventTypes.ts`
   for policies) and an optional filter where the host supports one. At most one per event type.
@@ -321,24 +381,37 @@ In `packages/shared/src/validators/` (one schema for both hosts):
 #### 4.B.3 Data model
 
 - **Config-policy automations**: a child table `config_policy_automation_triggers` (`id`,
-  `automation_id` FK ON DELETE CASCADE, `kind`, `cron_expression`, `timezone`, `event_type`,
-  `sort_order`, timestamps). No `org_id`: ownership comes from the parent policy, which is org XOR
-  partner, so partner-wide policies work with no extra shape. RLS is the parent-FK join shape that the
-  other `config_policy_*` children use (`PARENT_FK_JOIN_POLICY_TABLES` in
-  `__tests__/integration/rls-coverage.integration.test.ts`), in the creating migration.
+  `automation_id` FK ON DELETE CASCADE, `trigger_key` uuid, `kind`, `cron_expression`, `timezone`,
+  `event_type`, `sort_order`, timestamps). No `org_id`: ownership comes from the parent policy, which
+  is org XOR partner, so partner-wide policies work with no extra shape. RLS is the parent-FK join shape
+  that the other `config_policy_*` children use (`PARENT_FK_JOIN_POLICY_TABLES`,
+  `__tests__/integration/rls-coverage.integration.test.ts:1284`; verified 2026-12-11), in the creating
+  migration.
+- **Stable trigger id.** A policy save deletes and re-inserts its automation rows
+  (`services/configurationPolicy.ts:1579`; verified 2026-12-11), so row ids change on every save. The
+  trigger's stable id (`trigger_key`) is kept in the automation item of the policy's feature settings
+  and copied onto each re-inserted row; occurrence keys and run records use it.
+- **Partner export.** `config_policy_automations` carries the normalized policy-child partner-export
+  triggers, and the canonical export projection serializes its trigger columns (verified 2026-12-11).
+  The new table gets the same triggers in its creating migration, and the projection serializes the
+  trigger list.
 - **Migration of existing rows**: one trigger row per automation with `trigger_type` `schedule` or
-  `event`; none for `manual`. It writes rows, so it elects system scope first, and takes the
-  configuration-material partner-export locks if these tables carry those triggers (not checked;
+  `event`; none for `manual`. It writes rows, so it elects system scope first and takes the
+  configuration-material partner-export locks (partners exclusive, then their organizations;
   `apps/api/migrations/README.md`, "Set-based writes on partner-export material tables"). The old
   columns stay for one release and are written from the first trigger by the save path, so an old
   replica during a rolling deploy reads a correct single trigger; a later release drops them.
 - **Flows**: the next document version holds `triggers`; a version-1 document reads as a one-item list.
   Published flow versions are immutable, so nothing is rewritten.
-- **Run records**: `automation_runs` gains `trigger_kind` and `trigger_id` (today the trigger is parsed
-  from the `triggered_by` string, `db/schema/automations.ts:144-182`), a `skipped` status with
-  `skip_reason`, and `devices_not_admitted`. `automation_runs` has no `org_id` and is not in the org
-  cascade list (verified), so no export-policy entry changes; the retention index that lists terminal
-  statuses must include `skipped`.
+- **Run records**: `automation_runs` gains `trigger_kind` and `trigger_key` (today the trigger is parsed
+  from the `triggered_by` string, `db/schema/automations.ts:144-218`), a `skipped` status with
+  `skip_reason`, and `devices_not_admitted`. The status is a Postgres enum
+  (`running | completed | failed | partial | cancelled`), so `skipped` is added in a migration file of
+  its own and used only by later files. `automation_runs` has no `org_id` and is not in the org cascade
+  list (verified 2026-12-11), so no export-policy entry changes; the retention job
+  (`jobs/historyRetention/runHistory.ts:42-48`) and the terminal-status index
+  (`db/schema/automations.ts:210-212`) must include `skipped`. A config-policy run is identified by
+  `config_policy_id` and `config_item_name` (verified); the item's run history filters on those.
 
 #### 4.B.4 One target, every trigger
 
@@ -346,7 +419,11 @@ Requirement: **the event path and the webhook path resolve the device against th
 the same shared judge and the same admitted membership as the schedule path**, with the same other
 filters (maintenance windows, the winning-policy rule for config-policy automations, the owner's site
 ceiling). For any job and device, "would an event for this device run the job" equals "is this device
-in the set the schedule path resolves". A parity test enforces it for every host.
+in the set the schedule path resolves". A parity test enforces it for every host. For config-policy
+automations both paths choose the winning automation per device through the shared device-scope
+reader (§4.A.4). A flow has no job-level device target; its steps target devices
+(`fleetFilter.groupId`, `target.groupIds`), so for flows the rule applies to each step's target
+(`services/flows/eventTrigger.ts:168`; verified 2026-12-11).
 
 #### 4.B.5 De-duplication and limits
 
@@ -355,13 +432,13 @@ in the set the schedule path resolves". A parity test enforces it for every host
   skipped trigger records "covered by run R".
 - **Schedule and event close together**: a PC that comes online at 06:10 runs from the event; the 06:15
   slot skips it inside the quiet period and counts it as covered.
-- **A device that flaps** (agent reconnects publish `device.online` each time; `routes/agentWs.ts:3394`,
-  verified) runs at most once per quiet period.
+- **A device that flaps** (agent reconnects publish `device.online` each time; `routes/agentWs.ts:3571`,
+  verified 2026-12-11) runs at most once per quiet period.
 - **Event rate limit per job**: at most 60 event-started device runs per minute (proposed). Beyond it,
   events are counted and dropped; the next schedule slot covers them. The job shows a warning when the
   limit was hit in the last day, and an event-only job gets the warning in its editor.
 - **Occurrence keys** extend the existing ones (`occurrence_key` and its unique indexes,
-  `db/schema/automations.ts:168-176`) with the trigger id: `<item>:<triggerId>:schedule:<slot>`,
+  `db/schema/automations.ts:168, :202-205`; verified 2026-12-11) with the trigger id: `<item>:<triggerId>:schedule:<slot>`,
   `<item>:<triggerId>:event:<deviceId>:<eventId>`, `<item>:<triggerId>:webhook:<deliveryId>`.
 - **Which trigger a run records**: the trigger that created it (`trigger_kind`, `trigger_id`). Covered
   and dropped occurrences are counters per trigger and day, not run rows, so a fleet of reconnects does
@@ -369,8 +446,9 @@ in the set the schedule path resolves". A parity test enforces it for every host
 
 #### 4.B.6 Webhooks
 
-Flows already have per-flow webhooks with HMAC or a token header (`routes/flowWebhooks.ts:30`) and their
-own rate-limit bucket. A flow with several triggers keeps one webhook, unchanged. The caller cannot
+Flows already have per-flow webhooks with HMAC or a token header (`routes/flowWebhooks.ts:26-31`,
+verification and the per-flow limiter in `services/flows/webhook/ingest.ts`; verified 2026-12-11) and
+their own rate-limit bucket. A flow with several triggers keeps one webhook, unchanged. The caller cannot
 choose targets: a payload may narrow the run to devices that are already in the job's execution set
 and can never widen or change it. The flows completion spec's OD5 rule on webhook-started script steps
 applies unchanged. Webhooks on config-policy automations are Decision 9.
@@ -382,9 +460,11 @@ applies unchanged. Webhooks on config-policy automations are Decision 9.
   remove, each row inline, the quiet period below. Page type Editor, one Save (settings rule 7), inside
   the existing `FeatureTabShell`; `TimezoneSelect` reused; `ConfirmDialog` only to remove the last
   automatic trigger. Each item links to its run history.
-- **Flow editor**: the trigger section takes the same list, in the editor flows wave 1 builds.
+- **Flow editor**: the trigger section takes the same list, in the editor flows wave 1 built (shipped
+  in v0.131.0; verified 2026-12-11).
 - **Run history** (`apps/web/src/components/automations/AutomationRunHistory.tsx`, extended, not
-  copied): page type List with "load more" (ui-coherence D2). A Trigger column with the kind and which
+  copied; today a modal opened from the Automations page, verified 2026-12-11): a history with "load
+  more" (ui-coherence D2). A Trigger column with the kind and which
   trigger ("Schedule, daily 06:15", "Came online", "Webhook"); a filter by trigger; skipped runs with
   their reason; a per-trigger line for covered and dropped counts; "13 proposals not admitted" links to
   the review list. Config-policy items reach the same component filtered to the item. Shared parts:
@@ -403,30 +483,33 @@ applies unchanged. Webhooks on config-policy automations are Decision 9.
 - Owner integrity as on memberships: an org group's admissions carry that org; a partner group's carry
   an org of that partner. Same deferred owner trigger pattern
   (`2027-01-12-200100-device-group-membership-owner-integrity.sql`).
-- Composite FK `(device_id, org_id)` to `devices(id, org_id)`: `DEFERRABLE`, `INITIALLY DEFERRED` if a
-  device-move trigger touches these rows, otherwise `INITIALLY IMMEDIATE` (`docs/agents/tenancy-rls.md`,
-  step 1 and its exception). The plan settles which against the memberships precedent.
+- Composite FK `(device_id, org_id)` to `devices(id, org_id)`: `DEFERRABLE INITIALLY DEFERRED`, under
+  the documented exception (`docs/agents/tenancy-rls.md`, step 1): the device-org trigger
+  `breeze_cascade_device_org_id()` deletes these rows on a device org move, exactly as it deletes
+  memberships, whose FK `device_group_memberships_device_org_fk` is deferred for the same reason
+  (`apps/api/migrations/2026-10-09-000200-device-group-memberships-composite-tenant-fks.sql:151-156`; verified 2026-12-11). It is the table's only
+  composite org FK; the group FK is by id (partner groups have no `org_id`).
 - Registration, each enforced by its suite: `CORE_ORG_CASCADE_DELETE_ORDER`
-  (`services/tenantCascade.ts`); `orgMergeRegistry.ts` (`repoint`); `CORE_TENANT_EXPORT_POLICY`
-  (every column `included`; no json or bytea); `CORE_DEVICE_CASCADE_DELETE_TABLES`
-  (`services/deviceCascadeTables.ts`); `CORE_DEVICE_ORG_DENORMALIZED_TABLES` and
-  `CORE_DEVICE_ORG_MOVE_DELETE_TABLES` (`routes/devices/core.ts`), disposition **delete** on device org
-  move; the site-move path deletes rows for site-bound groups the device leaves. The plan checks the
-  device detach list too.
+  (`services/tenantCascade.ts`, before `device_groups`); `orgMergeRegistry.ts` (`repoint`, as memberships
+  at `:1047`); `CORE_TENANT_EXPORT_POLICY` (every column `included`; no json or bytea);
+  `CORE_DEVICE_CASCADE_DELETE_TABLES` (`services/deviceCascadeTables.ts`);
+  `CORE_DEVICE_ORG_DENORMALIZED_TABLES` (`routes/devices/core.ts:255`, as memberships at `:296`), with the
+  delete done by the device-org trigger. Not in the device detach list, as memberships are not. All
+  verified 2026-12-11.
 - `decided_by` ON DELETE SET NULL, so a user's erasure never blocks; the audit log keeps who decided.
 
 **Other changes**:
 
 - `config_policy_automation_triggers` (Part B): parent-FK join shape, registered in
   `PARENT_FK_JOIN_POLICY_TABLES`; no `org_id`, so no org cascade or export entry (it goes with its
-  parent). The plan checks partner-export material triggers on the parent.
+  parent). It carries the normalized policy-child partner-export triggers, as its parent does (§4.B.3).
 - `automation_runs` columns (both parts): no org cascade or export entry (not in the list, verified).
 - `device_groups` gains nothing. `group_membership_log` is unchanged.
 - **Settings rule 9.** No setting is added. The quiet period is a field of the job. Places a group's
   execution set is configured: 1 before (Device Groups), 1 after (Device Groups and the Devices list
   Groups menu, which #13117 makes one place).
-- **Migrations** are named to sort after the newest committed file at implementation time (today
-  `2027-02-11-100730-ticket-email-inbound-sender-verified.sql`), idempotent, with no inner
+- **Migrations** are named to sort after the newest committed file at implementation time (on
+  2026-12-11 `2027-02-16-210000-webhook-deliveries-generation-backfill.sql`), idempotent, with no inner
   `BEGIN`/`COMMIT`. Then `pnpm db:check-drift`.
 
 ## 6. Permissions, audit, API and MCP surface
@@ -488,61 +571,20 @@ period, run history), `features/configuration-policies.mdx` (assignments to revi
 - Changing which fields count as device-reported.
 - A group record page; the review list is the Devices list.
 
-## 8. Open Decisions
+## 8. Rulings
 
-1. **Where admission lives.** (a) A new `device_group_admissions` table beside memberships (§4.A.2).
-   Pros: no upgrade change, actor and revision on each decision, works for partner-wide groups,
-   non-execution features untouched. Cons: a new tenant table and every execution reader moves to one
-   shared reader. (b) Reuse the pin (`is_pinned`, `added_by = 'manual'`). Pros: no new table, already
-   logged, already survives rule changes. Cons: existing pins would start running jobs at upgrade, no
-   actor, partner-wide groups cannot be pinned, and an admitted device that stops matching stays in the
-   group for patching and monitors too. (c) New `admitted_at` and `admitted_by` columns on memberships,
-   kept like pins. Pros: one table. Cons: the last two cons of (b). **Recommend (a).** Codex agreed.
+The owner approved all nine decisions as recommended on #9900 (2026-12-11). The options and reasons
+that were weighed are in the history of this file (commit `27e257fc8e`).
 
-2. **Permission to admit.** (a) Reuse `devices:write` plus `devices:execute`, MFA and an interactive
-   session. Pros: whoever may already run things on these devices may admit them; no role change.
-   Cons: no separation of duties. (b) A new `devices:admit` permission. Pros: an MSP can keep admission
-   to senior staff. Cons: role editor, assignable permissions and every built-in role change.
-   **Recommend (a)** now; (b) when an MSP asks.
-
-3. **Organization users and partner-wide groups.** (a) Only a full-access partner operator admits into
-   a partner-wide group. Pros: matches today's read-only rule for organization users. Cons: the partner
-   does all the review. (b) An organization admin may also admit their own organization's devices.
-   Pros: spreads the work. Cons: an organization user decides where partner-owned jobs run.
-   **Recommend (a).** Codex agreed.
-
-4. **Automatic admission.** (a) None. (b) Admit automatically when a device also meets a server-side
-   condition set on the group (site, enrollment key). Pros of (b): no toil for new PCs. Cons: the
-   reported value still picks among the devices the condition allows (§4.A.8); a rule on the
-   server-side condition alone already works without review. **Recommend (a).** Codex agreed.
-
-5. **What the assistant may do with admissions.** (a) Read only; it links the person to the review
-   list. (b) Codex's position: the assistant may prepare an exact batch (group, revision, device ids)
-   that a person confirms on a human-only screen, single use, rechecked when confirmed. Pros of (b): a
-   chat can do the sorting work. Cons: a second admission path to build and test, and a prepared batch
-   invites approving without reading. **Recommend (a)** for the first release and (b) as a follow-up if
-   asked. The author and Codex disagree here.
-
-6. **Admitted devices after a person narrows the rule.** (a) They stay admitted as "proposed for
-   removal", and the save offers to remove them (§4.A.2). (b) They leave automatically. Pros of (b):
-   matches what the person probably meant. Cons: a rule edit then silently shrinks a remediation
-   target. **Recommend (a).**
-
-7. **Telling someone about new proposals.** (a) In-product only: list counts, picker, run history.
-   (b) A daily digest through the existing notification channels for groups that are execution
-   targets. Pros of (b): new PCs get admitted sooner. Cons: a new setting with a home to choose, and
-   noise. **Recommend (a)** now; revisit with usage.
-
-8. **Where multiple triggers live.** (a) Config-policy automations now and flows after flows wave 1;
-   not Jobs (§4.B.1). (b) Flows only; the reported case waits for #10336. (c) Also Jobs. Pros of (a):
-   the reported case is fixed soon and moves to flows by copy. Cons: work on an engine that #10336 will
-   retire. (b) delays a p1 case by months; (c) contradicts OD9. **Recommend (a).**
-
-9. **Webhooks on config-policy automations.** (a) Not in this spec; flows keep theirs, and a
-   config-policy automation gains one when it moves to flows. (b) Add one now, reusing the HMAC
-   verifier, replay guard and a rate-limit bucket. Pros of (b): the issue asks for it. Cons: a new
-   inbound path on the legacy engine, and the OD5 approval question for webhook-started scripts would
-   need answering for policies too. **Recommend (a).** The reported case needs schedule and online.
+1. **Where admission lives** (2026-12-11): a new `device_group_admissions` table beside memberships (§4.A.2); pins are not admissions.
+2. **Permission to admit** (2026-12-11): `devices:write` plus `devices:execute`, MFA and an interactive session; no new permission until an MSP asks.
+3. **Partner-wide groups** (2026-12-11): only a full-access partner operator admits devices into a partner-wide group.
+4. **Automatic admission** (2026-12-11): none; server-side facts may only narrow proposals through the rule.
+5. **Assistant** (2026-12-11): read-only for admissions; preparing an exact batch for a person to confirm is a possible follow-up, not part of this feature.
+6. **Narrowing a rule** (2026-12-11): admitted devices the new rule does not match stay admitted as "proposed for removal", and the save offers to remove them.
+7. **Notifications** (2026-12-11): in-product only (list counts, pickers, run history); a digest is revisited with usage.
+8. **Where multiple triggers live** (2026-12-11): config-policy automations now, flows next, standalone Jobs never (OD9).
+9. **Webhooks on config-policy automations** (2026-12-11): not in this feature; a config-policy automation gains one when it moves to flows.
 
 ## 9. Test and rollout notes
 
@@ -563,7 +605,8 @@ targeted tests.
 
 **Tests**:
 
-- Integration on real Postgres as `breeze_app`, registered in `.github/scripts/integration-suites.txt`:
+- Integration on real Postgres as `breeze_app` (`.github/scripts/integration-suites.txt` assigns files to
+  suites by glob; `__tests__/integration/device*` goes to `device`; verified 2026-12-11):
   admissions RLS (cross-org forge 42501, partner group with another partner's org refused), owner
   integrity, org erasure, device delete, org merge, device org move and site move ending admissions,
   export classification. Suites: `rls-coverage`, `tenantCascade`, `orgMergeRegistry`,
@@ -584,7 +627,7 @@ targeted tests.
 - Part B: trigger migration idempotent and correct for schedule, event and manual rows; schedule plus
   event inside the quiet period gives one run; a flapping device gives one run per period; the event
   rate limit; the event and schedule parity test with admitted membership; `trigger_kind` and
-  `trigger_id` on every run; `skipped` runs written and kept by retention.
+  `trigger_key` on every run; `skipped` runs written and kept by retention.
 - Web: picker messages, the Admission column and bulk actions, the triggers list, run history;
   `localeParity` (all 8 locales), `no-silent-mutations`.
 - Run the whole API unit suite after the last commit of each slice that touches AI tool registries.
@@ -592,7 +635,8 @@ targeted tests.
 **Rollout, each slice shippable alone**:
 
 - **A0** Picker message and save-time warnings from the current judge. No schema change.
-- **A1** Skipped runs recorded with reason and counts (`automation_runs` columns and `skipped` status).
+- **A1** Skipped runs recorded with reason and counts (`automation_runs` columns and `skipped` status),
+  and a run history for each config-policy automation item. #13622 already writes the zero-device row.
 - **A2** Admissions table, judge "reviewed" verdict, shared member reader, every caller moved, contract
   test. Ships dark: no admissions exist until A3, so nothing changes.
 - **A3** Admission API, review list on the Devices list, group list counts, picker counts, audit,
@@ -601,8 +645,9 @@ targeted tests.
 - **A5** `manage_groups` read action and approval text for review moves.
 - **B1** Shared trigger shape, `config_policy_automation_triggers` and its migration, worker
   de-duplication, run trigger columns, policy Automation tab, run history.
-- **B2** Flow document `triggers` (after flows wave 1).
-- Part A and Part B have no dependency on each other. A0 and A1 can ship before #13373; A2 needs it.
+- **B2** Flow document `triggers` (flows wave 1 has shipped).
+- Part A and Part B have no dependency on each other. #13373 is fixed, so nothing waits on it.
+- The plan splits these slices further on the API / web seam; its wave table is the reference.
 
 ## 10. Advisor quorum
 
@@ -627,20 +672,26 @@ an upgrade could widen a job; leaving review needs a confirmation bound to the r
 **Disagreed**: whether the assistant may prepare an exact admission batch for a person to confirm.
 Recorded as Decision 5 with both positions.
 
-**Not resolved**: none beyond Decision 5. Part B was not put to Codex.
+**Not resolved**: none beyond Decision 5 (ruled 2026-12-11: read-only).
+
+**Plan quorum (2026-12-11).** The wave split and data model of the plan, including Part B, went to Codex
+with the same settings. Its amendments are recorded in the plan's "Spec deviations"; its one remaining
+disagreement (which MFA gate admission uses) is the plan's Q1.
 
 ## 11. What was not checked
 
 - Nothing was run in a browser or against a database; every claim is from reading code.
 - Production counts: how many groups are skipped today for device-reported fields, how many carry pins,
-  and how many config-policy automations exist per trigger type.
+  and how many config-policy automations exist per trigger type (plan operator step).
 - Whether enrolling a machine again keeps its device id.
-- Whether an organization can move to another partner, and how.
-- The exact RLS policy and partner-export triggers on `config_policy_automations`.
-- How the flows event trigger resolves its target device (`services/flows/eventTrigger.ts` not read).
-- Software deployment and software policy history screens, for the skipped-run rule.
-- Whether an API exists that lists every consumer of a group ("used by"); the leaving-review
-  confirmation needs one.
-- The full list of group pickers outside automations, deployments, sweeps, flows and policy
-  assignments.
 - Read cost of admissions in device-scope callers at scale; the plan measures it like #13371 did.
+
+Resolved on 2026-12-11: an organization cannot change partner through the API (`routes/orgs.ts:388`), and
+the database detaches partner-group memberships if it happens; `config_policy_automations` RLS is the
+parent join to the policy (`apps/api/migrations/2026-07-26-a-normalized-policy-tenant-integrity.sql:296-330`)
+and it carries partner-export triggers; flow event triggers target per step; a software deployment that
+resolves no devices is refused at submit (`routes/software.ts:1325`), so it has no zero-device history
+row; no API lists a group's consumers today (the plan adds one for the leaving-review confirmation); the
+group pickers are `DeviceTargetSelector`, the policy `TargetPicker` and the scripts `GroupTargetPicker`,
+plus small group choices in peripheral policies, SLA, monitor deployment and AI agent forms, which the
+plan lists.
