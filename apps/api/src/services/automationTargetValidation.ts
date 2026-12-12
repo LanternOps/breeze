@@ -41,6 +41,7 @@ import {
 } from './deviceGroupOwnership';
 import { deviceGroups, devices } from '../db/schema';
 import { checkGroupTargetsForSave } from './groupTargetSaveRule';
+import type { RefusalCaller } from './groupRefusalDisclosure';
 
 export type AutomationTargetValidationResult =
   /** `warnings`: present when a target group runs on no device until its rule changes. */
@@ -54,8 +55,8 @@ export type AutomationTargetValidationResult =
   };
 
 /** The save rule over a `groups` target whose owner check passed. */
-async function judgeGroupsTarget(groupIds: string[], orgId: string | null): Promise<AutomationTargetValidationResult> {
-  const check = await checkGroupTargetsForSave(groupIds, orgId ? { orgId } : {});
+async function judgeGroupsTarget(groupIds: string[], orgId: string | null, caller: RefusalCaller): Promise<AutomationTargetValidationResult> {
+  const check = await checkGroupTargetsForSave(groupIds, orgId ? { orgId } : {}, caller);
   if (!check.ok) return { ok: false, error: check.body.error, code: check.body.code, groupIds: check.body.groupIds };
   return check.warnings.length > 0 ? { ok: true, warnings: check.warnings } : { ok: true };
 }
@@ -81,13 +82,14 @@ function notPartnerGroupRefusal(ids: string[]): AutomationTargetValidationResult
 async function validatePartnerWideGroupsTarget(
   partnerId: string | null,
   groupIds: string[],
+  caller: RefusalCaller,
 ): Promise<AutomationTargetValidationResult> {
   if (!partnerId) return invalid(PARTNER_WIDE_ID_TARGET_ERROR);
   // Lowercase, as the database returns ids, so an owned id in uppercase hex matches.
   const requested = [...new Set(groupIds.map((id) => id.toLowerCase()))];
   const own = new Set(await findPartnerOwnedGroupIdsOfPartner(requested, partnerId));
   const others = requested.filter((id) => !own.has(id));
-  if (others.length === 0) return judgeGroupsTarget(requested, null);
+  if (others.length === 0) return judgeGroupsTarget(requested, null, caller);
 
   // An organization group the caller can see keeps today's refusal and steer.
   const orgGroups = await db
@@ -117,8 +119,10 @@ function idsOutsideOwnerOrg(requested: string[], rows: { id: string; orgId: stri
 export async function validateAutomationTargetConditions(input: {
   owner: { orgId: string | null; partnerId: string | null };
   conditions: unknown;
+  /** Who saves: narrows what a refusal says about a referenced group (`groupRefusalDisclosure.ts`). */
+  caller: RefusalCaller;
 }): Promise<AutomationTargetValidationResult> {
-  const { owner, conditions } = input;
+  const { owner, conditions, caller } = input;
 
   if (conditions === undefined || conditions === null || Array.isArray(conditions)) return { ok: true };
   if (!isPlainObject(conditions)) {
@@ -137,7 +141,7 @@ export async function validateAutomationTargetConditions(input: {
   if (target.type !== 'groups' && target.type !== 'devices') return { ok: true };
 
   if (target.type === 'groups' && !owner.orgId) {
-    return validatePartnerWideGroupsTarget(owner.partnerId, target.groupIds ?? []);
+    return validatePartnerWideGroupsTarget(owner.partnerId, target.groupIds ?? [], caller);
   }
 
   if (target.type === 'groups') {
@@ -157,7 +161,7 @@ export async function validateAutomationTargetConditions(input: {
     if (bad.length > 0) {
       return invalid(`Device group(s) not found in this automation's organization: ${bad.join(', ')}`, { groupIds: bad });
     }
-    return judgeGroupsTarget(requested, owner.orgId);
+    return judgeGroupsTarget(requested, owner.orgId, caller);
   }
 
   const requested = target.deviceIds ?? [];

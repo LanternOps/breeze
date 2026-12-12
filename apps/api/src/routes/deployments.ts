@@ -544,7 +544,7 @@ deploymentRoutes.put(
     if (payload.targetConfig !== undefined) {
       try {
         await assertOwnTargetDevices(deployment.orgId, payload.targetConfig);
-        warnings = await checkTargetGroups(deployment.orgId, payload.targetConfig);
+        warnings = await checkTargetGroups(deployment.orgId, payload.targetConfig, auth);
       } catch (err) {
         if (err instanceof ForeignTargetDeviceIdsError) {
           return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);

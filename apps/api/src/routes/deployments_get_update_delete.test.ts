@@ -88,6 +88,12 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     hostname: 'hostname',
     displayName: 'displayName'
+  },
+  deviceGroups: {
+    id: 'deviceGroups.id',
+    orgId: 'deviceGroups.orgId',
+    partnerId: 'deviceGroups.partnerId',
+    siteId: 'deviceGroups.siteId'
   }
 }));
 
@@ -454,12 +460,18 @@ describe('deployment routes', () => {
     } as any);
     const groupsBody = { targetType: 'groups', targetConfig: { type: 'groups', groupIds: [TARGET_GROUP_1, TARGET_GROUP_2] } };
 
+    // The disclosure rule's read of the cause groups (groupRefusalDisclosure.ts).
+    const causeRead = (rows: Array<Record<string, unknown>>) => vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }),
+    } as any);
+
     it('answers 400 GROUP_TARGET_BROKEN for a replaced target with a broken group, writing nothing', async () => {
       draftRead();
       vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
         allowedGroupIds: [TARGET_GROUP_1],
         refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: TARGET_GROUP_1 }],
       });
+      causeRead([{ id: TARGET_GROUP_1, orgId: ORG_ID, partnerId: null, siteId: null }]);
       const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },

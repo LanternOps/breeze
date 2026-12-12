@@ -8,6 +8,7 @@ import {
   type SiteCeilingAuth,
 } from './siteCeilingAccess';
 import { checkGroupTargetsForSave, type GroupTargetBrokenBody } from './groupTargetSaveRule';
+import type { RefusalCaller } from './groupRefusalDisclosure';
 
 /**
  * Shared creation path for generic deployments (`deployments` table), used by
@@ -158,14 +159,15 @@ export class BrokenTargetGroupsError extends Error {
  * is accepted and its warning returned. A requested group that is not one of
  * the organization's (unknown, or another organization's) is not refused here:
  * as before, the deployment resolver drops it when the deployment is
- * initialized. Other target types name no group and read nothing.
+ * initialized. Other target types name no group and read nothing. `caller`:
+ * who saves (what the answer may say about a referenced group).
  */
-export async function checkTargetGroups(orgId: string, targetConfig: unknown): Promise<string[]> {
+export async function checkTargetGroups(orgId: string, targetConfig: unknown, caller: RefusalCaller): Promise<string[]> {
   if (!targetConfig || typeof targetConfig !== 'object') return [];
   const config = targetConfig as { type?: unknown; groupIds?: unknown };
   if (config.type !== 'groups' || !Array.isArray(config.groupIds)) return [];
   const groupIds = config.groupIds.filter((id): id is string => typeof id === 'string');
-  const check = await checkGroupTargetsForSave(groupIds, { orgId });
+  const check = await checkGroupTargetsForSave(groupIds, { orgId }, caller);
   if (!check.ok) throw new BrokenTargetGroupsError(check.body);
   return check.warnings;
 }
@@ -185,12 +187,12 @@ export interface DraftDeploymentResult {
  * target group's definition is broken.
  */
 export async function createDraftDeployment(
-  auth: SiteCeilingAuth,
+  auth: SiteCeilingAuth & RefusalCaller,
   values: DraftDeploymentValues,
 ): Promise<DraftDeploymentResult> {
   if (!canMutateOrgWideGovernance(auth)) throw new SiteCeilingWriteDeniedError();
   await assertOwnTargetDevices(values.orgId, values.targetConfig);
-  const warnings = await checkTargetGroups(values.orgId, values.targetConfig);
+  const warnings = await checkTargetGroups(values.orgId, values.targetConfig, auth);
   const [deployment] = await db
     .insert(deployments)
     .values({ ...values, status: 'draft' })

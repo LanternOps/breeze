@@ -356,7 +356,14 @@ describe('the owner check runs before any membership is read', () => {
 
 describe('save-time validation in the partner caller\'s own context', () => {
   const validate = (groupIds: string[]) => withDbAccessContext(partnerContext(f.partnerId, [f.orgA, f.orgB]), () =>
-    validateAutomationTargetConditions({ owner: { orgId: null, partnerId: f.partnerId }, conditions: { type: 'groups', groupIds } }));
+    validateAutomationTargetConditions({
+      caller: {
+        scope: 'partner', orgId: null, partnerId: f.partnerId, partnerOrgAccess: 'all',
+        accessibleOrgIds: [f.orgA, f.orgB], canAccessOrg: (id: string) => id === f.orgA || id === f.orgB,
+      },
+      owner: { orgId: null, partnerId: f.partnerId },
+      conditions: { type: 'groups', groupIds },
+    }));
 
   it('accepts the partner\'s own groups, warning about one refused only for a device-reported field', async () => {
     await expect(validate([f.gPartner, f.gRefused])).resolves.toEqual({

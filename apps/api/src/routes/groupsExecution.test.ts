@@ -26,6 +26,10 @@ const SITE_1 = 'e1000000-0000-4000-8000-000000000001';
 const SITE_2 = 'e2000000-0000-4000-8000-000000000002';
 const SITE_1_G = 'a0000000-0000-4000-8000-000000000011';
 const SITE_2_G = 'a0000000-0000-4000-8000-000000000012';
+const SITE_2_HOST_G = 'a0000000-0000-4000-8000-000000000013';
+const SITE_1_REFS_SITE_2 = 'a0000000-0000-4000-8000-000000000014';
+const SITE_1_HOST_G = 'a0000000-0000-4000-8000-000000000015';
+const SITE_1_REFS_SITE_1 = 'a0000000-0000-4000-8000-000000000016';
 
 const h = vi.hoisted(() => ({
   rows: new Map<unknown, Array<Record<string, unknown>>>(),
@@ -106,6 +110,10 @@ const GROUPS: GroupRow[] = [
   group(OTHER_PARTNER_G, { orgId: null, partnerId: '44444444-4444-4444-8444-444444444444' }),
   group(SITE_1_G, { siteId: SITE_1 }),
   group(SITE_2_G, { siteId: SITE_2 }),
+  group(SITE_2_HOST_G, { siteId: SITE_2, filterFieldsUsed: ['hostname'], filterConditions: rule([{ field: 'hostname', operator: 'contains', value: 'pos-' }]) }),
+  group(SITE_1_REFS_SITE_2, { siteId: SITE_1, filterFieldsUsed: ['groupId'], filterConditions: rule([ref(SITE_2_HOST_G)]) }),
+  group(SITE_1_HOST_G, { siteId: SITE_1, filterFieldsUsed: ['hostname'], filterConditions: rule([{ field: 'hostname', operator: 'contains', value: 'kiosk-' }]) }),
+  group(SITE_1_REFS_SITE_1, { siteId: SITE_1, filterFieldsUsed: ['groupId'], filterConditions: rule([ref(SITE_1_HOST_G)]) }),
 ];
 
 const COUNTS = [
@@ -211,7 +219,14 @@ describe('POST /groups/execution-verdicts', () => {
     }
   });
 
-  it('answers a group that references another org\'s group as refused/unavailable with that cause', async () => {
+  it('answers a group that references another org\'s group as refused/unavailable, without naming a group the caller cannot read', async () => {
+    h.rows.set(deviceGroups, [...GROUPS, group(REFS_OTHER_ORG, { filterFieldsUsed: ['groupId'], filterConditions: rule([ref(OTHER_ORG_G)]) })]);
+    const { body } = await verdicts({ groupIds: [REFS_OTHER_ORG] });
+    expect(execution(body, REFS_OTHER_ORG)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+  });
+
+  it('a partner caller that can read the other org\'s group gets it named as the cause', async () => {
+    auth = partnerUser;
     h.rows.set(deviceGroups, [...GROUPS, group(REFS_OTHER_ORG, { filterFieldsUsed: ['groupId'], filterConditions: rule([ref(OTHER_ORG_G)]) })]);
     const { body } = await verdicts({ groupIds: [REFS_OTHER_ORG] });
     expect(execution(body, REFS_OTHER_ORG)).toEqual({ source: 'refused', reason: 'unavailable', causeGroupId: OTHER_ORG_G, memberCount: 0 });
@@ -280,6 +295,38 @@ describe('POST /groups/execution-verdicts', () => {
       expect(execution(body, SITE_2_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
       // A group bound to no site is not a site-restricted caller's to read.
       expect(execution(body, OS_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+    });
+
+    it('a site-restricted caller is not told the reason, fields or id of a referenced group on another site', async () => {
+      permissions = { ...devicesRead, allowedSiteIds: [SITE_1] };
+      const { status, body } = await verdicts({ groupIds: [SITE_1_REFS_SITE_2] });
+      expect(status).toBe(200);
+      // Still refused: the verdict does not depend on who asks.
+      expect(execution(body, SITE_1_REFS_SITE_2)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+      expect(JSON.stringify(body)).not.toContain(SITE_2_HOST_G);
+      expect(JSON.stringify(body)).not.toContain('hostname');
+    });
+
+    it('a site-restricted caller still gets the full answer for a referenced group on its own site', async () => {
+      permissions = { ...devicesRead, allowedSiteIds: [SITE_1] };
+      const { body } = await verdicts({ groupIds: [SITE_1_REFS_SITE_1] });
+      expect(execution(body, SITE_1_REFS_SITE_1)).toEqual({
+        source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: SITE_1_HOST_G, memberCount: 0,
+      });
+    });
+
+    it('an unrestricted caller gets the reason, fields and id of a referenced group on any site', async () => {
+      const { body } = await verdicts({ groupIds: [SITE_1_REFS_SITE_2] });
+      expect(execution(body, SITE_1_REFS_SITE_2)).toEqual({
+        source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: SITE_2_HOST_G, memberCount: 0,
+      });
+    });
+
+    it('reads the cause groups of one answer in one statement', async () => {
+      await verdicts({ groupIds: [SITE_1_REFS_SITE_2, SITE_1_REFS_SITE_1, CYCLE_1] });
+      const causeReads = (h.params.get(deviceGroups) ?? [])
+        .filter((params) => params.includes(SITE_2_HOST_G) && params.includes(SITE_1_HOST_G) && params.length === 2);
+      expect(causeReads).toHaveLength(1);
     });
 
     it("counts members only in the caller's organizations", async () => {

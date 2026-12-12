@@ -1176,7 +1176,7 @@ softwareRoutes.post(
     // group refuses the deployment; one refused only for device-reported
     // fields is kept and named in a warning.
     const groupCheck = payload.targetType === 'groups'
-      ? await checkGroupTargetsForSave(payload.targetIds ?? [], { orgId })
+      ? await checkGroupTargetsForSave(payload.targetIds ?? [], { orgId }, auth)
       : { ok: true as const, warnings: [] };
     if (!groupCheck.ok) return c.json(groupCheck.body, 400);
 
@@ -1280,7 +1280,7 @@ softwareRoutes.post(
 
     // The save rule for the named groups (groupTargetSaveRule.ts), before
     // anything is read or written.
-    const groupCheck = await checkGroupTargetsForSave(deviceGroupIds, { orgId });
+    const groupCheck = await checkGroupTargetsForSave(deviceGroupIds, { orgId }, auth);
     if (!groupCheck.ok) return c.json(groupCheck.body, 400);
 
     const softwareId = body.softwareId;

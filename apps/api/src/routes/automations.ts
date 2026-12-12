@@ -1472,7 +1472,7 @@ automationRoutes.post(
 
     // #8598 — the target shape and every group/device id it names, checked
     // against the resolved owner before anything is written.
-    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions });
+    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions, caller: auth });
     if (!targetCheck.ok) {
       return automationTargetInvalid(c, targetCheck);
     }
@@ -1605,6 +1605,7 @@ async function handleUpdateAutomation(c: Context) {
     const targetCheck = await validateAutomationTargetConditions({
       owner: { orgId: automation.orgId, partnerId: automation.partnerId },
       conditions: data.conditions,
+      caller: auth,
     });
     if (!targetCheck.ok) {
       return automationTargetInvalid(c, targetCheck);

@@ -16,6 +16,11 @@
  * unknown id (an owner check that refuses it, or a resolver that drops it). A
  * group whose rules reference a group that is not found is broken.
  *
+ * Which groups are refused, and whether the save is, does not depend on who
+ * saves. What the answer says about a refusal decided by a referenced group the
+ * caller may not read is narrowed (`groupRefusalDisclosure.ts`): reason
+ * `unavailable`, no fields, no cause group.
+ *
  * A configuration policy assignment does not use this rule: its other
  * features still apply through a refused group, so it is saved with a notice
  * (`configPolicyGroupGating.ts`).
@@ -25,9 +30,15 @@ import type { GroupTargetRefusalReason } from './deviceGroupTargetJudge';
 import {
   isMissingRequestedGroup,
   resolveExecutionSafeGroupIds,
-  warningsForRefusedExecutionGroups,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import {
+  refusalDisclosureFor,
+  refusalWarningsForCaller,
+  shownRefusal,
+  type RefusalCaller,
+  type RefusalDisclosure,
+} from './groupRefusalDisclosure';
 
 /** The 400 body for a target with a broken group. */
 export interface GroupTargetBrokenBody {
@@ -35,7 +46,8 @@ export interface GroupTargetBrokenBody {
   code: typeof ERROR_CODES.GROUP_TARGET_BROKEN;
   /** The requested groups that are broken. */
   groupIds: string[];
-  groups: Array<{ groupId: string; reason: GroupTargetRefusalReason; causeGroupId: string }>;
+  /** `causeGroupId` is absent when the cause is a referenced group the caller may not read (`reason` is then `unavailable`). */
+  groups: Array<{ groupId: string; reason: GroupTargetRefusalReason; causeGroupId?: string }>;
 }
 
 export type GroupTargetSaveCheck =
@@ -47,37 +59,48 @@ export function isBrokenGroupRefusal(group: RefusedExecutionGroup): boolean {
   return group.reason !== 'refused_fields' && !isMissingRequestedGroup(group);
 }
 
-/** Pure: the save rule over the gate's refusals. */
-export function groupTargetSaveCheck(refusedGroups: readonly RefusedExecutionGroup[]): GroupTargetSaveCheck {
+/**
+ * Pure: the save rule over the gate's refusals. The decision reads the
+ * refusals as the judge made them; the answer words them as `disclosure` allows.
+ */
+export function groupTargetSaveCheck(
+  refusedGroups: readonly RefusedExecutionGroup[],
+  disclosure: RefusalDisclosure,
+): GroupTargetSaveCheck {
   const broken = refusedGroups.filter(isBrokenGroupRefusal);
   if (broken.length > 0) {
     return {
       ok: false,
       body: {
-        error: `This target cannot be saved. ${warningsForRefusedExecutionGroups(broken).join(' ')}`,
+        error: `This target cannot be saved. ${refusalWarningsForCaller(broken, disclosure).join(' ')}`,
         code: ERROR_CODES.GROUP_TARGET_BROKEN,
         groupIds: broken.map((group) => group.id),
-        groups: broken.map((group) => ({ groupId: group.id, reason: group.reason, causeGroupId: group.causeGroupId })),
+        groups: broken.map((group) => {
+          const shown = shownRefusal(group, disclosure);
+          return { groupId: group.id, reason: shown.reason, ...(shown.causeGroupId ? { causeGroupId: shown.causeGroupId } : {}) };
+        }),
       },
     };
   }
-  return { ok: true, warnings: warningsForRefusedExecutionGroups(refusedGroups.filter((group) => group.reason === 'refused_fields')) };
+  return { ok: true, warnings: refusalWarningsForCaller(refusedGroups.filter((group) => group.reason === 'refused_fields'), disclosure) };
 }
 
 /**
  * Judges `groupIds` for a save. `orgId`: the organization the target belongs
  * to; a requested group of another organization is not found (left to the
  * caller, as above), and so is one the caller's DB context cannot see. Leave it
- * out for a partner's own groups. A failed read throws.
+ * out for a partner's own groups. `caller`: who saves, which narrows what the
+ * answer says about a referenced group (above). A failed read throws.
  */
 export async function checkGroupTargetsForSave(
   groupIds: readonly string[],
   options: { orgId?: string },
+  caller: RefusalCaller,
 ): Promise<GroupTargetSaveCheck> {
   if (groupIds.length === 0) return { ok: true, warnings: [] };
   const { refusedGroups } = await resolveExecutionSafeGroupIds([...groupIds], {
     members: { scope: 'group' },
     ...(options.orgId ? { orgId: options.orgId } : {}),
   });
-  return groupTargetSaveCheck(refusedGroups);
+  return groupTargetSaveCheck(refusedGroups, await refusalDisclosureFor(refusedGroups, caller));
 }

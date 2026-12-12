@@ -24,6 +24,7 @@ import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { canReadGroup, memberOrgCondition } from '../services/deviceGroupReadAccess';
 import { groupSiteAllowed } from '../services/groupSiteAccess';
 import { resolveExecutionSafeGroupIds, type RefusedExecutionGroup } from '../services/executionTargetGating';
+import { refusalDisclosureFor, shownRefusal, type RefusalDisclosure } from '../services/groupRefusalDisclosure';
 import { policyAssignmentEffect } from '../services/configPolicyGroupGating';
 
 export const groupsExecutionRoutes = new Hono();
@@ -62,14 +63,19 @@ async function memberCounts(ids: string[], auth: AuthContext): Promise<Map<strin
   return new Map(rows.map((row) => [row.groupId.toLowerCase(), Number(row.count)]));
 }
 
-/** The summary of a group the caller can read, from the gate's refusal (none: allowed). */
-export function executionSummary(refusal: RefusedExecutionGroup | undefined, memberCount: number): GroupExecutionSummary {
+/** The summary of a group the caller can read, from the gate's refusal (none: allowed), as the caller may see it. */
+export function executionSummary(
+  refusal: RefusedExecutionGroup | undefined,
+  memberCount: number,
+  disclosure: RefusalDisclosure,
+): GroupExecutionSummary {
   if (!refusal) return { source: 'members', memberCount };
+  const shown = shownRefusal(refusal, disclosure);
   return {
     source: 'refused',
-    reason: refusal.reason,
-    ...(refusal.reason === 'refused_fields' ? { fields: [...refusal.refusedFields] } : {}),
-    causeGroupId: refusal.causeGroupId,
+    reason: shown.reason,
+    ...(shown.reason === 'refused_fields' ? { fields: shown.fields } : {}),
+    ...(shown.causeGroupId ? { causeGroupId: shown.causeGroupId } : {}),
     memberCount,
   };
 }
@@ -95,13 +101,14 @@ groupsExecutionRoutes.post(
     const readable = await readableGroupIds(requested, auth, perms);
     const { refusedGroups } = await resolveExecutionSafeGroupIds(readable, { members: { scope: 'group' } });
     const refusals = new Map(refusedGroups.map((group) => [group.id.toLowerCase(), group]));
+    const disclosure = await refusalDisclosureFor(refusedGroups, auth, perms);
     const counts = await memberCounts(readable, auth);
     const readableSet = new Set(readable);
 
     const data: GroupExecutionVerdict[] = requested.map((key) => {
       const groupId = sent.get(key)!;
       const execution = readableSet.has(key)
-        ? executionSummary(refusals.get(key), counts.get(key) ?? 0)
+        ? executionSummary(refusals.get(key), counts.get(key) ?? 0, disclosure)
         : UNAVAILABLE;
       if (!effect) return { groupId, execution };
       return { groupId, execution, policyEffect: execution.source === 'members' ? effect.whenAllowed : effect.whenRefused };

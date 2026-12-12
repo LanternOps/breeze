@@ -31,6 +31,12 @@ const VALUES = {
   createdBy: '00000000-0000-4000-8000-000000000002',
 };
 
+/** Who reads a refusal's cause (groupRefusalDisclosure.ts): the organization's own reader. */
+const READER = {
+  orgId: VALUES.orgId, partnerId: null, partnerOrgAccess: undefined,
+  accessibleOrgIds: [VALUES.orgId], canAccessOrg: (id: string) => id === VALUES.orgId,
+};
+
 beforeEach(() => {
   insert.mockReset();
   select.mockReset();
@@ -40,9 +46,9 @@ beforeEach(() => {
 
 describe('createDraftDeployment', () => {
   it.each([
-    [{ scope: 'organization' as const, allowedSiteIds: ['site-1'] }],
-    [{ scope: 'organization' as const, allowedSiteIds: [] }],
-    [{ scope: 'organization' as const, allowedSiteIds: undefined, allowedDeviceIds: ['dev-1'] }],
+    [{ ...READER, scope: 'organization' as const, allowedSiteIds: ['site-1'] }],
+    [{ ...READER, scope: 'organization' as const, allowedSiteIds: [] }],
+    [{ ...READER, scope: 'organization' as const, allowedSiteIds: undefined, allowedDeviceIds: ['dev-1'] }],
   ])('refuses a restricted caller %j without inserting', async (auth) => {
     await expect(createDraftDeployment(auth, VALUES)).rejects.toBeInstanceOf(SiteCeilingWriteDeniedError);
     expect(insert).not.toHaveBeenCalled();
@@ -51,7 +57,7 @@ describe('createDraftDeployment', () => {
   it('inserts a draft for an unrestricted caller', async () => {
     const values = vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'dep-1' }]) }));
     insert.mockReturnValue({ values });
-    await expect(createDraftDeployment({ scope: 'organization', allowedSiteIds: undefined }, VALUES)).resolves.toEqual({ deployment: { id: 'dep-1' }, warnings: [] });
+    await expect(createDraftDeployment({ ...READER, scope: 'organization' as const, allowedSiteIds: undefined }, VALUES)).resolves.toEqual({ deployment: { id: 'dep-1' }, warnings: [] });
     expect(values).toHaveBeenCalledWith({ ...VALUES, status: 'draft' });
   });
 
@@ -73,7 +79,7 @@ describe('createDraftDeployment', () => {
     it('rejects ids the organization does not own before inserting', async () => {
       ownDevices([{ id: OWN_DEVICE_ID }]);
       const err: unknown = await createDraftDeployment(
-        { scope: 'organization', allowedSiteIds: undefined },
+        { ...READER, scope: 'organization' as const, allowedSiteIds: undefined },
         DEVICES_VALUES,
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ForeignTargetDeviceIdsError);
@@ -86,7 +92,7 @@ describe('createDraftDeployment', () => {
       const values = vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'dep-1' }]) }));
       insert.mockReturnValue({ values });
       await expect(
-        createDraftDeployment({ scope: 'organization', allowedSiteIds: undefined }, DEVICES_VALUES),
+        createDraftDeployment({ ...READER, scope: 'organization' as const, allowedSiteIds: undefined }, DEVICES_VALUES),
       ).resolves.toEqual({ deployment: { id: 'dep-1' }, warnings: [] });
       expect(values).toHaveBeenCalledWith({ ...DEVICES_VALUES, status: 'draft' });
     });
@@ -94,13 +100,13 @@ describe('createDraftDeployment', () => {
     it('runs no ownership query for a config that carries no explicit ids', async () => {
       const values = vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'dep-1' }]) }));
       insert.mockReturnValue({ values });
-      await createDraftDeployment({ scope: 'organization', allowedSiteIds: undefined }, VALUES);
+      await createDraftDeployment({ ...READER, scope: 'organization' as const, allowedSiteIds: undefined }, VALUES);
       expect(select).not.toHaveBeenCalled();
     });
 
     it('rejects ids that are not uuid-shaped as foreign without querying the database', async () => {
       const err: unknown = await createDraftDeployment(
-        { scope: 'organization', allowedSiteIds: undefined },
+        { ...READER, scope: 'organization' as const, allowedSiteIds: undefined },
         { ...DEVICES_VALUES, targetConfig: { type: 'devices', deviceIds: ['not-a-uuid'] } },
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ForeignTargetDeviceIdsError);
@@ -112,7 +118,7 @@ describe('createDraftDeployment', () => {
     it('queries only the uuid-shaped ids, so a malformed id is reported as foreign', async () => {
       ownDevices([{ id: OWN_DEVICE_ID }]);
       const err: unknown = await createDraftDeployment(
-        { scope: 'organization', allowedSiteIds: undefined },
+        { ...READER, scope: 'organization' as const, allowedSiteIds: undefined },
         { ...DEVICES_VALUES, targetConfig: { type: 'devices', deviceIds: [OWN_DEVICE_ID, 'not-a-uuid'] } },
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ForeignTargetDeviceIdsError);
@@ -123,7 +129,7 @@ describe('createDraftDeployment', () => {
     it('rejects a list longer than MAX_TARGET_DEVICE_IDS before querying the database', async () => {
       const deviceIds = Array.from({ length: MAX_TARGET_DEVICE_IDS + 1 }, () => OWN_DEVICE_ID);
       const err: unknown = await createDraftDeployment(
-        { scope: 'organization', allowedSiteIds: undefined },
+        { ...READER, scope: 'organization' as const, allowedSiteIds: undefined },
         { ...DEVICES_VALUES, targetConfig: { type: 'devices', deviceIds } },
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(TooManyTargetDeviceIdsError);
@@ -137,7 +143,7 @@ describe('createDraftDeployment', () => {
     const G1 = 'a0000000-0000-4000-8000-000000000001';
     const G2 = 'a0000000-0000-4000-8000-000000000002';
     const GROUPS_VALUES = { ...VALUES, targetType: 'groups', targetConfig: { type: 'groups', groupIds: [G1, G2] } };
-    const unrestricted = { scope: 'organization' as const, allowedSiteIds: undefined };
+    const unrestricted = { ...READER, scope: 'organization' as const, allowedSiteIds: undefined };
 
     it('refuses a group with a broken definition before inserting, naming it and its reason', async () => {
       vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({

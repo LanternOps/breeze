@@ -4145,6 +4145,7 @@ describe('automations routes — target validation on write (#8598)', () => {
     const res = await send(method, method === 'POST' ? '/automations' : `/automations/${AUTOMATION_ID}`, {
       ...(method === 'POST' ? { name: 'Group target', trigger: { type: 'manual' }, actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }] } : {}),
       conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G1] });
@@ -4167,6 +4168,7 @@ describe('automations routes — target validation on write (#8598)', () => {
     expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith({
       owner: { orgId: 'org-123', partnerId: null },
       conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
     });
     expect(db.insert).not.toHaveBeenCalled();
     expect(checkAutomationTargetsWithinSiteScope).not.toHaveBeenCalled();
@@ -4213,6 +4215,7 @@ describe('automations routes — target validation on write (#8598)', () => {
     expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith({
       owner: { orgId: 'org-123', partnerId: null },
       conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
     });
     expect(db.update).not.toHaveBeenCalled();
   });

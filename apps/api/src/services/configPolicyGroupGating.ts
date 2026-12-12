@@ -25,9 +25,15 @@ import {
 import {
   isMissingRequestedGroup,
   resolveExecutionSafeGroupIds,
-  warningsForRefusedExecutionGroups,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import {
+  refusalDisclosureFor,
+  refusalWarningsForCaller,
+  shownRefusal,
+  type RefusalCaller,
+  type RefusalDisclosure,
+} from './groupRefusalDisclosure';
 import type { GroupTargetRefusalReason } from './deviceGroupTargetJudge';
 import type { AuthContext } from '../middleware/auth';
 import { readablePolicyIds } from './configPolicyReadable';
@@ -52,6 +58,9 @@ interface GatedFeatureOutcome {
  *    that is unavailable, a cycle, the reference limit, members its rules do
  *    not explain, rules that cannot be read), so it selects no execution target
  *    until someone fixes it. The policy's other features still apply.
+ *    A refusal decided by a referenced group the caller may not read is this
+ *    notice with `reason` `unavailable` and no `causeGroupId`, whatever the
+ *    judge's reason (`groupRefusalDisclosure.ts`).
  */
 export type GroupAssignmentWarning = GatedFeatureOutcome & {
   groupId: string;
@@ -60,7 +69,7 @@ export type GroupAssignmentWarning = GatedFeatureOutcome & {
   message: string;
 } & (
   | { code: 'self_reported_group'; refusedFields: string[] }
-  | { code: 'broken_group'; reason: Exclude<GroupTargetRefusalReason, 'refused_fields'>; causeGroupId: string }
+  | { code: 'broken_group'; reason: Exclude<GroupTargetRefusalReason, 'refused_fields'>; causeGroupId?: string }
 );
 
 /** The sentences that say what the gated features do through a refused group. */
@@ -84,14 +93,15 @@ function outcomeSentences(outcome: GatedFeatureOutcome): string[] {
 }
 
 /**
- * Pure: the warning for each refused group, given the policy's feature types.
- * A requested group that is itself not found gets none: the assignment's own
- * target check answers for it.
+ * Pure: the warning for each refused group, given the policy's feature types,
+ * worded as `disclosure` allows. A requested group that is itself not found
+ * gets none: the assignment's own target check answers for it.
  */
 export function warningsForSelfReportedGroupAssignment(
   featureTypes: readonly string[],
   refusedGroups: readonly RefusedExecutionGroup[],
-  groupNames: ReadonlyMap<string, string> = new Map(),
+  groupNames: ReadonlyMap<string, string>,
+  disclosure: RefusalDisclosure,
 ): GroupAssignmentWarning[] {
   const gated = [...new Set(featureTypes)]
     .filter((ft) => isExecutionGatedFeatureType(ft as ConfigFeatureType))
@@ -107,16 +117,17 @@ export function warningsForSelfReportedGroupAssignment(
     .map((group): GroupAssignmentWarning => {
       const groupName = groupNames.get(group.id) ?? null;
       const label = groupName ? `"${groupName}"` : group.id;
-      if (group.reason !== 'refused_fields') {
-        // The judge's own reason and fix text, about the group by name.
-        const [cause] = warningsForRefusedExecutionGroups([group]);
+      const shown = shownRefusal(group, disclosure);
+      if (shown.reason !== 'refused_fields') {
+        // The judge's own reason and fix text (as the caller may see it), about the group by name.
+        const [cause] = refusalWarningsForCaller([group], disclosure);
         const intro = (cause ?? '').replace(`Device group ${group.id} `, `Device group ${label} `);
         return {
           code: 'broken_group',
           groupId: group.id,
           groupName,
-          reason: group.reason,
-          causeGroupId: group.causeGroupId,
+          reason: shown.reason,
+          ...(shown.causeGroupId ? { causeGroupId: shown.causeGroupId } : {}),
           ...outcome,
           restrictOnly: [...restrictOnly],
           notApplied: [...notApplied],
@@ -124,7 +135,7 @@ export function warningsForSelfReportedGroupAssignment(
         };
       }
       const parts = [
-        `Device group ${label} matches on field(s) the device reports about itself (${group.refusedFields.join(', ')}).`,
+        `Device group ${label} matches on field(s) the device reports about itself (${shown.fields.join(', ')}).`,
         ...outcomeSentences(outcome),
         'Key the group on server-controlled fields (site, organization, OS) for these features to apply in full.',
       ];
@@ -132,7 +143,7 @@ export function warningsForSelfReportedGroupAssignment(
         code: 'self_reported_group',
         groupId: group.id,
         groupName,
-        refusedFields: [...group.refusedFields],
+        refusedFields: shown.fields,
         ...outcome,
         restrictOnly: [...restrictOnly],
         notApplied: [...notApplied],
@@ -148,15 +159,18 @@ export function warningsForSelfReportedGroupAssignment(
  * a failed lookup gives no warnings rather than failing the assignment (the
  * resolver enforces the rule whatever the notice says). Only a failed name
  * read is softer: the notice is kept and names the group by its id.
+ * `caller`: who assigns, which narrows what the notice says about a
+ * referenced group (`groupRefusalDisclosure.ts`).
  */
 export async function selfReportedGroupAssignmentWarnings(
   configPolicyId: string,
   targets: ReadonlyArray<{ level: string; targetId: string }>,
+  caller: RefusalCaller,
 ): Promise<GroupAssignmentWarning[]> {
   const groupIds = [...new Set(targets.filter((t) => t.level === 'device_group').map((t) => t.targetId))];
   if (groupIds.length === 0) return [];
   try {
-    return await withDbTransaction(() => readWarnings(configPolicyId, groupIds));
+    return await withDbTransaction(() => readWarnings(configPolicyId, groupIds, caller));
   } catch (err) {
     console.warn(
       `[ConfigPolicyGroupGating] assignment notice for policy ${configPolicyId} could not be worked out:`,
@@ -166,7 +180,7 @@ export async function selfReportedGroupAssignmentWarnings(
   }
 }
 
-async function readWarnings(configPolicyId: string, groupIds: string[]): Promise<GroupAssignmentWarning[]> {
+async function readWarnings(configPolicyId: string, groupIds: string[], caller: RefusalCaller): Promise<GroupAssignmentWarning[]> {
   const linkRows = await db
     .selectDistinct({ featureType: configPolicyEffectiveFeatureLinks.featureType })
     .from(configPolicyEffectiveFeatureLinks)
@@ -176,6 +190,7 @@ async function readWarnings(configPolicyId: string, groupIds: string[]): Promise
 
   const { refusedGroups } = await resolveExecutionSafeGroupIds(groupIds, { members: { scope: 'group' } });
   if (refusedGroups.length === 0) return [];
+  const disclosure = await refusalDisclosureFor(refusedGroups, caller);
   // A failed name read keeps the notice and names the group by its id. Its own
   // savepoint, so the failure cannot abort the lookup around it.
   let nameRows: Array<{ id: string; name: string }> = [];
@@ -190,7 +205,7 @@ async function readWarnings(configPolicyId: string, groupIds: string[]): Promise
       err instanceof Error ? err.message : err,
     );
   }
-  return warningsForSelfReportedGroupAssignment(featureTypes, refusedGroups, new Map(nameRows.map((r) => [r.id, r.name])));
+  return warningsForSelfReportedGroupAssignment(featureTypes, refusedGroups, new Map(nameRows.map((r) => [r.id, r.name])), disclosure);
 }
 
 /**
