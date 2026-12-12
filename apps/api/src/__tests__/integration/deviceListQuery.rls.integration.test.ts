@@ -67,7 +67,7 @@ describe('POST /devices/query: paging, totals and exclusions', () => {
 
   runDb('the row carries the organization and site names and the page metadata', async () => {
     const f = await seedTwoPartners();
-    const [id] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'shape-host' }]);
+    const [id] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'shape-host', lastSeenAt: new Date('2026-12-01T10:00:00Z') }]);
     const partner = await partnerCaller(f.p1.id);
     const res = await partner.post(listQuery({ pageSize: 10, fields: ['disks', 'warranty'] }));
     expect(res.status).toBe(200);
@@ -77,7 +77,7 @@ describe('POST /devices/query: paging, totals and exclusions', () => {
     expect(typeof body.evaluatedAt).toBe('string');
     expect(body.data[0]).toMatchObject({
       rowId: `agent:${id}`, id, class: 'agent', orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'shape-host',
-      disks: [], warrantyEndDate: null, warrantyStatus: null,
+      disks: [], warrantyEndDate: null, warrantyStatus: null, lastSeenAt: '2026-12-01T10:00:00.000Z',
     });
     expect(body.data[0].orgName).toEqual(expect.any(String));
     expect(body.data[0].siteName).toEqual(expect.any(String));
@@ -100,6 +100,44 @@ describe('POST /devices/query: paging, totals and exclusions', () => {
     expect(total).toBe(1);
     expect(ids).not.toContain(ephemeral);
     expect(ids).not.toContain(parked);
+  });
+
+  runDb('a Quick Support or parked device stays out under an OR filter and a search that both match it', async () => {
+    const f = await seedTwoPartners();
+    const [managed, ephemeral] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'match-managed' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'match-ephemeral', isEphemeral: true },
+    ]);
+    const parked = randomUUID();
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`select set_config('breeze.parked_device_admission', 'enrollment', true)`);
+      await tx.insert(devices).values({ id: parked, agentId: parked, orgId: f.p1.holding, siteId: f.p1.siteHolding, hostname: 'match-parked',
+        status: 'online', osType: 'linux', osVersion: 'test', architecture: 'amd64', agentVersion: '1.0.0' });
+    });
+    const partner = await partnerCaller(f.p1.id);
+    const res = await partner.post(listQuery({
+      search: 'match',
+      filter: { operator: 'OR', conditions: [
+        { field: 'hostname', operator: 'contains', value: 'match' },
+        { field: 'osType', operator: 'equals', value: 'linux' },
+      ] },
+    }));
+    expect(await idsOf(res)).toEqual({ ids: [managed], total: 1 });
+    expect(ephemeral).toBeDefined();
+  });
+
+  runDb('a filter value Postgres refuses for its field is 400, not 500', async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    for (const condition of [
+      { field: 'siteId', operator: 'equals', value: 'not-a-uuid' },
+      { field: 'hostname', operator: 'matches', value: '(' },
+    ]) {
+      const res = await partner.post(listQuery({ filter: { operator: 'AND', conditions: [condition] } }));
+      expect(res.status, JSON.stringify(condition)).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY' });
+    }
   });
 
   runDb('decommissioned only with includeDecommissioned', async () => {

@@ -36,6 +36,7 @@ import {
   withFilterStatementTimeout,
   type FilterQueryTx,
 } from '../filterEngine';
+import { pgErrorCode } from '../../utils/pgErrors';
 import { invalidListQuery, listQueryTimeout } from './errors';
 import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
@@ -88,14 +89,24 @@ export function compileDeviceListQuery(
   return { where, order, groupIds: requestedGroupIds(query.scope.groupIds, query.filter) };
 }
 
-/** One read under what is left of the deadline; LIST_QUERY_TIMEOUT when nothing is left or it is cancelled. */
-async function boundedRead<T>(deadline: number, clock: () => number, run: (tx: FilterQueryTx) => Promise<T>): Promise<T> {
+/**
+ * One read under what is left of the deadline; LIST_QUERY_TIMEOUT when nothing
+ * is left or it is cancelled. A Postgres data exception (SQLSTATE class 22: a
+ * filter value that is not a valid uuid, date, number or regular expression
+ * for its field) comes from the request's own values, so it is the 400 the
+ * catalog check could not give up front. Every other error keeps its 500.
+ * The catch sits outside the helper's savepoint, which has rolled back.
+ */
+export async function boundedRead<T>(deadline: number, clock: () => number, run: (tx: FilterQueryTx) => Promise<T>): Promise<T> {
   const remaining = Math.floor(deadline - clock());
   if (remaining < 1) throw listQueryTimeout();
   try {
     return await withFilterStatementTimeout(run, { timeoutMs: Math.min(DEVICE_LIST_STATEMENT_TIMEOUT_MS, remaining) });
   } catch (error) {
     if (error instanceof FilterQueryTimeoutError) throw listQueryTimeout(error);
+    if (pgErrorCode(error)?.startsWith('22')) {
+      throw invalidListQuery('A filter value is not valid for its field', ['filter']);
+    }
     throw error;
   }
 }
@@ -222,11 +233,18 @@ function pageStatement(compiled: CompiledDeviceListQuery, query: DeviceListQuery
      ORDER BY list_page.rn`;
 }
 
-function iso(value: unknown): string | null {
+/**
+ * `devices` timestamps are `timestamp` without a zone, written in UTC; the raw
+ * statement returns them as text, so a value with no zone is read as UTC (as
+ * Drizzle's own mapper does for `GET /devices`), never as server-local time.
+ */
+export function iso(value: unknown): string | null {
   if (value == null) return null;
   if (value instanceof Date) return value.toISOString();
-  const parsed = new Date(String(value));
-  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+  const text = String(value).trim();
+  const zoned = /(?:[zZ]|[+-]\d{2}(?::?\d{2})?)$/.test(text) ? text : `${text.replace(' ', 'T')}Z`;
+  const parsed = new Date(zoned);
+  return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString();
 }
 
 function isoDate(value: unknown): string | null {

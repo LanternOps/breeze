@@ -49,7 +49,7 @@ async function tokenFor(opts: {
 
 function caller(token: string): Caller {
   return {
-    post: (body: unknown) => app.request('/devices/query', {
+    post: async (body: unknown) => app.request('/devices/query', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

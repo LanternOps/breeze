@@ -96,6 +96,29 @@ describe('POST /devices/query: groups', () => {
     expect(nested.status).toBe(404);
   });
 
+  runDb('a group id that does not exist answers exactly as an unreadable group', async () => {
+    const f = await seedTwoPartners();
+    const sibling = await group({ orgId: f.p1.orgB, name: 'Sibling org group' });
+    const user = await orgCaller(f.p1.id, f.p1.orgA);
+    const unreadable = await user.post(listQuery({ scope: { groupIds: [sibling] } }));
+    const missing = await user.post(listQuery({ scope: { groupIds: ['00000000-0000-4000-8000-0000000000aa'] } }));
+    expect(unreadable.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual(await unreadable.json());
+  });
+
+  runDb('a site-restricted user is 404 for an org-wide group inside a negated nested condition', async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const orgWide = await group({ orgId: f.p1.orgA, name: 'Org-wide' });
+    const user = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const res = await user.post(listQuery({ filter: { operator: 'OR', conditions: [
+      { field: 'osType', operator: 'equals', value: 'windows' },
+      { operator: 'AND', conditions: [{ field: 'groupId', operator: 'notIn', value: [orgWide] }] },
+    ] } }));
+    expect(res.status).toBe(404);
+  });
+
   runDb('a software.* condition and a custom.* condition filter in the same request', async () => {
     const f = await seedTwoPartners();
     const [both, softwareOnly, customOnly] = await insertDevices([

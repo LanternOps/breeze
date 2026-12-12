@@ -11,7 +11,7 @@
  */
 import type { SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildGroupSQL, getFieldDefinition, validateFilter } from '../filterEngine';
+import { buildGroupSQL, FilterValueError, getFieldDefinition, validateFilter } from '../filterEngine';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
 
@@ -60,11 +60,16 @@ export function validateDeviceListFilter(
   }
 }
 
-/** The filter as one SQL condition on `devices`; a value the compiler refuses is a 400. */
+/**
+ * The filter as one SQL condition on `devices`. A value the compiler refuses
+ * (`FilterValueError`) is a 400; any other compiler error is a fault of ours
+ * and keeps its 500.
+ */
 export function compileDeviceListFilter(filter: FilterConditionGroup): SQL {
   try {
     return buildGroupSQL(filter);
   } catch (error) {
-    throw invalidListQuery(error instanceof Error ? error.message : 'Invalid filter', ['filter']);
+    if (error instanceof FilterValueError) throw invalidListQuery(error.message, ['filter']);
+    throw error;
   }
 }

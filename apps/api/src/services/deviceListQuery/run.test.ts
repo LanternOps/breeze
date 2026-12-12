@@ -8,7 +8,8 @@ vi.mock('../../db', () => ({ db: {} }));
 const helper = vi.hoisted(() => ({
   calls: [] as Array<{ timeoutMs: number | undefined }>,
   events: [] as string[],
-  behaviour: [] as Array<'ok' | 'timeout'>,
+  behaviour: [] as Array<'ok' | 'timeout' | 'dataException' | 'fault'>,
+  groupRows: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
 }));
 
 vi.mock('../filterEngine', async (importOriginal) => {
@@ -19,6 +20,8 @@ vi.mock('../filterEngine', async (importOriginal) => {
       const index = helper.calls.length;
       helper.calls.push({ timeoutMs: options.timeoutMs });
       if (helper.behaviour[index] === 'timeout') throw new actual.FilterQueryTimeoutError();
+      if (helper.behaviour[index] === 'dataException') throw Object.assign(new Error('invalid input syntax for type uuid'), { code: '22P02' });
+      if (helper.behaviour[index] === 'fault') throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
       return run(fakeTx(index));
     }),
   };
@@ -33,15 +36,15 @@ function fakeTx(index: number) {
   };
   return {
     execute: () => settle('page', []),
-    select: () => ({
+    select: (shape: Record<string, unknown>) => ({
       from: () => ({
-        where: () => settle('count', [{ total: 7 }]),
+        where: () => ('total' in shape ? settle('count', [{ total: 7 }]) : settle('groups', helper.groupRows)),
       }),
     }),
   };
 }
 
-import { runDeviceListQuery, DEVICE_LIST_REQUEST_DEADLINE_MS } from './run';
+import { iso, runDeviceListQuery, DEVICE_LIST_REQUEST_DEADLINE_MS } from './run';
 import { DeviceListQueryError } from './errors';
 import type { DeviceListAuth } from './scope';
 
@@ -70,6 +73,7 @@ beforeEach(() => {
   helper.calls.length = 0;
   helper.events.length = 0;
   helper.behaviour.length = 0;
+  helper.groupRows.length = 0;
 });
 
 describe('runDeviceListQuery', () => {
@@ -121,9 +125,34 @@ describe('runDeviceListQuery', () => {
     expect(helper.calls.map((c) => c.timeoutMs)).toEqual([500, 300]);
   });
 
-  it('reads the named groups first, in one read, before the page', async () => {
+  it('reads the named groups once, then the page and the count, when every group is readable', async () => {
     const groupId = '22222222-2222-4222-8222-222222222222';
-    // The fake group read returns no rows, so the group is unreadable: 404 before any page read.
+    const auth = partnerAuth(1);
+    helper.groupRows.push({ id: groupId, orgId: auth.accessibleOrgIds![0]!, partnerId: null, siteId: null });
+    await runDeviceListQuery(auth, undefined, {
+      ...baseQuery,
+      scope: { groupIds: [groupId] },
+      filter: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'notIn', value: [groupId.toUpperCase()] }] },
+    } as DeviceListQueryInput);
+    expect(helper.events.filter((e) => e.startsWith('start'))).toEqual(['start:0:groups', 'start:1:page', 'start:2:count']);
+  });
+
+  it('a page read with a data exception (a filter value Postgres refuses) is INVALID_LIST_QUERY', async () => {
+    helper.behaviour.push('dataException');
+    const error = await runDeviceListQuery(partnerAuth(1), undefined, baseQuery).catch((e) => e);
+    expect(error).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['filter'] } });
+  });
+
+  it('any other database error is rethrown unchanged', async () => {
+    helper.behaviour.push('fault');
+    const error = await runDeviceListQuery(partnerAuth(1), undefined, baseQuery).catch((e) => e);
+    expect(error).not.toBeInstanceOf(DeviceListQueryError);
+    expect(error).toMatchObject({ code: '42P01' });
+  });
+
+  it('a named group that does not exist is 404 before any page read', async () => {
+    const groupId = '22222222-2222-4222-8222-222222222222';
+    // The group read finds no row: the same 404 as an unreadable group.
     const error = await runDeviceListQuery(partnerAuth(1), undefined, {
       ...baseQuery,
       scope: { groupIds: [groupId] },
@@ -152,5 +181,14 @@ describe('runDeviceListQuery', () => {
     }).catch((e) => e);
     expect(error).toMatchObject({ status: 403, errorCode: 'ACCESS_DENIED' });
     expect(helper.calls).toHaveLength(0);
+  });
+});
+
+describe('iso', () => {
+  it('reads a timestamp without a zone as UTC, whatever the server time zone', () => {
+    expect(iso('2026-12-01 10:00:00.123')).toBe('2026-12-01T10:00:00.123Z');
+    expect(iso('2026-12-01T10:00:00+02:00')).toBe('2026-12-01T08:00:00.000Z');
+    expect(iso(new Date('2026-12-01T10:00:00Z'))).toBe('2026-12-01T10:00:00.000Z');
+    expect(iso(null)).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import type { FilterConditionGroup } from '@breeze/shared';
 vi.mock('../../db', () => ({ db: {} }));
 
 import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
+import { DeviceListQueryError } from './errors';
 
 const group = (conditions: FilterConditionGroup['conditions'], operator: 'AND' | 'OR' = 'AND'): FilterConditionGroup =>
   ({ operator, conditions }) as FilterConditionGroup;
@@ -53,6 +54,19 @@ describe('validateDeviceListFilter', () => {
 });
 
 describe('compileDeviceListFilter', () => {
+  it('a value the compiler refuses is INVALID_LIST_QUERY', () => {
+    const filter = group([{ field: 'osType', operator: 'equals', value: 'beos' }] as FilterConditionGroup['conditions']);
+    expect(() => compileDeviceListFilter(filter)).toThrow(expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY' }));
+  });
+
+  it('any other compiler error is not a client error', () => {
+    const filter = group([{ field: 'noSuchColumn', operator: 'equals', value: 'x' }] as FilterConditionGroup['conditions']);
+    let thrown: unknown;
+    try { compileDeviceListFilter(filter); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(DeviceListQueryError);
+  });
+
   it('compiles a software and a custom condition into one condition', () => {
     const filter = group([
       { field: 'software.installed', operator: 'equals', value: 'Browser' },

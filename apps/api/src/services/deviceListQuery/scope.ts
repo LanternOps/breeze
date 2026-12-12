@@ -41,16 +41,17 @@ export function deviceListScopeConditions(
   const orgFilter = auth.orgCondition(devices.orgId);
   if (orgFilter) conditions.push(orgFilter);
 
-  const orgIds = [...new Set(query.scope.orgIds ?? [])];
+  const orgIds = [...new Set((query.scope.orgIds ?? []).map((id) => id.toLowerCase()))];
   for (const orgId of orgIds) {
     if (!auth.canAccessOrg(orgId)) throw listAccessDenied('Access to this organization denied');
   }
   if (orgIds.length > 0) conditions.push(inArray(devices.orgId, orgIds));
 
-  const requestedSiteIds = [...new Set(query.scope.siteIds ?? [])];
+  const requestedSiteIds = [...new Set((query.scope.siteIds ?? []).map((id) => id.toLowerCase()))];
   const allowedSiteIds = normalizeSiteAllowlist(permissions?.allowedSiteIds);
   if (allowedSiteIds !== undefined) {
-    if (requestedSiteIds.some((siteId) => !allowedSiteIds.includes(siteId))) {
+    const allowed = new Set(allowedSiteIds.map((id) => id.toLowerCase()));
+    if (requestedSiteIds.some((siteId) => !allowed.has(siteId))) {
       throw listAccessDenied('Access to this site denied');
     }
     const effectiveSiteIds = requestedSiteIds.length > 0 ? requestedSiteIds : [...allowedSiteIds];
