@@ -480,7 +480,10 @@ func (r *RebootManager) RestorePendingReboot() bool {
 			"enrollmentKnown", current != "")
 	}
 	// Checked before the record's own fields: with the audit log off, the
-	// writer recorded no start either.
+	// writer recorded no start either, so restoreOptions would discard the
+	// record as invalid and the drop would go unreported. An invalid or
+	// day-late record is reported under this reason too; nothing is restored
+	// either way, and turning the log on is what the technician can act on.
 	if r.agentRun.StartsAfter == nil {
 		return drop(DroppedRestartAuditLogDisabled,
 			"the agent audit log is disabled, so the rollback check cannot run; not restoring this restart")

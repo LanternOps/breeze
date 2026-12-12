@@ -162,7 +162,7 @@ function skipForRedis(deviceId: string, reason: string): void {
  * Returns what happened (for tests and callers that want to count); never
  * throws.
  */
-export function recordRebootUserAction(
+export async function recordRebootUserAction(
   deviceId: string,
   orgId: string,
   userAction: RebootUserAction,
@@ -176,10 +176,10 @@ export function recordRebootUserAction(
       deferralsUsed: context.deferralsUsed ?? null,
       maxDeferrals: context.maxDeferrals ?? null,
       scheduledAt: context.scheduledAt ?? null,
-      // The row's own timestamp is when the beat arrived, up to a heartbeat
-      // interval later; this is when the person actually decided.
-      decidedAt: new Date(userAction.atUnixMs).toISOString(),
     },
+    // The row's own timestamp is when the beat arrived, up to a heartbeat
+    // interval later; this is when the person actually decided.
+    atField: 'decidedAt',
   });
 }
 
@@ -202,7 +202,7 @@ export interface RebootDropped {
   atUnixMs: number;
 }
 
-export function recordRebootDropped(
+export async function recordRebootDropped(
   deviceId: string,
   orgId: string,
   dropped: RebootDropped,
@@ -214,8 +214,8 @@ export function recordRebootDropped(
     details: {
       reason: dropped.reason,
       scheduledAt: dropped.scheduledAt,
-      droppedAt: new Date(dropped.atUnixMs).toISOString(),
     },
+    atField: 'droppedAt',
   });
 }
 
@@ -224,7 +224,7 @@ async function auditOnce(
   deviceId: string,
   atUnixMs: number,
   context: Pick<RebootUserActionContext, 'c' | 'agentId' | 'now'>,
-  row: { orgId: string; action: string; details: Record<string, unknown> },
+  { atField, ...row }: { orgId: string; action: string; details: Record<string, unknown>; atField: string },
 ): Promise<RebootUserActionOutcome> {
   const nowMs = (context.now ?? new Date()).getTime();
   // Stale is the expected end of a re-sent report: silent.
@@ -238,6 +238,9 @@ async function auditOnce(
     );
     return 'future';
   }
+  // Formatted only after the freshness checks: past them atUnixMs is a valid
+  // Date, where toISOString on an out-of-range value would throw RangeError.
+  row.details[atField] = new Date(atUnixMs).toISOString();
 
   let claimed: unknown;
   try {

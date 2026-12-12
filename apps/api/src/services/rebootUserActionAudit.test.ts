@@ -337,6 +337,21 @@ describe('recordRebootDropped (#12833)', () => {
     });
   });
 
+  it('resolves future, never throws, for an atUnixMs past the Date range', async () => {
+    redis.set.mockResolvedValue('OK');
+    const atUnixMs = 8_640_000_000_000_001;
+    const ctx = { c: requestLike, now: NOW };
+    let dropping!: Promise<unknown>;
+    let deciding!: Promise<unknown>;
+    expect(() => {
+      dropping = recordRebootDropped(DEVICE, ORG, { ...dropped, atUnixMs }, ctx);
+      deciding = recordRebootUserAction(DEVICE, ORG, { action: 'postponed', atUnixMs, renderer: 'assist' }, context());
+    }).not.toThrow();
+    expect(await dropping).toBe('future');
+    expect(await deciding).toBe('future');
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
   it('ignores a drop older than the audit window', async () => {
     redis.set.mockResolvedValue('OK');
     const old = { ...dropped, atUnixMs: NOW.getTime() - REBOOT_USER_ACTION_MAX_AGE_MS - 1 };

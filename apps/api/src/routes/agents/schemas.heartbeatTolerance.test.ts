@@ -1381,4 +1381,16 @@ describe('heartbeatSchema — rebootDropped (#12833)', () => {
       .toBeUndefined();
     expect(parse({ reason: 'expired', scheduledAt: 'soon', atUnixMs: 1 }).rebootDropped).toBeUndefined();
   });
+
+  it('drops an atUnixMs past the Date range, here and on lastUserAction, and keeps the beat', () => {
+    const atUnixMs = 8_640_000_000_000_001;
+    expect(parse({ reason: 'expired', scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs }).rebootDropped)
+      .toBeUndefined();
+    const r = heartbeatSchema.safeParse({
+      ...minimal,
+      rebootStatus: { lastUserAction: { action: 'postponed', atUnixMs, renderer: 'assist' } },
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.rebootStatus?.lastUserAction).toBeUndefined();
+  });
 });
