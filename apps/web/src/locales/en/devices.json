@@ -5584,6 +5584,7 @@
     "evaluated": "Evaluated {{time}}",
     "pending": "Not evaluated yet · an evaluation is queued",
     "pendingSince": "Evaluation queued · last evaluated {{time}}",
+    "failed": "Last evaluation failed ({{time}}). Members may be out of date.",
     "evaluating": "Evaluating…",
     "refresh": "Refresh",
     "refreshFailed": "Could not refresh the group",
