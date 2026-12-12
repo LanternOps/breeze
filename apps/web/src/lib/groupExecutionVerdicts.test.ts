@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseGroupVerdicts, useGroupExecutionVerdicts } from './groupExecutionVerdicts';
+import { parseGroupTargetWarnings, parseGroupVerdicts, useGroupExecutionVerdicts } from './groupExecutionVerdicts';
 import { fetchWithAuth } from '../stores/auth';
 
 vi.mock('../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -40,6 +40,22 @@ describe('parseGroupVerdicts', () => {
   it('keeps a refusal whose reason it does not know, without the reason', () => {
     expect(parseGroupVerdicts({ data: [{ groupId: 'g', execution: { source: 'refused', reason: 'new', memberCount: 0 } }] }))
       .toEqual([{ groupId: 'g', execution: { source: 'refused', memberCount: 0 } }]);
+  });
+});
+
+describe('parseGroupTargetWarnings (#13871)', () => {
+  it('reads the warnings of a save answer', () => {
+    expect(parseGroupTargetWarnings({ id: 'a-1', warnings: ['Device group g-1 was excluded.'] })).toEqual(['Device group g-1 was excluded.']);
+  });
+
+  it('answers none when the field is absent, as from an API that does not send it', () => {
+    expect(parseGroupTargetWarnings({ id: 'a-1' })).toEqual([]);
+    expect(parseGroupTargetWarnings(null)).toEqual([]);
+  });
+
+  it('drops what is not a warning', () => {
+    expect(parseGroupTargetWarnings({ warnings: 'one' })).toEqual([]);
+    expect(parseGroupTargetWarnings({ warnings: ['kept', 3, '', null] })).toEqual(['kept']);
   });
 });
 

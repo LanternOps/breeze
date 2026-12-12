@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -31,6 +31,7 @@ vi.mock('../../stores/orgStore', () => ({
 
 import AutomationEditPage from './AutomationEditPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { navigateTo } from '@/lib/navigation';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -51,14 +52,15 @@ const automation = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function mockEndpoints(row: unknown, put?: Response) {
+function mockEndpoints(row: unknown, put?: Response, verdicts?: () => Response) {
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (url === '/automations/automation-1' && init?.method === 'PUT') return Promise.resolve(put ?? json({}));
+    if (url === '/groups/execution-verdicts' && verdicts) return Promise.resolve(verdicts());
     if (url === '/automations/automation-1') return Promise.resolve(json({ automation: row }));
     if (url === '/device-groups?ownerScope=partner') {
       return Promise.resolve(json({ data: [{ id: 'p-1', name: 'All web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: [], deviceCount: 9 }] }));
     }
-    if (url.startsWith('/device-groups')) {
+    if (url.startsWith('/device-groups') || url === '/groups') {
       return Promise.resolve(json({ data: [{ id: 'g-1', name: 'Front desk', type: 'static', filterFieldsUsed: [], deviceCount: 2 }] }));
     }
     return Promise.resolve(json({ data: [] }));
@@ -67,6 +69,7 @@ function mockEndpoints(row: unknown, put?: Response) {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(navigateTo).mockReset();
   orgState.current = { ...orgState.current, currentOrgId: null };
 });
 
@@ -160,5 +163,53 @@ describe('AutomationEditPage partner group targets (#13184 W4b)', () => {
     await waitFor(() => {
       expect(screen.getByText(/The device target is invalid: Partner-wide automations cannot target/)).toBeInTheDocument();
     });
+  });
+});
+
+describe('AutomationEditPage save answer warnings (#13871)', () => {
+  const WARNING = 'Device group g-1 was excluded from this execution target because a device group its rules reference is not available here; review the groups its rules reference.';
+  const saveWith = (body: Record<string, unknown>) => json({ ...automation({ orgId: ORG, partnerId: null }), ...body });
+  const unavailableVerdict = () => json({
+    data: [{ groupId: 'g-1', execution: { source: 'refused', reason: 'unavailable', memberCount: 0 } }],
+  });
+
+  async function save() {
+    render(<AutomationEditPage automationId="automation-1" />);
+    await screen.findByRole('checkbox', { name: /Front desk/ });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+  }
+
+  it('stays on the page and shows the group notice, with the not-available wording, when the save answer carries warnings', async () => {
+    mockEndpoints(automation({ orgId: ORG, partnerId: null }), saveWith({ warnings: [WARNING] }), unavailableVerdict);
+    await save();
+
+    const panel = await screen.findByTestId('automation-save-warnings');
+    await waitFor(() => {
+      expect(within(panel).getByTestId('group-execution-notice-g-1')).toHaveTextContent(
+        /Front desk: .*will skip this group\. .*is not available to you here/,
+      );
+    });
+    expect(within(panel).queryByText(WARNING)).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Done' }));
+    expect(navigateTo).toHaveBeenCalledWith('/jobs');
+  });
+
+  it("shows the server's warning text when the group's verdict cannot be read", async () => {
+    mockEndpoints(automation({ orgId: ORG, partnerId: null }), saveWith({ warnings: [WARNING] }), () => json({ error: 'x' }, 500));
+    await save();
+
+    const panel = await screen.findByTestId('automation-save-warnings');
+    expect(await within(panel).findByText(WARNING)).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the list as before when the answer has no warnings field (older API)', async () => {
+    mockEndpoints(automation({ orgId: ORG, partnerId: null }), saveWith({}));
+    await save();
+
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/jobs'));
+    expect(screen.queryByTestId('automation-save-warnings')).toBeNull();
   });
 });

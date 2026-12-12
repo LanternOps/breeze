@@ -4310,6 +4310,81 @@ describe('automations routes — target validation on write (#8598)', () => {
     });
   });
 
+  describe('the target check\'s warnings on a successful save (#13871)', () => {
+    const warning = `Device group ${G1} was excluded from this execution target because its rules use device-reported fields (hostname).`;
+    const groupsTarget = { type: 'groups', groupIds: [G1] };
+    const createBody = {
+      name: 'Group target',
+      trigger: { type: 'manual' },
+      conditions: groupsTarget,
+      actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }],
+    };
+
+    function mockInsertOnce() {
+      vi.mocked(db.insert).mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...orgAutomation, conditions: groupsTarget }]),
+        }),
+      } as any);
+    }
+
+    function mockUpdateOnce() {
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...orgAutomation, conditions: groupsTarget }]),
+          }),
+        }),
+      } as any);
+    }
+
+    it('create answers 201 with the warnings', async () => {
+      validateAutomationTargetConditionsMock.mockResolvedValueOnce({ ok: true, warnings: [warning] });
+      mockInsertOnce();
+
+      const res = await send('POST', '/automations', createBody);
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ id: AUTOMATION_ID, warnings: [warning] });
+    });
+
+    it('create without warnings answers no warnings field', async () => {
+      mockInsertOnce();
+
+      const res = await send('POST', '/automations', createBody);
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.id).toBe(AUTOMATION_ID);
+      expect(body).not.toHaveProperty('warnings');
+    });
+
+    it.each(['PATCH', 'PUT'])('%s answers 200 with the warnings', async (method) => {
+      mockSelectAutomationOnce(orgAutomation);
+      validateAutomationTargetConditionsMock.mockResolvedValueOnce({ ok: true, warnings: [warning] });
+      mockUpdateOnce();
+
+      const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: groupsTarget });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({ id: AUTOMATION_ID, warnings: [warning] });
+    });
+
+    it.each(['PATCH', 'PUT'])('%s without warnings answers no warnings field', async (method) => {
+      mockSelectAutomationOnce(orgAutomation);
+      mockUpdateOnce();
+
+      const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: groupsTarget });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.id).toBe(AUTOMATION_ID);
+      expect(body).not.toHaveProperty('warnings');
+    });
+  });
+
   it('an update that omits conditions skips target validation', async () => {
     mockSelectAutomationOnce(orgAutomation);
     vi.mocked(db.update).mockReturnValue({
