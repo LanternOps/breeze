@@ -2407,12 +2407,6 @@ func (m *BackupManager) runBackupIdentity() string {
 	if m.config.SystemStateEnabled {
 		kind = "system_image"
 	}
-	// The CONFIGURED paths, unlike the checkpoint journal's identity (which
-	// uses the effective roots, #13803): dropping a covered root must not
-	// cost a selection its dedupe base and a full re-upload. That is safe
-	// because dedupe matches on the live source path plus size and mtime or
-	// checksum (buildPreviousIndex/decideFileHashed), never on the positional
-	// "path_%d" object name, and a reference keeps the base's own object key.
 	return backupIdentity(m.config.Provider, m.config.Paths) + "|" + m.config.AgentID + "|" + kind
 }
 
