@@ -582,6 +582,7 @@
       "reasons": {
         "unavailable": "This group could not be resolved: it no longer exists or is not visible here.",
         "unavailableReferenced": "A group this group's rules reference could not be resolved: it no longer exists or is not in the same organization. Remove the reference, or point it at a group of the same organization.",
+        "unavailableUnnamed": "This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.",
         "cycle": "This group's rules reference groups in a chain that leads back to one of them. Remove one of the references.",
         "limit": "This group's rules reference more device groups, directly or through other groups, than a target may. Reduce how deeply groups reference each other.",
         "unexplainedMembers": "This group holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",

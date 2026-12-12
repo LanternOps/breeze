@@ -51,10 +51,15 @@ export function parseGroupVerdicts(body: unknown): GroupExecutionVerdict[] {
   });
 }
 
-/** Why a group's definition is broken and what fixes it. `viaReference`: a group its rules reference decided. */
-export function brokenGroupReason(reason: GroupExecutionRefusalReason | undefined, viaReference: boolean): string {
+/**
+ * Why a group's definition is broken and what fixes it. `viaReference`: a group
+ * its rules reference decided; undefined when the answer names no deciding group
+ * (one the caller cannot read), which only happens with `unavailable`.
+ */
+export function brokenGroupReason(reason: GroupExecutionRefusalReason | undefined, viaReference: boolean | undefined): string {
   switch (reason) {
     case 'unavailable':
+      if (viaReference === undefined) return i18n.t('common:filters.groupExecution.reasons.unavailableUnnamed');
       return viaReference ? i18n.t('common:filters.groupExecution.reasons.unavailableReferenced') : i18n.t('common:filters.groupExecution.reasons.unavailable');
     case 'cycle':
       return i18n.t('common:filters.groupExecution.reasons.cycle');

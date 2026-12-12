@@ -582,6 +582,7 @@
       "reasons": {
         "unavailable": "Bu grup çözümlenemedi: artık yok veya burada görünmüyor.",
         "unavailableReferenced": "Bu grubun kurallarının başvurduğu bir grup çözümlenemedi: artık yok veya aynı kuruluşta değil. Başvuruyu kaldırın veya aynı kuruluştaki bir gruba yönlendirin.",
+        "unavailableUnnamed": "Bu grup çözümlenemiyor: grubun kendisi veya kurallarının başvurduğu bir grup burada sizin için kullanılabilir değil. Kurallarının başvurduğu grupları gözden geçirin.",
         "cycle": "Bu grubun kuralları, gruplardan birine geri dönen bir zincir oluşturuyor. Başvurulardan birini kaldırın.",
         "limit": "Bu grubun kuralları, doğrudan veya başka gruplar üzerinden, bir hedefin izin verdiğinden fazla cihaz grubuna başvuruyor. Grupların birbirine başvurma derinliğini azaltın.",
         "unexplainedMembers": "Bu grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",

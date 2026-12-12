@@ -81,6 +81,16 @@ describe('script run group verdicts', () => {
     expect(execute().disabled).toBe(false);
   });
 
+  it('words a refusal that names no deciding group neutrally and does not count the group', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => url === '/groups/execution-verdicts'
+      ? respond({ data: [{ groupId: 'g-named', execution: { source: 'refused', reason: 'unavailable', fields: [], memberCount: 2 } }] })
+      : base(url, init));
+    await choose('g-named');
+    expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+    await waitFor(() => expect(summary()).toContain('0 unique device'));
+  });
+
   it('does not hold the run back when the verdict cannot be read', async () => {
     verdictStatus = 500;
     await choose('g-named');

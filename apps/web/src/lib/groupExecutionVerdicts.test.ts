@@ -19,6 +19,11 @@ describe('parseGroupVerdicts', () => {
     expect(parseGroupVerdicts({ data: [verdict] })).toEqual([verdict]);
   });
 
+  it('reads a refusal that names no deciding group', () => {
+    const verdict = { groupId: 'g-1', execution: { source: 'refused', reason: 'unavailable', fields: [], memberCount: 2 } };
+    expect(parseGroupVerdicts({ data: [verdict] })).toEqual([verdict]);
+  });
+
   it('drops anything malformed', () => {
     expect(parseGroupVerdicts(null)).toEqual([]);
     expect(parseGroupVerdicts({ data: 'no' })).toEqual([]);

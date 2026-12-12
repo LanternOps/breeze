@@ -92,6 +92,15 @@ describe('DeviceTargetSelector group verdicts', () => {
     expect((screen.getByTestId('group-checkbox-g-other') as HTMLInputElement).disabled).toBe(false);
   });
 
+  it('words a refusal that names no deciding group neutrally', async () => {
+    fetchMock.mockImplementation(async (url: string) => url === '/groups/execution-verdicts'
+      ? respond({ data: [{ groupId: 'g-named', execution: { source: 'refused', reason: 'unavailable', fields: [], memberCount: 2 } }] })
+      : respond({ data: groups }));
+    render(<Harness />);
+    await tick('g-named');
+    expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+  });
+
   it('shows nothing and keeps the choice when the request fails', async () => {
     verdictStatus = 500;
     render(<Harness />);

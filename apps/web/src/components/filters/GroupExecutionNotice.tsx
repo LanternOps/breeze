@@ -24,7 +24,7 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
   const { t } = useTranslation('common');
   if (!verdict || verdict.execution.source !== 'refused') return null;
   const { reason, fields = [], causeGroupId } = verdict.execution;
-  const viaReference = !!causeGroupId && causeGroupId.toLowerCase() !== verdict.groupId.toLowerCase();
+  const viaReference = causeGroupId ? causeGroupId.toLowerCase() !== verdict.groupId.toLowerCase() : undefined;
   const labels = fields.map(fieldLabel).join(', ');
   const reportedFields = reason === 'refused_fields' && fields.length > 0;
 

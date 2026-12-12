@@ -582,6 +582,7 @@
       "reasons": {
         "unavailable": "Diese Gruppe konnte nicht aufgelöst werden: Sie existiert nicht mehr oder ist hier nicht sichtbar.",
         "unavailableReferenced": "Eine in den Regeln dieser Gruppe referenzierte Gruppe konnte nicht aufgelöst werden: Sie existiert nicht mehr oder gehört nicht zur selben Organisation. Entfernen Sie den Verweis oder verweisen Sie auf eine Gruppe derselben Organisation.",
+        "unavailableUnnamed": "Diese Gruppe kann nicht aufgelöst werden: Sie selbst oder eine Gruppe, auf die ihre Regeln verweisen, steht Ihnen hier nicht zur Verfügung. Prüfen Sie die Gruppen, auf die ihre Regeln verweisen.",
         "cycle": "Die Regeln dieser Gruppe verweisen auf Gruppen in einer Kette, die wieder zu einer davon zurückführt. Entfernen Sie einen der Verweise.",
         "limit": "Die Regeln dieser Gruppe verweisen direkt oder über andere Gruppen auf mehr Gerätegruppen, als ein Ziel darf. Verringern Sie die Verschachtelungstiefe.",
         "unexplainedMembers": "Diese Gruppe enthält Mitglieder, die ihre Definition nicht erklärt: Speichern Sie eine dynamische Gruppe ohne Regeln erneut, oder entfernen Sie die Geräte aus einer statischen Gruppe und fügen Sie sie erneut hinzu.",

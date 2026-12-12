@@ -274,6 +274,15 @@ describe('assignment notice for a group whose definition needs fixing', () => {
     expect(text).not.toContain('English broken text');
   });
 
+  it('stays neutral when the notice names no deciding group', () => {
+    const { causeGroupId: _cause, ...hidden } = BROKEN;
+    const [text] = parseWarnings({ warningDetails: [{ ...hidden, reason: 'unavailable' }] });
+    expect(text).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+    expect(text).toContain('Lab');
+    expect(text).not.toContain('undefined');
+    expect(text).not.toContain('English broken text');
+  });
+
   it('is shown beside the reported-field notice when an answer has both', () => {
     const texts = parseWarnings({ warningDetails: [DETAIL, BROKEN] });
     expect(texts).toHaveLength(2);

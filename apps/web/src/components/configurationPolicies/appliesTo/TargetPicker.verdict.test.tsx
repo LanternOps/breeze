@@ -71,6 +71,19 @@ describe('TargetPicker group verdicts', () => {
     expect(screen.queryByTestId(`group-execution-notice-${GROUP}`)).toBeNull();
   });
 
+  it('words a refusal that names no deciding group neutrally', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => url === '/groups/execution-verdicts'
+      ? jsonResponse({ data: [{
+          groupId: GROUP,
+          execution: { source: 'refused', reason: 'unavailable', fields: [], memberCount: 2 },
+          policyEffect: { skips: ['software_policy'], applies: [] },
+        }] })
+      : jsonResponse({ data: [{ id: GROUP, name: 'Laptops' }] }));
+    render(<Harness />);
+    await pickGroup();
+    expect(screen.getByTestId(`group-execution-notice-${GROUP}`).textContent).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+  });
+
   it('asks nothing for a policy that is not saved yet', async () => {
     render(<Harness policyId={null} />);
     await pickGroup();

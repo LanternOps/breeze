@@ -41,6 +41,23 @@ describe('GroupExecutionNotice', () => {
     expect(text()).toContain(fix);
   });
 
+  const hidden = (policyEffect?: GroupExecutionVerdict['policyEffect']) =>
+    refused({ reason: 'unavailable', fields: [], causeGroupId: undefined }, policyEffect);
+
+  it('stays neutral when the answer names no deciding group', () => {
+    render(<GroupExecutionNotice verdict={hidden()} />);
+    expect(text()).toBe(
+      'Scripts, automations and software deployments will skip this group. This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.',
+    );
+  });
+
+  it('stays neutral on a policy when the answer names no deciding group', () => {
+    render(<GroupExecutionNotice context="policy" verdict={hidden({ skips: ['software_policy'], applies: [] })} />);
+    expect(text()).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+    expect(text()).toMatch(/Software[^.]* will skip this group\./);
+    expect(text()).not.toContain('undefined');
+  });
+
   it('renders nothing for a group whose members run', () => {
     const { container } = render(
       <GroupExecutionNotice verdict={{ groupId: 'g-1', execution: { source: 'members', memberCount: 3 } }} />,

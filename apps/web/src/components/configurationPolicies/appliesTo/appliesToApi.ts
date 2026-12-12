@@ -131,7 +131,7 @@ function wordGroupWarning(detail: Record<string, unknown>): string | null {
   if (code === 'broken_group') {
     const reason = detail.reason as GroupExecutionRefusalReason;
     if (!BROKEN_REASONS.includes(reason)) return null;
-    const viaReference = typeof detail.causeGroupId === 'string' && detail.causeGroupId.toLowerCase() !== groupId.toLowerCase();
+    const viaReference = typeof detail.causeGroupId === 'string' ? detail.causeGroupId.toLowerCase() !== groupId.toLowerCase() : undefined;
     return [
       i18n.t('policies:configurationPolicies.appliesToPanel.brokenGroup.intro', { group }),
       brokenGroupReason(reason, viaReference),

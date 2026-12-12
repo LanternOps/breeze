@@ -582,6 +582,7 @@
       "reasons": {
         "unavailable": "Não foi possível resolver este grupo: ele não existe mais ou não está visível aqui.",
         "unavailableReferenced": "Não foi possível resolver um grupo referenciado pelas regras deste grupo: ele não existe mais ou não pertence à mesma organização. Remova a referência ou aponte-a para um grupo da mesma organização.",
+        "unavailableUnnamed": "Não é possível resolver este grupo: ele, ou um grupo referenciado pelas regras dele, não está disponível para você aqui. Revise os grupos referenciados pelas regras dele.",
         "cycle": "As regras deste grupo referenciam grupos em uma cadeia que volta a um deles. Remova uma das referências.",
         "limit": "As regras deste grupo referenciam, diretamente ou por meio de outros grupos, mais grupos de dispositivos do que um destino permite. Reduza a profundidade das referências.",
         "unexplainedMembers": "Este grupo tem membros que a definição não explica: salve novamente um grupo dinâmico sem regras ou remova os dispositivos de um grupo estático e adicione-os de novo.",
