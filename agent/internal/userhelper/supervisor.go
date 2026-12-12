@@ -82,17 +82,19 @@ type ReconnectPolicy struct {
 	StuckThreshold time.Duration
 	// FastReconnect, when set, replaces the backoff for ONE reconnect: the
 	// first one after a connection that had authenticated drops. The wait is
-	// FastReconnect plus up to FastReconnect of jitter, and it does not
-	// advance the backoff, so any later failure follows MinBackoff and the
-	// doubling unchanged. Only a connection that stays authenticated past
-	// StableThreshold re-arms it (as it does the backoff reset), so it fires
-	// at most once per stable period and cannot become the #387 storm; a
-	// connection that never authenticated never gets it.
+	// FastReconnect plus up to FastReconnect of jitter. It does not advance
+	// the backoff, so later failures continue the existing backoff exactly
+	// where it stood. It is armed when the supervisor starts and re-armed
+	// only by a connection that stays authenticated past StableThreshold (the
+	// same condition that resets the backoff), so it fires at most once per
+	// run plus once per stable connection, and cannot become the #387 storm.
+	// A connection that never authenticated never gets it.
 	//
 	// It exists because a helper that was healthy until a moment ago is the
-	// one most likely to be taken back at once, and the desktop start path
-	// waits only 10s for a helper before failing (#12792). Zero (or anything
-	// not below MinBackoff) turns it off.
+	// one most likely to be taken back at once, and the always-on desktop
+	// start waits only 10s for a helper before failing (#12792). Zero turns
+	// it off. normalize also turns off a value not below MinBackoff, silently
+	// and by design: such a "fast" wait would be no faster than the floor.
 	FastReconnect time.Duration
 }
 
@@ -328,7 +330,10 @@ func (s *Supervisor) Run(done <-chan struct{}) SupervisorResult {
 			}
 		}
 
-		if emit, suppressed := limiter.shouldLog(errMsg, s.nowFn()); emit {
+		// A fast reconnect is logged even when the limiter is suppressing:
+		// it happens at most once per stable connection, so it cannot flood,
+		// and it is the line that explains a quick reconnect.
+		if emit, suppressed := limiter.shouldLog(errMsg, s.nowFn()); emit || fast {
 			lg.Warn("helper disconnected, reconnecting",
 				"name", s.Name, "error", errMsg, "backoff", wait.String(), "fastReconnect", fast)
 		} else if suppressed > 0 {

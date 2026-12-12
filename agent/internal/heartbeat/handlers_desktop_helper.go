@@ -388,18 +388,21 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 		fmt.Errorf("desktop start failed after %d attempts (helper session dropped each time): %s", maxAttempts, lastError), 0)
 }
 
-// noHelperAfterSpawnError is the always-on start's failure when no capable
-// helper connected within findOrSpawnHelper's wait. The technician reads it
-// (it becomes the session's error message), and right after a dropped
-// session it usually means the helper is still reconnecting, which takes a
-// second or two for a helper that was healthy (#12792). So it says a retry is
-// worthwhile.
+// noHelperAfterSpawnError is the always-on start's failure when
+// findOrSpawnHelper found no capable helper. The technician reads it (it
+// becomes the session's error message). One common cause is a start retried
+// right after a desktop session ended, while that session's helper is still
+// reconnecting (#12792): a helper whose healthy connection dropped is back in
+// a second or two the first time, and in 30s or more after repeated drops
+// (userhelper.UserHelperReconnectPolicy). Other causes (a helper that cannot
+// capture, a failed spawn) are not helped by a retry, and this function
+// cannot tell them apart, so the hint is conditional rather than a promise.
 //
 // A non-empty lastError is carried: on the retry pass the reason the FIRST
 // helper went away is the actionable half of this failure, and it would
 // otherwise survive only in a log line.
 func noHelperAfterSpawnError(lastError string) error {
-	const retryHint = "the desktop helper may be reconnecting after a dropped session, retry in a few seconds"
+	const retryHint = "if a desktop session on this device just ended, its helper may still be reconnecting: retry in a few seconds, and wait a minute if it fails again"
 	if lastError != "" {
 		return fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s); %s", lastError, retryHint)
 	}

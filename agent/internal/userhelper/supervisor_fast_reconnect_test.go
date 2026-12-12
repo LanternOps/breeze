@@ -2,6 +2,7 @@ package userhelper
 
 import (
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 )
@@ -101,7 +102,7 @@ func TestSupervisorFastReconnectFiresOncePerStableConnection(t *testing.T) {
 		1500 * time.Millisecond,
 		3 * time.Second,
 		6 * time.Second,
-		12 * time.Second,       // capped at MaxBackoff 8s
+		12 * time.Second,       // 8s cap (MaxBackoff) plus 1.5x jitter
 		200 * time.Millisecond, // stable connection re-armed it
 		1500 * time.Millisecond,
 	})
@@ -189,5 +190,65 @@ func TestUserHelperReconnectPolicy(t *testing.T) {
 	// Worst case: FastReconnect plus full jitter.
 	if worst := 2 * p.FastReconnect; worst > 5*time.Second {
 		t.Fatalf("fast reconnect worst case %v leaves too little of the 10s start wait", worst)
+	}
+}
+
+// A fast wait is as interruptible as the backoff: shutdown during it ends the
+// loop without another attempt.
+func TestSupervisorShutdownDuringFastReconnect(t *testing.T) {
+	transient := errors.New("recv: EOF")
+	fixedNow := time.Unix(1_700_000_000, 0).UTC()
+	done := make(chan struct{})
+	var clients int
+	var waits []time.Duration
+	sup := &Supervisor{
+		Name:   "test helper",
+		Policy: fastPolicy(),
+		NewClient: func() SupervisedClient {
+			clients++
+			return newFakeClient(transient, fixedNow.Add(-10*time.Minute))
+		},
+		now:    func() time.Time { return fixedNow },
+		jitter: func(int64) int64 { return 0 },
+		sleep: func(d time.Duration, _ <-chan struct{}) bool {
+			waits = append(waits, d)
+			close(done)
+			return false
+		},
+	}
+
+	res := sup.Run(done)
+	if res.Reason != StopShutdown || !errors.Is(res.Err, transient) {
+		t.Fatalf("expected StopShutdown carrying the drop error, got %v (err=%v)", res.Reason, res.Err)
+	}
+	if clients != 1 {
+		t.Errorf("expected exactly 1 attempt, got %d", clients)
+	}
+	assertWaits(t, waits, []time.Duration{100 * time.Millisecond})
+}
+
+// The fast reconnect is logged even after the warn limiter has used up its
+// budget on the same message, since it is what explains a quick reconnect.
+func TestSupervisorLogsFastReconnectWhileWarningsSuppressed(t *testing.T) {
+	transient := errors.New("recv: EOF")
+	fixedNow := time.Unix(1_700_000_000, 0).UTC()
+	script := []*fakeSupervisedClient{
+		newFakeClient(transient, time.Time{}),
+		newFakeClient(transient, time.Time{}),
+		newFakeClient(transient, time.Time{}),
+		newFakeClient(transient, time.Time{}), // over WarnLimit (3): suppressed
+		newFakeClient(transient, fixedNow.Add(-5*time.Second)),
+	}
+	h, done := newHarness(t, fastPolicy(), script)
+	h.now = fixedNow
+	handler := &capturingHandler{}
+	h.sup.Log = slog.New(handler)
+
+	h.sup.Run(done)
+	if got := h.waits[len(h.waits)-1]; got != 200*time.Millisecond {
+		t.Fatalf("last wait = %v, want the fast reconnect (all: %v)", got, h.waits)
+	}
+	if got := handler.countAtLevel(slog.LevelWarn, "helper disconnected, reconnecting"); got != 4 {
+		t.Fatalf("expected 3 budgeted warnings plus the fast reconnect, got %d", got)
 	}
 }
