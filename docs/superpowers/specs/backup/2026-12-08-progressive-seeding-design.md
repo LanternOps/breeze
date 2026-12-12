@@ -107,18 +107,18 @@ Holds: `paused`, `waiting_for_window`, `stalled`, `helper_downgraded`.
 
 ### 2.2 Slices
 - A slice is one backup job with its own session and its own snapshot id.
-- **Bound.** The first slice of a series admits files for 1 h, counted from its first
-  admitted file; later slices for 8 h (decision 2). The server shortens the bound when the
-  backup window closes sooner.
+- **Bound.** The first slice of a series runs for 1 h and later slices for 8 h (decision 2),
+  counted from the first object it checks or the first file it admits. The bound is a hard
+  stop. The time the backup window closes is a second one, given as a clock time.
 - **Admission.** The helper admits a file only if its estimated transfer time, at the rate
-  measured in this slice, ends before the hard stop: the bound plus a 1 h drain allowance,
-  always inside the session's time, call and object allowances with the publish reserve kept
-  back.
+  measured in this slice, ends before the hard stop, always inside the session's time, call
+  and object allowances with the publish reserve kept back.
 - **Hard stop.** Uploads still running are abandoned and offered again in the next slice. The
-  slice writes its manifest and publishes what is finished. An ordinary slice therefore
-  publishes within 9 h of its first admitted file.
-- **Stop request.** Pause, window close, agent update and reboot (2.6) are an early hard
-  stop: the slice publishes within 15 min, or leaves its journal for 2.5.
+  slice writes its manifest and publishes what is finished. That gives about three
+  checkpoints a day, less the time promotion takes (2.3).
+- **Stop request.** Pause, agent update and reboot (2.6) are an early hard stop: the slice
+  publishes within 15 min, or leaves its journal for 2.5. An update or reboot waits that
+  long for it.
 - The published snapshot is a **seed checkpoint**: a new coverage kind, not today's `partial`
   status. The job ends in a new terminal status, `checkpointed`.
 
@@ -142,12 +142,20 @@ Failure paths:
 
 - **Lost result.** The helper's result outbox re-sends it for 48 h
   (`agent/internal/heartbeat/backup_result_outbox.go`).
-- **Manifest found only by storage reconciliation.** It has no attestation, so it is never
-  promoted, and it is never recorded as a completed backup. It ages out.
+- **Manifest found only by storage reconciliation.** It has no attestation. For a job that
+  belongs to a series it is never promoted and never recorded as a completed backup,
+  whatever kind it claims to be. It ages out.
 - **Verification fails, or its attempts run out.** The pending snapshot is dropped and the
   series stays on its base.
 
-In the last two cases that slice's files are uploaded again. v2 does not salvage a published
+- **No decision.** Promotion is checked when the attestation is decided and again by the
+  monitor (2.6), so a missed event cannot leave a snapshot pending. One with no decision
+  after 6 h is dropped.
+
+The attested manifest must state the same coverage kind as the result. A dropped snapshot is
+retired: nothing roots its objects any more, subject to pins and holds.
+
+In the last three cases that slice's files are uploaded again. v2 does not salvage a published
 snapshot that was not promoted: its id is immutable, and referring to objects under a prefix
 that is about to be reclaimed is not safe. The loss is at most one slice.
 
@@ -159,14 +167,21 @@ A seed slice's manifest is the base checkpoint's entries plus the files this sli
 This is new behaviour: today the manifest holds only what the run walked.
 
 - Carried entries are copied without touching the source files; the reconciliation slice
-  re-examines them. Their security-descriptor references are remapped into the new
-  manifest's table, as reuse does today (`snapshot.go:1567`).
+  re-examines them. They keep their object keys, their root and their capture flags. Their
+  security-descriptor references are remapped into the new manifest's table, as reuse does
+  today (`snapshot.go:1567`).
+- The manifest's other per-run parts are merged the same way (the junction list), and its
+  totals are recomputed from the entries, never copied.
 - Entries that match the current excludes are dropped and counted.
 - The slice must load exactly the base named in its dispatch (snapshot id and manifest
   digest). If it cannot, it fails with a reason and publishes nothing. It never falls back
-  to a full run.
-- Promotion refuses a checkpoint that carries fewer entries than its base holds, less the
-  entries it reports as dropped by the filter.
+  to a full run. (A later run with no series yet keeps today's fallback: it has no
+  checkpoint entries to lose.)
+- Every base entry gets exactly one outcome: carried, replaced, dropped by the filter, or
+  dropped as deleted (reconciliation only). The slice reports the four counts, and promotion
+  refuses a checkpoint where they do not add up to the base's entry count.
+- Before a predecessor is released, the file index must agree: the paths missing from the
+  successor are exactly the drops it reported.
 
 ### 2.5 Resuming an unpublished slice
 Today's resume check is the cost that stopped the reference machine (section 0). A seed
@@ -180,14 +195,19 @@ slice never downloads to check and never re-reads the source to check.
   per-part digests.
 - A journaled entry without that evidence is uploaded again. That includes every journal
   written before this design: re-uploading is faster than today's check.
-- The destination is probed once per storage identity. A destination that offers neither
-  tier does not seed.
+- The destination is probed once per storage identity, for single-part and multipart
+  uploads separately. The probe must also see the provider reject an upload whose digest is
+  wrong. A destination that proves neither tier does not seed.
+- A lost upload acknowledgment is settled the same way, not by today's download
+  (`write_provider.go:997`).
 - The check runs inside the slice's clock, and a slice that only checked still publishes.
 
 v1 said length and ETag are never proof. v2 accepts an ETag only as tier B, against an MD5
 the same helper sent with the upload and the provider validated at that time. It answers "is
 the object I uploaded still there, intact", not "can this object be trusted from nothing".
-The per-file SHA-256 in the manifest and the attestation are unchanged.
+The per-file SHA-256 in the manifest and the attestation are unchanged. Tier B detects loss
+and accidental damage, not deliberate substitution, and for an object accepted that way the
+manifest's SHA-256 rests on the helper's journal.
 
 An unpublished reservation can still age out (108 h) while a machine is off. That slice's
 files are then uploaded again.
@@ -198,6 +218,10 @@ a series is open, has no hold, has no job in flight and no pending snapshot, its
 eligible time has passed, and the backup window is open. A lost enqueue, a failed slice, a
 slice that never started and a reboot all end the same way: the monitor finds the series
 due.
+
+The same test runs under the selection lock everywhere a job can start: the monitor, a
+scheduled tick, a manual request and a catch-up after reconnect. A job waiting for catch-up
+counts as in flight.
 
 - After a promotion the series is eligible at once. After a failed slice it backs off,
   doubling from 15 min to 6 h.
@@ -238,6 +262,9 @@ the whole selection and:
 
 - captures files that are new, or whose size or modification time differs from their
   checkpoint entry;
+- re-reads the metadata of every file it enumerates (access control, attributes), as an
+  ordinary incremental does for a file it references, so a permission removed since capture
+  is not restored;
 - drops entries that match the excludes, or whose parent directory listed successfully
   without them;
 - leaves a subtree's entries in place when its listing fails, and records the subtree as
@@ -245,21 +272,22 @@ the whole selection and:
 
 A reconciliation slice that reaches its bound publishes a checkpoint like any slice, and the
 next one starts from a fresh view, so a remainder that is not changing shrinks every time.
-After five reconciliation slices without finishing, the series is `stalled` as not
-converging: the tree changes faster than it uploads.
+After three reconciliation slices in a row whose remainder did not shrink, the series is
+`stalled` as not converging: the tree changes faster than it uploads.
 
 The slice that finishes its enumeration and captures everything it found closes the series.
 Its snapshot gets the status an ordinary run of the same selection gets today (`completed`,
 `completed_with_errors` or `partial`), with the same accounting of skipped files and errors.
-It also records, per root, whether the view was a shadow copy or live, and lists unknown
-subtrees and the files of 2.10.
+It also records each root's view, and lists unknown subtrees and the files of 2.10. A root
+is marked live if any of its entries, from this slice or an earlier one, was captured
+without a shadow copy.
 
 The guarantee, stated exactly:
 
 - Files are the versions present at the cutoff under today's change rule. A file replaced
   by one of the same size with the old timestamp is missed, as by every incremental today.
-- A root read live (its shadow copy failed, or it is a UNC path) has no point-in-time
-  guarantee, as in an ordinary run that lost its shadow copy.
+- A root marked live (a shadow copy failed in any slice, or it is a UNC path) has no
+  point-in-time guarantee, as in an ordinary run that lost its shadow copy.
 
 The review advised refusing to close until every root has a shadow copy. v2 does not adopt
 that: an ordinary backup completes without one today, and the reference machine failed its
@@ -273,8 +301,9 @@ records the view and shows it.
   is released only when its successor is promoted and restorable.
 - **After a series closes without a successor** (superseded, device moved): its last
   checkpoint is released by a later complete snapshot of the same selection key, or by the
-  config's `retentionDays` counted from the close, whichever comes first. A snapshot of
-  another selection never releases it.
+  config's `retentionDays` counted from the checkpoint's own capture, whichever comes first.
+  A snapshot of another selection never releases it. Files under a root that was removed
+  from the selection age out with it, as an old version does today.
 - **Restore:** file restore of covered files. The restore view marks folders that are not
   yet covered. No bare-metal or "whole selection" claim.
 - **Health:** a seeding device is graded `warning` with a "seeding" label, `critical` when
@@ -284,8 +313,9 @@ records the view and shows it.
   only for a device that has never had a restorable backup: one alert when the grace runs
   out (default 30 days), or when the series stalls. RPO is measured per device, so a device
   that had a restore point and lost it is notified as today, seeding or not.
-- **Coverage:** "restorable" counts only promoted checkpoints. Progress inside a slice is
-  shown separately, as uploading. Stalled means no promotion in 72 h of open window.
+- **Coverage:** the counters advance only at promotion and are shown as backed up.
+  "Restorable" is said only of an indexed checkpoint. Progress inside a slice is shown
+  separately, as uploading. Stalled means no promotion in 72 h of open window.
 - **Verification:** a checkpoint can verify as passed for the files it lists;
   whole-selection verification waits for the series to close.
 
@@ -315,7 +345,9 @@ records the view and shows it.
 - One open series per selection key: a partial unique index over the native columns with
   `NULLS NOT DISTINCT`. An enum cast to text is not allowed in an index.
 - Foreign keys between jobs, snapshots and the series are composite with `org_id` and null
-  only the pointer on delete, so a pointer can never cross organizations.
+  only the pointer on delete, so a pointer can never cross organizations. Snapshots and
+  series point at each other; those edges are registered as cycle breaks for org erasure
+  (`CASCADE_ORDER_SET_NULL_EDGE_BREAKS`).
 - `backup_status` gains `checkpointed`, in its own migration.
 - `backup_jobs` gains nullable series id, ordinal, slice kind and base epoch.
   `backup_snapshots` gains series id, ordinal, a coverage kind (`seed_checkpoint`,
@@ -325,8 +357,9 @@ records the view and shows it.
   checkpoint is a top-level scalar. Result bounding drops top-level containers when a result
   is over budget (`result_bounds.go:676`) and its last tier drops everything else
   (`result_bounds.go:762`), so the helper keeps the seed fields in every tier. The ingress
-  schema silently removes undeclared keys (`resultSchemas.ts:88`), and the manifest scanner
-  rejects non-scalars (`backupManifestScanner.ts:279`).
+  schema silently removes undeclared keys (`resultSchemas.ts:88`), the WebSocket path
+  forwards result fields by name (`agentWs.ts:2234`), and the manifest scanner rejects
+  non-scalars (`backupManifestScanner.ts:279`).
 - A new per-device helper capability, `backupSeedProtocolVersion`, reported through the
   existing `--protocol-info` path. The write protocol number is **not** bumped (a bump makes
   older servers refuse every S3 backup, `backupHelperProtocols.ts:53-60`).
@@ -340,7 +373,7 @@ records the view and shows it.
 
 ## 4. Operator experience
 
-One row per selection: "Seeding · 37% of 1.9 TB restorable · 740,000 of 2,000,000 files ·
+One row per selection: "Seeding · 37% of 1.9 TB backed up · 740,000 of 2,000,000 files ·
 last checkpoint 2 h ago · uploading", with the phase, a "restore what's ready" action, and a
 list of outstanding files with reasons. Pause and resume per selection. No time estimate in
 v2.
@@ -439,8 +472,8 @@ Approved by the maintainer, 2026-12-08:
 2. **Slice length.** A slice stops admitting new files at 8 h, or earlier at the session
    low-water mark, so a checkpoint lands at least three times a day. *Refined 2026-12-12
    (maintainer left the call to the author): the 8 h stays. v2 adds what makes the promise
-   true: admission by estimated fit, a hard stop, a metadata-only check, and a first slice
-   of 1 h.*
+   true: the 8 h is a hard stop, files are admitted only if they fit before it, the check
+   is metadata-only, and the first slice is 1 h.*
 3. **Continuation.** Slices run back to back inside the backup window (default window:
    always), not one per schedule occurrence.
 4. **SLA during seeding.** RPO is unmet until `protected`. The device shows "seeding"; the
@@ -478,6 +511,16 @@ New in v2, for the maintainer's review:
 - The cause of two of the five failures in #13538 (the first run's session loss and the
   helper exit).
 
+Known gaps, left as they are:
+
+- Repeated interruption before the first promotion can still leave nothing durable. The 1 h
+  first slice narrows that window; it does not close it.
+- A first backup whose first dispatch never happens has no series yet. It waits for the
+  next schedule occurrence, as today.
+- The closing job gets its ordinary status when it publishes, before its attestation is
+  decided, as every backup does today.
+- A file replaced by one of the same size and timestamp (2.8).
+
 ## 11. Review record and field evidence
 
 v1 at `ff9327ebe9` was reviewed on 2026-12-12 against main `7226600702`. The review found
@@ -485,6 +528,13 @@ seven defects, held that none of nine field observations was fully handled, and 
 errors in the plan. A second reader re-checked fifteen of its code claims: fourteen held and
 one held in part (result bounding drops containers by size, not by schema). v2 adopts every
 finding except the shadow-copy requirement (2.8).
+
+The same reviewer then read v2 at `5440c707ed`. Of its 24 earlier points it rated 6
+resolved, 17 partly resolved and 1 not resolved (overlapping roots, left to #13809), and it
+raised seven new ones: stale access control and live captures inherited by the final
+snapshot, the carry-forward check, a snapshot left pending, double dispatch, the strength of
+tier B, retiring a dropped snapshot, and an erasure cycle. This text includes the fixes for
+those. The fixes have not been reviewed again.
 
 | # | Observed on the reference machine, 2026-12-09 to 12-12 | v2 |
 |---|---|---|
