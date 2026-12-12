@@ -102,3 +102,25 @@ func TestCaptureGeometryWholeRoot(t *testing.T) {
 		t.Fatalf("refresh = (%v, %v) frame %v", rootChanged, changed, g.frame())
 	}
 }
+
+// Two same-size monitors swapping places move the grab without changing its
+// size; the origin is what tells the session to re-apply the input offset.
+func TestCaptureGeometrySameSizeSwapMovesOrigin(t *testing.T) {
+	src := &fakeGeometry{w: 3840, h: 1080, geoms: []MonitorGeom{
+		{Width: 1920, Height: 1080},
+		{X: 1920, Width: 1920, Height: 1080},
+	}}
+	g := captureGeometry{rootW: 3840, rootH: 1080, monitor: 1}
+	t0 := time.Unix(1000, 0)
+	g.refresh(src, t0, true)
+	if got := g.frame().Min; got != image.Pt(1920, 0) {
+		t.Fatalf("initial origin = %v, want (1920,0)", got)
+	}
+
+	src.geoms = []MonitorGeom{{X: 1920, Width: 1920, Height: 1080}, {Width: 1920, Height: 1080}}
+	rootChanged, changed := g.refresh(src, t0.Add(rootGeometryCheckEvery), false)
+	f := g.frame()
+	if rootChanged || !changed || f.Dx() != 1920 || f.Dy() != 1080 || f.Min != image.Pt(0, 0) {
+		t.Fatalf("swap: refresh = (%v, %v) frame %v, want (false, true) 1920x1080 at (0,0)", rootChanged, changed, f)
+	}
+}

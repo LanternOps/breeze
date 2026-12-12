@@ -102,6 +102,16 @@ func (c *linuxCapturer) GetScreenBounds() (int, int, error) {
 	return w, h, nil
 }
 
+// CaptureOrigin implements CaptureOriginReporter.
+func (c *linuxCapturer) CaptureOrigin() image.Point {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn == nil {
+		return image.Point{}
+	}
+	return c.conn.FrameOrigin()
+}
+
 // Close releases the capture connection and the cursor tracker's connection.
 func (c *linuxCapturer) Close() error {
 	c.mu.Lock()
@@ -147,7 +157,10 @@ func (c *linuxCapturer) CursorShape() string {
 	return "default"
 }
 
-var _ ScreenCapturer = (*linuxCapturer)(nil)
+var (
+	_ ScreenCapturer        = (*linuxCapturer)(nil)
+	_ CaptureOriginReporter = (*linuxCapturer)(nil)
+)
 var _ BGRAProvider = (*linuxCapturer)(nil)
 var _ CursorProvider = (*linuxCapturer)(nil)
 var _ CursorShapeProvider = (*linuxCapturer)(nil)

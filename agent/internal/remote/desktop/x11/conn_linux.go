@@ -5,6 +5,7 @@ package x11
 import (
 	"encoding/hex"
 	"fmt"
+	"image"
 	"math"
 	"net"
 	"os"
@@ -186,6 +187,14 @@ func (c *Conn) FrameSize() (int, int) {
 	defer c.mu.Unlock()
 	f := c.geo.frame()
 	return f.Dx(), f.Dy()
+}
+
+// FrameOrigin returns where the grabbed frame sits in root coordinates. Two
+// same-size monitors swapping positions move it without changing FrameSize.
+func (c *Conn) FrameOrigin() image.Point {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.geo.frame().Min
 }
 
 // SelectMonitor makes CaptureBGRX grab monitor index (in Monitors order) of a
