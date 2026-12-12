@@ -458,6 +458,7 @@ apps/api/src/routes/systemTools.test.ts
 apps/api/src/routes/systemTools/liveReadPermission.test.ts
 apps/api/src/routes/trustAccessPublic.test.ts
 apps/api/src/routes/tunnelHttpRewrite.timing.test.ts
+apps/api/src/routes/userListPreferences.test.ts
 apps/api/src/routes/webhookEventOptions.contract.test.ts
 apps/api/src/routes/webhooks/edr.test.ts
 apps/api/src/routes/webhooks/emailProviderMounting.test.ts

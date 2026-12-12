@@ -37,6 +37,7 @@
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Grupos de dispositivos de todo o parceiro não podem ser usados em filtros de grupos, e seus filtros não podem fazer referência a grupos ou organizações",
   "FOREIGN_TARGET_DEVICE_IDS": "Alguns dos dispositivos selecionados estão fora desta organização",
   "GROUP_TARGET_BROKEN": "Um grupo de dispositivos deste destino não consegue selecionar dispositivos: ele faz referência a um grupo inexistente ou de outra organização, faz referência a grupos em ciclo ou com profundidade excessiva, contém membros que suas regras não explicam ou tem regras que não podem ser lidas. Corrija o grupo ou escolha outro.",
+  "PREFERENCES_TOO_LARGE": "Suas preferências salvas são grandes demais (máximo de 64 KB)",
   "SCAN_ALREADY_QUEUED": "Já existe uma verificação na fila para este dispositivo.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Esse contato não existe mais ou não está disponível para você.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Este contato não tem endereço de e-mail. Adicione um primeiro.",
