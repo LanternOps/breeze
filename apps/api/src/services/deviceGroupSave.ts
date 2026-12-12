@@ -59,9 +59,11 @@ import {
   groupReferenceGraph,
   MAX_DEPENDENT_GROUP_WALK,
   orderDependentGroups,
+  orgRuleIndex,
   partnerGroupFilterRefusal,
   readOrgRuleGroups,
   type OrgRuleGroup,
+  type OrgRuleIndex,
 } from './groupFilterRefs';
 import {
   addManualGroupMemberships,
@@ -622,7 +624,8 @@ export type ConvertedOrgGroupCheck =
 
 /** Reads a batch caller already made for `checkConvertedOrgGroup`. */
 export interface ConvertedOrgGroupCheckReads {
-  orgRules?: readonly OrgRuleGroup[];
+  /** The organization's rule groups and their reference graph (`orgRuleIndex`). */
+  orgIndex?: OrgRuleIndex;
   idTaken?: boolean;
 }
 
@@ -639,8 +642,9 @@ const refusedConversion = (reason: ConvertedGroupRefusalReason, details: string[
  * its partner) in the query itself, so it answers the same in system scope as
  * in a request scope that can see the organization.
  *
- * A batch caller may pass what it already read for many rows: `orgRules`,
- * the organization's rule groups (one read per organization), and `idTaken`,
+ * A batch caller may pass what it already read for many rows: `orgIndex`,
+ * the organization's rule groups with their reference graph (one read and one
+ * build per organization, `orgRuleIndex`), and `idTaken`,
  * this id's answer from one `deviceGroupIdsTakenByAnyOwner` call. Each is read here
  * otherwise.
  */
@@ -668,12 +672,10 @@ export async function checkConvertedOrgGroup(
 
   // A group whose rule already names this id references the new group: the
   // same cycle check and referencing walk a save of this group id runs.
-  const orgRules = options.orgRules ?? await readOrgRuleGroups(input.orgId);
-  const graph = groupReferenceGraph(orgRules);
+  const { graph, byId, referencedBy } = options.orgIndex ?? orgRuleIndex(await readOrgRuleGroups(input.orgId));
   const cycle = findCycleInGraph(input.id, filter, graph);
   if (cycle) return refusedConversion('cycle', ['Filter creates a membership cycle between dynamic groups']);
-  const byId = new Map(orgRules.map((row) => [row.id, row]));
-  const referencing = orderDependentGroups(input.id, graph).map((id) => {
+  const referencing = orderDependentGroups(input.id, graph, referencedBy).map((id) => {
     const row = byId.get(id)!;
     return { id: row.id, name: row.name, siteId: row.siteId };
   });

@@ -381,6 +381,78 @@ describe('saved filter conversion (enforce)', () => {
     expect(bucketSum(next)).toBe(next.rows);
   });
 
+  runDb('reads an organization a page at a time up to the bound, and resumes after it: a row behind more refused rows than the bound converts on the next run (#13435)', async () => {
+    const o = await org();
+    const ids = Array.from({ length: 8 }, () => randomUUID()).sort();
+    const refusedRule = { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] };
+    for (const id of ids.slice(0, 7)) await savedFilter(o.orgId, { id, conditions: refusedRule });
+    await savedFilter(o.orgId, { id: ids[7] });
+    const store = memoryStore();
+    const options = { store, examinePageSize: 2, maxExaminedPerOrg: 4 };
+
+    const first = await run('enforce', [o.orgId], options);
+    expect(first).toMatchObject({ rows: 8, converted: 0, notExamined: 4 });
+    expect(first.skipped.invalid_filter).toBe(4);
+    expect(bucketSum(first)).toBe(first.rows);
+    expect(store.keys.get(`saved-filter-conversion:resume:${o.orgId}`)).toBe(ids[3]);
+
+    const second = await run('enforce', [o.orgId], options);
+    expect(second).toMatchObject({ rows: 8, converted: 1, notExamined: 4 });
+    expect(bucketSum(second)).toBe(second.rows);
+    expect((await groupRow(ids[7]!))!.type).toBe('dynamic');
+
+    // Without a position (no store), a run starts at the beginning and does not reach the rows behind the bound.
+    const fresh = await org();
+    for (const id of Array.from({ length: 4 }, () => randomUUID()).sort()) await savedFilter(fresh.orgId, { id: `00000000${id.slice(8)}`, conditions: refusedRule });
+    const behind = await savedFilter(fresh.orgId, { id: `ffffffff${randomUUID().slice(8)}` });
+    for (let i = 0; i < 2; i++) {
+      const report = await run('enforce', [fresh.orgId], { store: null, examinePageSize: 2, maxExaminedPerOrg: 4 });
+      expect(report).toMatchObject({ converted: 0, notExamined: 1 });
+    }
+    expect(await groupRow(behind.id)).toBeUndefined();
+  });
+
+  runDb('wraps round: from a stored position to the end, then from the beginning up to it, reaching a row with a lower id (#13435)', async () => {
+    const o = await org();
+    const ids = Array.from({ length: 8 }, () => randomUUID()).sort();
+    const refusedRule = { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] };
+    await savedFilter(o.orgId, { id: ids[0] });
+    for (const id of ids.slice(1)) await savedFilter(o.orgId, { id, conditions: refusedRule });
+    const store = memoryStore();
+    await store.set(`saved-filter-conversion:resume:${o.orgId}`, ids[4]!, 60);
+
+    const report = await run('enforce', [o.orgId], { store, examinePageSize: 2, maxExaminedPerOrg: 4 });
+
+    // ids[5..7] (three refused rows), then from the beginning: ids[0], which converts.
+    expect(report).toMatchObject({ rows: 8, converted: 1, notExamined: 4 });
+    expect(report.skipped.invalid_filter).toBe(3);
+    expect(bucketSum(report)).toBe(report.rows);
+    expect((await groupRow(ids[0]!))!.type).toBe('dynamic');
+    // The due row was the first row of the second lap: the next run starts at the beginning.
+    expect(store.keys.get(`saved-filter-conversion:resume:${o.orgId}`)).toBe('');
+  });
+
+  runDb('a stored rule nested deeper than a rule may be is invalid_filter in report and enforce, and the run completes (#13435)', async () => {
+    const o = await org();
+    const partnerUser = await createUser({ partnerId: o.env.partner.id, orgId: null });
+    const levels = 4000;
+    const deepText = '{"operator":"AND","conditions":['.repeat(levels) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(levels);
+    const deepId = randomUUID();
+    await sys(() => db.execute(sql`INSERT INTO saved_filters (id, org_id, name, conditions, created_by) VALUES (${deepId}, ${o.orgId}, ${unique('deep')}, ${deepText}::jsonb, ${partnerUser.id})`));
+    const valid = await savedFilter(o.orgId, { createdBy: partnerUser.id });
+
+    const report = await run('report', [o.orgId]);
+    expect(report).toMatchObject({ rows: 2, wouldConvert: 1, createdByPartnerUsers: 2, partnerUserRowsQualifyingForPartnerWide: 1 });
+    expect(report.skipped.invalid_filter).toBe(1);
+
+    const enforced = await run('enforce', [o.orgId]);
+    expect(enforced).toMatchObject({ rows: 2, converted: 1 });
+    expect(enforced.skipped.invalid_filter).toBe(1);
+    expect(bucketSum(enforced)).toBe(enforced.rows);
+    expect((await groupRow(valid.id))!.type).toBe('dynamic');
+    expect(await groupRow(deepId)).toBeUndefined();
+  });
+
   runDb('a rule with a group condition that is not a UUID does not stop the report, and converts like any rule the engine evaluates', async () => {
     const o = await org();
     const ids = [randomUUID(), randomUUID()].sort();

@@ -28,15 +28,22 @@
  *   Anything but a conversion rolls the transaction back: a refused or failed
  *   row writes nothing and is tried again on a later run.
  *
- * Bounded work: each run walks an organization's unconverted rows in id order,
- * a page (`EXAMINE_PAGE_SIZE`, 500) at a time, classifying each (read-only, as
- * `report` does), until it has `perOrgLimit` (25) rows that pass or the rows
- * run out; later pages are `overLimit`. A refused row is counted under its
- * reason every run and takes no place, so refused rows with low ids cannot
- * hold back valid rows after them. At most `MAX_EXAMINED_PER_ORG` (5,000) rows
- * of one organization are classified per run; the rest are `notExamined`, with
- * one log line naming the organization. Due rows are taken one per
- * organization in turn, so one large organization cannot starve the rest.
+ * Bounded work: a run first reads per-organization counts, then reads each
+ * organization's unconverted rows in id order, a page (`EXAMINE_PAGE_SIZE`,
+ * 500) at a time (`savedFilterConversionScan.ts`), checking the page's ids in
+ * one read and classifying each row (read-only, as `report` does), until it has
+ * `perOrgLimit` (25) rows that pass or the rows run out; unread rows are then
+ * `overLimit`. A refused row is counted under its reason every run and takes
+ * no place, so refused rows with low ids cannot hold back valid rows after
+ * them. At most `MAX_EXAMINED_PER_ORG` (5,000) rows of one organization are
+ * read per run; the rest are not read and are `notExamined`, with one log line
+ * naming the organization. In `enforce`, a run that stops at that bound keeps
+ * the organization's resume position (the last row read, in the state store),
+ * and the next run reads from just after it, wrapping round to the beginning,
+ * so rows behind more than 5,000 refused rows are reached on a later run. With
+ * no store every run starts at the beginning. `report` always starts at the
+ * beginning and keeps no position. Due rows are taken one per organization in
+ * turn, so one large organization cannot starve the rest.
  * A classification that fails for a transient reason (lock, timeout, lost
  * connection) is retried next run with no backoff and no audit. Each attempt has a deadline (statement and lock
  * timeouts, and a check before the mark). A row that fails evaluation, or
@@ -51,28 +58,36 @@
  * every read is filtered by the row's organization (and partner) in the query.
  */
 import { Queue, Worker } from 'bullmq';
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { db, hasDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
-import { deviceGroups, organizationUsers, organizations, savedFilters, users } from '../db/schema';
+import { deviceGroups, organizations, savedFilters } from '../db/schema';
 import {
   checkConvertedOrgGroup,
   createConvertedOrgDeviceGroup,
   type ConvertedGroupRefusalReason,
   type ConvertedOrgGroupCheckReads,
 } from '../services/deviceGroupSave';
-import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
+import { MAX_STORED_RULE_DEPTH, parseGroupFilterShape, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership';
 import { FilterQueryTimeoutError } from '../services/filterEngine';
-import { partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleGroup } from '../services/groupFilterRefs';
+import { orgRuleIndex, partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleIndex } from '../services/groupFilterRefs';
 import { AUTOMATION_ELIGIBLE_ORG_STATUSES } from '../services/tenantStatus';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { isPgUniqueViolation, pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
 import { safeErrorMessage } from '../services/aiModels/safeDbError';
+import { PG_UUID_REGEX } from '../utils/uuid';
 import { isRetryableWhileDeferred } from '../db/deferUntilWritable';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
+import {
+  readPartnerUserRulePage,
+  readUnconvertedPage,
+  readUnconvertedSummary,
+  type UnconvertedOrgSummary,
+  type UnconvertedPageBounds,
+} from './savedFilterConversionScan';
 
 export type SavedFilterConversionMode = 'off' | 'report' | 'enforce';
 
@@ -120,9 +135,9 @@ export interface SavedFilterConversionReport {
   rowsInUnavailableOrgs: number;
   /** Rows not attempted this run because an earlier attempt failed and its backoff has not run out (enforce). */
   inBackoff: number;
-  /** Rows that pass classification but were not attempted: the organization's per-run limit was reached (enforce). */
+  /** Rows not attempted because the organization's per-run limit was reached: rows that passed classification, and rows not read after it (enforce). */
   overLimit: number;
-  /** Rows past the per-organization classification bound this run (`MAX_EXAMINED_PER_ORG`). */
+  /** Rows not read this run: past the per-organization bound (`MAX_EXAMINED_PER_ORG`). */
   notExamined: number;
   /**
    * Rows to retry next run with no backoff: the organization was busy (a lock,
@@ -150,7 +165,7 @@ export interface SavedFilterConversionOptions {
   perOrgLimit?: number;
   /** Rows of one organization classified per page (`EXAMINE_PAGE_SIZE`). */
   examinePageSize?: number;
-  /** Rows of one organization classified per run at most (`MAX_EXAMINED_PER_ORG`). */
+  /** Rows of one organization read per run at most (`MAX_EXAMINED_PER_ORG`). */
   maxExaminedPerOrg?: number;
   rowDeadlineMs?: number;
   /** Test seam: runs inside the row transaction just before the conditional mark. */
@@ -161,7 +176,7 @@ const MODE_ENV = 'SAVED_FILTER_CONVERSION_MODE';
 const DEFAULT_PER_ORG_LIMIT = 25;
 /** An organization's unconverted rows are classified this many at a time, until its places are full. */
 export const EXAMINE_PAGE_SIZE = 500;
-/** At most this many unconverted rows of one organization are classified per run. */
+/** At most this many unconverted rows of one organization are read (and so classified) per run. */
 export const MAX_EXAMINED_PER_ORG = 5000;
 const DEVICE_GROUPS_PKEY = 'device_groups_pkey';
 const DEFAULT_ROW_DEADLINE_MS = 60_000;
@@ -170,6 +185,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const MAX_BACKOFF_MS = 24 * HOUR_MS;
 const BACKOFF_STATE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const SKIP_AUDIT_TTL_SECONDS = 24 * 60 * 60;
+const RESUME_STATE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_GROUP_NAME = 255;
 const BUSY_SQLSTATES: ReadonlySet<string> = new Set(['55P03', '40P01', '40001']);
 
@@ -241,10 +257,14 @@ export async function classifySavedFilter(
 ): Promise<SavedFilterClassification> {
   const parsed = parseSavedFilterConditions(row.conditions);
   if (!parsed.ok) return { ok: false, reason: 'invalid_json', details: parsed.details };
+  if (storedRuleTooDeep(parsed.value)) return { ok: false, reason: 'invalid_filter', details: [RULE_TOO_DEEP] };
   const checked = await checkConvertedOrgGroup({ id: row.id, orgId: row.orgId, partnerId, filterConditions: parsed.value }, reads);
   if (checked.ok || checked.reason === 'reference_limit') return { ok: true };
   return { ok: false, reason: checked.reason, details: checked.details };
 }
+
+/** The detail of a stored rule nested deeper than `MAX_STORED_RULE_DEPTH` (#13435). */
+const RULE_TOO_DEEP = `The rule is nested more than ${MAX_STORED_RULE_DEPTH} levels deep`;
 
 /**
  * A classification failure that says nothing about the row: a lock conflict,
@@ -398,6 +418,7 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
 
       const parsed = parseSavedFilterConditions(row.conditions);
       if (!parsed.ok) throw new RowOutcomeSignal({ kind: 'skipped', reason: 'invalid_json', details: parsed.details, cause: 'refused' });
+      if (storedRuleTooDeep(parsed.value)) throw new RowOutcomeSignal({ kind: 'skipped', reason: 'invalid_filter', details: [RULE_TOO_DEEP], cause: 'refused' });
 
       const { name, collided } = pickConvertedGroupName(row.name, await takenGroupNames(row.orgId));
       const created = await createConvertedOrgDeviceGroup({
@@ -456,48 +477,6 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
 // The run
 // ---------------------------------------------------------------------------
 
-interface ScannedRow extends SavedFilterRow {
-  partnerId: string;
-  orgStatus: string;
-  orgDeletedAt: Date | null;
-  createdByPartnerUser: boolean;
-  createdBySiteRestrictedUser: boolean;
-}
-
-async function scanUnconverted(orgIds: string[] | undefined): Promise<{ rows: ScannedRow[]; alreadyConverted: number }> {
-  const orgFilter = orgIds ? inArray(savedFilters.orgId, orgIds) : undefined;
-  return withSystemDbAccessContext(async () => {
-    const rows = await db.select({
-      id: savedFilters.id,
-      orgId: savedFilters.orgId,
-      name: savedFilters.name,
-      description: savedFilters.description,
-      conditions: savedFilters.conditions,
-      createdBy: savedFilters.createdBy,
-      createdAt: savedFilters.createdAt,
-      updatedAt: savedFilters.updatedAt,
-      updatedAtRaw: sql<string>`${savedFilters.updatedAt}::text`,
-      partnerId: organizations.partnerId,
-      orgStatus: sql<string>`${organizations.status}::text`,
-      orgDeletedAt: organizations.deletedAt,
-      createdByPartnerUser: sql<boolean>`(${users.id} IS NOT NULL AND ${users.orgId} IS NULL)`,
-      createdBySiteRestrictedUser: sql<boolean>`EXISTS (
-        SELECT 1 FROM ${organizationUsers}
-         WHERE ${organizationUsers.userId} = ${savedFilters.createdBy}
-           AND ${organizationUsers.orgId} = ${savedFilters.orgId}
-           AND cardinality(${organizationUsers.siteIds}) > 0)`,
-    })
-      .from(savedFilters)
-      .innerJoin(organizations, eq(organizations.id, savedFilters.orgId))
-      .leftJoin(users, eq(users.id, savedFilters.createdBy))
-      .where(and(isNull(savedFilters.convertedAt), orgFilter))
-      .orderBy(asc(savedFilters.orgId), asc(savedFilters.id));
-    const [converted] = await db.select({ count: sql<number>`count(*)::int` }).from(savedFilters)
-      .where(and(isNotNull(savedFilters.convertedAt), orgFilter));
-    return { rows, alreadyConverted: Number(converted?.count ?? 0) };
-  }, 'savedFilterConversion.scan');
-}
-
 function emptyReport(mode: 'report' | 'enforce'): SavedFilterConversionReport {
   return {
     mode, rows: 0, alreadyConverted: 0, converted: 0, wouldConvert: 0,
@@ -509,28 +488,42 @@ function emptyReport(mode: 'report' | 'enforce'): SavedFilterConversionReport {
 
 function qualifiesForPartnerWide(conditions: unknown): boolean {
   const parsed = parseSavedFilterConditions(conditions);
-  if (!parsed.ok) return false;
+  if (!parsed.ok || storedRuleTooDeep(parsed.value)) return false;
   const shape = parseGroupFilterShape(parsed.value);
   return shape.ok && partnerGroupFilterRefusal(shape.filter) === null;
 }
 
+/** Rows by partner users whose rule could become partner-wide (ruling 11), over every unconverted row, a page at a time. */
+async function countPartnerWideQualifying(orgIds: string[] | undefined, pageSize: number): Promise<number> {
+  let count = 0;
+  let after: string | null = null;
+  for (;;) {
+    const page = await readPartnerUserRulePage(orgIds, after, pageSize);
+    for (const row of page) if (qualifiesForPartnerWide(row.conditions)) count += 1;
+    if (page.length < pageSize) return count;
+    after = page.at(-1)!.id;
+  }
+}
+
 /**
- * The read-only classification of one scanned row, in its own system
- * transaction (a savepoint if a context were held), with the catch outside
- * it: a row whose classification throws deterministically is
- * `classification_failed`, one that fails for a transient reason is
- * `transient`, and the run goes on. The organization's rule groups are read
- * once per organization; the ids of a page, once per page (`takenIds`).
+ * The read-only classification of one row, in its own system transaction (a
+ * savepoint if a context were held), with the catch outside it: a row whose
+ * classification throws deterministically is `classification_failed`, one
+ * that fails for a transient reason is `transient`, and the run goes on. The
+ * organization's rule groups and their reference graph are read and built
+ * once per organization (`orgIndex`); the ids of a page, once per page
+ * (`takenIds`).
  */
-async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly OrgRuleGroup[]>, takenIds: ReadonlySet<string> | null): Promise<SavedFilterClassification | 'transient'> {
+async function classifyRow(
+  row: SavedFilterRow,
+  org: UnconvertedOrgSummary,
+  orgIndex: { current?: OrgRuleIndex },
+  takenIds: ReadonlySet<string> | null,
+): Promise<SavedFilterClassification | 'transient'> {
   try {
     return await withSystemDbAccessContextIsolated(async () => {
-      let orgRules = rulesByOrg.get(row.orgId);
-      if (!orgRules) {
-        orgRules = await readOrgRuleGroups(row.orgId);
-        rulesByOrg.set(row.orgId, orgRules);
-      }
-      return classifySavedFilter(row, row.partnerId, { orgRules, idTaken: takenIds?.has(row.id) });
+      orgIndex.current ??= orgRuleIndex(await readOrgRuleGroups(row.orgId));
+      return classifySavedFilter(row, org.partnerId, { orgIndex: orgIndex.current, idTaken: takenIds?.has(row.id) });
     });
   } catch (error) {
     if (isTransientClassificationError(error)) {
@@ -545,7 +538,7 @@ async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly
  * The ids of a page that an existing device group already holds, in one read.
  * When the read fails, null: each row of the page checks its own id.
  */
-async function takenIdsOfPage(rows: readonly ScannedRow[]): Promise<ReadonlySet<string> | null> {
+async function takenIdsOfPage(rows: readonly SavedFilterRow[]): Promise<ReadonlySet<string> | null> {
   try {
     return await withSystemDbAccessContextIsolated(() => deviceGroupIdsTakenByAnyOwner(rows.map((row) => row.id)));
   } catch (error) {
@@ -554,15 +547,94 @@ async function takenIdsOfPage(rows: readonly ScannedRow[]): Promise<ReadonlySet<
   }
 }
 
-/** The scanned rows by organization, each list in id order (the scan's order). */
-function byOrganization(rows: ScannedRow[]): ScannedRow[][] {
-  const lists = new Map<string, ScannedRow[]>();
-  for (const row of rows) {
-    const list = lists.get(row.orgId);
-    if (list) list.push(row);
-    else lists.set(row.orgId, [row]);
+// ---------------------------------------------------------------------------
+// Resume position (enforce)
+// ---------------------------------------------------------------------------
+
+const resumeKey = (orgId: string) => `saved-filter-conversion:resume:${orgId}`;
+
+/** Where enforce starts reading an organization: after this row id, or at the beginning (null). */
+async function readResumePosition(store: ConversionStateStore | null, orgId: string): Promise<string | null> {
+  if (!store) return null;
+  try {
+    const value = await store.get(resumeKey(orgId));
+    return value && PG_UUID_REGEX.test(value) ? value.toLowerCase() : null;
+  } catch (error) {
+    console.warn(`[SavedFilterConversion] could not read the resume position of orgId=${orgId}; reading from the beginning: ${safeErrorMessage(error)}`);
+    return null;
   }
-  return [...lists.values()];
+}
+
+/** `position`: the row to read after next run, or null to start at the beginning. */
+async function writeResumePosition(store: ConversionStateStore | null, orgId: string, position: string | null): Promise<void> {
+  if (!store) return;
+  try {
+    await store.set(resumeKey(orgId), position ?? '', RESUME_STATE_TTL_SECONDS);
+  } catch (error) {
+    console.warn(`[SavedFilterConversion] could not record the resume position of orgId=${orgId}: ${safeErrorMessage(error)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The walk of one organization
+// ---------------------------------------------------------------------------
+
+interface OrgWalk {
+  /** Rows read. */
+  read: number;
+  /** A page read failed: the rows not read are retried next run. */
+  failed: boolean;
+  /** The last row read, or null when none was. */
+  lastId: string | null;
+  /** Every row was read: both laps ran out. */
+  complete: boolean;
+  /** `visit` asked to stop (the organization's places are full). */
+  stopped: boolean;
+}
+
+/**
+ * Reads one organization's unconverted rows a page at a time, in id order,
+ * from just after `start` to the end, then (when `start` is set) from the
+ * beginning up to `start`, until `visit` answers `stop` or `maxRows` rows are
+ * read. A page is cut to what is left of `maxRows`, so no row past the bound
+ * is read. `visit` gets each page with the id its read started after (null at
+ * the beginning). A page read that fails ends the walk as `failed`, logged
+ * with the organization: the run goes on with the next organization.
+ */
+async function walkOrganization(
+  orgId: string,
+  start: string | null,
+  pageSize: number,
+  maxRows: number,
+  visit: (page: SavedFilterRow[], after: string | null) => Promise<'continue' | 'stop'>,
+): Promise<OrgWalk> {
+  const walk: OrgWalk = { read: 0, failed: false, lastId: null, complete: false, stopped: false };
+  const laps: UnconvertedPageBounds[] = start ? [{ after: start, upTo: null }, { after: null, upTo: start }] : [{ after: null, upTo: null }];
+  for (const lap of laps) {
+    let after = lap.after;
+    for (;;) {
+      const limit = Math.min(pageSize, maxRows - walk.read);
+      if (limit <= 0) return walk;
+      let page: SavedFilterRow[];
+      try {
+        page = await readUnconvertedPage(orgId, { after, upTo: lap.upTo }, limit);
+      } catch (error) {
+        console.warn(`[SavedFilterConversion] could not read the unconverted rows of orgId=${orgId}; retried next run: ${safeErrorMessage(error)}`);
+        walk.failed = true;
+        return walk;
+      }
+      walk.read += page.length;
+      if (page.length > 0) walk.lastId = page.at(-1)!.id;
+      if (page.length > 0 && (await visit(page, after)) === 'stop') {
+        walk.stopped = true;
+        return walk;
+      }
+      if (page.length < limit) break;
+      after = page.at(-1)!.id;
+    }
+  }
+  walk.complete = true;
+  return walk;
 }
 
 function logExaminationBound(orgId: string, notExamined: number, bound: number): void {
@@ -573,49 +645,123 @@ function logRowSkip(row: SavedFilterRow, reason: SavedFilterSkipReason, cause: S
   console.warn(`[SavedFilterConversion] not converted: savedFilterId=${row.id} orgId=${row.orgId} reason=${reason} cause=${cause}`);
 }
 
-/** Report mode: every read and classification, no write, no evaluation. */
-async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionReport, options: SavedFilterConversionOptions): Promise<void> {
-  const takenByOrg = new Map<string, Set<string>>();
-  const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
-  const maxExamined = options.maxExaminedPerOrg ?? MAX_EXAMINED_PER_ORG;
-  const examined = new Map<string, number>();
-  const notExaminedByOrg = new Map<string, number>();
-  const pageSize = Math.max(1, options.examinePageSize ?? EXAMINE_PAGE_SIZE);
-  let takenIds: ReadonlySet<string> | null = null;
-  for (const [index, row] of rows.entries()) {
-    if (index % pageSize === 0) takenIds = await takenIdsOfPage(rows.slice(index, index + pageSize));
-    if (!isEligibleOrg({ status: row.orgStatus, deletedAt: row.orgDeletedAt })) {
-      report.rowsInUnavailableOrgs += 1;
-      continue;
+/**
+ * Counts what one organization's walk did not read, and returns the rows the
+ * organization counts in `report.rows`: what the summary found, or more when
+ * rows were added while the run read them.
+ */
+function settleWalk(org: UnconvertedOrgSummary, walk: OrgWalk, report: SavedFilterConversionReport, maxExamined: number): number {
+  const total = walk.complete ? walk.read : Math.max(org.rows, walk.read);
+  const unread = total - walk.read;
+  if (unread > 0) {
+    if (walk.failed) report.retryNextRun += unread;
+    else if (walk.stopped) report.overLimit += unread;
+    else {
+      report.notExamined += unread;
+      logExaminationBound(org.orgId, unread, maxExamined);
     }
-    const seen = examined.get(row.orgId) ?? 0;
-    if (seen >= maxExamined) {
-      report.notExamined += 1;
-      notExaminedByOrg.set(row.orgId, (notExaminedByOrg.get(row.orgId) ?? 0) + 1);
-      continue;
-    }
-    examined.set(row.orgId, seen + 1);
-    const classification = await classifyScanned(row, rulesByOrg, takenIds);
-    if (classification === 'transient') {
-      report.retryNextRun += 1;
-      continue;
-    }
-    if (!classification.ok) {
-      report.skipped[classification.reason] += 1;
-      if (classification.reason === 'classification_failed') logRowSkip(row, classification.reason, 'classification');
-      continue;
-    }
-    let taken = takenByOrg.get(row.orgId);
-    if (!taken) {
-      taken = await withSystemDbAccessContext(() => takenGroupNames(row.orgId), 'savedFilterConversion.names');
-      takenByOrg.set(row.orgId, taken);
-    }
-    const picked = pickConvertedGroupName(row.name, taken);
-    taken.add(picked.name);
-    if (picked.collided) report.nameCollisions += 1;
-    report.wouldConvert += 1;
   }
-  for (const [orgId, count] of notExaminedByOrg) logExaminationBound(orgId, count, maxExamined);
+  return total;
+}
+
+interface WalkOptions {
+  pageSize: number;
+  maxExamined: number;
+}
+
+/** Report mode: every read and classification, no write, no evaluation, no state. */
+async function classifyOrganization(org: UnconvertedOrgSummary, report: SavedFilterConversionReport, walkOptions: WalkOptions): Promise<number> {
+  const orgIndex: { current?: OrgRuleIndex } = {};
+  let taken: Set<string> | null = null;
+  const walk = await walkOrganization(org.orgId, null, walkOptions.pageSize, walkOptions.maxExamined, async (page) => {
+    const takenIds = await takenIdsOfPage(page);
+    for (const row of page) {
+      const classification = await classifyRow(row, org, orgIndex, takenIds);
+      if (classification === 'transient') {
+        report.retryNextRun += 1;
+        continue;
+      }
+      if (!classification.ok) {
+        report.skipped[classification.reason] += 1;
+        if (classification.reason === 'classification_failed') logRowSkip(row, classification.reason, 'classification');
+        continue;
+      }
+      taken ??= await withSystemDbAccessContext(() => takenGroupNames(row.orgId), 'savedFilterConversion.names');
+      const picked = pickConvertedGroupName(row.name, taken);
+      taken.add(picked.name);
+      if (picked.collided) report.nameCollisions += 1;
+      report.wouldConvert += 1;
+    }
+    return 'continue';
+  });
+  return settleWalk(org, walk, report, walkOptions.maxExamined);
+}
+
+/**
+ * Enforce mode, first half: the organization's due rows, up to its per-run
+ * limit. Each row is classified (read-only) before it may take one of the
+ * organization's places, so rows that can never convert as they stand do not
+ * hold the places of valid rows with higher ids; they are counted under their
+ * reason every run. The walk starts after the organization's resume position
+ * and records a new one when it stops at the bound, so rows behind more
+ * refused rows than the bound are read on a later run.
+ */
+async function dueRowsOfOrganization(
+  org: UnconvertedOrgSummary,
+  report: SavedFilterConversionReport,
+  walkOptions: WalkOptions,
+  perOrgLimit: number,
+  store: ConversionStateStore | null,
+  now: () => number,
+): Promise<{ due: SavedFilterRow[]; total: number }> {
+  const orgIndex: { current?: OrgRuleIndex } = {};
+  const due: SavedFilterRow[] = [];
+  /** The row read just before the first due row (null: the beginning), once one is due. */
+  let beforeFirstDue: string | null | undefined;
+  const start = await readResumePosition(store, org.orgId);
+  const walk = await walkOrganization(org.orgId, start, walkOptions.pageSize, walkOptions.maxExamined, async (page, pageAfter) => {
+    const takenIds = await takenIdsOfPage(page);
+    for (const [index, row] of page.entries()) {
+      const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
+      if (failure && failure.retryAt > now()) {
+        report.inBackoff += 1;
+        continue;
+      }
+      const classification = await classifyRow(row, org, orgIndex, takenIds);
+      if (classification === 'transient') {
+        report.retryNextRun += 1;
+        continue;
+      }
+      if (!classification.ok) {
+        report.skipped[classification.reason] += 1;
+        logRowSkip(row, classification.reason, 'classification');
+        if (classification.reason === 'classification_failed') {
+          await recordConversionFailure(store, row, 'classification_failed', classification.details, now());
+        }
+        await auditSkip(store, row, classification.reason, classification.details);
+        continue;
+      }
+      if (due.length >= perOrgLimit) report.overLimit += 1;
+      else {
+        if (due.length === 0) beforeFirstDue = index === 0 ? pageAfter : page[index - 1]!.id;
+        due.push(row);
+      }
+    }
+    // Once the places are full, the rest of the organization waits for a later run.
+    return due.length >= perOrgLimit ? 'stop' : 'continue';
+  });
+  // A walk that stopped on full places, or on a failed read, keeps its
+  // position: the rows it converts leave the scan. One that read everything
+  // starts over next run. One that stopped at the bound starts next run after
+  // the last row it read, or just before its first due row if it found one,
+  // so a due row that does not convert this run (a busy organization, a run
+  // that ends early) is read again first.
+  if (walk.complete) {
+    if (start !== null) await writeResumePosition(store, org.orgId, null);
+  } else if (!walk.stopped && !walk.failed && walk.lastId) {
+    await writeResumePosition(store, org.orgId, beforeFirstDue !== undefined ? beforeFirstDue : walk.lastId);
+  }
+  return { due, total: settleWalk(org, walk, report, walkOptions.maxExamined) };
 }
 
 /** Interleaves each organization's due rows, one per organization in turn. */
@@ -647,78 +793,10 @@ async function auditSkip(store: ConversionStateStore | null, row: SavedFilterRow
   });
 }
 
-/** Enforce mode: converts up to the per-org limit of due rows per organization. */
-async function convertDue(rows: ScannedRow[], report: SavedFilterConversionReport, options: SavedFilterConversionOptions, store: ConversionStateStore | null): Promise<void> {
+/** Enforce mode, second half: converts the due rows, one per organization in turn. */
+async function convertDue(dueByOrg: Map<string, SavedFilterRow[]>, report: SavedFilterConversionReport, options: SavedFilterConversionOptions, store: ConversionStateStore | null): Promise<void> {
   const now = options.now ?? Date.now;
-  const perOrgLimit = options.perOrgLimit ?? DEFAULT_PER_ORG_LIMIT;
   const rowDeadlineMs = options.rowDeadlineMs ?? DEFAULT_ROW_DEADLINE_MS;
-
-  // An organization the scan already saw as unavailable is left alone. The
-  // eligibility that counts is read again in each row's transaction, under
-  // its row lock (convertRow): an erasure or merge that starts after the scan
-  // is seen there.
-  //
-  // Each row is classified (read-only) before it may take one of the
-  // organization's `perOrgLimit` places, so rows that can never convert as
-  // they stand do not hold the places of valid rows with higher ids. They are
-  // counted under their reason every run.
-  const pageSize = Math.max(1, options.examinePageSize ?? EXAMINE_PAGE_SIZE);
-  const maxExamined = options.maxExaminedPerOrg ?? MAX_EXAMINED_PER_ORG;
-  const dueByOrg = new Map<string, ScannedRow[]>();
-  const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
-  for (const orgRows of byOrganization(rows)) {
-    const orgId = orgRows[0]!.orgId;
-    if (!isEligibleOrg({ status: orgRows[0]!.orgStatus, deletedAt: orgRows[0]!.orgDeletedAt })) {
-      report.rowsInUnavailableOrgs += orgRows.length;
-      continue;
-    }
-    const due: ScannedRow[] = [];
-    let examined = 0;
-    let notExamined = 0;
-    // A page at a time, in id order, until the organization's places are full.
-    for (let start = 0; start < orgRows.length; start += pageSize) {
-      if (due.length >= perOrgLimit) {
-        report.overLimit += orgRows.length - start;
-        break;
-      }
-      const page = orgRows.slice(start, start + pageSize);
-      const takenIds = await takenIdsOfPage(page);
-      for (const row of page) {
-        const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
-        if (failure && failure.retryAt > now()) {
-          report.inBackoff += 1;
-          continue;
-        }
-        if (examined >= maxExamined) {
-          notExamined += 1;
-          continue;
-        }
-        examined += 1;
-        const classification = await classifyScanned(row, rulesByOrg, takenIds);
-        if (classification === 'transient') {
-          report.retryNextRun += 1;
-          continue;
-        }
-        if (!classification.ok) {
-          report.skipped[classification.reason] += 1;
-          logRowSkip(row, classification.reason, 'classification');
-          if (classification.reason === 'classification_failed') {
-            await recordConversionFailure(store, row, 'classification_failed', classification.details, now());
-          }
-          await auditSkip(store, row, classification.reason, classification.details);
-          continue;
-        }
-        if (due.length >= perOrgLimit) report.overLimit += 1;
-        else due.push(row);
-      }
-    }
-    if (notExamined > 0) {
-      report.notExamined += notExamined;
-      logExaminationBound(orgId, notExamined, maxExamined);
-    }
-    if (due.length > 0) dueByOrg.set(orgId, due);
-  }
-
   // An organization that was busy, or found unavailable, is not tried again this run.
   const stoppedOrgs = new Map<string, 'busy' | 'unavailable'>();
   for (const row of rotate(dueByOrg)) {
@@ -766,22 +844,50 @@ export async function runSavedFilterConversion(
 ): Promise<SavedFilterConversionReport> {
   if (hasDbAccessContext()) throw new Error('saved filter conversion requires no ambient DB context');
   const store = options.store === undefined ? redisConversionStateStore() : options.store;
-  const { rows, alreadyConverted } = await scanUnconverted(options.orgIds);
+  const walkOptions: WalkOptions = {
+    pageSize: Math.max(1, options.examinePageSize ?? EXAMINE_PAGE_SIZE),
+    maxExamined: options.maxExaminedPerOrg ?? MAX_EXAMINED_PER_ORG,
+  };
+  const now = options.now ?? Date.now;
+  const perOrgLimit = options.perOrgLimit ?? DEFAULT_PER_ORG_LIMIT;
+  const { orgs, alreadyConverted } = await readUnconvertedSummary(options.orgIds);
 
   const report = emptyReport(mode);
-  report.rows = rows.length;
   report.alreadyConverted = alreadyConverted;
-  report.orgs = new Set(rows.map((row) => row.orgId)).size;
-  for (const row of rows) {
-    if (row.createdBySiteRestrictedUser) report.createdBySiteRestrictedUsers += 1;
-    if (row.createdByPartnerUser) {
-      report.createdByPartnerUsers += 1;
-      if (qualifiesForPartnerWide(row.conditions)) report.partnerUserRowsQualifyingForPartnerWide += 1;
+  report.orgs = orgs.length;
+  for (const org of orgs) {
+    report.createdBySiteRestrictedUsers += org.siteRestrictedRows;
+    report.createdByPartnerUsers += org.partnerUserRows;
+  }
+  if (report.createdByPartnerUsers > 0) {
+    try {
+      report.partnerUserRowsQualifyingForPartnerWide = await countPartnerWideQualifying(options.orgIds, walkOptions.pageSize);
+    } catch (error) {
+      // A report count only: the run goes on without it.
+      console.warn(`[SavedFilterConversion] the partner-wide count could not be read; reported as 0: ${safeErrorMessage(error)}`);
     }
   }
 
-  if (mode === 'report') await classifyAll(rows, report, options);
-  else await convertDue(rows, report, options, store);
+  // An organization the summary saw as unavailable is left alone, unread. The
+  // eligibility that counts for a conversion is read again in each row's
+  // transaction, under its row lock (convertRow): an erasure or merge that
+  // starts after the summary is seen there.
+  const dueByOrg = new Map<string, SavedFilterRow[]>();
+  for (const org of orgs) {
+    if (!isEligibleOrg({ status: org.orgStatus, deletedAt: org.orgDeletedAt })) {
+      report.rowsInUnavailableOrgs += org.rows;
+      report.rows += org.rows;
+      continue;
+    }
+    if (mode === 'report') {
+      report.rows += await classifyOrganization(org, report, walkOptions);
+      continue;
+    }
+    const { due, total } = await dueRowsOfOrganization(org, report, walkOptions, perOrgLimit, store, now);
+    report.rows += total;
+    if (due.length > 0) dueByOrg.set(org.orgId, due);
+  }
+  if (mode === 'enforce') await convertDue(dueByOrg, report, options, store);
   console.log(`saved_filter_conversion_report ${JSON.stringify(report)}`);
   return report;
 }
