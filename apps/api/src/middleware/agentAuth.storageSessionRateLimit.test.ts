@@ -98,16 +98,25 @@ const SESSIONS = [
   '2d8b2e9a-5f4c-4b7d-9a3e-0c9f8e7d6c5b',
 ];
 
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function mockDeviceLookup() {
-  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{
+  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue(preparedLookup([{
     id: 'device-1', agentId: AGENT, orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1',
     agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
     previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
     previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
     status: 'active', hostname: 'box-1', lastSeenIp: '203.0.113.5',
-  }]) }) };
+  }])) }) };
   vi.mocked(db.select).mockReturnValue({
-    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal), ...terminal }),
+    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal) }),
   } as never);
 }
 
