@@ -53,7 +53,7 @@ func TestBackupHelperDeath_AckThenDeathWhileAgentStopping_ReportsAgentStop(t *te
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 
 	forwarderReports := 0
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		rig := newBufferedBackupDeathRig(t)
 		rig.broker.mu.RLock()
 		bh := rig.broker.backup

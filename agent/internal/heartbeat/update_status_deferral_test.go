@@ -72,7 +72,7 @@ func TestDoUpgradeAttempt_DeferredByBusyBackup_SendsNoUpdateStatus(t *testing.T)
 	rec := &updateStatusRecorder{}
 	h, staged := newUpgradeAttemptHeartbeat(t, true, rec)
 
-	for beat := 0; beat < 3; beat++ {
+	for range 3 {
 		h.doUpgradeAttempt("0.118.0")
 	}
 
