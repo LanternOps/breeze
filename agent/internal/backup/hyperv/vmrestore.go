@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
@@ -149,7 +148,7 @@ func RestoreAsVM(
 	}
 	slog.Info("vmrestore: mounting and partitioning VHDX")
 
-	driveLetter, err := mountAndPartitionVHDX(vhdxPath)
+	espVolume, driveLetter, err := mountAndPartitionVHDX(vhdxPath)
 	if err != nil {
 		result.Error = err.Error()
 		dismountVHDX(vhdxPath)
@@ -199,6 +198,17 @@ func RestoreAsVM(
 	}
 	slog.Info("vmrestore: files restored", "restored", tally.Restored, "bytes", tally.Bytes)
 
+	// A restored Windows system gets its boot files on the ESP, or the Gen 2
+	// VM has nothing to boot (#7493). Any other restore is a data disk.
+	if _, err := os.Stat(driveLetter + `:\Windows`); err == nil {
+		if err := configureBootLoader(espVolume, driveLetter); err != nil {
+			result.Error = fmt.Sprintf("configure boot loader: %v", err)
+			return result, fmt.Errorf("vmrestore: %s", result.Error)
+		}
+	} else {
+		result.Warnings = appendBoundedWarnings(result.Warnings, "no Windows directory in the restored files: the VM has no boot loader")
+	}
+
 	if err := rootGuard.restoreDefaults(); err != nil {
 		result.Error = err.Error()
 		return result, fmt.Errorf("vmrestore: %w", err)
@@ -240,35 +250,15 @@ func RestoreAsVM(
 	return result, nil
 }
 
-// mountAndPartitionVHDX mounts a VHDX, initializes the disk as GPT, creates a
-// max-size partition, formats it as NTFS, and returns the assigned drive letter.
-func mountAndPartitionVHDX(vhdxPath string) (string, error) {
-	psScript := fmt.Sprintf(`
-$ErrorActionPreference = 'Stop'
-$disk = Mount-VHD -Path '%s' -PassThru | Get-Disk
-Initialize-Disk -Number $disk.Number -PartitionStyle GPT
-$part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
-Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'BreezeRestore' -Confirm:$false | Out-Null
-$part.DriveLetter
-`, escapePSString(vhdxPath))
-
-	out, err := runPS(psScript)
+// mountAndPartitionVHDX mounts a VHDX, lays it out with partitionVHDXScript,
+// and returns the EFI system partition's volume GUID path and the Windows
+// volume's letter.
+func mountAndPartitionVHDX(vhdxPath string) (espVolume, win string, err error) {
+	out, err := runPS(partitionVHDXScript(vhdxPath))
 	if err != nil {
-		return "", fmt.Errorf("mount/partition: %w", err)
+		return "", "", fmt.Errorf("mount/partition: %w", err)
 	}
-
-	driveLetter := strings.TrimSpace(out)
-	if len(driveLetter) == 0 {
-		return "", fmt.Errorf("no drive letter assigned after partitioning")
-	}
-	// Take only the last line (the drive letter) in case of extra output.
-	lines := strings.Split(driveLetter, "\n")
-	driveLetter = strings.TrimSpace(lines[len(lines)-1])
-	if len(driveLetter) != 1 {
-		return "", fmt.Errorf("unexpected drive letter: %q", driveLetter)
-	}
-
-	return driveLetter, nil
+	return parsePartitionLayout(out)
 }
 
 // dismountVHDX safely dismounts a VHDX.
