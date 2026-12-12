@@ -136,6 +136,11 @@ vi.mock('../../services/reinstallCandidates', async (importOriginal) => {
 });
 
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { startAutoPrepareCounting } from '../../db/autoPrepare';
+// #13913: the budgets below hold with DB_AUTO_PREPARE=on too (prepared or not,
+// a statement is one statement). Count from here, as boot does after its
+// migrations and seeds; a no-op when the flag is off.
+startAutoPrepareCounting(() => undefined);
 import {
   auditLogs,
   automationPolicies,

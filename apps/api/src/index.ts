@@ -297,6 +297,7 @@ import {
   stopDbPoolHealthMonitor,
 } from './db/dbPoolHealthMonitor';
 import { getWedgedBackendMinAgeMs } from './db/wedgedBackends';
+import { startAutoPrepareCounting } from './db/autoPrepare';
 import {
   startReadOnlySessionRecovery,
   stopReadOnlySessionRecovery,
@@ -2148,6 +2149,11 @@ async function bootstrap(): Promise<void> {
   // W08: start sampling only after migrations and boot work, so their stalls
   // never enter the controller's history. Admission never affects /ready.
   startAdmissionControl();
+  // #13913: automatic statement preparation (DB_AUTO_PREPARE=on) counts
+  // executions only from here: migrations, the inline first-install seed()
+  // and the boot seeds above share this pool and must not use up its cap.
+  // A no-op when the flag is off.
+  startAutoPrepareCounting();
   server = serve({
     fetch: app.fetch,
     port
