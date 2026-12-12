@@ -51,7 +51,7 @@ const app = new Hono().route('/users', userListPreferenceRoutes).route('/users',
 
 const entry = (column: string) => ({ v: 1, columns: [{ id: column, visible: true }], pageSize: 50 });
 
-function send(method: string, path: string, body?: unknown) {
+async function send(method: string, path: string, body?: unknown) {
   return app.request(path, {
     method,
     headers: { 'Content-Type': 'application/json' },
