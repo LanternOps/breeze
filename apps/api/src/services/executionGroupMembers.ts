@@ -32,6 +32,7 @@ import {
   readGroupMemberRows,
   readGroupRevisions,
   readStoredDeviceGroupRows,
+  readStoredGroupIds,
   type DeviceGroupRow,
 } from './executionGroupMemberRows';
 import type { DbExecutor } from './monitors/monitorCompiler';
@@ -324,13 +325,13 @@ function unique(ids: readonly string[]): string[] {
 
 /** The device's stored groups, without judging them: for restrictive features and hierarchy loads. */
 export async function storedGroupIdsForDevice(deviceId: string, executor?: DbExecutor): Promise<string[]> {
-  return unique((await readStoredDeviceGroupRows([deviceId], { executor })).map((row) => row.groupId));
+  return unique((await readStoredGroupIds([deviceId], executor)).map((row) => row.groupId));
 }
 
 /** The device's stored groups, per device, without judging them. */
 export async function storedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>(deviceIds.map((id) => [id, []]));
-  for (const row of await readStoredDeviceGroupRows([...new Set(deviceIds)], { executor })) {
+  for (const row of await readStoredGroupIds([...new Set(deviceIds)], executor)) {
     const list = out.get(row.deviceId) ?? [];
     if (!list.some((id) => key(id) === key(row.groupId))) list.push(row.groupId);
     out.set(row.deviceId, list);

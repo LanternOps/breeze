@@ -4,6 +4,7 @@ const { judgeMock, rows } = vi.hoisted(() => ({
   judgeMock: vi.fn(),
   rows: {
     readStoredDeviceGroupRows: vi.fn(),
+    readStoredGroupIds: vi.fn(),
     readAdmittedDeviceGroupRows: vi.fn(),
     readGroupMemberRows: vi.fn(),
     readAdmittedMemberRows: vi.fn(),
@@ -313,8 +314,9 @@ describe('executionGroupsForDevices', () => {
 
 describe('unjudged reads', () => {
   it('storedGroupIdsForDevice returns the stored groups without judging', async () => {
-    rows.readStoredDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(1), revision: 3 }, { deviceId: D(1), groupId: G(2), revision: null }]);
+    rows.readStoredGroupIds.mockResolvedValue([{ deviceId: D(1), groupId: G(1) }, { deviceId: D(1), groupId: G(2) }]);
     expect(await storedGroupIdsForDevice(D(1))).toEqual([G(1), G(2)]);
+    expect(rows.readStoredGroupIds).toHaveBeenCalledWith([D(1)], undefined);
     expect(judgeMock).not.toHaveBeenCalled();
   });
 

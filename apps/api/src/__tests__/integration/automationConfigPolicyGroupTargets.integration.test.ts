@@ -92,11 +92,11 @@ interface Fixture {
   orgSchedule: string;
 }
 
-async function seedGroup(orgId: string, siteId: string, opts: {
+async function seedGroup(orgId: string, siteId: string | null, opts: {
   type: 'static' | 'dynamic';
   filter?: unknown;
   fieldsUsed?: string[];
-  members: Array<{ deviceId: string; addedBy: 'manual' | 'dynamic_rule' }>;
+  members: Array<{ deviceId: string; addedBy: 'manual' | 'dynamic_rule'; pinned?: boolean }>;
 }): Promise<string> {
   const filter = opts.filter === undefined ? null : JSON.stringify(opts.filter);
   const [row] = await getTestDb().execute<{ id: string }>(sql`
@@ -107,8 +107,8 @@ async function seedGroup(orgId: string, siteId: string, opts: {
   `);
   for (const member of opts.members) {
     await getTestDb().execute(sql`
-      INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
-      VALUES (${member.deviceId}, ${row!.id}, ${orgId}, ${member.addedBy})
+      INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by, is_pinned)
+      VALUES (${member.deviceId}, ${row!.id}, ${orgId}, ${member.addedBy}, ${member.pinned ?? false})
     `);
   }
   return row!.id;
@@ -120,7 +120,7 @@ const online = { triggerType: 'event' as const, eventType: 'device.online' };
 /** An active policy (org-owned, or partner-wide) with one automation link holding `rows`, assigned at `level`. */
 async function seedPolicy(
   owner: Owner,
-  level: 'organization' | 'device_group',
+  level: 'partner' | 'organization' | 'site' | 'device_group',
   targetId: string,
   rows: Array<{ name: string; trigger: { triggerType: 'event'; eventType: string } | { triggerType: 'schedule' } }>,
 ): Promise<{ policyId: string; automationIds: string[] }> {
@@ -195,7 +195,7 @@ async function deliverOnline(orgId: string, deviceId: string) {
 async function runScheduledSlot(
   automationId: string,
   policyId: string,
-  assignmentTarget: { level: 'organization' | 'device_group'; targetId: string },
+  assignmentTarget: { level: 'partner' | 'organization' | 'site' | 'device_group'; targetId: string },
 ) {
   queueAdds.length = 0;
   const data = {
@@ -329,4 +329,96 @@ describe('config-policy automations choose a device group only when it is accept
     expect(owners.filter((owner) => owner.orgId === null)).toEqual([{ orgId: null, partnerId: f.partnerId }]);
     expect(owners.filter((owner) => owner.orgId === f.orgId)).toHaveLength(1);
   });
+});
+
+/**
+ * Event and schedule choose the same automation for every device (#13824 A2b).
+ * Both paths decide a device's winning assignment through the shared member
+ * reader (`executionGroupsForDevice`): the event fan-out per device, the
+ * schedule slot through its per-device winner check. Reviewed groups do not
+ * run in this wave, so a hostname group is refused on both, pinned members
+ * included.
+ */
+describe('config-policy event and schedule parity over every assignment level', () => {
+  async function seedParity() {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const s1 = (await createSite({ orgId: org.id }))!.id;
+    const s2 = (await createSite({ orgId: org.id }))!.id;
+    const device = async (siteId: string, hostname: string) => (await createDevice({ orgId: org.id, siteId, hostname })).id;
+    const d = {
+      posS1: await device(s1, 'pos-11'),
+      officeS1: await device(s1, 'office-12'),
+      posS2: await device(s2, 'pos-21'),
+      officeS2: await device(s2, 'office-22'),
+      pinnedS1: await device(s1, 'kiosk-13'),
+    };
+    // A server-controlled field (site): accepted.
+    const gServer = await seedGroup(org.id, null, {
+      type: 'dynamic', filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: s2 }] }, fieldsUsed: ['siteId'],
+      members: [{ deviceId: d.posS2, addedBy: 'dynamic_rule' }, { deviceId: d.officeS2, addedBy: 'dynamic_rule' }],
+    });
+    // A device-reported field, with a pinned member: refused for every member.
+    const gHostPinned = await seedGroup(org.id, null, {
+      type: 'dynamic', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'pos' }] }, fieldsUsed: ['hostname'],
+      members: [
+        { deviceId: d.posS1, addedBy: 'dynamic_rule' },
+        { deviceId: d.posS2, addedBy: 'dynamic_rule' },
+        { deviceId: d.pinnedS1, addedBy: 'manual', pinned: true },
+      ],
+    });
+    // A device-reported field, no pins.
+    const gHost = await seedGroup(org.id, null, {
+      type: 'dynamic', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'office' }] }, fieldsUsed: ['hostname'],
+      members: [{ deviceId: d.officeS1, addedBy: 'dynamic_rule' }, { deviceId: d.officeS2, addedBy: 'dynamic_rule' }],
+    });
+    const both = [
+      { name: 'event', trigger: online },
+      { name: 'schedule', trigger: { triggerType: 'schedule' as const } },
+    ];
+    const assignments: Array<{ level: 'partner' | 'organization' | 'site' | 'device_group'; targetId: string; owner: Owner }> = [
+      { level: 'partner', targetId: partner.id, owner: { partnerId: partner.id } },
+      { level: 'organization', targetId: org.id, owner: org.id },
+      { level: 'site', targetId: s1, owner: org.id },
+      { level: 'device_group', targetId: gServer, owner: org.id },
+      { level: 'device_group', targetId: gHostPinned, owner: org.id },
+      { level: 'device_group', targetId: gHost, owner: { partnerId: partner.id } },
+    ];
+    const policies = [];
+    for (const a of assignments) {
+      const seeded = await seedPolicy(a.owner, a.level, a.targetId, both);
+      policies.push({ ...a, policyId: seeded.policyId, eventId: seeded.automationIds[0]!, scheduleId: seeded.automationIds[1]! });
+    }
+    return { orgId: org.id, s1, devices: d, gServer, policies };
+  }
+
+  it('for every device, the automation an event would run equals the one the schedule slot would run', async () => {
+    const p = await seedParity();
+    const eventWinner = new Map<string, string | null>();
+    for (const deviceId of Object.values(p.devices)) {
+      const queued = await deliverOnline(p.orgId, deviceId);
+      expect(queued.length).toBeLessThanOrEqual(1);
+      eventWinner.set(deviceId, (queued[0]?.policyId as string | undefined) ?? null);
+    }
+    const scheduleWinner = new Map<string, string | null>(Object.values(p.devices).map((id) => [id, null]));
+    for (const policy of p.policies) {
+      const result = await runScheduledSlot(policy.scheduleId, policy.policyId, { level: policy.level, targetId: policy.targetId });
+      if (!result.devicesQueued) continue;
+      const runIds = queueAdds.filter((add) => add.name === 'execute-config-policy-run').map((add) => String(add.data.runId));
+      const runs = await getTestDb().select({ targetDeviceIds: automationRuns.targetDeviceIds }).from(automationRuns)
+        .where(sql`${automationRuns.id} = ANY(${`{${runIds.join(',')}}`}::uuid[])`);
+      for (const deviceId of runs.flatMap((run) => (run.targetDeviceIds ?? []) as string[])) {
+        expect(scheduleWinner.get(deviceId), `device ${deviceId} queued by two slots`).toBeNull();
+        scheduleWinner.set(deviceId, policy.policyId);
+      }
+    }
+
+    expect(Object.fromEntries(scheduleWinner)).toEqual(Object.fromEntries(eventWinner));
+    // Not vacuous: an accepted group, a site and the organization each win somewhere.
+    const policyOf = (level: string, targetId: string) => p.policies.find((x) => x.level === level && x.targetId === targetId)!.policyId;
+    expect(eventWinner.get(p.devices.posS2)).toBe(policyOf('device_group', p.gServer));
+    expect(eventWinner.get(p.devices.pinnedS1)).toBe(policyOf('site', p.s1));
+    expect(eventWinner.get(p.devices.officeS1)).toBe(policyOf('site', p.s1));
+    expect(eventWinner.get(p.devices.posS1)).toBe(policyOf('site', p.s1));
+  }, 60_000);
 });

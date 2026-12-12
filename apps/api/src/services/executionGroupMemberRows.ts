@@ -44,6 +44,21 @@ export async function readStoredDeviceGroupRows(
 }
 
 /**
+ * The stored `device_group_memberships` rows of `deviceIds`, without revisions:
+ * for a caller that only needs which groups each device is stored in.
+ */
+export async function readStoredGroupIds(
+  deviceIds: readonly string[],
+  executor: DbExecutor = db,
+): Promise<Array<{ deviceId: string; groupId: string }>> {
+  if (deviceIds.length === 0) return [];
+  return executor
+    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
+    .from(deviceGroupMemberships)
+    .where(inArray(deviceGroupMemberships.deviceId, [...deviceIds]));
+}
+
+/**
  * Where an `admitted` row counts: the device is not decommissioned, is in the
  * group's site when the group is site-bound, and is in the group's
  * organization (an org group) or in an organization of the group's partner (a
