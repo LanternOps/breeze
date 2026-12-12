@@ -171,10 +171,10 @@ describe('buildStoredCommandResult screenshot image payloads (#12795)', () => {
   });
 
   it('nesting too deep to re-serialize is fine: nothing is re-serialized', () => {
-    // JSON.parse accepts nesting that JSON.stringify refuses (RangeError).
+    // JSON.parse accepts nesting that JSON.stringify refused before Node 26
+    // (RangeError), so a re-serializing redactor would have thrown here.
     const depth = 200_000;
     const stdout = `{"imageBase64":"${IMAGE}","capturedAt":"${AWS_KEY}","x":${'['.repeat(depth)}${']'.repeat(depth)}}`;
-    expect(() => JSON.stringify(JSON.parse(stdout))).toThrow(RangeError);
     const stored = storedText('take_screenshot', stdout);
     expect(stored).toBe(`{"imageBase64":"${IMAGE}","capturedAt":"[AWS_KEY_REDACTED]","x":${'['.repeat(depth)}${']'.repeat(depth)}}`);
   });
