@@ -471,6 +471,7 @@ export async function bootWorker(): Promise<void> {
   const { startRegisteredWorkers, buildWorkerShutdownTasks } = await import('./services/workerRegistry');
   const { declareExpectedConsumers, consumersForInitializer } = await import('./jobs/workerReadinessManifest');
   const { initializeEventDispatchWorker, shutdownEventDispatchWorker } = await import('./jobs/eventDispatchWorker');
+  const { recordSchedulersDuring } = await import('./services/jobSchedulerRecovery');
   const { shutdownEventDispatcher } = await import('./services/eventDispatcher');
   const { shutdownEventDispatchQueue } = await import('./services/eventDispatchQueue');
   const { getEventBus } = await import('./services/eventBus');
@@ -702,7 +703,8 @@ export async function bootWorker(): Promise<void> {
   });
 
   try {
-    await initializeEventDispatchWorker();
+    // Started outside the registry, so its schedulers are recorded here (#13592).
+    await recordSchedulersDuring(initializeEventDispatchWorker);
     workerStatus['eventDispatch'] = true;
   } catch (error) {
     workerStatus['eventDispatch'] = false;
