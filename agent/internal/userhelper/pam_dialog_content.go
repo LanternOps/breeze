@@ -16,10 +16,20 @@ type pamDialogField struct {
 	Value string
 }
 
+const pamDialogAutoApprovedSubline = "Breeze: your IT policy allows this to run as administrator."
+
 // pamDialogHeadline names the requesting program: "msiexec.exe is requesting
 // elevation". Falls back to a generic line when the path is unknown.
+// An auto-approved request (#12647) asks to run it instead, since IT already
+// said yes and only the user's own confirmation is left.
 func pamDialogHeadline(req ipc.PamRequestDialog) string {
 	base := pamDialogExeBase(req.ExePath)
+	if req.AutoApproved {
+		if base == "" {
+			return "Run this program as administrator?"
+		}
+		return fmt.Sprintf("Run %s as administrator?", base)
+	}
 	if base == "" {
 		return "An application is requesting elevation"
 	}
@@ -58,14 +68,15 @@ func pamDialogFields(req ipc.PamRequestDialog) []pamDialogField {
 // buildPamDialogBody renders the MessageBox-fallback body from the same field
 // list the custom dialog draws.
 func buildPamDialogBody(req ipc.PamRequestDialog) string {
-	lines := []string{
-		"Breeze detected an elevation request.",
-		"",
+	intro, question := "Breeze detected an elevation request.", "Approve this elevation request?"
+	if req.AutoApproved {
+		intro, question = pamDialogAutoApprovedSubline, pamDialogHeadline(req)
 	}
+	lines := []string{intro, ""}
 	for _, field := range pamDialogFields(req) {
 		lines = append(lines, fmt.Sprintf("%s: %s", field.Label, field.Value))
 	}
-	lines = append(lines, "", "Approve this elevation request?")
+	lines = append(lines, "", question)
 	return strings.Join(lines, "\r\n")
 }
 
