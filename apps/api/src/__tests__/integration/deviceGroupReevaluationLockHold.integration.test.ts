@@ -316,7 +316,7 @@ describe('one device', () => {
     const job = runJob(f.deviceId, f.orgId);
     try {
       await waitForStart(paused.reached, job);
-      const result = await withSystemDbAccessContext(() => updateOrgDeviceGroup(saved!, { filterConditions: notMatching }));
+      const result = await withSystemDbAccessContext(() => updateOrgDeviceGroup({ ...saved!, orgId: f.orgId }, { filterConditions: notMatching }));
       expect(result.ok).toBe(true);
     } finally {
       paused.release();
