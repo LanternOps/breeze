@@ -1,6 +1,6 @@
 ---
 title: One list component, Devices first
-status: Draft, awaiting owner review (Open Decisions in §8)
+status: Approved 2026-12-11 (owner rulings in §8)
 date: 2026-12-11
 issues: "#13124 (this spec)"
 epics: "#13119 (act on devices where you find them), #13118 (usability priority 1)"
@@ -26,8 +26,8 @@ string). This spec is "missing part 1" in section 7 of that document. How it loo
 `apps/web/DESIGN.md` (Tables; Dialogs, Drawers & Menus; density).
 
 **Advisor quorum.** The author's positions went to an independent `codex exec` review (read-only,
-`xhigh`). §10 lists where it agreed, what it changed, and where it disagreed. Every disagreement is an
-Open Decision in §8. None is resolved silently.
+`xhigh`). §10 lists where it agreed, what it changed, and where it disagreed. The one disagreement
+(OD-3) went to the owner, who ruled on it with the other eight decisions on 2026-12-11 (§8).
 
 ---
 
@@ -156,7 +156,7 @@ Group membership is inferred from row keys, endpoints and context, not from runn
 In scope: the component, the device preset, the list endpoint contract, a per-user home for list
 preferences, the guard test, and the migration order for device lists. Out of scope: §6.
 
-## 3. Proposed design
+## 3. Design
 
 ### 3.1 Shape: a generic core and a device preset
 
@@ -247,8 +247,8 @@ POST /devices/query
 → { data: DeviceSummary[], pagination: { page, pageSize, total }, appliedSort, evaluatedAt }
 ```
 
-A companion endpoint resolves "select all matching" for one action (`/devices/query/targets` or
-`/devices/query/prepare`, depending on OD-3).
+A companion endpoint, `POST /devices/query/targets`, resolves "select all matching" to device ids for
+one action (§3.4, OD-3).
 
 Why `POST`: a condition group with software and custom-field conditions does not fit a query string,
 and `/filters/preview` already set that precedent. Why a new endpoint and not more params on
@@ -274,7 +274,8 @@ The contract every list endpoint meets, for devices and for later objects:
 4. **Search covers what the browser search covers today**: hostname, display name, serial, asset tag,
    last user, and LAN and WAN IP (`mergedListFilter.ts:324-335`, reported). W1 extends the server's
    existing `deviceSearchCondition` (`routes/devices/searchFilter.ts`) to that list rather than writing
-   a second one. OD-9 sets how it is indexed.
+   a second one. Matching is substring `ILIKE`, as today; a trigram index (`pg_trgm`) is added only if
+   W1 measures substring search as slow at 10,000 devices (OD-9).
 5. **Sort keys are a whitelist**, each with a tie-breaker on `id` so pages are stable, and blanks last.
    Organization and Site sort by their displayed names. The default order stays today's natural order
    (display name, then hostname). Today every column the browser can sort is sortable
@@ -309,7 +310,8 @@ goes away: group membership is a filter on the server.
 
 **Network and manual assets.** The Devices list also shows network and manual assets from two other
 endpoints, merged in the browser (reported). The class segment defaults to agents
-(`deviceClassFilter.ts:46`, verified). How the "All" segment pages on the server is OD-2.
+(`deviceClassFilter.ts:46`, verified). The "All" segment is one server query: a `UNION ALL` across the
+three tables with a common projection, sorted and paged after the union, with one total (OD-2, §8).
 
 ### 3.3 Selection
 
@@ -363,23 +365,26 @@ interface ObjectAction<Row> {
 - **Rows the action does not apply to** are counted and skipped, and the dialog says so ("3 of 40
   selected are network assets and will be skipped"). This is today's behaviour in `DevicesPage.tsx:1724-1742`
   (reported), moved into the registry.
-- **Targets the server receives.** In `ids` mode, the ids the user ticked. In `matching` mode, the set
-  is resolved on the server for that action: under the caller's scope, with exclusions and the action's
-  eligibility applied, deduplicated, reading at most `maxTargets + 1` rows so an over-cap set is
-  detected without materializing the whole fleet. The dialog shows the eligible count and what was
-  skipped. **Whether the bulk endpoint then receives the ids, or a server-held snapshot that also
-  classifies which predicates decided membership, is OD-3**, the one point where the advisor quorum
-  disagreed (§10). The execution gate in `filterEngine.ts:130-151` (verified) refuses filter targets on
-  values a device reports about itself; how "select all matching" relates to it is the substance of
-  OD-3.
+- **Targets the server receives.** In `ids` mode, the ids the user ticked. In `matching` mode,
+  `POST /devices/query/targets { query, excluded, action }` resolves the set on the server for that
+  action: under the caller's scope, with exclusions and the action's eligibility applied, deduplicated,
+  reading at most `maxTargets + 1` rows so an over-cap set is detected without materializing the whole
+  fleet. It returns the eligible ids, the skipped counts, and the device-reported fields (the list at
+  `filterEngine.ts:130-151` and `custom.*`, verified) that took part in choosing the set. The confirm
+  dialog shows the eligible count and what was skipped, and when device-reported fields chose the set
+  it says so ("Selected by installed software, which devices report about themselves"). The bulk
+  endpoint then receives `deviceIds`, exactly as for ticked rows (OD-3). No bulk endpoint changes in
+  the first release. A server-held, action-specific snapshot that the bulk endpoint accepts in place of
+  ids is the later target, together with server-side batching (OD-4 C).
 - **Gate on the eligible count, not the selected count.** 600 selected of which 150 are network assets
   is 450 eligible for a script run, which the server would accept. In `ids` mode the count comes from
   row facts. In `matching` mode it comes from an eligibility `count(*)` on the server, run before the
   capped read, so the dialog can show exact skipped counts even above the cap.
 - **Above an action's cap.** The item is disabled with its reason ("Run script takes up to 500 devices;
   3,214 are eligible. Narrow the filter."). A device-group target does not escape the cap: a script run
-  on a group is held to 500 after resolution (`services/scriptRunRequest.ts:28-34`, verified). Chunking
-  and server-side batching are OD-4.
+  on a group is held to 500 after resolution (`services/scriptRunRequest.ts:28-34`, verified). The list
+  does not chunk in the browser. Server-side batching behind a server-held snapshot is a later feature
+  (OD-4 C).
 
 Caps that apply to bulk actions from the list today:
 
@@ -391,7 +396,7 @@ Caps that apply to bulk actions from the list today:
 | Restore, permanent delete | 500 | `routes/devices/schemas.ts:520-524` (reported) |
 | Move site | 100 | `routes/devices/schemas.ts:534-548` (reported) |
 | Add to or remove from group | 500 in the web, none on add in the API | `bulkActionGating.ts:202-208`, `routes/groups.ts:190-203` (reported) |
-| Export CSV | OD-7 | |
+| Export CSV, all matching | 10,000 rows | this spec (OD-7) |
 
 So "select all matching" above 500 is useful for export and for "Save as device group" (which saves
 the rule, not the ids). For commands it is useful when the matching set is under the cap but spans
@@ -434,8 +439,9 @@ in a batch for the visible page after paging, as today. Rule 6 says anything a p
 filtered on. Every column that cannot be filtered, and every column that loses sort under §3.2 rule 5,
 is listed as an exception in the PR statement (`ui-coherence.md` §6), with an issue to remove it.
 
-The alternative is a browser loader per page that fetches extra fields for the visible ids. That cannot
-sort or filter on the extra column across pages. Which one to build is OD-5.
+Page fields are server projections (OD-5). A browser loader that fetches extra fields for the visible
+ids is allowed only for a display-only column that is never filtered or sorted, because it cannot sort
+or filter across pages.
 
 ### 3.7 Paging (D2)
 
@@ -457,8 +463,8 @@ their reason given. Custom fields become ordinary columns of the device registry
 { v: 1, columns: [{ id, visible }], pageSize, sort? }` via `PATCH /users/me`. `localStorage` keeps a
 copy so the first paint does not wait for the network, and on first load the existing
 `breeze.devices.columns`, `breeze.devices.customColumns` and `breeze.devices.pageSize` values are
-migrated into it once. Named, shared views ("my patch view") are not in this spec. This is OD-6, and it
-is also the per-user home #13139 needs for pinned groups.
+migrated into it once. Named, shared views ("my patch view") are not in this spec (OD-6). The same key
+space is the per-user home #13139 needs for pinned groups.
 
 **Writes must be atomic per list.** Today `saveUserPreferences` sends the whole cached preferences
 object merged with the patch (`lib/userPreferences.ts:8-27`, verified), and the server shallow-merges
@@ -561,7 +567,7 @@ One codec per list, built on `lib/hashParams.ts` (verified: it already parses an
 
 ### 3.14 Performance bounds (10,000 devices)
 
-These are proposed acceptance criteria, not measured timings. The fixture: 10,000 devices in one
+These are acceptance criteria, not measured timings. The fixture: 10,000 devices in one
 partner across 300 organizations of skewed size (one with 3,000, most with under 20), queried as
 `breeze_app` through the request RLS context, by a full-access user and by a user restricted to some
 sites, with concurrent requests, on the first and the last page, with software and custom-field
@@ -645,9 +651,10 @@ registration:
 - New sort indexes on `devices` are migrations, not tenancy changes. They follow
   `apps/api/migrations/README.md`: idempotent `CREATE INDEX CONCURRENTLY IF NOT EXISTS` under the
   `-- @no-transaction` first-line directive (README "Content rules", verified).
-- Bulk endpoints are unchanged under OD-3 A: the server receives ids, as today. Under OD-3 B the
-  selection token lives in Redis with a short expiry, bound to the actor and session, with no table. A
-  table would need this section rewritten under `docs/agents/tenancy-rls.md`.
+- Bulk endpoints are unchanged (OD-3): the server receives ids, as today. The later server-held
+  snapshot (OD-4 C) is planned as a Redis entry with a short expiry, bound to the actor and session,
+  with no table. If it needs a table, that feature rewrites this section under
+  `docs/agents/tenancy-rls.md`.
 
 ## 6. Out of scope (deliberately not moved)
 
@@ -663,7 +670,7 @@ registration:
 - **Other objects** (alerts, scripts, tickets, software inventory rows): the core supports them; moving
   them is a later feature (D8).
 - **Bulk endpoint changes**, including raising caps or accepting filters.
-- **CSV export of more than the visible page** beyond the current behaviour; see OD-7.
+- **CSV export above 10,000 rows** (OD-7).
 
 ## 7. Migration order
 
@@ -690,107 +697,22 @@ old links.
 
 Later, as its own feature (D8): alerts, scripts and tickets on the core.
 
-## 8. Open Decisions
+## 8. Rulings
 
-**OD-1. Where the component lives and how generic it is.**
-- A. A generic `ObjectList` core plus a `DeviceListView` preset (§3.1). Pro: alerts, scripts and tickets
-  reuse it (rule 1 names them). Con: more API surface up front.
-- B. A device-only component now, generalised when the second object moves. Pro: faster W2. Con: the
-  second object pays for the extraction, and contributors copy the device component in the meantime.
-- **Recommend A.** The generic parts (table, selection, pager, states, hash, a11y) are most of the work,
-  and none of them is device-specific.
+The owner ruled all nine decisions on 2026-12-11, each as recommended (comment on #13124). The body of
+this spec states the ruled design.
 
-**OD-2. How the "All" class (agents plus network and manual assets) pages on the server.**
-- A. A `UNION ALL` across the three tables in `/devices/query` with a common projection (id, class,
-  name, status, organization, site, last seen, IP), sorted and paged after the union. Row identity is
-  `(class, id)`. Scope and eligibility apply inside each branch, and each branch keeps today's rules
-  (approved and unlinked network assets, non-retired and unlinked manual assets; codex cites
-  `routes/devices/network.ts:246` and `routes/devices/manual.ts:44`, not re-read). A condition that
-  does not apply to a class fails that leaf, so the other side of an `OR` can still match. Class
-  counts for the segment are computed before the class is applied. A single class queries only its
-  branch.
-- B. The server pages one class at a time. "All" shows three sections, each paged.
-- C. Keep "All" as a client merge of the first N of each class, marked as partial.
-- **Recommend A.** It is the only option that keeps one total and one sort, which the bulk bar and
-  "select all matching" depend on.
-
-**OD-3. What "select all matching" sends to a bulk action.** *The advisor quorum disagreed here.*
-
-Both options resolve the set on the server for the chosen action (scope, exclusions, eligibility,
-deduplication, at most `maxTargets + 1` rows, §3.4). They differ in what the action then trusts.
-
-- A. **Resolve to ids, send ids.** `POST /devices/query/targets { query, excluded, action }` returns the
-  eligible ids and the skipped counts. The confirm dialog shows them. The bulk endpoint receives
-  `deviceIds`, unchanged. Where the query's membership was decided by values a device reports about
-  itself (any field in `filterEngine.ts:130-151`), the dialog says so ("Selected by installed software,
-  which devices report about themselves") but does not refuse.
-  - Pro: no bulk endpoint changes.
-  - Pro: no new exposure against today. The action caps are unchanged, at 500 for scripts and commands
-    (verified), and a technician can already tick a page of up to 500 rows filtered by installed
-    software and run a script on them (inferred from today's page-size options and page select).
-  - Con: the server forgets why a device was chosen.
-- B. **Server-held, action-specific snapshot.** `POST /devices/query/prepare { query, excluded, action,
-  params }` classifies every predicate that decides membership: the locked preset, the user's filter,
-  search, and any referenced group. It applies the same refusal as the execution-target resolver
-  (`services/deploymentTargetResolver.ts:136-148`, reported) when the action grants execution and a
-  deciding predicate is device-reported. It freezes the eligible set and returns an expiring token bound
-  to the actor, session, action and parameters. At dispatch the bulk endpoint accepts
-  `{ selectionToken }`, rechecks permissions, location, eligibility and any required MFA, runs
-  idempotently, and reports partial outcomes. Bulk maintenance already binds a grant to an exact set
-  (codex cites `routes/devices/commands.ts:382`, not re-read).
-  - Pro: the gate applies to a set chosen by a rule, whatever the surface.
-  - Pro: it is the base for OD-4 C.
-  - Con: it changes every bulk endpoint that takes a matching selection.
-  - Con: under the gate, "select all devices with application X, run a script" is refused for a set
-    the user did not tick row by row. Ticking rows on a page still works.
-- **Recommend A for W3a, with B's classification shown as a warning, and B as the target once the caps
-  are lifted (OD-4 C).** Codex recommends B from the first release: turning a rule's result into an id
-  array discards exactly what the execution gate needs to know. The owner should rule on whether a
-  confirmed, one-time, capped snapshot chosen by device-reported values counts as a "target" under the
-  gate (#9900).
-
-**OD-4. Actions above their cap (500 devices for commands and scripts, 100 for site move).**
-- A. Disable the action with its reason and ask the user to narrow the filter. A device-group target
-  does not help, because script runs on a group are capped at 500 after resolution (verified).
-- B. Chunk in the browser into requests of 500, with progress, and stop on the first failure.
-- C. Server-side batching behind a selection token (OD-3 B).
-- **Recommend A now, C later.** B leaves half-run bulk actions when a tab closes.
-
-**OD-5. Page fields: server projections or browser loaders.**
-- A. Named server projections in `/devices/query` (§3.6). Sortable and filterable, one request.
-- B. A browser loader per page fetching extra fields for the visible ids. No API work per page, but the
-  extra column cannot be sorted or filtered across pages.
-- **Recommend A**, with B allowed for a column that is display-only and never filtered.
-
-**OD-6. Where per-user list preferences live.**
-- A. `users.preferences.lists[listId]` (existing jsonb, 64 KB cap), written per list atomically
-  (§3.8), not through today's whole-object shallow merge, with `localStorage` as a first-paint cache.
-- B. A new `user_list_preferences` table (one row per user and list).
-- C. Stay in `localStorage` only.
-- **Recommend A.** No migration, follows the user across browsers, and #13139 can store pins the same
-  way. Move to B only if named or shared views are wanted.
-
-**OD-7. CSV export with server paging.**
-- A. Export the current page, or the selection in `ids` mode; "export all matching" streams from a
-  server endpoint capped at 10,000 rows.
-- B. Export only the current page and the selection.
-- **Recommend A**, so today's "export everything that matches" keeps working
-  (`DeviceList.tsx:1657-1719`, reported).
-
-**OD-8. How the new Devices list rolls out.**
-- A. W2 puts it behind a preview feature, off by default and switched on per partner. W3a makes it the
-  default with the old list still reachable. W3b removes the old list one release later.
-- B. Straight swap in one wave with no flag.
-- **Recommend A.** The Devices page is the most used page, and this changes its data path.
-
-**OD-9. Search semantics on the server.**
-- A. Substring `ILIKE` over every §3.2 rule 4 field, as the server already does for hostname and
-  display name, with a trigram index (`pg_trgm`) only if W1 measures substring search as slow at 10,000
-  devices.
-- B. Prefix-only search. The existing `(org_id, lower(hostname))` index serves equality, not
-  `LIKE 'x%'`, so this too needs a new `text_pattern_ops` index (inferred).
-- **Recommend A.** Today's browser search matches substrings. Prefix-only would be a visible
-  regression.
+| | Decision | Ruling (2026-12-11) |
+|---|---|---|
+| OD-1 | Where the component lives and how generic it is | **A.** A generic `ObjectList` core in `components/shared/list/` plus a `DeviceListView` preset (§3.1). Alerts, scripts and tickets get their own presets later. |
+| OD-2 | How the "All" class pages on the server | **A.** One `UNION ALL` across agents, network assets and manual assets in `/devices/query`, with a common projection (id, class, name, status, organization, site, last seen, IP), sorted and paged after the union, one total. Row identity is `(class, id)`. Scope and eligibility apply inside each branch, and each branch keeps today's rules (approved and unlinked network assets, non-retired and unlinked manual assets). A condition that does not apply to a class fails that leaf, so the other side of an `OR` can still match. Class counts are computed before the class is applied. A single class queries only its branch. |
+| OD-3 | What "select all matching" sends to a bulk action | **A.** `POST /devices/query/targets` resolves the set to device ids on the server, within the existing action caps, and returns the eligible ids and skipped counts. The confirmation says when the set was chosen by values devices report about themselves. The bulk endpoint receives `deviceIds`, unchanged. No bulk endpoint changes in the first release. A server-held, action-specific snapshot that the bulk endpoint accepts is the later target, built with OD-4 C. |
+| OD-4 | Actions above their cap (500 for commands and scripts, 100 for site move) | **A now, C later.** The action is disabled with its reason and the user narrows the filter. No browser chunking. Server-side batching behind the server-held snapshot comes later. |
+| OD-5 | Page fields | **A.** Named server projections in `/devices/query` (§3.6), sortable and filterable in one request. **B** (a browser loader for the visible ids) is allowed only for a display-only column that is never filtered or sorted. |
+| OD-6 | Where per-user list preferences live | **A.** `users.preferences.lists[listId]` (existing jsonb, 64 KB cap), written per list atomically (§3.8), with `localStorage` as a first-paint cache keyed by user id. |
+| OD-7 | CSV export with server paging | **A.** Export the current page, or the selection in `ids` mode, or all matching rows from a server endpoint capped at 10,000 rows. |
+| OD-8 | Rollout of the new Devices list | **A.** W2 behind a preview feature, off by default and switched on per partner. W3a makes it the default with the old list still reachable. W3b removes the old list one release later. |
+| OD-9 | Search semantics on the server | **A.** Substring `ILIKE` over every §3.2 rule 4 field. A trigram index (`pg_trgm`) only if W1 measures substring search as slow at 10,000 devices. |
 
 ## 9. Test and rollout notes
 
@@ -849,10 +771,10 @@ compiled into the `WHERE` clause, `UNION ALL` for the "All" class (OD-2), typed 
   for the deploy hand-off that drops ids past 200 (verified, `DevicesPage.tsx:1880-1893`). W4 ships
   before uninstall. W5 keeps the unassigned devices flow.
 
-**Disagreed, left open:** OD-3. Codex holds that "select all matching" must be a server-held,
-action-specific snapshot that applies the execution gate to every predicate that decided membership.
-The author recommends ids for W3a, with the classification shown as a warning, because the caps bound
-the exposure to what page selection already allows. The owner rules.
+**Disagreed, ruled by the owner:** OD-3. Codex held that "select all matching" should be a server-held,
+action-specific snapshot from the first release. The author recommended ids for W3a, with the
+classification shown in the confirmation. The owner ruled A on 2026-12-11, with the server-held snapshot
+as the later target together with OD-4 C (§8).
 
 **Review round.** One independent review of the spec checked 23 citations (all held) and raised 15
 findings. All were folded in: per-row facts in page-spanning selection and `(class, id)` row ids;
