@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-import { deviceGroupMemberships } from '../db/schema';
+import { deviceGroupMemberships, groupMembershipLog } from '../db/schema';
 
 const mocks = vi.hoisted(() => ({
   select: vi.fn(), insert: vi.fn(), delete: vi.fn(), update: vi.fn(), execute: vi.fn(),
@@ -20,6 +20,8 @@ vi.mock('./filterEngine', () => ({ deviceMatchesFilter: mocks.matches }));
 vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: mocks.peripheral }));
 
 import {
+  applyDesiredMemberships,
+  logAndScheduleMembershipChanges,
   orderByGroupReferences,
   planDeviceMembershipChanges,
   type CandidateGroup,
@@ -192,5 +194,105 @@ describe('orderByGroupReferences', () => {
 
   it('ignores references to groups outside the candidate set', () => {
     expect(orderByGroupReferences([referencing('a', 'not-a-candidate'), group('b')]).map((g) => g.id)).toEqual(['a', 'b']);
+  });
+});
+
+/** insert(...).values(...).onConflictDoNothing().returning(...) and a plain awaited insert. */
+function captureWrites(returned: { inserted?: string[]; deleted?: string[] } = {}) {
+  const inserts: Array<{ table: unknown; values: unknown }> = [];
+  const deletes: SQL[] = [];
+  mocks.insert.mockImplementation((table: unknown) => ({
+    values: (values: unknown) => {
+      inserts.push({ table, values });
+      const rows = (returned.inserted ?? []).map((groupId) => ({ groupId }));
+      return {
+        onConflictDoNothing: () => ({ returning: () => Promise.resolve(rows) }),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve(undefined).then(resolve),
+      };
+    },
+  }));
+  mocks.delete.mockImplementation(() => ({
+    where: (where: SQL) => {
+      deletes.push(where);
+      return { returning: () => Promise.resolve((returned.deleted ?? []).map((groupId) => ({ groupId }))) };
+    },
+  }));
+  return { inserts, deletes };
+}
+
+describe('applyDesiredMemberships (under the export lock)', () => {
+  const desired = new Map([
+    ['g1', 'match'], ['g2', 'match'], ['g3', 'miss'], ['g4', 'outside_site'],
+  ] as const);
+
+  it('applies every candidate in one delete and one insert', async () => {
+    const { inserts, deletes } = captureWrites({ inserted: ['g1', 'g2'], deleted: ['g3'] });
+    const applied = await applyDesiredMemberships(device, desired);
+    expect(mocks.delete).toHaveBeenCalledTimes(1);
+    expect(mocks.insert).toHaveBeenCalledTimes(1);
+    expect(deletes).toHaveLength(1);
+    expect(inserts[0]!.table).toBe(deviceGroupMemberships);
+    expect(inserts[0]!.values).toEqual([
+      { groupId: 'g1', deviceId: device.id, orgId: ORG, addedBy: 'dynamic_rule' },
+      { groupId: 'g2', deviceId: device.id, orgId: ORG, addedBy: 'dynamic_rule' },
+    ]);
+    expect(applied).toEqual({ added: ['g1', 'g2'], removed: ['g3'] });
+  });
+
+  it('the delete keeps a pinned in-site row and removes an outside-site row', async () => {
+    const { deletes } = captureWrites();
+    await applyDesiredMemberships(device, desired);
+    const { sql, params } = dialect.sqlToQuery(deletes[0]!);
+    expect(sql).toMatch(/"device_group_memberships"\."device_id" = \$\d+/);
+    expect(sql).toMatch(/"device_group_memberships"\."org_id" = \$\d+/);
+    // miss: only an unpinned row; outside_site: any row.
+    expect(sql).toMatch(/\("device_group_memberships"\."group_id" in \(\$(\d+)\) and "device_group_memberships"\."is_pinned" = \$\d+\) or "device_group_memberships"\."group_id" in \(\$(\d+)\)/);
+    const pinnedClause = /"group_id" in \(\$(\d+)\) and "device_group_memberships"\."is_pinned" = \$(\d+)/.exec(sql)!;
+    expect(params[Number(pinnedClause[1]) - 1]).toBe('g3');
+    expect(params[Number(pinnedClause[2]) - 1]).toBe(false);
+    const outsideClause = /or "device_group_memberships"\."group_id" in \(\$(\d+)\)/.exec(sql)!;
+    expect(params[Number(outsideClause[1]) - 1]).toBe('g4');
+    expect(params).toEqual(expect.arrayContaining([device.id, ORG]));
+  });
+
+  it('results come only from RETURNING', async () => {
+    captureWrites({ inserted: ['g1'], deleted: [] });
+    expect(await applyDesiredMemberships(device, desired)).toEqual({ added: ['g1'], removed: [] });
+  });
+
+  it('skips a statement whose id list is empty', async () => {
+    captureWrites({ inserted: ['g1'] });
+    await applyDesiredMemberships(device, new Map([['g1', 'match']]));
+    expect(mocks.delete).not.toHaveBeenCalled();
+    captureWrites();
+    await applyDesiredMemberships(device, new Map([['g3', 'miss']]));
+    expect(mocks.insert).toHaveBeenCalledTimes(1);
+    expect(mocks.delete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('logAndScheduleMembershipChanges', () => {
+  it('logs once and schedules once', async () => {
+    const { inserts } = captureWrites();
+    mocks.afterCommit.mockImplementation((_label: string, work: () => unknown) => work());
+    mocks.peripheral.mockResolvedValue('job');
+    await logAndScheduleMembershipChanges(device, { added: ['g1', 'g2'], removed: ['g3'] });
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]!.table).toBe(groupMembershipLog);
+    expect(inserts[0]!.values).toEqual([
+      { groupId: 'g1', deviceId: device.id, orgId: ORG, action: 'added', reason: 'filter_match' },
+      { groupId: 'g2', deviceId: device.id, orgId: ORG, action: 'added', reason: 'filter_match' },
+      { groupId: 'g3', deviceId: device.id, orgId: ORG, action: 'removed', reason: 'filter_unmatch' },
+    ]);
+    expect(mocks.afterCommit).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mocks.peripheral).toHaveBeenCalledTimes(1));
+    expect(mocks.peripheral).toHaveBeenCalledWith(device.id, 'dynamic_membership_changed');
+  });
+
+  it('with empty lists, neither is called', async () => {
+    captureWrites();
+    await logAndScheduleMembershipChanges(device, { added: [], removed: [] });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.afterCommit).not.toHaveBeenCalled();
   });
 });

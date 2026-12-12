@@ -12,9 +12,9 @@
  * This module never imports groupMembership.ts; groupMembership.ts re-exports
  * what its other callers use from here.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { db, runAfterDbContextCommit } from '../db';
-import { deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, organizations } from '../db/schema';
 import { deviceMatchesFilter } from './filterEngine';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { collectGroupRefs } from './groupFilterRefs';
@@ -195,4 +195,67 @@ export async function planDeviceMembershipChanges(
   }
   if (failures.length > 0) throw evaluationFailure(failures, ordered.length, device.id);
   return plan;
+}
+
+/** Group ids whose membership row this job inserted or deleted, from RETURNING. */
+export interface AppliedMembership { added: string[]; removed: string[] }
+
+/**
+ * Writes the complete desired state of the given groups for the device: one
+ * DELETE and one INSERT, each skipped when its id list is empty. The caller
+ * holds the device organization's export lock.
+ *
+ * The statements carry the add/keep/remove rule themselves, so a row another
+ * writer added, pinned, unpinned or removed since the read phase is handled
+ * without reading it again: an existing row is not inserted twice, a pinned
+ * row inside the group's site is kept, and a row outside it is removed pinned
+ * or not. RETURNING names exactly the rows this call changed.
+ */
+export async function applyDesiredMemberships(
+  device: EvaluationDevice,
+  desired: ReadonlyMap<string, DesiredMembership>,
+): Promise<AppliedMembership> {
+  const ids = (state: DesiredMembership) => [...desired].filter(([, value]) => value === state).map(([id]) => id);
+  const match = ids('match');
+  const miss = ids('miss');
+  const outsideSite = ids('outside_site');
+  const removed: string[] = [];
+  const added: string[] = [];
+  if (miss.length > 0 || outsideSite.length > 0) {
+    const deleted = await db.delete(deviceGroupMemberships).where(and(
+      eq(deviceGroupMemberships.deviceId, device.id),
+      eq(deviceGroupMemberships.orgId, device.orgId),
+      or(
+        miss.length > 0
+          ? and(inArray(deviceGroupMemberships.groupId, miss), eq(deviceGroupMemberships.isPinned, false)) : undefined,
+        outsideSite.length > 0 ? inArray(deviceGroupMemberships.groupId, outsideSite) : undefined,
+      ),
+    )).returning({ groupId: deviceGroupMemberships.groupId });
+    removed.push(...deleted.map((row) => row.groupId));
+  }
+  if (match.length > 0) {
+    const inserted = await db.insert(deviceGroupMemberships)
+      .values(match.map((groupId) => ({ groupId, deviceId: device.id, orgId: device.orgId, addedBy: 'dynamic_rule' as const })))
+      .onConflictDoNothing()
+      .returning({ groupId: deviceGroupMemberships.groupId });
+    added.push(...inserted.map((row) => row.groupId));
+  }
+  return { added, removed };
+}
+
+/**
+ * One group_membership_log insert for every row the job changed, then one
+ * peripheral reconciliation request for the device, which starts only after
+ * the job's transaction commits and is dropped if it rolls back.
+ */
+export async function logAndScheduleMembershipChanges(
+  device: EvaluationDevice,
+  applied: AppliedMembership,
+): Promise<void> {
+  if (applied.added.length === 0 && applied.removed.length === 0) return;
+  await db.insert(groupMembershipLog).values([
+    ...applied.added.map((groupId) => ({ groupId, deviceId: device.id, orgId: device.orgId, action: 'added' as const, reason: 'filter_match' as const })),
+    ...applied.removed.map((groupId) => ({ groupId, deviceId: device.id, orgId: device.orgId, action: 'removed' as const, reason: 'filter_unmatch' as const })),
+  ]);
+  await schedulePeripheralMembershipChanges([device.id], 'dynamic_membership_changed');
 }
