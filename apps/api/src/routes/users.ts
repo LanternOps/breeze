@@ -870,7 +870,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
       // Cap serialized size to defend against arbitrarily-large free-form blobs.
       const serialized = JSON.stringify(body.preferences);
       if (serialized.length > 64 * 1024) {
-        return c.json({ error: 'preferences payload too large (64KB max)' }, 400);
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
       }
       const prefs = body.preferences as Record<string, unknown>;
       const validationError =
@@ -907,8 +907,8 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
         ...(isPreferenceRecord(self.preferences) ? self.preferences : {}),
         ...patch
       });
-      // Refuses early, before the email step-up below is consumed; the UPDATE
-      // re-checks against the row it writes.
+      // Refuses most oversize saves before the email step-up below is consumed.
+      // The UPDATE's own check, on the bytes of the row it writes, decides.
       if (mergedSerialized.length > 64 * 1024) {
         return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
       }

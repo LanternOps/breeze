@@ -2201,6 +2201,7 @@ describe('user routes', () => {
         body: JSON.stringify({ preferences: { blob: big } })
       });
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('PREFERENCES_TOO_LARGE');
     });
 
     it.each([

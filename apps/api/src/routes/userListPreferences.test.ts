@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -72,6 +73,20 @@ describe('list preference routes', () => {
     expect(await res.json()).toEqual({ success: true });
     expect(render((where.mock.calls[0] as unknown[])[0]).params).toContain('user-123');
     expect(render((set.mock.calls[0] as unknown as [{ preferences: unknown }])[0].preferences).params).toContain('org.devices');
+  });
+
+  it('answers 404 when the DELETE matches no row', async () => {
+    returning.mockResolvedValue([]);
+    const res = await app.request('/users/me/preferences/lists/devices', { method: 'DELETE' });
+    expect(res.status).toBe(404);
+  });
+
+  it('is mounted before userRoutes in index.ts', () => {
+    // userRoutes' partner gate would otherwise run first on these paths.
+    const index = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
+    const mine = index.indexOf("api.route('/users', userListPreferenceRoutes)");
+    expect(mine).toBeGreaterThan(-1);
+    expect(mine).toBeLessThan(index.indexOf("api.route('/users', userRoutes)"));
   });
 
   it('rejects a DELETE with a listId outside the pattern', async () => {

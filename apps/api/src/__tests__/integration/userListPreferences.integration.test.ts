@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
 
-let activeUser: { id: string; partnerId: string; orgId: string } | null = null;
+let activeUser: { id: string; partnerId: string; orgId: string; partnerSelected?: boolean } | null = null;
 
 vi.mock('../../middleware/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../middleware/auth')>();
@@ -17,16 +17,24 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
     ...actual,
     authMiddleware: (c: any, next: any) => {
       if (!activeUser) return c.json({ error: 'Unauthorized' }, 401);
-      const { id, partnerId, orgId } = activeUser;
+      const { id, partnerId, orgId, partnerSelected } = activeUser;
+      const scope = partnerSelected ? 'partner' : 'organization';
       c.set('auth', {
-        scope: 'organization',
+        scope,
         partnerId,
         orgId,
         accessibleOrgIds: [orgId],
         user: { id, email: 'integration@test' },
       });
       return withDbAccessContext(
-        { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: id, currentPartnerId: partnerId },
+        {
+          scope,
+          orgId,
+          accessibleOrgIds: [orgId],
+          accessiblePartnerIds: partnerSelected ? [partnerId] : [],
+          userId: id,
+          currentPartnerId: partnerId,
+        },
         () => next(),
       );
     },
@@ -65,6 +73,36 @@ async function seed(userId: string, preferences: unknown) {
   );
 }
 
+// Holds the user row locked until `count` other statements are waiting on it, so
+// both requests are in flight together whatever the connection timing. A
+// read-then-write implementation has read its stale copy by then.
+async function raceOnRow<T>(userId: string, count: number, start: () => Promise<T>[]): Promise<T[]> {
+  let locked!: () => void;
+  let release!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const holder = withSystemDbAccessContext(async () => {
+    await db.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`);
+    locked();
+    await released;
+  });
+  await isLocked;
+  const requests = Promise.all(start());
+  try {
+    await vi.waitFor(async () => {
+      const rows = await withSystemDbAccessContext(() =>
+        db.execute(sql`SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`),
+      );
+      expect(Number((rows as unknown as { waiting: number }[])[0]!.waiting)).toBeGreaterThanOrEqual(count);
+    }, { timeout: 10_000, interval: 25 });
+  } finally {
+    release();
+    await holder;
+  }
+  return requests;
+}
+
 let me: string;
 let other: string;
 
@@ -86,7 +124,10 @@ beforeEach(async () => {
 
 describe('per-list preference write', () => {
   it('keeps both of two concurrent PATCHes to different lists', async () => {
-    const results = await Promise.all([patchList('devices', entry('hostname')), patchList('org.devices', entry('site'))]);
+    const results = await raceOnRow(me, 2, () => [
+      patchList('devices', entry('hostname')),
+      patchList('org.devices', entry('site')),
+    ]);
     expect(results.map((r) => r.status)).toEqual([200, 200]);
     expect((await stored(me)).lists).toEqual({ devices: entry('hostname'), 'org.devices': entry('site') });
   });
@@ -114,12 +155,12 @@ describe('per-list preference write', () => {
   });
 
   it('keeps both changes when PATCH /users/me races a list PATCH', async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await seed(me, {});
-      const results = await Promise.all([patchMe({ density: 'compact' }), patchList('devices', entry('hostname'))]);
-      expect(results.map((r) => r.status)).toEqual([200, 200]);
-      expect(await stored(me)).toEqual({ density: 'compact', lists: { devices: entry('hostname') } });
-    }
+    const results = await raceOnRow(me, 2, () => [
+      patchMe({ density: 'compact' }),
+      patchList('devices', entry('hostname')),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect(await stored(me)).toEqual({ density: 'compact', lists: { devices: entry('hostname') } });
   });
 
   it('answers 401 without a session', async () => {
@@ -144,6 +185,30 @@ describe('per-list preference write', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe('PREFERENCES_TOO_LARGE');
     expect(await stored(me)).toEqual(before);
+  });
+
+  it('counts stored bytes, not characters, for PATCH /users/me', async () => {
+    // About 33,000 characters but 66,000 bytes: only the check in the UPDATE sees it.
+    const before = { blob: '\u00e9'.repeat(33_000) };
+    await seed(me, before);
+    const res = await patchMe({ theme: 'dark' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('PREFERENCES_TOO_LARGE');
+    expect(await stored(me)).toEqual(before);
+  });
+
+  it.each([[['x']], ['x']])('replaces a stored lists value that is not an object (%j)', async (lists) => {
+    await seed(me, { theme: 'dark', lists });
+    expect((await send('DELETE', '/users/me/preferences/lists/devices')).status).toBe(200);
+    await seed(me, { theme: 'dark', lists });
+    expect((await patchList('devices', entry('hostname'))).status).toBe(200);
+    expect(await stored(me)).toEqual({ theme: 'dark', lists: { devices: entry('hostname') } });
+  });
+
+  it('lets a partner user with selected org access write their own list', async () => {
+    activeUser = { ...activeUser!, partnerSelected: true };
+    expect((await patchList('devices', entry('hostname'))).status).toBe(200);
+    expect((await send('DELETE', '/users/me/preferences/lists/devices')).status).toBe(200);
   });
 
   it('removes only the named list on DELETE', async () => {

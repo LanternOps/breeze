@@ -47,6 +47,10 @@ describe('list preference validators', () => {
     expect(listPreferencesSchema.safeParse({ ...valid, sort: { key: 'a', dir: 'asc', nulls: 'last' } }).success).toBe(false);
   });
 
+  it('accepts a column id outside the basic multilingual plane', () => {
+    expect(listPreferencesSchema.safeParse({ ...valid, columns: [{ id: 'custom.\ud83d\ude00', visible: true }] }).success).toBe(true);
+  });
+
   it('rejects text the database cannot store', () => {
     for (const id of ['', 'a\u0000b', '\ud800', 'x'.repeat(129)]) {
       expect(listPreferencesSchema.safeParse({ ...valid, columns: [{ id, visible: true }] }).success).toBe(false);
