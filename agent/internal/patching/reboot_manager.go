@@ -235,6 +235,9 @@ type RebootManager struct {
 	// reannounce is the restored campaign still owed an announcement to the
 	// first session that connects (#12827); zero when none is owed.
 	reannounce uint64
+	// dropped is the pending restart the restore refused (#12833); nil when
+	// none was.
+	dropped *DroppedRestart
 	// dueAnchor is the time a restored restart was first due, carried across
 	// restores that moved it (#12827); zero for a time an operator or the
 	// person set. The 24-hour cutoff counts from it.

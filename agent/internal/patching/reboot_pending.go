@@ -22,7 +22,9 @@
 //   - Every restore leaves at least minRestoreWarning before the OS hand-off:
 //     a restart due sooner than that, or whose time passed while the agent
 //     was down, moves to now+minRestoreWarning (later than promised, never
-//     earlier); one more than maxRestoreOverdue late is dropped.
+//     earlier); one more than maxRestoreOverdue late is dropped, and so is
+//     every one while the audit log is disabled. Either drop is reported to
+//     the console (DroppedRestart, #12833), never to the person.
 //   - The first desktop session that connects after a restore is told about
 //     it once (AudienceConnected): the announcement at agent start reaches
 //     nobody until a helper is up.
@@ -164,6 +166,35 @@ type AgentRun struct {
 	// start token names, in order (this process's own included). found is
 	// false when the token is not in the history.
 	StartsAfter func(token string) (versions []string, found bool, err error)
+}
+
+// DroppedRestart is a pending restart the restore did not re-arm although it
+// was still owed (#12833). The console hears about it, so it can tell "not
+// performed" from "completed"; the person at the device is not told.
+type DroppedRestart struct {
+	Reason      string // DroppedRestartExpired | DroppedRestartAuditLogDisabled
+	ScheduledAt time.Time
+	At          time.Time // when the restore dropped it
+}
+
+const (
+	// DroppedRestartExpired: more than maxRestoreOverdue late.
+	DroppedRestartExpired = "expired"
+	// DroppedRestartAuditLogDisabled: the agent start history the rollback
+	// check reads is off, so the restore cannot be made safely.
+	DroppedRestartAuditLogDisabled = "audit_log_disabled"
+)
+
+// DroppedRestart returns the restart this process's restore dropped, nil if
+// none.
+func (r *RebootManager) DroppedRestart() *DroppedRestart {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.dropped == nil {
+		return nil
+	}
+	d := *r.dropped
+	return &d
 }
 
 // SetEnrollment installs the source of this agent's id.
@@ -427,9 +458,10 @@ func (r *RebootManager) RestorePendingReboot() bool {
 	}
 
 	now := r.nowFn()
-	opts, err := rec.restoreOptions(ledger, now)
-	if err != nil {
-		return discard("pending restart record is invalid; discarding it", "error", err.Error())
+	// A restart still owed but not re-armed: the console is told (#12833).
+	drop := func(reason, msg string, args ...any) bool {
+		r.dropped = &DroppedRestart{Reason: reason, ScheduledAt: rec.ScheduledAt, At: now}
+		return discard(msg, args...)
 	}
 	boot := r.currentBootIDLocked()
 	if !usableBootID(rec.BootID) || !usableBootID(boot) {
@@ -446,6 +478,19 @@ func (r *RebootManager) RestorePendingReboot() bool {
 	if current := enrollmentDigest(r.currentAgentIDLocked()); current == "" || rec.Enrollment != current {
 		return discard("pending restart record belongs to another enrollment of this agent, or the enrollment is unknown; not restoring it",
 			"enrollmentKnown", current != "")
+	}
+	// Checked before the record's own fields: with the audit log off, the
+	// writer recorded no start either, so restoreOptions would discard the
+	// record as invalid and the drop would go unreported. An invalid or
+	// day-late record is reported under this reason too; nothing is restored
+	// either way, and turning the log on is what the technician can act on.
+	if r.agentRun.StartsAfter == nil {
+		return drop(DroppedRestartAuditLogDisabled,
+			"the agent audit log is disabled, so the rollback check cannot run; not restoring this restart")
+	}
+	opts, err := rec.restoreOptions(ledger, now)
+	if err != nil {
+		return discard("pending restart record is invalid; discarding it", "error", err.Error())
 	}
 	// An agent of another version that started after the writer may not know
 	// this record: an older one cancels a restart without clearing it. Every
@@ -467,7 +512,7 @@ func (r *RebootManager) RestorePendingReboot() bool {
 	// ever.
 	firstDue := rec.FirstDueAt
 	if rec.ScheduledAt.Before(now.Add(-maxRestoreOverdue)) || firstDue.Before(now.Add(-maxRestoreOverdue)) {
-		return discard("pending restart is more than a day overdue; not restoring it", "firstDueAt", firstDue)
+		return drop(DroppedRestartExpired, "pending restart is more than a day overdue; not restoring it", "firstDueAt", firstDue)
 	}
 	delay := rec.ScheduledAt.Sub(now)
 	overdue := delay <= 0

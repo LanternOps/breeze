@@ -117,10 +117,13 @@ type HeartbeatPayload struct {
 	// already fired, clear it". Collapsing those two would strand a cancelled
 	// restart on the device page forever, or let every pre-#3207 agent in the
 	// fleet wipe the console's view on its next beat.
-	RebootStatus  *RebootStatusReport `json:"rebootStatus"`
-	LastUser      string              `json:"lastUser,omitempty"`
-	UptimeSeconds int64               `json:"uptime,omitempty"`
-	DeviceRole    string              `json:"deviceRole,omitempty"`
+	RebootStatus *RebootStatusReport `json:"rebootStatus"`
+	// RebootDropped is a pending restart the agent's restore did not perform
+	// (#12833); omitted when there is none.
+	RebootDropped *RebootDroppedReport `json:"rebootDropped,omitempty"`
+	LastUser      string               `json:"lastUser,omitempty"`
+	UptimeSeconds int64                `json:"uptime,omitempty"`
+	DeviceRole    string               `json:"deviceRole,omitempty"`
 	// Orthogonal virtualization attribute (issue #1387). IsVirtual is a
 	// pointer so an old-agent omission (nil) is distinguishable from a
 	// genuine "physical" report (false) — the server only overwrites the
@@ -6013,6 +6016,7 @@ func (h *Heartbeat) sendHeartbeat() {
 	// marshals to an explicit null, which is how the server learns a restart it
 	// was told about is no longer happening.
 	payload.RebootStatus = h.rebootStatusForHeartbeat()
+	payload.RebootDropped = h.rebootDroppedForHeartbeat()
 	if h.sessionCol != nil {
 		payload.LastUser = h.sessionCol.LastUser()
 	}
