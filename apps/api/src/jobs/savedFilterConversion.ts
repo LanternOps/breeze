@@ -582,6 +582,8 @@ async function writeResumePosition(store: ConversionStateStore | null, orgId: st
 interface OrgWalk {
   /** Rows read. */
   read: number;
+  /** A page read failed: the rows not read are retried next run. */
+  failed: boolean;
   /** The last row read, or null when none was. */
   lastId: string | null;
   /** Every row was read: both laps ran out. */
@@ -595,26 +597,35 @@ interface OrgWalk {
  * from just after `start` to the end, then (when `start` is set) from the
  * beginning up to `start`, until `visit` answers `stop` or `maxRows` rows are
  * read. A page is cut to what is left of `maxRows`, so no row past the bound
- * is read.
+ * is read. `visit` gets each page with the id its read started after (null at
+ * the beginning). A page read that fails ends the walk as `failed`, logged
+ * with the organization: the run goes on with the next organization.
  */
 async function walkOrganization(
   orgId: string,
   start: string | null,
   pageSize: number,
   maxRows: number,
-  visit: (page: SavedFilterRow[]) => Promise<'continue' | 'stop'>,
+  visit: (page: SavedFilterRow[], after: string | null) => Promise<'continue' | 'stop'>,
 ): Promise<OrgWalk> {
-  const walk: OrgWalk = { read: 0, lastId: null, complete: false, stopped: false };
+  const walk: OrgWalk = { read: 0, failed: false, lastId: null, complete: false, stopped: false };
   const laps: UnconvertedPageBounds[] = start ? [{ after: start, upTo: null }, { after: null, upTo: start }] : [{ after: null, upTo: null }];
   for (const lap of laps) {
     let after = lap.after;
     for (;;) {
       const limit = Math.min(pageSize, maxRows - walk.read);
       if (limit <= 0) return walk;
-      const page = await readUnconvertedPage(orgId, { after, upTo: lap.upTo }, limit);
+      let page: SavedFilterRow[];
+      try {
+        page = await readUnconvertedPage(orgId, { after, upTo: lap.upTo }, limit);
+      } catch (error) {
+        console.warn(`[SavedFilterConversion] could not read the unconverted rows of orgId=${orgId}; retried next run: ${safeErrorMessage(error)}`);
+        walk.failed = true;
+        return walk;
+      }
       walk.read += page.length;
       if (page.length > 0) walk.lastId = page.at(-1)!.id;
-      if (page.length > 0 && (await visit(page)) === 'stop') {
+      if (page.length > 0 && (await visit(page, after)) === 'stop') {
         walk.stopped = true;
         return walk;
       }
@@ -643,7 +654,8 @@ function settleWalk(org: UnconvertedOrgSummary, walk: OrgWalk, report: SavedFilt
   const total = walk.complete ? walk.read : Math.max(org.rows, walk.read);
   const unread = total - walk.read;
   if (unread > 0) {
-    if (walk.stopped) report.overLimit += unread;
+    if (walk.failed) report.retryNextRun += unread;
+    else if (walk.stopped) report.overLimit += unread;
     else {
       report.notExamined += unread;
       logExaminationBound(org.orgId, unread, maxExamined);
@@ -704,10 +716,12 @@ async function dueRowsOfOrganization(
 ): Promise<{ due: SavedFilterRow[]; total: number }> {
   const orgIndex: { current?: OrgRuleIndex } = {};
   const due: SavedFilterRow[] = [];
+  /** The row read just before the first due row (null: the beginning), once one is due. */
+  let beforeFirstDue: string | null | undefined;
   const start = await readResumePosition(store, org.orgId);
-  const walk = await walkOrganization(org.orgId, start, walkOptions.pageSize, walkOptions.maxExamined, async (page) => {
+  const walk = await walkOrganization(org.orgId, start, walkOptions.pageSize, walkOptions.maxExamined, async (page, pageAfter) => {
     const takenIds = await takenIdsOfPage(page);
-    for (const row of page) {
+    for (const [index, row] of page.entries()) {
       const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
       if (failure && failure.retryAt > now()) {
         report.inBackoff += 1;
@@ -728,17 +742,24 @@ async function dueRowsOfOrganization(
         continue;
       }
       if (due.length >= perOrgLimit) report.overLimit += 1;
-      else due.push(row);
+      else {
+        if (due.length === 0) beforeFirstDue = index === 0 ? pageAfter : page[index - 1]!.id;
+        due.push(row);
+      }
     }
     // Once the places are full, the rest of the organization waits for a later run.
     return due.length >= perOrgLimit ? 'stop' : 'continue';
   });
-  // A walk that stopped on full places keeps its position: the rows it
-  // converts leave the scan. One that read everything starts over next run.
+  // A walk that stopped on full places, or on a failed read, keeps its
+  // position: the rows it converts leave the scan. One that read everything
+  // starts over next run. One that stopped at the bound starts next run after
+  // the last row it read, or just before its first due row if it found one,
+  // so a due row that does not convert this run (a busy organization, a run
+  // that ends early) is read again first.
   if (walk.complete) {
     if (start !== null) await writeResumePosition(store, org.orgId, null);
-  } else if (!walk.stopped && walk.lastId) {
-    await writeResumePosition(store, org.orgId, walk.lastId);
+  } else if (!walk.stopped && !walk.failed && walk.lastId) {
+    await writeResumePosition(store, org.orgId, beforeFirstDue !== undefined ? beforeFirstDue : walk.lastId);
   }
   return { due, total: settleWalk(org, walk, report, walkOptions.maxExamined) };
 }
@@ -839,7 +860,12 @@ export async function runSavedFilterConversion(
     report.createdByPartnerUsers += org.partnerUserRows;
   }
   if (report.createdByPartnerUsers > 0) {
-    report.partnerUserRowsQualifyingForPartnerWide = await countPartnerWideQualifying(options.orgIds, walkOptions.pageSize);
+    try {
+      report.partnerUserRowsQualifyingForPartnerWide = await countPartnerWideQualifying(options.orgIds, walkOptions.pageSize);
+    } catch (error) {
+      // A report count only: the run goes on without it.
+      console.warn(`[SavedFilterConversion] the partner-wide count could not be read; reported as 0: ${safeErrorMessage(error)}`);
+    }
   }
 
   // An organization the summary saw as unavailable is left alone, unread. The
