@@ -159,15 +159,13 @@ updates:
       tauri:
         patterns:
           - "@tauri-apps/*"
-      # Catch-all, as in Go: the groups above claim their packages first, and
-      # majors stay separate PRs. On 2026-12-07 cron-parser, resend,
-      # @react-navigation/native and @aws-sdk/s3-request-presigner arrived as
-      # four PRs from the 15-PR budget.
-      npm-minor-patch:
+      # Catch-all for patches only, as in Cargo: a 0.x minor is a breaking
+      # bump and a minor can change behaviour (zod 4.6 did), and one red bump
+      # holds the whole group red. Minors and majors stay separate PRs.
+      npm-patch:
         patterns:
           - "*"
         update-types:
-          - "minor"
           - "patch"
     cooldown:
       default-days: 3
@@ -414,6 +412,9 @@ updates:
     ignore:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
+      # /docker/ai-workspace pins locked wheels to 3.13.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
     groups:
       docker-base-images:
         patterns:
