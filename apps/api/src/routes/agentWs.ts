@@ -5098,7 +5098,8 @@ function inMemoryWsRateLimited(agentId: string): boolean {
   return false;
 }
 
-// Periodic cleanup of stale in-memory entries (only used when Redis is degraded)
+// Periodic cleanup of stale in-memory entries (only used when Redis is degraded).
+// Unref'd: a script that imports the route tree exits once its own work is done.
 setInterval(() => {
   const cutoff = Date.now() - WS_RATE_WINDOW_MS * 2;
   for (const [agentId, timestamps] of wsConnTimestamps) {
@@ -5106,7 +5107,7 @@ setInterval(() => {
       wsConnTimestamps.delete(agentId);
     }
   }
-}, 120_000);
+}, 120_000).unref();
 
 // H4: One-time deprecation warning per agent for missing Bearer header.
 // Long-lived agent WS reconnects often, so debounce per agent. The id comes
