@@ -31,6 +31,10 @@ import (
 // encoder resize failed before it tries the resize again.
 const encoderResizeRetryBackoff = time.Second
 
+// geometryNow is the clock the encoder resize backoff reads. A var so the test
+// can drive the backoff from a fake clock instead of wall-clock time.
+var geometryNow = time.Now
+
 // geometryReasonResolutionChange is the reason carried by the monitor_switched
 // a resolution change sends. The viewer uses it to hold pointer input until it
 // decodes a frame at the announced size.
@@ -205,7 +209,7 @@ func (s *Session) ensureEncoderDimensions(enc *VideoEncoder, w, h int) bool {
 	if ew == w && eh == h {
 		return true
 	}
-	now := time.Now()
+	now := geometryNow()
 	if !s.encoderResizeRetryAt.IsZero() && now.Before(s.encoderResizeRetryAt) {
 		return false
 	}
