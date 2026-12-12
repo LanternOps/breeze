@@ -133,11 +133,13 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   };
 }
 
-let agentSortCache: Partial<Record<DeviceListSortKey, SQL | null>> | null = null;
-/** Built on first use, not at import: modules that import the device routes may mock the schema partially. */
+/**
+ * Built per call, not at import: modules that import the device routes may mock
+ * the schema partially, and a module-level cache would need a replica
+ * classification for no gain (the map is a few dozen SQL fragments).
+ */
 function agentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
-  agentSortCache ??= buildAgentSort();
-  return agentSortCache;
+  return buildAgentSort();
 }
 
 export interface DeviceListOrder {
