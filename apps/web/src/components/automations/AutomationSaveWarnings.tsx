@@ -15,15 +15,14 @@ type AutomationSaveWarningsProps = {
  * Shown in place of the form after a save whose answer carries warnings: the
  * automation is saved, and a chosen group runs on no device. Each group is
  * worded from its verdict, as in the picker; a warning whose group has no
- * verdict to show (the verdict request failed) is shown as the server wrote it.
+ * verdict to show (still on its way, or the request failed) is shown as the
+ * server wrote it. Server warnings name their group by id.
  */
 export function AutomationSaveWarnings({ warnings, groupIds, groupName, onDone }: AutomationSaveWarningsProps) {
   const { t } = useTranslation('common');
   const verdicts = useGroupExecutionVerdicts(groupIds);
   const noticed = groupIds.filter((id) => verdicts.verdictFor(id)?.execution.source === 'refused');
-  const unworded = verdicts.pending
-    ? []
-    : warnings.filter((warning) => !noticed.some((id) => warning.toLowerCase().includes(id.toLowerCase())));
+  const unworded = warnings.filter((warning) => !noticed.some((id) => warning.toLowerCase().includes(id.toLowerCase())));
 
   return (
     <div

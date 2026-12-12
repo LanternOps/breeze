@@ -205,6 +205,36 @@ describe('AutomationEditPage save answer warnings (#13871)', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  it("shows the server's warning text while the group's verdict is on its way", async () => {
+    mockEndpoints(automation({ orgId: ORG, partnerId: null }), saveWith({ warnings: [WARNING] }), unavailableVerdict);
+    render(<AutomationEditPage automationId="automation-1" />);
+    await screen.findByRole('checkbox', { name: /Front desk/ });
+    // Verdicts asked from here on (the panel's) never answer.
+    const answered = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/groups/execution-verdicts' ? new Promise<Response>(() => {}) : answered(url, init));
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    const panel = await screen.findByTestId('automation-save-warnings');
+    expect(within(panel).getByText(WARNING)).toBeInTheDocument();
+  });
+
+  it("words each group from its verdict and shows the server's text only for a group without one", async () => {
+    const OTHER = 'Device group g-2 was excluded from this execution target because its rules use device-reported fields (hostname).';
+    mockEndpoints(
+      automation({ orgId: ORG, partnerId: null, conditions: { type: 'groups', groupIds: ['g-1', 'g-2'] } }),
+      saveWith({ warnings: [WARNING, OTHER] }),
+      unavailableVerdict,
+    );
+    await save();
+
+    const panel = await screen.findByTestId('automation-save-warnings');
+    expect(await within(panel).findByTestId('group-execution-notice-g-1')).toBeInTheDocument();
+    await waitFor(() => expect(within(panel).queryByText(WARNING)).toBeNull());
+    expect(within(panel).getByText(OTHER)).toBeInTheDocument();
+    expect(within(panel).queryByTestId('group-execution-notice-g-2')).toBeNull();
+  });
+
   it('goes back to the list as before when the answer has no warnings field (older API)', async () => {
     mockEndpoints(automation({ orgId: ORG, partnerId: null }), saveWith({}));
     await save();
