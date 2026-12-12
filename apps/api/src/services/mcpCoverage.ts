@@ -920,6 +920,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // so the module stays a frozen gap; the entry cannot carry both a tool list and a remainder.
   'unifi/index.ts': { gap: '#6779' },
   'updateRings.ts': { tools: ['manage_update_rings'] },
+  'userListPreferences.ts': { exempt: 'identity', note: "The signed-in user's own list column, page-size and sort preferences." },
   'userRisk.ts': { tools: ['get_fleet_health', 'get_user_risk_scores', 'get_user_risk_detail', 'assign_security_training'] },
   'users.ts': { tools: ['list_users', 'get_user'] }, // W18 (#6789): every user write stays identity (W18-1); /me/* self-service has no tool
   'viewers/download.ts': { exempt: 'internal_plumbing' },

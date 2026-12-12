@@ -346,6 +346,7 @@ import { MembershipOutsideScopeError } from '../services/membershipOutsideScope'
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { eq } from 'drizzle-orm';
 import { inArray } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { users, userPasskeys, organizations, partnerUsers } from '../db/schema';
 import { getRedis } from '../services/redis';
 import { clearPermissionCache, getUserPermissions } from '../services/permissions';
@@ -361,6 +362,13 @@ function joinChain(rows: unknown[]): any {
     innerJoin: vi.fn(() => joinChain(rows)),
     where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve(rows)) }))
   };
+}
+
+// The preference patch a PATCH /me bound into its UPDATE (the last string
+// parameter of the merge expression).
+function boundPreferencePatch(setMock: { mock: { calls: any[][] } }): unknown {
+  const { params } = new PgDialect().sqlToQuery(setMock.mock.calls[0]![0].preferences);
+  return JSON.parse(params.filter((p): p is string => typeof p === 'string').at(-1)!);
 }
 
 describe('user routes', () => {
@@ -2273,9 +2281,7 @@ describe('user routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-          preferences: mergedPreferences,
-        }));
+        expect(boundPreferencePatch(setMock)).toEqual({ locale });
         expect(await res.json()).toMatchObject({ preferences: { locale } });
       },
     );
@@ -2328,11 +2334,32 @@ describe('user routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-        preferences: mergedPreferences
-      }));
+      expect(boundPreferencePatch(setMock)).toEqual({ font: 'system', timeFormat: '24h' });
       const body = await res.json();
       expect(body.preferences).toEqual(mergedPreferences);
+    });
+
+    it('does not write the lists key sent in the body', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ email: 'test@example.com', passwordHash: 'hash', preferences: {} }])
+          })
+        })
+      } as any);
+      const setMock = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'user-123', name: 'Test User' }]) })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+
+      const res = await app.request('/users/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ preferences: { theme: 'light', lists: { devices: { v: 1 } } } })
+      });
+
+      expect(res.status).toBe(200);
+      expect(boundPreferencePatch(setMock)).toEqual({ theme: 'light' });
     });
   });
 
