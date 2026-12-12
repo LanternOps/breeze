@@ -16,7 +16,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Job, Worker } from 'bullmq';
 
 import { db, withSystemDbAccessContext } from '../../db';
@@ -150,12 +150,14 @@ async function statusGroupsOf(deviceId: string, groups: { online: string; offlin
 
 async function deviceStatus(deviceId: string): Promise<string | null> {
   const [row] = await withSystemDbAccessContext(() => db
-    .select({ status: devices.status }).from(devices).where(and(eq(devices.id, deviceId))).limit(1));
+    .select({ status: devices.status }).from(devices).where(eq(devices.id, deviceId)).limit(1));
   return row?.status ?? null;
 }
 
-const statusJobsFor = (deviceId: string) => completed.filter((job) =>
-  job.deviceId === deviceId && job.reason === 'status_transition' && job.changedFields?.includes('status'));
+/** Completed status-transition jobs for the device, requested at or after `sinceMs`. */
+const statusJobsQueuedSince = (deviceId: string, sinceMs: number) => completed.filter((job) =>
+  job.deviceId === deviceId && job.reason === 'status_transition' && job.changedFields.includes('status')
+  && Date.parse(job.queuedAt) >= sinceMs);
 
 describe('a status group follows the real heartbeat through a real re-evaluation worker', () => {
   runDb('online after a beat, offline after the WS close, online again after the next beat', async () => {
@@ -166,8 +168,10 @@ describe('a status group follows the real heartbeat through a real re-evaluation
     };
     const device = await enrollDevice(org);
 
-    // The first beat brings the device online; the worker puts it in the
-    // online group.
+    // The first beat brings the device online and the worker puts it in the
+    // online group. This step does not single out the beat's request: the
+    // enrollment's own request is still delayed under the same job id, so
+    // the two run as one job.
     await heartbeat(device);
     expect(await deviceStatus(device.deviceId)).toBe('online');
     await waitFor(() => statusGroupsOf(device.deviceId, groups), (g) => g.join() === 'online', 'online group after the first beat');
@@ -175,13 +179,16 @@ describe('a status group follows the real heartbeat through a real re-evaluation
     // The WS close path's writer: the worker moves it to the offline group.
     expect(await transitionDeviceOffline(device.agentId)).toEqual({ transitioned: true });
     await waitFor(() => statusGroupsOf(device.deviceId, groups), (g) => g.join() === 'offline', 'offline group after the WS close');
-    const beforeReturn = statusJobsFor(device.deviceId).length;
 
     // The next beat brings it back. Only the heartbeat's own status request
-    // can move it: the beat changes no other field a group here reads.
+    // can move it: the beat changes no other field a group here reads. The
+    // worker records the job that did it once the job completes, which can
+    // be just after the membership commit is visible.
+    const returnedAt = Date.now();
     await heartbeat(device);
     expect(await deviceStatus(device.deviceId)).toBe('online');
     await waitFor(() => statusGroupsOf(device.deviceId, groups), (g) => g.join() === 'online', 'online group after the returning beat');
-    expect(statusJobsFor(device.deviceId).length).toBeGreaterThan(beforeReturn);
+    await waitFor(async () => statusJobsQueuedSince(device.deviceId, returnedAt).length, (n) => n >= 1,
+      'the returning beat\'s status job in the completed record');
   }, STEP_TIMEOUT_MS * 3 + 30_000);
 });
