@@ -1,0 +1,204 @@
+/**
+ * The order of a `POST /devices/query` page (feature #13852, contract C2): a
+ * whitelist of sort keys (`DEVICE_LIST_SORT` in `@breeze/shared`), each the
+ * value its column shows, blanks last in both directions, then the row's
+ * identity so every row has one place across pages.
+ *
+ * Expressions read `devices` and the tables the page statement joins one to one
+ * (`organizations`, `sites`, `device_hardware`, `device_reliability`,
+ * `device_hardware_health`); one-to-many sources are scalar subqueries with
+ * `LIMIT 1`, so ordering never multiplies rows. A `custom.<key>` sort reads the
+ * device's value through one lateral join (`CUSTOM_SORT_ALIAS`).
+ *
+ * Strings order case-insensitively and lexically (`host-10` before `host-2`);
+ * version columns order by their numeric parts.
+ */
+import { sql, type SQL } from 'drizzle-orm';
+import { HARDWARE_HEALTH_RANK, type DeviceListSortDir, type DeviceListSortKey } from '@breeze/shared';
+import {
+  deviceCustomFieldValues,
+  deviceHardware,
+  deviceHardwareHealth,
+  deviceMetrics,
+  deviceNetwork,
+  deviceReliability,
+  devices,
+  deviceWarranty,
+  organizations,
+  sites,
+} from '../../db/schema';
+import { softwareVersionKeySql } from '../filterEngine';
+import { getCustomFieldKey } from '../filterFieldCatalog';
+import { invalidListQuery } from './errors';
+
+/** The alias of the lateral join a `custom.<key>` sort adds to the page statement. */
+export const CUSTOM_SORT_ALIAS = 'list_sort_custom';
+
+/** Status order of the Devices list today (`DeviceList.tsx` statusSortRank). */
+const STATUS_RANK: Record<string, number> = {
+  online: 0,
+  updating: 1,
+  pending: 2,
+  maintenance: 3,
+  quarantined: 4,
+  offline: 5,
+  decommissioned: 6,
+  unknown: 7,
+};
+
+const blankless = (expr: SQL): SQL => sql`lower(nullif(btrim(${expr}), ''))`;
+
+function rankCase(expr: SQL, ranks: Record<string, number>): SQL {
+  const arms = Object.entries(ranks).map(([value, rank]) => sql`WHEN ${value} THEN ${rank}::int`);
+  return sql`(CASE ${expr} ${sql.join(arms, sql` `)} END)`;
+}
+
+/** The latest sample of one metric column, only while the device is online (the cell shows a dash otherwise). */
+function onlineLatestMetric(column: typeof deviceMetrics.cpuPercent | typeof deviceMetrics.ramPercent): SQL {
+  return sql`(CASE WHEN ${devices.status} = 'online' THEN (
+    SELECT ${column} FROM ${deviceMetrics}
+     WHERE ${deviceMetrics.deviceId} = ${devices.id}
+     ORDER BY ${deviceMetrics.timestamp} DESC LIMIT 1) END)`;
+}
+
+/**
+ * The LAN address the list shows for a device: the same ranking as
+ * `GET /devices` (`routes/devices/core.ts`): primary interface, IPv4, routable
+ * before link-local or loopback, then interface name.
+ */
+export function lanIpSql(): SQL {
+  return sql`(SELECT ${deviceNetwork.ipAddress} FROM ${deviceNetwork}
+     WHERE ${deviceNetwork.deviceId} = ${devices.id}
+       AND ${deviceNetwork.ipAddress} IS NOT NULL
+     ORDER BY ${deviceNetwork.isPrimary} DESC,
+              (${deviceNetwork.ipType} = 'ipv4') DESC,
+              (${deviceNetwork.ipAddress} LIKE '169.254.%'
+                OR ${deviceNetwork.ipAddress} LIKE '127.%'
+                OR ${deviceNetwork.ipAddress} ILIKE 'fe80:%'
+                OR ${deviceNetwork.ipAddress} = '::1') ASC,
+              ${deviceNetwork.interfaceName} ASC
+     LIMIT 1)`;
+}
+
+/** The natural order and the Device column: display name, else hostname. */
+const NAME_EXPR = sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
+
+/**
+ * Agent-device sort expressions. `null` means the value is the same for every
+ * agent row (the order falls to the tie-breakers). A key absent here is not
+ * valid for agent rows (network and manual columns, W3a1).
+ */
+const AGENT_SORT: Partial<Record<DeviceListSortKey, SQL | null>> = {
+  hostname: NAME_EXPR,
+  class: null,
+  organization: sql`lower(${organizations.name})`,
+  site: sql`lower(${sites.name})`,
+  os: sql`${devices.osType}::text`,
+  osVersion: blankless(sql`${devices.osVersion}`),
+  osBuild: blankless(sql`${devices.osBuild}`),
+  architecture: blankless(sql`${devices.architecture}`),
+  role: blankless(sql`${devices.deviceRole}`),
+  isHeadless: sql`(CASE WHEN ${devices.isHeadless} THEN 1 ELSE 0 END)`,
+  status: rankCase(sql`${devices.status}::text`, STATUS_RANK),
+  pendingReboot: sql`(CASE WHEN ${devices.pendingReboot} THEN 1 END)`,
+  cpu: onlineLatestMetric(deviceMetrics.cpuPercent),
+  ram: onlineLatestMetric(deviceMetrics.ramPercent),
+  power: sql`(CASE WHEN ${devices.batteryStatus}->>'present' = 'true'
+                    AND jsonb_typeof(${devices.batteryStatus}->'percent') = 'number'
+               THEN (${devices.batteryStatus}->>'percent')::numeric END)`,
+  cpuModel: blankless(sql`${deviceHardware.cpuModel}`),
+  cores: sql`${deviceHardware.cpuCores}`,
+  ramTotal: sql`${deviceHardware.ramTotalMb}`,
+  diskTotal: sql`${deviceHardware.diskTotalGb}`,
+  lastSeen: sql`${devices.lastSeenAt}`,
+  agentVersion: softwareVersionKeySql(sql`${devices.agentVersion}`),
+  watchdogVersion: softwareVersionKeySql(sql`${devices.watchdogVersion}`),
+  helperVersion: softwareVersionKeySql(sql`${devices.helperVersion}`),
+  serverUrl: sql`lower(substring(${devices.agentServerUrl} from '^[A-Za-z][A-Za-z0-9+.-]*://([^/?#:]+)'))`,
+  wanIp: blankless(sql`${devices.lastSeenIp}`),
+  lanIp: lanIpSql(),
+  tags: sql`lower(nullif(array_to_string(${devices.tags}, ', '), ''))`,
+  lastUser: blankless(sql`${devices.lastUser}`),
+  uptime: sql`(CASE WHEN ${devices.status} = 'online' THEN ${devices.uptimeSeconds} END)`,
+  enrolled: sql`${devices.enrolledAt}`,
+  desktopAccess: sql`nullif(${devices.desktopAccess}->>'mode', '')`,
+  reliability: sql`${deviceReliability.reliabilityScore}`,
+  hardwareHealth: rankCase(sql`${deviceHardwareHealth.health}::text`, HARDWARE_HEALTH_RANK),
+  warranty: sql`(SELECT ${deviceWarranty.warrantyEndDate} FROM ${deviceWarranty}
+                  WHERE ${deviceWarranty.deviceId} = ${devices.id} LIMIT 1)`,
+  serial: blankless(sql`${deviceHardware.serialNumber}`),
+  productSku: blankless(sql`${deviceHardware.productSku}`),
+  hardwareModel: blankless(sql`${deviceHardware.model}`),
+};
+
+export interface DeviceListOrder {
+  orderBy: SQL[];
+  /** A `LEFT JOIN LATERAL ... ON true` the page statement adds, when the sort needs one. */
+  lateralJoin?: SQL;
+}
+
+export interface DeviceListTieBreak {
+  id: SQL;
+  /** The row class, once a statement unions classes (W3a1); one class needs none. */
+  cls?: SQL;
+}
+
+const direction = (dir: DeviceListSortDir): SQL => sql.raw(dir === 'desc' ? 'DESC NULLS LAST' : 'ASC NULLS LAST');
+
+/**
+ * The ORDER BY terms. With no sort, the natural order (display name, else
+ * hostname, ascending). Throws INVALID_LIST_QUERY for a key that agent rows do
+ * not have.
+ */
+export function buildDeviceListOrder(
+  sort: { key: DeviceListSortKey; dir: DeviceListSortDir } | undefined,
+  tieBreak: DeviceListTieBreak = { id: sql`${devices.id}` },
+): DeviceListOrder {
+  const dir = sort?.dir ?? 'asc';
+  const ties = [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
+    sql`${tieBreak.id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+
+  if (!sort) return { orderBy: [sql`${NAME_EXPR} ASC NULLS LAST`, ...ties] };
+
+  const customKey = sort.key.startsWith('custom.') ? getCustomFieldKey(sort.key) : null;
+  if (sort.key.startsWith('custom.')) {
+    if (!customKey) throw invalidListQuery(`Unknown sort key: ${sort.key}`, ['sort', 'key']);
+    return customOrder(customKey, sort.dir, ties);
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(AGENT_SORT, sort.key)) {
+    throw invalidListQuery(`Sort key ${sort.key} is not valid for agent devices`, ['sort', 'key']);
+  }
+  const expr = AGENT_SORT[sort.key];
+  return { orderBy: expr ? [sql`${expr} ${direction(sort.dir)}`, ...ties] : ties };
+}
+
+/**
+ * A custom field's value, whatever its type: number, date, boolean, then text
+ * (dropdowns store text). One definition owns a key in an organization, so a
+ * device's value sits in one of the four columns and the others are blank for
+ * every device; a device with no value (or a key defined only by another
+ * organization) is blank in all four and sorts last.
+ */
+function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): DeviceListOrder {
+  const alias = sql.raw(CUSTOM_SORT_ALIAS);
+  const lateralJoin = sql`LEFT JOIN LATERAL (
+    SELECT v.value_number, v.value_date, v.value_bool, lower(v.value_text) AS value_text
+      FROM ${deviceCustomFieldValues} v
+     WHERE v.device_id = ${devices.id} AND v.field_key = ${fieldKey}
+     LIMIT 1) ${alias} ON true`;
+  const d = direction(dir);
+  return {
+    lateralJoin,
+    orderBy: [
+      sql`${alias}.value_number ${d}`,
+      sql`${alias}.value_date ${d}`,
+      sql`${alias}.value_bool ${d}`,
+      sql`${alias}.value_text ${d}`,
+      ...ties,
+    ],
+  };
+}
+
+/** The sort keys agent rows accept (tests and the benchmark walk them). */
+export const AGENT_SORT_KEYS = Object.keys(AGENT_SORT) as DeviceListSortKey[];

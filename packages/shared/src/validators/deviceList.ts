@@ -3,6 +3,7 @@ import { DEVICE_LIST_PAGE_SIZES } from '../types/deviceList';
 import type { DeviceListPageSize } from '../types/deviceList';
 import { isDeviceListSortKey } from '../constants/deviceListColumns';
 import { filterConditionGroupSchema } from './filters';
+import type { FilterConditionGroup } from '../types/filters';
 
 export const MAX_FILTER_CONDITIONS = 20; // leaves, counted recursively
 export const MAX_FILTER_DEPTH = 3; // the root group is depth 1
@@ -64,7 +65,10 @@ export function checkFilterBounds(raw: unknown): FilterBoundsIssue | null {
 const filterField = z.unknown().superRefine((raw, ctx) => {
   const issue = checkFilterBounds(raw);
   if (issue) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message, params: { kind: issue.kind } });
-}).pipe(filterConditionGroupSchema);
+}).pipe(filterConditionGroupSchema)
+  // Operators and fields were checked by the filter schema; the API checks
+  // fields against its catalog before compiling.
+  .transform((group) => group as FilterConditionGroup);
 
 const idList = z.array(z.string().guid()).max(MAX_SCOPE_IDS);
 

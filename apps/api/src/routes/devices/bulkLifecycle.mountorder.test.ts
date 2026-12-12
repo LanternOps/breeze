@@ -128,6 +128,17 @@ vi.mock('../../services/deviceLifecycle', () => ({
   },
 }));
 
+// #13852 W1a: POST /devices/query is answered by its own router; the service
+// is stubbed so reaching the handler is the assertion.
+vi.mock('../../services/deviceListQuery/run', () => ({
+  runDeviceListQuery: vi.fn(async () => ({
+    data: [],
+    pagination: { page: 1, pageSize: 50, total: 0 },
+    appliedSort: null,
+    evaluatedAt: 'query-handler',
+  })),
+}));
+
 import { deviceRoutes } from './index';
 import { db } from '../../db';
 
@@ -225,6 +236,19 @@ describe('bulk-lifecycle routes mount order (#2787)', () => {
       results: [{ id: ORG_A_DEVICE, outcome: 'already_there' }],
       summary: { moved: 0, total: 1 },
     });
+  });
+
+  // #13852 W1a: the static `query` segment must never reach core's `/:id` handlers.
+  it('POST /devices/query reaches the device list handler, not core', async () => {
+    rigDeviceLookup([]);
+    const res = await app.request('/devices/query', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: {}, class: 'agent', page: 1, pageSize: 50 }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ evaluatedAt: 'query-handler' });
   });
 
   it('a no-credentials request is still rejected (401) through the assembled routes', async () => {

@@ -39,6 +39,26 @@ export async function canReadGroup(
 }
 
 /**
+ * The caller may list this group's members in its own organizations: every
+ * group {@link canReadGroup} allows, plus, in an organization session, a group
+ * of that organization's own partner (the read view `GET /groups/:id` gives
+ * such a caller). The device list (`services/deviceListQuery/groups.ts`) uses
+ * it for `scope.groupIds` and `groupId` conditions, and limits the members to
+ * the caller's organizations and sites.
+ */
+export async function canListGroupMembers(
+  group: { orgId: string | null; partnerId: string | null },
+  auth: GroupReadAuth,
+): Promise<boolean> {
+  if (await canReadGroup(group, auth)) return true;
+  return auth.scope === 'organization'
+    && group.orgId === null
+    && group.partnerId !== null
+    && auth.partnerId !== null
+    && group.partnerId === auth.partnerId;
+}
+
+/**
  * The membership rows the caller may count: those of the organizations it can
  * access, narrowed to `requestedOrgId` when given (an organization outside its
  * access matches nothing).
