@@ -48,7 +48,7 @@ func (h *Heartbeat) startDarwinDesktopWatcher() {
 		cancel()
 	}()
 
-	events := detector.WatchSessions(ctx)
+	events := sessionbroker.WatchConsoleSessions(ctx, locked)
 	go func() {
 		for event := range events {
 			switch event.Type {

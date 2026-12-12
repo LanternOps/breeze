@@ -116,6 +116,12 @@ func (d *darwinDetector) ListSessions() ([]DetectedSession, error) {
 }
 
 func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent {
+	return WatchConsoleSessions(ctx, ConsoleScreenLocked())
+}
+
+// WatchConsoleSessions watches the console like WatchSessions, comparing the
+// first lock reading against locked, the value the caller already acted on.
+func WatchConsoleSessions(ctx context.Context, locked bool) <-chan SessionEvent {
 	ch := make(chan SessionEvent, 8)
 
 	go func() {
@@ -125,7 +131,7 @@ func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent 
 		var uid C.uint
 		var lastUser string
 		var lastUID uint32
-		lastLocked := ConsoleScreenLocked()
+		lock := consoleLockTracker(locked)
 
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
@@ -189,18 +195,13 @@ func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent 
 					lastUID = currentUID
 				}
 
-				if locked := ConsoleScreenLocked(); locked != lastLocked {
-					evType := SessionUnlock
-					if locked {
-						evType = SessionLock
-					}
+				if evType, ok := lock.observe(ConsoleScreenLocked()); ok {
 					ch <- SessionEvent{
 						Type:     evType,
 						UID:      currentUID,
 						Username: currentUser,
 						Session:  "console",
 					}
-					lastLocked = locked
 				}
 			}
 		}
