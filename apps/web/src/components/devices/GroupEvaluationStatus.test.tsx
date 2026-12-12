@@ -198,6 +198,33 @@ describe('useGroupRefresh', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  // #13450 item 5.
+  it('counts the retry time down each second and clears it when it runs out', async () => {
+    vi.useFakeTimers();
+    mockFetch.mockResolvedValue(response({ error: 'Rate limited', code: 'GROUP_REFRESH_RATE_LIMITED', retryAfterSeconds: 3 }, 429));
+    const { result } = renderHook(() => useGroupRefresh(vi.fn()));
+    await act(async () => { await result.current.refresh(group); });
+    expect(result.current.retryAfterSeconds.g).toBe(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.retryAfterSeconds.g).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.retryAfterSeconds.g).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.retryAfterSeconds).not.toHaveProperty('g');
+  });
+
+  it('a new Refresh ends the countdown of an earlier rate-limited one', async () => {
+    vi.useFakeTimers();
+    mockFetch.mockResolvedValueOnce(response({ error: 'Rate limited', code: 'GROUP_REFRESH_RATE_LIMITED', retryAfterSeconds: 5 }, 429));
+    const { result } = renderHook(() => useGroupRefresh(vi.fn()));
+    await act(async () => { await result.current.refresh(group); });
+    expect(result.current.retryAfterSeconds.g).toBe(5);
+    mockFetch.mockResolvedValue(response({ data: { evaluation: { state: 'pending', evaluatedAt: EVALUATED_AT, failedOrgs: 0 } } }, 202));
+    await act(async () => { await result.current.refresh(group); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current.retryAfterSeconds).not.toHaveProperty('g');
+  });
+
   it('tells the user to finish MFA when Refresh is answered 403 MFA_REQUIRED', async () => {
     mockFetch.mockResolvedValue(response({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403));
     const { result } = renderHook(() => useGroupRefresh(vi.fn()));
