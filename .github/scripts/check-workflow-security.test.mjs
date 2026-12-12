@@ -1674,7 +1674,7 @@ const gateViolations = (text, file = 'ci-gate.yml') => inspectWorkflowText(file,
   .filter(({ rule }) => rule === PINNED_GATE_RULE);
 const VERIFY_STEP = '        run: node .github/scripts/ci-gate.mjs verify\n';
 const CHECKOUT_REF = '          ref: ${{ github.workflow_sha }}\n';
-const SETUP_NODE_INPUTS = "          node-version: '22.23.4'\n          package-manager-cache: false\n";
+const SETUP_NODE_INPUTS = "          node-version: '26.15.0'\n          package-manager-cache: false\n";
 const JOB_HEADER = '    name: CI Gate\n    runs-on: ubuntu-latest\n    timeout-minutes: 145\n';
 const addStep = (step) => (text) => text.replace(VERIFY_STEP, `${VERIFY_STEP}\n${step}`);
 

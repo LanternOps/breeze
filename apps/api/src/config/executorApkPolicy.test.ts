@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest';
  * mutable Alpine packages during the image build". That made the images fully
  * reproducible from their pinned base digest, but it also made CVE-2026-14456
  * unfixable in them, because the only available mitigation is an `apk upgrade`
- * (the upstream `node:24-alpine` tag still ships the vulnerable 3.5.7-r0, so
+ * (the upstream `node:26-alpine` tag still ships the vulnerable 3.5.7-r0, so
  * refreshing the digest fixes nothing — issue #4246).
  *
  * The owner-approved resolution narrows the rule instead of dropping it: exactly
@@ -39,7 +39,7 @@ afterAll(() => rmSync(workdir, { recursive: true, force: true }));
 /** Runs the real policy over a one-off Dockerfile; true when it is allowed. */
 function policyAccepts(dockerfileBody: string): boolean {
   const file = path.join(workdir, `Dockerfile.${Math.random().toString(36).slice(2)}`);
-  writeFileSync(file, `FROM node:24-alpine AS runner\n${dockerfileBody}\n`);
+  writeFileSync(file, `FROM node:26-alpine AS runner\n${dockerfileBody}\n`);
   try {
     execFileSync('bash', [SCRIPT, '--check-apk', file], { stdio: 'pipe' });
     return true;

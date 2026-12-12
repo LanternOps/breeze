@@ -339,9 +339,9 @@ rust_cache_offenders="$(printf '%s\n' "$rust_cache_lines" | grep -vF -- "$RUST_C
 # silently disappearing while the feature remains dark by default.
 EXECUTOR_DOCKERFILE=apps/m365-graph-read-executor/Dockerfile
 [[ -f "$EXECUTOR_DOCKERFILE" ]] || fail "$EXECUTOR_DOCKERFILE must package the isolated Graph-read executor"
-require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+build' "$EXECUTOR_DOCKERFILE" \
+require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+build' "$EXECUTOR_DOCKERFILE" \
   "executor build stage must digest-pin Node while retaining the tag"
-require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$EXECUTOR_DOCKERFILE" \
+require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$EXECUTOR_DOCKERFILE" \
   "executor runtime stage must digest-pin Node while retaining the tag"
 require_grep '^USER[[:space:]]+node$' "$EXECUTOR_DOCKERFILE" \
   "executor runtime must run as the non-root node user"
@@ -473,9 +473,9 @@ require_order 'name: Scan exact executor digest' 'name: Upload executor digest' 
 # constrained as the ones with lower privilege, not less (#4272, dup #4264).
 ACTIONS_EXECUTOR_DOCKERFILE=apps/m365-graph-actions-executor/Dockerfile
 [[ -f "$ACTIONS_EXECUTOR_DOCKERFILE" ]] || fail "$ACTIONS_EXECUTOR_DOCKERFILE must package the isolated Graph-actions executor"
-require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+build' "$ACTIONS_EXECUTOR_DOCKERFILE" \
+require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+build' "$ACTIONS_EXECUTOR_DOCKERFILE" \
   "actions-executor build stage must digest-pin Node while retaining the tag"
-require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$ACTIONS_EXECUTOR_DOCKERFILE" \
+require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$ACTIONS_EXECUTOR_DOCKERFILE" \
   "actions-executor runtime stage must digest-pin Node while retaining the tag"
 require_grep '^USER[[:space:]]+node$' "$ACTIONS_EXECUTOR_DOCKERFILE" \
   "actions-executor runtime must run as the non-root node user"
@@ -553,9 +553,9 @@ require_grep '(directory: |^ +- )"/apps/m365-communications-executor"$' .github/
 # read and actions executors' (see ACTIONS_EXECUTOR_DOCKERFILE above).
 COMMS_EXECUTOR_DOCKERFILE=apps/m365-communications-executor/Dockerfile
 [[ -f "$COMMS_EXECUTOR_DOCKERFILE" ]] || fail "$COMMS_EXECUTOR_DOCKERFILE must package the isolated communications executor"
-require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+build' "$COMMS_EXECUTOR_DOCKERFILE" \
+require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+build' "$COMMS_EXECUTOR_DOCKERFILE" \
   "communications-executor build stage must digest-pin Node while retaining the tag"
-require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$COMMS_EXECUTOR_DOCKERFILE" \
+require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$COMMS_EXECUTOR_DOCKERFILE" \
   "communications-executor runtime stage must digest-pin Node while retaining the tag"
 require_grep '^USER[[:space:]]+node$' "$COMMS_EXECUTOR_DOCKERFILE" \
   "communications-executor runtime must run as the non-root node user"
@@ -886,13 +886,13 @@ require_grep 'AUTH %s' scripts/prod/deploy.sh \
   "production deploy script must feed Redis AUTH through stdin"
 
 for dockerfile in apps/api/Dockerfile apps/web/Dockerfile docker/Dockerfile.api docker/Dockerfile.web; do
-  require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+base' "$dockerfile" \
+  require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+base' "$dockerfile" \
     "$dockerfile must digest-pin the Node base image while retaining the tag for Dependabot refreshes"
   reject_grep '^FROM[[:space:]]+node:[^[:space:]@]+([[:space:]]|$)' "$dockerfile" \
     "$dockerfile must not use tag-only Node base image references"
 done
 for dockerfile in apps/api/Dockerfile apps/web/Dockerfile; do
-  require_grep '^FROM[[:space:]]+node:24-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$dockerfile" \
+  require_grep '^FROM[[:space:]]+node:26-alpine@sha256:[0-9a-f]{64}[[:space:]]+AS[[:space:]]+runner' "$dockerfile" \
     "$dockerfile must digest-pin the production Node runner image while retaining the tag for Dependabot refreshes"
 done
 for dockerfile in docker/Dockerfile.api docker/Dockerfile.web; do
