@@ -9,6 +9,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   scanRows: [] as Record<string, unknown>[],
+  /** Each page read of the scan (#13435): organization, bounds, limit and rows returned. */
+  pageReads: [] as Array<{ orgId: string; after: string | null; upTo: string | null; limit: number; returned: number }>,
+  partnerRuleReads: 0,
   convertedCount: 0,
   takenNames: [] as string[],
   org: { status: 'active', deletedAt: null as Date | null, partnerId: 'partner-1' },
@@ -24,7 +27,6 @@ const state = vi.hoisted(() => ({
 vi.mock('../db', async () => {
   const schema = await vi.importActual<typeof import('../db/schema')>('../db/schema');
   const resolveSelect = (table: unknown, fields: Record<string, unknown> | undefined): unknown[] => {
-    if (table === schema.savedFilters) return fields && 'count' in fields ? [{ count: state.convertedCount }] : state.scanRows;
     if (table === schema.organizations) return [state.org];
     if (table === schema.deviceGroups) return fields && 'filterConditions' in fields ? [] : state.takenNames.map((name) => ({ name }));
     return [];
@@ -56,6 +58,43 @@ vi.mock('../db', async () => {
     runOutsideDbContext: (fn: () => unknown) => fn(),
     withSystemDbAccessContext: (fn: () => unknown) => fn(),
     withSystemDbAccessContextIsolated: (fn: () => unknown) => fn(),
+  };
+});
+// The scan's reads over `state.scanRows` (a stand-in for `saved_filters`), honouring organization, keyset bounds and limit.
+vi.mock('./savedFilterConversionScan', () => {
+  const byId = (a: Record<string, unknown>, b: Record<string, unknown>) => String(a.id).localeCompare(String(b.id));
+  return {
+    readUnconvertedSummary: vi.fn(async (orgIds?: string[]) => {
+      const orgs = new Map<string, Record<string, any>>();
+      for (const row of state.scanRows) {
+        if (orgIds && !orgIds.includes(String(row.orgId))) continue;
+        const org = orgs.get(String(row.orgId)) ?? {
+          orgId: row.orgId, partnerId: row.partnerId, orgStatus: row.orgStatus, orgDeletedAt: row.orgDeletedAt,
+          rows: 0, partnerUserRows: 0, siteRestrictedRows: 0,
+        };
+        org.rows += 1;
+        if (row.createdByPartnerUser) org.partnerUserRows += 1;
+        if (row.createdBySiteRestrictedUser) org.siteRestrictedRows += 1;
+        orgs.set(String(row.orgId), org);
+      }
+      return { orgs: [...orgs.values()].sort((a, b) => a.orgId.localeCompare(b.orgId)), alreadyConverted: state.convertedCount };
+    }),
+    readUnconvertedPage: vi.fn(async (orgId: string, bounds: { after: string | null; upTo: string | null }, limit: number) => {
+      const rows = state.scanRows
+        .filter((row) => row.orgId === orgId && (!bounds.after || String(row.id) > bounds.after) && (!bounds.upTo || String(row.id) <= bounds.upTo))
+        .sort(byId)
+        .slice(0, limit);
+      state.pageReads.push({ orgId, ...bounds, limit, returned: rows.length });
+      return rows;
+    }),
+    readPartnerUserRulePage: vi.fn(async (orgIds: string[] | undefined, after: string | null, limit: number) => {
+      state.partnerRuleReads += 1;
+      return state.scanRows
+        .filter((row) => row.createdByPartnerUser && (!orgIds || orgIds.includes(String(row.orgId))) && (!after || String(row.id) > after))
+        .sort(byId)
+        .slice(0, limit)
+        .map((row) => ({ id: row.id, conditions: row.conditions }));
+    }),
   };
 });
 vi.mock('../services/redis', () => ({ getRedis: () => null, getBullMQConnection: () => ({}) }));
@@ -143,6 +182,8 @@ describe('runSavedFilterConversion (enforce)', () => {
     vi.mocked(checkConvertedOrgGroup).mockImplementation(async () => ({ ok: true, plan: {} as never }));
     vi.mocked(createConvertedOrgDeviceGroup).mockImplementation(async () => ({ ok: true, group: {} as never, deviceCount: 2 }));
     state.scanRows = [];
+    state.pageReads = [];
+    state.partnerRuleReads = 0;
     state.takenNames = [];
     state.markRows = [{ id: 'marked' }];
     state.locked = true;
@@ -548,6 +589,199 @@ describe('mode off', () => {
       expect(state.queue.add).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('runSavedFilterConversion: paged reads and the resume position (#13435)', () => {
+  const resumeKey = (orgId: string) => `saved-filter-conversion:resume:${orgId}`;
+  const refuseAll = () => vi.mocked(checkConvertedOrgGroup).mockImplementation(async () => ({ ok: false, reason: 'invalid_filter', details: [] }));
+  const refuseOnly = (ids: Set<string>) => vi.mocked(checkConvertedOrgGroup).mockImplementation(async (input) => (
+    ids.has(input.id) ? { ok: false, reason: 'invalid_filter', details: [] } : { ok: true, plan: {} as never }
+  ));
+  const rowsRead = () => state.pageReads.reduce((sum, read) => sum + read.returned, 0);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(deviceGroupIdsTakenByAnyOwner).mockImplementation(async () => new Set<string>());
+    vi.mocked(checkConvertedOrgGroup).mockImplementation(async () => ({ ok: true, plan: {} as never }));
+    vi.mocked(createConvertedOrgDeviceGroup).mockImplementation(async () => ({ ok: true, group: {} as never, deviceCount: 2 }));
+    state.scanRows = [];
+    state.pageReads = [];
+    state.partnerRuleReads = 0;
+    state.takenNames = [];
+    state.markRows = [{ id: 'marked' }];
+    state.locked = true;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it.each(['enforce', 'report'] as const)('%s: 6,000 refused rows of one organization are read 500 at a time, 5,000 at most, with one id read per page', async (mode) => {
+    state.scanRows = Array.from({ length: 6000 }, () => scanRow(ORG_A));
+    refuseAll();
+
+    const report = await runSavedFilterConversion(mode, { store: memoryStore() });
+
+    expect(state.pageReads).toHaveLength(10);
+    expect(state.pageReads.every((read) => read.limit === 500)).toBe(true);
+    expect(rowsRead()).toBe(5000);
+    expect(deviceGroupIdsTakenByAnyOwner).toHaveBeenCalledTimes(10);
+    expect(checkConvertedOrgGroup).toHaveBeenCalledTimes(5000);
+    expect(report).toMatchObject({ rows: 6000, notExamined: 1000 });
+    expect(report.skipped.invalid_filter).toBe(5000);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('cuts the last page to what is left of the bound', async () => {
+    state.scanRows = Array.from({ length: 10 }, () => scanRow(ORG_A));
+    refuseAll();
+
+    const report = await runSavedFilterConversion('enforce', { store: null, examinePageSize: 4, maxExaminedPerOrg: 6 });
+
+    expect(state.pageReads.map((read) => [read.limit, read.returned])).toEqual([[4, 4], [2, 2]]);
+    expect(report.notExamined).toBe(4);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('rows in backoff are read and count toward the bound', async () => {
+    const store = memoryStore();
+    const rows = Array.from({ length: 5 }, () => scanRow(ORG_A));
+    state.scanRows = rows;
+    for (const row of rows.slice(0, 3)) {
+      await store.set(`saved-filter-conversion:backoff:${row.id}:${row.updatedAtRaw}`, JSON.stringify({ attempts: 1, retryAt: Date.now() + 3_600_000, details: [] }), 60);
+    }
+
+    const report = await runSavedFilterConversion('enforce', { store, examinePageSize: 2, maxExaminedPerOrg: 4 });
+
+    expect(rowsRead()).toBe(4);
+    expect(report).toMatchObject({ inBackoff: 3, converted: 1, notExamined: 1 });
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('enforce resumes an organization after the last row it read: a row behind more refused rows than the bound converts on the next run', async () => {
+    const store = memoryStore();
+    const refused = Array.from({ length: 12 }, () => scanRow(ORG_A));
+    const valid = scanRow(ORG_A);
+    state.scanRows = [...refused, valid];
+    refuseOnly(new Set(refused.map((row) => row.id)));
+    const options = { store, examinePageSize: 3, maxExaminedPerOrg: 9 };
+
+    const first = await runSavedFilterConversion('enforce', options);
+    expect(first).toMatchObject({ converted: 0, notExamined: 4 });
+    expect(store.keys.get(resumeKey(ORG_A))).toBe(refused[8]!.id);
+
+    state.pageReads = [];
+    const second = await runSavedFilterConversion('enforce', options);
+    expect(second.converted).toBe(1);
+    expect(vi.mocked(createConvertedOrgDeviceGroup).mock.calls.map(([input]) => input.id)).toEqual([valid.id]);
+    // After the stored position to the end, then from the beginning up to it, within the bound.
+    expect(state.pageReads.map((read) => [read.after, read.upTo, read.returned])).toEqual([
+      [refused[8]!.id, null, 3],
+      [refused[11]!.id, null, 1],
+      [null, refused[8]!.id, 3],
+      [refused[2]!.id, refused[8]!.id, 2],
+    ]);
+    expect(store.keys.get(resumeKey(ORG_A))).toBe(refused[4]!.id);
+    expect(bucketSum(second)).toBe(second.rows);
+  });
+
+  it('without a store, every run starts at the beginning', async () => {
+    const refused = Array.from({ length: 12 }, () => scanRow(ORG_A));
+    state.scanRows = [...refused, scanRow(ORG_A)];
+    refuseOnly(new Set(refused.map((row) => row.id)));
+
+    for (let run = 0; run < 2; run++) {
+      state.pageReads = [];
+      const report = await runSavedFilterConversion('enforce', { store: null, examinePageSize: 3, maxExaminedPerOrg: 9 });
+      expect(report.converted).toBe(0);
+      expect(state.pageReads[0]).toMatchObject({ after: null, upTo: null });
+    }
+  });
+
+  it('a run that reads all of an organization clears its position: the next run starts at the beginning', async () => {
+    const store = memoryStore();
+    const rows = Array.from({ length: 4 }, () => scanRow(ORG_A));
+    state.scanRows = rows;
+    refuseAll();
+    await store.set(resumeKey(ORG_A), rows[1]!.id, 60);
+
+    await runSavedFilterConversion('enforce', { store, examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(state.pageReads.map((read) => [read.after, read.upTo])).toEqual([[rows[1]!.id, null], [null, rows[1]!.id]]);
+    expect(rowsRead()).toBe(4);
+    expect(store.keys.get(resumeKey(ORG_A))).toBe('');
+    state.pageReads = [];
+    await runSavedFilterConversion('enforce', { store, examinePageSize: 3, maxExaminedPerOrg: 9 });
+    expect(state.pageReads[0]).toMatchObject({ after: null, upTo: null });
+  });
+
+  it('a run that stops because the organization\'s places are full keeps its position', async () => {
+    const store = memoryStore();
+    const rows = Array.from({ length: 8 }, () => scanRow(ORG_A));
+    state.scanRows = rows;
+    await store.set(resumeKey(ORG_A), rows[0]!.id, 60);
+
+    const report = await runSavedFilterConversion('enforce', { store, perOrgLimit: 1, examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(report).toMatchObject({ converted: 1, overLimit: 7 });
+    expect(store.keys.get(resumeKey(ORG_A))).toBe(rows[0]!.id);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('ignores a stored position that is not a row id', async () => {
+    const store = memoryStore();
+    state.scanRows = [scanRow(ORG_A)];
+    await store.set(resumeKey(ORG_A), "' OR 1=1 --", 60);
+
+    const report = await runSavedFilterConversion('enforce', { store });
+
+    expect(state.pageReads[0]).toMatchObject({ after: null, upTo: null });
+    expect(report.converted).toBe(1);
+  });
+
+  it('report reads no position and writes no state', async () => {
+    const store = memoryStore();
+    const rows = Array.from({ length: 12 }, () => scanRow(ORG_A));
+    state.scanRows = rows;
+    refuseAll();
+    await store.set(resumeKey(ORG_A), rows[5]!.id, 60);
+    const set = vi.spyOn(store, 'set');
+    const setIfAbsent = vi.spyOn(store, 'setIfAbsent');
+
+    await runSavedFilterConversion('report', { store, examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(state.pageReads[0]).toMatchObject({ after: null, upTo: null });
+    expect(set).not.toHaveBeenCalled();
+    expect(setIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('counts partner-user rows that qualify for partner-wide over every row, a page at a time, whatever the examination bound', async () => {
+    const orgWide = { operator: 'AND', conditions: [{ field: 'orgId', operator: 'equals', value: ORG_A }] };
+    state.scanRows = [
+      ...Array.from({ length: 6 }, () => scanRow(ORG_A, { createdByPartnerUser: true })),
+      scanRow(ORG_A, { createdByPartnerUser: true, conditions: orgWide }),
+      scanRow(ORG_A),
+    ];
+
+    const report = await runSavedFilterConversion('report', { store: null, examinePageSize: 3, maxExaminedPerOrg: 3 });
+
+    expect(report).toMatchObject({ createdByPartnerUsers: 7, partnerUserRowsQualifyingForPartnerWide: 6, notExamined: 5 });
+    expect(state.partnerRuleReads).toBe(3);
+  });
+
+  it('a partner user\'s rule nested deeper than a rule may be is invalid_filter, does not qualify, and does not stop the run', async () => {
+    let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+    for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+    const deepRow = scanRow(ORG_A, { createdByPartnerUser: true, conditions: deep });
+    state.scanRows = [deepRow, scanRow(ORG_A, { createdByPartnerUser: true })];
+
+    for (const mode of ['report', 'enforce'] as const) {
+      vi.mocked(checkConvertedOrgGroup).mockClear();
+      const report = await runSavedFilterConversion(mode, { store: memoryStore() });
+      expect(report).toMatchObject({ createdByPartnerUsers: 2, partnerUserRowsQualifyingForPartnerWide: 1 });
+      expect(report.skipped.invalid_filter).toBe(1);
+      expect(vi.mocked(checkConvertedOrgGroup).mock.calls.map(([input]) => input.id)).not.toContain(deepRow.id);
     }
   });
 });
