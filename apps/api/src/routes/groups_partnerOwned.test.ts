@@ -255,6 +255,18 @@ describe('partner-owned groups W3', () => {
     expect(writeRouteAudit).not.toHaveBeenCalled();
     expect(requestPartnerGroupEvaluationAfterCommit).not.toHaveBeenCalled();
   });
+  it.each([
+    {access: 'all', allowedSiteIds: [SITE_ID] as string[] | false, error: 'Access to this site denied'},
+    {access: 'all', allowedSiteIds: [] as string[] | false, error: 'Access to this site denied'},
+    {access: 'selected', allowedSiteIds: false as string[] | false, error: PARTNER_WIDE_WRITE_DENIED_MESSAGE},
+  ])('PATCH partner ($access, sites $allowedSiteIds) refuses before comparing a stale expectedUpdatedAt', async ({access, allowedSiteIds, error}) => {
+    setScope('partner', access, PARTNER_ID, allowedSiteIds);
+    vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    const res = await request('PATCH', '/'+GROUP_ID, {name: 'Changed', expectedUpdatedAt: '2000-01-01T00:00:00.000Z'});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({error});
+    expect(db.update).not.toHaveBeenCalled();
+  });
   it('POST partner stamps token owner and enqueues evaluation', async () => {
     const values=insert();
     const res=await request('POST', '?orgId='+ORG_ID_2, {ownerScope:'partner',partnerId:ORG_ID_2,name:'Fleet',type:'dynamic',filterConditions:makeGroup().filterConditions});

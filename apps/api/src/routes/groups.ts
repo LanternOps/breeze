@@ -797,9 +797,12 @@ groupRoutes.patch(
     const { id } = c.req.valid('param');
 
     const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     if (group.orgId === null && !canManagePartnerWidePolicies(auth))
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
-    if (group.orgId === null && !groupSiteAllowed(group, c.get('permissions') as UserPermissions | undefined))
+    // The site ceiling is refused before the `expectedUpdatedAt` compare below,
+    // so a caller outside the group's site learns nothing from the precondition.
+    if (!groupSiteAllowed(group, perms))
       return c.json({ error: 'Access to this site denied' }, 403);
     const body = await parseGroupRequestBody(c.req);
     if (!body.ok) return c.json({ error: body.error }, 400);
@@ -836,7 +839,6 @@ groupRoutes.patch(
       return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false) });
     }
 
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const orgGroup = { ...group, orgId: group.orgId };
 
     // Shared with the assistant's manage_groups update (services/deviceGroupSave.ts):
@@ -854,6 +856,7 @@ groupRoutes.patch(
       parentId: payload.parentId,
     }, {
       request: async () => {
+        // Repeats the handler's site check, so the callback stands on its own.
         if (!groupSiteAllowed(group, perms)) return { status: 403, body: { error: 'Access to this site denied' } };
         if (payload.parentId) {
           if (payload.parentId === id) return { status: 400, body: { error: 'Group cannot be its own parent' } };

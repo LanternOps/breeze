@@ -379,6 +379,29 @@ describe('groups routes', () => {
         expect(set.mock.calls[0]![0]).not.toHaveProperty('expectedUpdatedAt');
       });
 
+      // A caller outside the group's site gets the answer they get without the
+      // precondition, so the timestamp tells them nothing about the group.
+      it.each([
+        { siteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', expectedUpdatedAt: '2025-12-31T00:00:00.000Z' },
+        { siteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', expectedUpdatedAt: '2026-01-01T00:00:00.123Z' },
+        { siteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', expectedUpdatedAt: undefined },
+        { siteId: null, expectedUpdatedAt: '2025-12-31T00:00:00.000Z' },
+        { siteId: null, expectedUpdatedAt: '2026-01-01T00:00:00.123Z' },
+      ])('refuses a caller outside site $siteId with 403 before comparing expectedUpdatedAt $expectedUpdatedAt', async ({ siteId, expectedUpdatedAt }) => {
+        restrictToSite();
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([makeGroup({ siteId, updatedAt: new Date('2026-01-01T00:00:00.123Z') })])
+            })
+          })
+        } as any);
+        const res = await patch({ name: 'Mine', ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }) });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
       it('refuses a malformed expectedUpdatedAt with 400 and writes nothing', async () => {
         readGroup();
         const res = await patch({ name: 'Mine', expectedUpdatedAt: 'yesterday' });
