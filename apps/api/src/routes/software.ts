@@ -1270,7 +1270,8 @@ softwareRoutes.post(
   async (c) => commitThenDeliver(c, async (deliveries) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const partnerGroupIds = await findPartnerOwnedGroupIds(body.targets?.deviceGroupIds ?? []);
+    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
+    const partnerGroupIds = await findPartnerOwnedGroupIds(deviceGroupIds);
     if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -1279,13 +1280,12 @@ softwareRoutes.post(
 
     // The save rule for the named groups (groupTargetSaveRule.ts), before
     // anything is read or written.
-    const groupCheck = await checkGroupTargetsForSave(body.targets?.deviceGroupIds ?? [], { orgId });
+    const groupCheck = await checkGroupTargetsForSave(deviceGroupIds, { orgId });
     if (!groupCheck.ok) return c.json(groupCheck.body, 400);
 
     const softwareId = body.softwareId;
     const version = body.version;
     const deviceIds = body.targets?.deviceIds ?? [];
-    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
 
     // Look up the catalog item + version. RLS restricts visibility to the caller's
     // org rows + partner-scoped NULL-org rows (built-in EDR packages, and — for

@@ -358,8 +358,15 @@ describe('save-time validation in the partner caller\'s own context', () => {
   const validate = (groupIds: string[]) => withDbAccessContext(partnerContext(f.partnerId, [f.orgA, f.orgB]), () =>
     validateAutomationTargetConditions({ owner: { orgId: null, partnerId: f.partnerId }, conditions: { type: 'groups', groupIds } }));
 
-  it('accepts the partner\'s own groups', async () => {
-    await expect(validate([f.gPartner, f.gRefused])).resolves.toEqual({ ok: true });
+  it('accepts the partner\'s own groups, warning about one refused only for a device-reported field', async () => {
+    await expect(validate([f.gPartner, f.gRefused])).resolves.toEqual({
+      ok: true,
+      warnings: [
+        `Device group ${f.gRefused} was excluded from this execution target because its rules match on ` +
+          'agent-reported field(s) (hostname) that the device reports about itself; a device group used as an ' +
+          'execution target must key on server-controlled or low-risk agent-reported fields only.',
+      ],
+    });
   });
 
   it('accepts an owned group written with uppercase hex', async () => {
