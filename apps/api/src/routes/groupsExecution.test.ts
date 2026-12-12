@@ -20,11 +20,19 @@ const OTHER_ORG_G = 'b0000000-0000-4000-8000-000000000001';
 const REFS_OTHER_ORG = 'a0000000-0000-4000-8000-000000000006';
 const UNKNOWN_G = 'c0000000-0000-4000-8000-000000000001';
 const POLICY = 'd0000000-0000-4000-8000-000000000001';
+const PARTNER_G = 'f0000000-0000-4000-8000-000000000001';
+const OTHER_PARTNER_G = 'f0000000-0000-4000-8000-000000000002';
+const SITE_1 = 'e1000000-0000-4000-8000-000000000001';
+const SITE_2 = 'e2000000-0000-4000-8000-000000000002';
+const SITE_1_G = 'a0000000-0000-4000-8000-000000000011';
+const SITE_2_G = 'a0000000-0000-4000-8000-000000000012';
 
 const h = vi.hoisted(() => ({
   rows: new Map<unknown, Array<Record<string, unknown>>>(),
   keyColumn: new Map<unknown, string>(),
   readablePolicies: new Set<string>(),
+  /** The parameters of every statement, per table read. */
+  params: new Map<unknown, unknown[][]>(),
 }));
 
 vi.mock('../db', async () => {
@@ -39,6 +47,7 @@ vi.mock('../db', async () => {
       groupBy: () => chain,
       then: (resolve: (rows: unknown[]) => unknown, reject: (err: unknown) => unknown) => {
         const params = where ? (dialect.sqlToQuery(where).params as unknown[]).flat() : [];
+        h.params.set(table, [...(h.params.get(table) ?? []), params]);
         const key = h.keyColumn.get(table);
         const rows = (h.rows.get(table) ?? []).filter((row) => key === undefined || params.includes(row[key]));
         return Promise.resolve(rows).then(resolve, reject);
@@ -93,6 +102,10 @@ const GROUPS: GroupRow[] = [
   group(CYCLE_1, { filterFieldsUsed: ['groupId'], filterConditions: rule([ref(CYCLE_2)]) }),
   group(CYCLE_2, { filterFieldsUsed: ['groupId'], filterConditions: rule([ref(CYCLE_1)]) }),
   group(OTHER_ORG_G, { orgId: ORG_B }),
+  group(PARTNER_G, { orgId: null, partnerId: PARTNER }),
+  group(OTHER_PARTNER_G, { orgId: null, partnerId: '44444444-4444-4444-8444-444444444444' }),
+  group(SITE_1_G, { siteId: SITE_1 }),
+  group(SITE_2_G, { siteId: SITE_2 }),
 ];
 
 const COUNTS = [
@@ -100,6 +113,7 @@ const COUNTS = [
   { groupId: OS_G, count: 12 },
   { groupId: HOSTNAME_G, count: 133 },
   { groupId: OTHER_ORG_G, count: 40 },
+  { groupId: PARTNER_G, count: 7 },
 ];
 
 const orgUser = {
@@ -109,12 +123,19 @@ const orgUser = {
 };
 const devicesRead = { permissions: [{ resource: 'devices', action: 'read' }], scope: 'organization', orgId: ORG_A, partnerId: PARTNER, roleId: 'r' };
 
+const partnerUser = {
+  scope: 'partner', orgId: null, partnerId: PARTNER, partnerOrgAccess: 'all',
+  accessibleOrgIds: [ORG_A, ORG_B], canAccessOrg: (id: string) => id === ORG_A || id === ORG_B,
+  orgCondition: () => undefined, user: { id: 'user-2' },
+};
+
 let permissions: unknown = devicesRead;
+let auth: unknown = orgUser;
 
 function app() {
   const hono = new Hono();
   hono.use('*', async (c, next) => {
-    c.set('auth' as never, orgUser as never);
+    c.set('auth' as never, auth as never);
     c.set('permissions' as never, permissions as never);
     await next();
   });
@@ -135,6 +156,8 @@ const execution = (body: any, id: string) => body.data.find((d: any) => d.groupI
 
 beforeEach(() => {
   permissions = devicesRead;
+  auth = orgUser;
+  h.params.clear();
   h.rows.clear();
   h.keyColumn.clear();
   h.rows.set(deviceGroups, GROUPS);
@@ -227,5 +250,49 @@ describe('POST /groups/execution-verdicts', () => {
   it('without policyId, carries no policyEffect', async () => {
     const { body } = await verdicts({ groupIds: [OS_G] });
     expect(body.data[0].policyEffect).toBeUndefined();
+  });
+
+  describe('which groups the caller may read', () => {
+    it("a partner caller reads its own partner's group; another partner's group is unavailable", async () => {
+      auth = partnerUser;
+      const { body } = await verdicts({ groupIds: [PARTNER_G, OTHER_PARTNER_G, OTHER_ORG_G] });
+      expect(execution(body, PARTNER_G)).toEqual({ source: 'members', memberCount: 7 });
+      expect(execution(body, OTHER_PARTNER_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+      // An organization the partner can access is readable.
+      expect(execution(body, OTHER_ORG_G)).toEqual({ source: 'members', memberCount: 40 });
+    });
+
+    it('a partner caller with no organization access gets its partner group as unavailable', async () => {
+      auth = { ...partnerUser, partnerOrgAccess: 'none' };
+      const { body } = await verdicts({ groupIds: [PARTNER_G] });
+      expect(execution(body, PARTNER_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+    });
+
+    it("an organization caller gets its partner's group as unavailable", async () => {
+      const { body } = await verdicts({ groupIds: [PARTNER_G] });
+      expect(execution(body, PARTNER_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+    });
+
+    it('a site-restricted caller reads only groups bound to its sites', async () => {
+      permissions = { ...devicesRead, allowedSiteIds: [SITE_1] };
+      const { body } = await verdicts({ groupIds: [SITE_1_G, SITE_2_G, OS_G] });
+      expect(execution(body, SITE_1_G)).toEqual({ source: 'members', memberCount: 0 });
+      expect(execution(body, SITE_2_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+      // A group bound to no site is not a site-restricted caller's to read.
+      expect(execution(body, OS_G)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+    });
+
+    it("counts members only in the caller's organizations", async () => {
+      await verdicts({ groupIds: [OS_G] });
+      const [countParams] = h.params.get(deviceGroupMemberships) ?? [];
+      expect(countParams).toEqual(expect.arrayContaining([OS_G, ORG_A]));
+      expect(countParams).not.toContain(ORG_B);
+    });
+  });
+
+  it('answers each distinct id once, in request order, under the id as first sent', async () => {
+    const { body } = await verdicts({ groupIds: [OS_G.toUpperCase(), STATIC_G, OS_G] });
+    expect(body.data.map((d: any) => d.groupId)).toEqual([OS_G.toUpperCase(), STATIC_G]);
+    expect(body.data[0].execution).toEqual({ source: 'members', memberCount: 12 });
   });
 });

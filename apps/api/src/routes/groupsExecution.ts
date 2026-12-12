@@ -88,16 +88,20 @@ groupsExecutionRoutes.post(
     const effect = policyId ? await policyAssignmentEffect(policyId, auth) : undefined;
     if (effect === null) return c.json({ error: 'Policy not found' }, 404);
 
-    const requested = [...new Set(groupIds.map((id) => id.toLowerCase()))];
+    // One answer per distinct id (compared lower-case), keyed by the id as first sent.
+    const sent = new Map<string, string>();
+    for (const id of groupIds) if (!sent.has(id.toLowerCase())) sent.set(id.toLowerCase(), id);
+    const requested = [...sent.keys()];
     const readable = await readableGroupIds(requested, auth, perms);
     const { refusedGroups } = await resolveExecutionSafeGroupIds(readable, { members: { scope: 'group' } });
     const refusals = new Map(refusedGroups.map((group) => [group.id.toLowerCase(), group]));
     const counts = await memberCounts(readable, auth);
     const readableSet = new Set(readable);
 
-    const data: GroupExecutionVerdict[] = requested.map((groupId) => {
-      const execution = readableSet.has(groupId)
-        ? executionSummary(refusals.get(groupId), counts.get(groupId) ?? 0)
+    const data: GroupExecutionVerdict[] = requested.map((key) => {
+      const groupId = sent.get(key)!;
+      const execution = readableSet.has(key)
+        ? executionSummary(refusals.get(key), counts.get(key) ?? 0)
         : UNAVAILABLE;
       if (!effect) return { groupId, execution };
       return { groupId, execution, policyEffect: execution.source === 'members' ? effect.whenAllowed : effect.whenRefused };

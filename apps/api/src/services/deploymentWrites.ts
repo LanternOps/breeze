@@ -155,9 +155,10 @@ export class BrokenTargetGroupsError extends Error {
  * The save rule for a `groups` target, before the draft is persisted: a group
  * the execution-target judge refuses for a broken definition throws
  * `BrokenTargetGroupsError`; a group refused only for device-reported fields
- * is accepted and its warning returned. Every requested group must be one of
- * the organization's (another organization's group, or an unknown id, is
- * broken: `unavailable`). Other target types name no group and read nothing.
+ * is accepted and its warning returned. A requested group that is not one of
+ * the organization's (unknown, or another organization's) is not refused here:
+ * as before, the deployment resolver drops it when the deployment is
+ * initialized. Other target types name no group and read nothing.
  */
 export async function checkTargetGroups(orgId: string, targetConfig: unknown): Promise<string[]> {
   if (!targetConfig || typeof targetConfig !== 'object') return [];
