@@ -352,7 +352,8 @@
     },
     "errors": {
       "cancelRun": "Impossible d'annuler l'exécution.",
-      "load": "Impossible de charger l'historique des exécutions."
+      "load": "Impossible de charger l'historique des exécutions.",
+      "forbidden": "Vous n'êtes pas autorisé à consulter l'historique des exécutions."
     },
     "skipReason": {
       "no_target_devices": "Aucun appareil n'était ciblé.",
@@ -363,7 +364,8 @@
     "notAdmitted_one": "{{count}} proposition non admise",
     "notAdmitted_other": "{{count}} propositions non admises",
     "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
-    "loading": "Chargement…"
+    "loading": "Chargement…",
+    "noMatch": "Aucune exécution chargée n'a ce statut."
   },
   "automationsPage": {
     "fallback": {

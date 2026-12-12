@@ -849,8 +849,12 @@ export default function AutomationRunHistory({
               data-testid="run-history-error"
               className="mb-3 flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
             >
-              <span>{t('automationRunHistory.errors.load')}</span>
-              {runs.length === 0 && (
+              <span>
+                {history.error === 'forbidden'
+                  ? t('automationRunHistory.errors.forbidden')
+                  : t('automationRunHistory.errors.load')}
+              </span>
+              {runs.length === 0 && history.error !== 'forbidden' && (
                 <button type="button" onClick={history.reload} className="font-medium underline">
                   {t('common:actions.retry')}
                 </button>
@@ -866,7 +870,7 @@ export default function AutomationRunHistory({
                 testId="run-history-empty"
                 size="sm"
                 icon={<Clock className="h-8 w-8" />}
-                title={t('automationRunHistory.empty')}
+                title={runs.length > 0 ? t('automationRunHistory.noMatch') : t('automationRunHistory.empty')}
               />
             )
           ) : (

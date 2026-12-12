@@ -352,7 +352,8 @@
     },
     "errors": {
       "cancelRun": "Impossibile annullare l'esecuzione.",
-      "load": "Impossibile caricare la cronologia delle esecuzioni."
+      "load": "Impossibile caricare la cronologia delle esecuzioni.",
+      "forbidden": "Non hai l'autorizzazione per visualizzare la cronologia delle esecuzioni."
     },
     "skipReason": {
       "no_target_devices": "Nessun dispositivo era destinatario.",
@@ -363,7 +364,8 @@
     "notAdmitted_one": "{{count}} proposta non ammessa",
     "notAdmitted_other": "{{count}} proposte non ammesse",
     "summaryMore": "Esecuzioni mostrate: {{shown}}. Sono disponibili esecuzioni precedenti.",
-    "loading": "Caricamento…"
+    "loading": "Caricamento…",
+    "noMatch": "Nessuna esecuzione caricata ha questo stato."
   },
   "automationsPage": {
     "fallback": {

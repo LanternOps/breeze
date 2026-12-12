@@ -352,7 +352,8 @@
     },
     "errors": {
       "cancelRun": "Die Ausführung konnte nicht abgebrochen werden.",
-      "load": "Ausführungsverlauf konnte nicht geladen werden."
+      "load": "Ausführungsverlauf konnte nicht geladen werden.",
+      "forbidden": "Sie haben keine Berechtigung, den Ausführungsverlauf anzuzeigen."
     },
     "skipReason": {
       "no_target_devices": "Es waren keine Geräte als Ziel vorhanden.",
@@ -363,7 +364,8 @@
     "notAdmitted_one": "{{count}} Vorschlag nicht zugelassen",
     "notAdmitted_other": "{{count}} Vorschläge nicht zugelassen",
     "summaryMore": "Angezeigte Ausführungen: {{shown}}. Ältere Ausführungen sind verfügbar.",
-    "loading": "Wird geladen…"
+    "loading": "Wird geladen…",
+    "noMatch": "Keine geladene Ausführung hat diesen Status."
   },
   "automationsPage": {
     "fallback": {

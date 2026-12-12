@@ -267,4 +267,44 @@ describe('AutomationRunHistory — loading from a source', () => {
     fireEvent.click((await screen.findByTestId('run-status')).closest('button')!);
     expect(await screen.findByText('WS-01')).toBeInTheDocument();
   });
+
+  it('keeps polling after a refresh that could not reach an older running run', async () => {
+    vi.useFakeTimers();
+    let olderFails = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url) === '/automations/a-1/runs') {
+        return json({ data: [apiRun('new')], pagination: { page: 1, limit: 1, total: 2 } });
+      }
+      if (olderFails) return json({}, false);
+      return json({ data: [apiRun('old', { status: 'running' })], pagination: { page: 2, limit: 1, total: 2 } });
+    });
+    render(<AutomationRunHistory source={{ kind: 'automation', id: 'a-1' }} isOpen onClose={noop} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    fireEvent.click(screen.getByTestId('run-history-load-more'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    olderFails = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    const calls = fetchMock.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('does not claim there is no history when the filter matches none of the loaded runs', () => {
+    render(<AutomationRunHistory runs={[run({ status: 'success' })]} isOpen onClose={noop} />);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'skipped' } });
+    expect(screen.getByTestId('run-history-empty')).toHaveTextContent('No loaded runs have this status.');
+  });
+
+  it('says permission is missing, with no retry, when the list answers 403', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'Permission denied' }, false, 403));
+    render(<AutomationRunHistory source={{ kind: 'config_policy', policyId: 'p-1' }} isOpen onClose={noop} />);
+    expect(await screen.findByTestId('run-history-error')).toHaveTextContent(
+      "You don't have permission to view run history.",
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the cancelled device count', () => {
+    expect(toRunHistoryRun(apiRun('r', { devicesCancelled: 2 }), { id: 'a', name: 'n' }).devicesCancelled).toBe(2);
+  });
 });

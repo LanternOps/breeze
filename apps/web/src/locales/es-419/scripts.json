@@ -352,7 +352,8 @@
     },
     "errors": {
       "cancelRun": "No se pudo cancelar la ejecución.",
-      "load": "No se pudo cargar el historial de ejecuciones."
+      "load": "No se pudo cargar el historial de ejecuciones.",
+      "forbidden": "No tienes permiso para ver el historial de ejecuciones."
     },
     "skipReason": {
       "no_target_devices": "No había dispositivos de destino.",
@@ -363,7 +364,8 @@
     "notAdmitted_one": "{{count}} propuesta sin admitir",
     "notAdmitted_other": "{{count}} propuestas sin admitir",
     "summaryMore": "Ejecuciones mostradas: {{shown}}. Hay ejecuciones anteriores disponibles.",
-    "loading": "Cargando…"
+    "loading": "Cargando…",
+    "noMatch": "Ninguna ejecución cargada tiene este estado."
   },
   "automationsPage": {
     "fallback": {

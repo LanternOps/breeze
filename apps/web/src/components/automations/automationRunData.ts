@@ -48,6 +48,7 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
     devicesSuccess: Number(run.devicesSucceeded ?? 0),
     devicesFailed: Number(run.devicesFailed ?? 0),
     devicesSkipped: 0,
+    devicesCancelled: Number(run.devicesCancelled ?? 0),
     skipReason: asString(run.skipReason),
     devicesNotAdmitted: typeof run.devicesNotAdmitted === 'number' ? run.devicesNotAdmitted : undefined,
     itemName: asString(run.itemName),

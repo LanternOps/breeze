@@ -28,11 +28,13 @@ function pageUrl(source: RunHistorySource, next: Next): string {
 }
 
 type Page = { runs: AutomationRun[]; next: Next };
+type PageFailure = 'invalid_cursor' | 'forbidden' | null;
 
-async function fetchPage(source: RunHistorySource, ownerName: string, at: Next): Promise<Page | 'invalid_cursor' | null> {
+async function fetchPage(source: RunHistorySource, ownerName: string, at: Next): Promise<Page | PageFailure> {
   try {
     const response = await fetchWithAuth(pageUrl(source, at));
     const body = await response.json().catch(() => null);
+    if (response.status === 403) return 'forbidden';
     if (!response.ok) return body?.code === 'invalid_cursor' ? 'invalid_cursor' : null;
     const rows: unknown = body?.data ?? body?.runs;
     if (!Array.isArray(rows)) return null;
@@ -66,8 +68,9 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
   const [next, setNext] = useState<Next>(null);
   const [loading, setLoading] = useState(source !== undefined);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<'failed' | 'forbidden' | null>(null);
+  // Derived, so a failed refresh cannot stop the poll on a run still shown as running.
+  const running = runs.some((run) => run.status === 'running');
   // Bumped when the source changes, so a late answer for the old one is dropped.
   const generation = useRef(0);
   // Callers pass a fresh object on every render; the URL identifies the source.
@@ -84,16 +87,15 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     if (!current) return;
     const mine = ++generation.current;
     setLoading(true);
-    setError(false);
+    setError(null);
     const result = await fetchPage(current, ownerName, null);
     if (mine !== generation.current) return;
-    if (result && result !== 'invalid_cursor') {
+    if (result && typeof result === 'object') {
       pagesLoaded.current = 1;
       setRuns(result.runs);
       setNext(result.next);
-      setRunning(result.runs.some((run) => run.status === 'running'));
     } else {
-      setError(true);
+      setError(result === 'forbidden' ? 'forbidden' : 'failed');
     }
     setLoading(false);
   }, [ownerName]);
@@ -109,10 +111,11 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     const waiting = new Set(runsRef.current.filter((run) => run.status === 'running').map((run) => run.id));
     let fresh: AutomationRun[] = [];
     let at: Next = null;
-    for (let page = 0; page < pagesLoaded.current; page += 1) {
+    // One extra page: newer runs push older ones down.
+    for (let page = 0; page <= pagesLoaded.current; page += 1) {
       const result = await fetchPage(current, ownerName, at);
       if (mine !== generation.current) return;
-      if (!result || result === 'invalid_cursor') break;
+      if (!result || typeof result !== 'object') break;
       fresh = mergeRuns(fresh, result.runs);
       for (const run of result.runs) waiting.delete(run.id);
       at = result.next;
@@ -120,8 +123,6 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     }
     if (fresh.length === 0) return;
     setRuns((previous) => mergeRuns(fresh, previous));
-    // A run no page returned any more (aged out) does not keep the poll alive.
-    setRunning(fresh.some((run) => run.status === 'running'));
   }, [ownerName]);
 
   const loadMore = useCallback(async () => {
@@ -129,27 +130,25 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     if (!current || !next) return;
     const mine = generation.current;
     setLoadingMore(true);
-    setError(false);
+    setError(null);
     const result = await fetchPage(current, ownerName, next);
     if (mine !== generation.current) return;
     setLoadingMore(false);
     // The cursor's run aged out of retention: start again from the first page.
     if (result === 'invalid_cursor') {
       void reload();
-    } else if (result) {
+    } else if (result && typeof result === 'object') {
       pagesLoaded.current += 1;
-      if (result.runs.some((run) => run.status === 'running')) setRunning(true);
       setRuns((previous) => mergeRuns(previous, result.runs));
       setNext(result.next);
     } else {
-      setError(true);
+      setError(result === 'forbidden' ? 'forbidden' : 'failed');
     }
   }, [next, ownerName, reload]);
 
   useEffect(() => {
     setRuns([]);
     setNext(null);
-    setRunning(false);
     setLoadingMore(false);
     void reload();
     return () => {

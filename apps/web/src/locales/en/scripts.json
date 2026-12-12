@@ -293,7 +293,8 @@
     },
     "errors": {
       "cancelRun": "Failed to cancel the run.",
-      "load": "Couldn't load run history."
+      "load": "Couldn't load run history.",
+      "forbidden": "You don't have permission to view run history."
     },
     "actions": {
       "hideLogs": "Hide Logs",
@@ -363,7 +364,8 @@
     "notAdmitted_one": "{{count}} proposal not admitted",
     "notAdmitted_other": "{{count}} proposals not admitted",
     "summaryMore": "Runs shown: {{shown}}. Older runs are available.",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "noMatch": "No loaded runs have this status."
   },
   "automationsPage": {
     "fallback": {
