@@ -3,7 +3,7 @@
  * Baseline: baselines/no-fixed-inset-overlay.txt (shrink-only). Helper: uiCoherenceGuard.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { checkGuard, compareToBaseline, type GuardSpec } from './uiCoherenceGuard';
+import { checkGuard, compareToBaseline, stripComments, type GuardSpec } from './uiCoherenceGuard';
 
 const spec: GuardSpec = {
   name: 'no-fixed-inset-overlay',
@@ -24,5 +24,14 @@ describe('no-fixed-inset-overlay', () => {
     expect(out).toContain('new.tsx');
     expect(out).toContain('gone.tsx');
     expect(out).toContain('rule 14');
+  });
+
+  it('stripComments keeps code after "/*" in a // comment and "//" in a string (helper self-check)', () => {
+    const src = '// routes /alerts/:id/* here\nconst a = "x // y"; <div className="fixed inset-0" />\n/* fixed inset-0 */';
+    const out = stripComments(src);
+    expect(out).toContain('className="fixed inset-0"');
+    expect(out).toContain('"x // y"');
+    expect(out.match(/inset-0/g)).toHaveLength(1);
+    expect(spec.offends(out, 'a.tsx')).toBe(true);
   });
 });

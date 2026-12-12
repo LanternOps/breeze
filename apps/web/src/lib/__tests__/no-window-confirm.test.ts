@@ -10,7 +10,10 @@ const spec: GuardSpec = {
   rule: 'rule 14',
   problem: 'window.confirm call',
   useInstead: 'ConfirmDialog from components/shared (or useConfirm if present)',
-  offends: (src) => /\b(?:window|globalThis)\s*\.\s*confirm\s*\(/.test(src),
+  offends: (src) =>
+    /\b(?:window|globalThis)\s*\.\s*confirm\s*\(/.test(src) ||
+    // The bare global, unless the file declares its own `confirm`.
+    (/(?<![.\w$])confirm\s*\(/.test(src) && !/\b(?:const|let|var|function)\s+confirm\b|\bconfirm\s*[,}]?\s*\}\s*=|[{,]\s*confirm\s*[,}]\s*=\s*use/.test(src)),
 };
 
 describe('no-window-confirm', () => {

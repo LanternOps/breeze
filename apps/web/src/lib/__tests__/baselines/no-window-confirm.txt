@@ -14,7 +14,9 @@ components/integrations/M365CustomerGraphActionsCard.tsx
 components/integrations/M365CustomerGraphReadCard.tsx
 components/integrations/M365Integration.tsx
 components/organizations/record/OrgDocumentsTab.tsx
+components/reports/ReportsList.tsx
 components/scripts/ScriptForm.tsx
+components/settings/AccessReviewPage.tsx
 components/settings/ContactsCard.tsx
 components/settings/InboundEmailCard.tsx
 components/settings/OrgSettingsPage.tsx

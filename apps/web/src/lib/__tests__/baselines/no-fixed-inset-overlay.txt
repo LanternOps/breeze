@@ -9,6 +9,7 @@ components/admin/ThirdPartyCatalogEditor.tsx
 components/admin/UserDevicesPage.tsx
 components/agreements/SignedAgreementsPage.tsx
 components/agreements/TemplatesPage.tsx
+components/alerts/AlertDetails.tsx
 components/alerts/CreateTicketFromAlertDialog.tsx
 components/alerts/delivery/ChannelsSection.tsx
 components/audit/AuditLogDetail.tsx

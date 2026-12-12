@@ -43,12 +43,44 @@ export function listSourceFiles(exts: readonly string[] = ['.ts', '.tsx', '.astr
   return out.sort();
 }
 
-/** Drops block, line and HTML comments so a rule named in a comment is not a hit. */
+/**
+ * Blanks block, line and HTML comments (newlines kept) so a rule named in a
+ * comment is not a hit. A small scanner, not regexes, so `/*` inside a `//`
+ * comment or `//` inside a string does not hide real code. Single and double
+ * quoted strings end at a newline, so an apostrophe in JSX text cannot swallow
+ * the rest of the file.
+ */
 export function stripComments(src: string): string {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/(^|[^:\w"'`\\])\/\/.*$/gm, '$1');
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    const d = src[i + 1];
+    if (c === '/' && d === '/') {
+      while (i < n && src[i] !== '\n') i++;
+    } else if (c === '/' && d === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end === -1 ? n : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop;
+    } else if (c === '<' && src.startsWith('<!--', i)) {
+      const end = src.indexOf('-->', i + 4);
+      const stop = end === -1 ? n : end + 3;
+      out += src.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop;
+    } else if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < n && src[j] !== c && !(c !== '`' && src[j] === '\n')) j += src[j] === '\\' ? 2 : 1;
+      const stop = Math.min(j + 1, n);
+      out += src.slice(i, stop);
+      i = stop;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
 }
 
 export function readBaseline(name: string): string[] {
