@@ -70,6 +70,7 @@ beforeEach(() => {
   [listWorkTypes, createWorkType, updateWorkType, archiveWorkType].forEach((mock) => mock.mockReset());
   authRef.current = { scope: 'partner', partnerId: '11111111-1111-4111-8111-111111111111', partnerOrgAccess: 'all' };
   mfaRef.current = true;
+  permsRef.current = { permissions: [{ resource: 'billing_profiles', action: 'read' }, { resource: 'billing_profiles', action: 'write' }] };
 });
 
 // Work types are partner-wide config (epic #2135): a partner user whose org
@@ -158,6 +159,76 @@ describe('GET /work-types', () => {
     listWorkTypes.mockResolvedValue([]);
     await billingProfilesRoutes.request('/work-types?includeInactive=true');
     expect(listWorkTypes).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { includeInactive: true });
+  });
+});
+
+// #13584: the ticket time-entry picker calls this route. A technician role that
+// logs time holds time_entries:write but not billing_profiles:read, and must
+// still be able to pick a work type, without seeing anything billing-shaped.
+describe('GET /work-types for a time-logging role (#13584)', () => {
+  const fullRow = {
+    id: '33333333-3333-4333-8333-333333333333', partnerId: '11111111-1111-4111-8111-111111111111',
+    name: 'Remote', sortOrder: 2, isActive: true, isAfterHours: true,
+    createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-02T00:00:00.000Z',
+  };
+
+  it('returns id and name only, active only, for time_entries:write without billing_profiles:read', async () => {
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const res = await billingProfilesRoutes.request('/work-types?includeInactive=true');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ workTypes: [{ id: fullRow.id, name: 'Remote' }] });
+    expect(Object.keys(body.workTypes[0]).sort()).toEqual(['id', 'name']);
+    // Archived labels are not part of the narrow read, whatever the query says.
+    expect(listWorkTypes).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { includeInactive: false });
+  });
+
+  it('keeps the full rows for a billing_profiles:read caller, including one who also logs time', async () => {
+    for (const permissions of [
+      [{ resource: 'billing_profiles', action: 'read' }],
+      [{ resource: 'billing_profiles', action: 'read' }, { resource: 'time_entries', action: 'write' }],
+    ]) {
+      permsRef.current = { permissions };
+      listWorkTypes.mockReset();
+      listWorkTypes.mockResolvedValue([fullRow]);
+      const res = await billingProfilesRoutes.request('/work-types?includeInactive=true');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ workTypes: [fullRow] });
+      expect(listWorkTypes).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { includeInactive: true });
+    }
+  });
+
+  it.each([
+    ['no permissions at all', []],
+    ['time_entries:read only', [{ resource: 'time_entries', action: 'read' }]],
+    ['tickets:read and tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }]],
+  ])('403s a role with %s', async (_label, permissions) => {
+    permsRef.current = { permissions };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const res = await billingProfilesRoutes.request('/work-types');
+    expect(res.status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
+  });
+
+  it('time_entries:write opens no other billing-profile read', async () => {
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    profileMocks.listProfiles.mockResolvedValue([]);
+    profileMocks.listAiModelChoices.mockResolvedValue([]);
+    for (const path of ['/', '/ai-model-choices']) {
+      expect((await billingProfilesRoutes.request(path)).status).toBe(403);
+    }
+    expect(profileMocks.listProfiles).not.toHaveBeenCalled();
+    expect(profileMocks.listAiModelChoices).not.toHaveBeenCalled();
+  });
+
+  it('still refuses organization scope and a missing partner for a time-logging role', async () => {
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    authRef.current!.scope = 'organization';
+    expect((await billingProfilesRoutes.request('/work-types')).status).toBe(403);
+    authRef.current = { scope: 'partner', partnerId: null, partnerOrgAccess: 'all' };
+    expect((await billingProfilesRoutes.request('/work-types')).status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
   });
 });
 
