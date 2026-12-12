@@ -40,4 +40,30 @@ func TestRenameStateTrustedFileStore(t *testing.T) {
 			t.Fatalf("state written to an unverified directory (stat err %v)", err)
 		}
 	})
+
+	t.Run("unverified data directory: an existing file is neither used nor rewritten", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, pendingRenameStateFile)
+		// A state file that would mark the rename stale after bootB.
+		trustDataDirForTest(t, dir)
+		boot := bootA
+		newTestTracker(fileRenameStore{path: path, read: readTrustedRecordFile}, &boot).applicable(entries)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		programDataDirTrusted = func(string) bool { return false }
+
+		boot = bootB
+		if got := newTestTracker(fileRenameStore{path: path, read: readTrustedRecordFile}, &boot).applicable(entries); got != 1 {
+			t.Fatalf("applicable = %d, want 1", got)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != string(before) {
+			t.Fatalf("file rewritten: %s -> %s", before, after)
+		}
+	})
 }

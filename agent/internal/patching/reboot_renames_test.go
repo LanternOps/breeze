@@ -1,6 +1,7 @@
 package patching
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -131,13 +132,28 @@ func TestRenameTrackerAcrossBoots(t *testing.T) {
 			{b(bootA), nil, 0},
 			{b(bootB), spool, 2},
 		}},
-		{"a new BootId with the same boot time is not a restart (Fast Startup resume)", []observation{
+		{"a new BootId with a boot time under minRestartBootAdvance later is not a restart (resume)", []observation{
 			{b(bootA), spool, 2},
 			{&renameBoot{ID: "windows:42", Time: bootA.Time + 30}, spool, 2},
+		}},
+		{"a resume followed by a real restart: stale", []observation{
+			{b(bootA), spool, 2},
+			{&renameBoot{ID: "windows:42", Time: bootA.Time + 30}, spool, 2},
+			{b(bootC), spool, 0},
+		}},
+		{"a resume followed by a clock change on the new BootId is not a restart", []observation{
+			{b(bootA), spool, 2},
+			{&renameBoot{ID: "windows:42", Time: bootA.Time + 30}, spool, 2},
+			{&renameBoot{ID: "windows:42", Time: bootA.Time + 7200}, spool, 2},
 		}},
 		{"a moved boot time with the same BootId is not a restart (clock change)", []observation{
 			{b(bootA), spool, 2},
 			{&renameBoot{ID: bootA.ID, Time: bootA.Time + 3600}, spool, 2},
+		}},
+		{"a clock change followed by a real restart: stale", []observation{
+			{b(bootA), spool, 2},
+			{&renameBoot{ID: bootA.ID, Time: bootA.Time + 3600}, spool, 2},
+			{b(bootC), spool, 0},
 		}},
 		{"no boot identity: every rename counts", []observation{
 			{b(bootA), spool, 2},
@@ -199,15 +215,26 @@ func TestRenameTrackerCorruptStateCountsEverythingAndIsReplaced(t *testing.T) {
 		`{"version":99,"boot":{"id":"windows:41","time":1000000},"seen":["0123456789abcdef"]}`,
 		`{"version":1,"boot":{"id":"","time":1000000},"seen":["0123456789abcdef"]}`,
 		`{"version":1,"boot":{"id":"windows:41","time":1000000},"seen":["C:\\Windows"]}`,
+		`{"version":1,"boot":{"id":"windows:41","time":0},"seen":["0123456789abcdef"]}`,
+		`{"version":1,"boot":{"id":"windows:41","time":1000000},"seen":["fedcba9876543210","0123456789abcdef"]}`,
+		`{"version":1,"boot":{"id":"windows:41","time":1000000},"seen":["0123456789abcdef"],"stale":["fedcba9876543210"]}`,
+		`{"version":1,"boot":{"id":"windows:41","time":1000000},"seen":["0123456789abcdef"],"stale":["0123456789abcdef","0123456789abcdef"]}`,
+		`{"version":1,"boot":{"id":"windows:41","time":1000000},"seen":["0123456789abcdef","fedcba9876543210"],"stale":["fedcba9876543210","0123456789abcdef"]}`,
 	} {
 		store := &memRenameStore{data: []byte(data)}
 		boot := bootB
-		tr := newTestTracker(store, &boot)
-		if got := tr.applicable([]string{spoolSrc, spoolDst}); got != 1 {
+		entries := []string{spoolSrc, spoolDst}
+		if got := newTestTracker(store, &boot).applicable(entries); got != 1 {
 			t.Fatalf("%s: applicable = %d, want 1", data, got)
 		}
 		if store.saves != 1 {
 			t.Fatalf("%s: corrupt state not replaced (saves = %d)", data, store.saves)
+		}
+		// The replacement is a usable state: a new process after a restart
+		// reads it and finds the rename stale.
+		boot = bootC
+		if got := newTestTracker(store, &boot).applicable(entries); got != 0 {
+			t.Fatalf("%s: after the replacement and a restart: applicable = %d, want 0", data, got)
 		}
 	}
 }
@@ -239,23 +266,53 @@ func TestRenameTrackerFailedSaveStillAnswersFromMemory(t *testing.T) {
 	}
 }
 
-func TestRenameTrackerTooManyRenamesCountsEverything(t *testing.T) {
-	var entries []string
-	for i := range maxTrackedRenames + 1 {
-		entries = append(entries, `\??\C:\x\`+strings.Repeat("a", i%50)+string(rune('a'+i%26))+"-"+strconv.Itoa(i), "")
+func manyRenames(n int) []string {
+	entries := make([]string, 0, 2*n)
+	for i := range n {
+		entries = append(entries, `\??\C:\x\file-`+strconv.Itoa(i), "")
 	}
+	return entries
+}
+
+func TestRenameTrackerTooManyRenamesCountsEverything(t *testing.T) {
+	entries := manyRenames(maxTrackedRenames + 1)
 	store := &memRenameStore{}
 	boot := bootA
 	tr := newTestTracker(store, &boot)
-	if got := tr.applicable(entries); got == 0 {
-		t.Fatal("applicable = 0 for an untracked list")
+	if got := tr.applicable(entries); got != maxTrackedRenames+1 {
+		t.Fatalf("applicable = %d, want %d", got, maxTrackedRenames+1)
 	}
 	boot = bootB
-	if got := tr.applicable(entries); got == 0 {
-		t.Fatal("an untracked list went stale across a restart")
+	if got := tr.applicable(entries); got != maxTrackedRenames+1 {
+		t.Fatalf("after a restart: applicable = %d, want %d", got, maxTrackedRenames+1)
 	}
 	if store.saves != 0 {
 		t.Fatalf("saved %d times for a list over the cap", store.saves)
+	}
+}
+
+func TestRenameTrackerAtTheCapIsTracked(t *testing.T) {
+	entries := manyRenames(maxTrackedRenames)
+	store := &memRenameStore{}
+	boot := bootA
+	if got := newTestTracker(store, &boot).applicable(entries); got != maxTrackedRenames {
+		t.Fatalf("applicable = %d, want %d", got, maxTrackedRenames)
+	}
+	if len(store.data) > maxRecordBytes {
+		t.Fatalf("state file is %d bytes, over the %d-byte read limit", len(store.data), maxRecordBytes)
+	}
+	boot = bootB
+	if got := newTestTracker(store, &boot).applicable(entries); got != 0 {
+		t.Fatalf("after a restart, new process: applicable = %d, want 0", got)
+	}
+	// A state file over the cap is rejected on load.
+	var st renameState
+	if err := json.Unmarshal(store.data, &st); err != nil {
+		t.Fatal(err)
+	}
+	st.Seen = append(st.Seen, "ffffffffffffffff")
+	if st.valid() {
+		t.Fatal("a state with more than maxTrackedRenames digests is valid")
 	}
 }
 
@@ -384,5 +441,52 @@ func TestDetectWindowsPendingReboot(t *testing.T) {
 				t.Fatalf("reasons = %v, want %v", reasons, tt.wantReasons)
 			}
 		})
+	}
+}
+
+// The detector passes an absent value on, so the tracker sees renames clear.
+func TestDetectWindowsPendingRebootRenamesClearAndReturn(t *testing.T) {
+	stale := []string{spoolSrc, spoolDst}
+	store := &memRenameStore{}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+
+	steps := []struct {
+		boot    renameBoot
+		renames []string
+		want    bool
+	}{
+		{bootA, stale, true},
+		{bootB, nil, false},  // the restart applied it
+		{bootB, stale, true}, // re-added in this boot: a restart has not had a go at it
+		{bootC, stale, false},
+	}
+	for i, st := range steps {
+		boot = st.boot
+		got, _ := detectWindowsPendingReboot(fakeRebootRegistry{renames: st.renames}, tr)
+		if got != st.want {
+			t.Fatalf("step %d: pending = %v, want %v", i, got, st.want)
+		}
+	}
+}
+
+// An unreadable value is not an observation: the tracker keeps what it had.
+func TestDetectWindowsPendingRebootReadErrorLeavesTracker(t *testing.T) {
+	stale := []string{spoolSrc, spoolDst}
+	store := &memRenameStore{}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+	detectWindowsPendingReboot(fakeRebootRegistry{renames: stale}, tr)
+	before := string(store.data)
+
+	boot = bootB
+	if got, _ := detectWindowsPendingReboot(fakeRebootRegistry{readErr: errors.New("access denied")}, tr); got {
+		t.Fatal("an unreadable value reported pending")
+	}
+	if string(store.data) != before {
+		t.Fatalf("state changed on a read error: %s -> %s", before, store.data)
+	}
+	if got, _ := detectWindowsPendingReboot(fakeRebootRegistry{renames: stale}, tr); got {
+		t.Fatal("after the restart the rename should be stale")
 	}
 }

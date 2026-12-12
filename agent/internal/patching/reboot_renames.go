@@ -48,23 +48,24 @@ const (
 	renameDigestLen = 16
 
 	// minRestartBootAdvance is how far the boot time must move, together with a
-	// new kernel BootId, for the agent to treat it as a restart. See isRestart.
+	// new BootId, for the agent to treat it as a restart. See isRestart.
 	minRestartBootAdvance = 120 // seconds
 )
 
 // renameBoot identifies one boot of the machine.
 type renameBoot struct {
-	// ID is the kernel's boot counter.
+	// ID is the boot counter Windows keeps under PrefetchParameters\BootId.
 	ID string `json:"id"`
 	// Time is the boot time, Unix seconds.
 	Time int64 `json:"time"`
 }
 
 // isRestart reports whether cur is a restart after prev. Both signals must
-// agree. A new BootId alone is not enough: a Fast Startup power-on resumes the
-// kernel session without running the boot-time renames, and its boot time does
-// not move. A moved boot time alone is not enough either: it is derived from
-// the wall clock, which a time sync can shift by hours within one boot.
+// agree. A new BootId whose boot time has not advanced is treated as a resume,
+// not a restart: a Fast Startup power-on resumes the kernel session, and the
+// boot-time renames do not run. A moved boot time alone is not enough either:
+// it is derived from the wall clock, which a time sync can shift by hours
+// within one boot.
 func (prev renameBoot) isRestart(cur renameBoot) bool {
 	return prev.ID != cur.ID && cur.Time >= prev.Time+minRestartBootAdvance
 }
@@ -130,16 +131,16 @@ func renameDigests(entries []string) []string {
 	return slices.Compact(out)
 }
 
-// renameStore holds the state file. Load returns an error satisfying
-// os.IsNotExist when there is none.
+// renameStore holds the state file. When there is none, Load returns an error
+// for which errors.Is(err, os.ErrNotExist) is true.
 type renameStore interface {
 	Load() ([]byte, error)
 	Save([]byte) error
 }
 
 // renameTracker decides which pending renames a restart could still apply.
-// Safe for concurrent use: the heartbeat, the reboot manager and the firmware
-// lanes all read the pending-reboot state.
+// Safe for concurrent use: DetectPendingReboot is called from several
+// goroutines.
 type renameTracker struct {
 	mu    sync.Mutex
 	store renameStore
@@ -151,10 +152,13 @@ type renameTracker struct {
 	loaded bool
 	// saved is false while state has not reached the store.
 	saved bool
-	// saveWarned and staleLogged keep a failing disk or a stuck list from
-	// logging on every heartbeat.
-	saveWarned  bool
-	staleLogged int
+	// The warned flags and staleLogged keep a failing disk, a refused file or
+	// a stuck list from logging on every heartbeat.
+	loadWarned     bool
+	saveWarned     bool
+	bootWarned     bool
+	oversizeWarned bool
+	staleLogged    int
 }
 
 func newRenameTracker(store renameStore, boot func() (renameBoot, bool)) *renameTracker {
@@ -169,15 +173,23 @@ func (t *renameTracker) applicable(entries []string) int {
 		return len(digests)
 	}
 	boot, ok := t.boot()
-	if !ok || boot.ID == "" || boot.Time <= 0 {
-		return len(digests)
-	}
-	if len(digests) > maxTrackedRenames {
-		return len(digests)
-	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !ok || boot.ID == "" || boot.Time <= 0 {
+		if !t.bootWarned && len(digests) > 0 {
+			t.bootWarned = true
+			log.Warn("boot identity unavailable; counting every pending file rename")
+		}
+		return len(digests)
+	}
+	if len(digests) > maxTrackedRenames {
+		if !t.oversizeWarned {
+			t.oversizeWarned = true
+			log.Info("too many pending file renames to track; counting every one", "renames", len(digests))
+		}
+		return len(digests)
+	}
 	prev, trusted := t.loadLocked()
 	if !trusted {
 		return len(digests)
@@ -205,9 +217,10 @@ func advanceRenameState(prev *renameState, boot renameBoot, digests []string) *r
 		return next
 	}
 	if !prev.Boot.isRestart(boot) {
-		// The same boot. Keep the boot it was first recorded under unless only
-		// the BootId moved (a resume): then follow it, so a later clock change
-		// is not mistaken for a restart against the old id.
+		// The same boot. Keep the recorded boot while the BootId is unchanged.
+		// If the BootId changed without it counting as a restart (a resume),
+		// adopt the new boot, so a later clock change is not compared against
+		// the old id and mistaken for a restart.
 		if prev.Boot.ID == boot.ID {
 			next.Boot = prev.Boot
 		}
@@ -230,8 +243,10 @@ func intersectSorted(a, b []string) []string {
 }
 
 // loadLocked returns the remembered state, loading it on first use. trusted is
-// false when a state file exists but cannot be read or trusted: the caller then
-// counts every rename and leaves the file alone. Callers hold t.mu.
+// false when the store fails for any reason other than there being no file
+// (unreadable, or refused as untrusted, which includes a data directory that
+// was not verified): the caller then counts every rename and leaves the file
+// alone, and the next call tries again. Callers hold t.mu.
 func (t *renameTracker) loadLocked() (state *renameState, trusted bool) {
 	if t.loaded {
 		return t.state, true
@@ -243,17 +258,24 @@ func (t *renameTracker) loadLocked() (state *renameState, trusted bool) {
 		t.loaded = true
 		return nil, true
 	default:
-		if _, untrusted := errors.AsType[*untrustedRecordError](err); untrusted {
-			log.Warn("pending file rename state refused; counting every pending rename", "error", err.Error())
-		} else {
-			log.Debug("pending file rename state unreadable; counting every pending rename", "error", err.Error())
+		if !t.loadWarned {
+			t.loadWarned = true
+			msg := "pending file rename state unreadable; counting every pending rename"
+			if _, untrusted := errors.AsType[*untrustedRecordError](err); untrusted {
+				msg = "pending file rename state refused; counting every pending rename"
+			}
+			log.Warn(msg, "error", err.Error())
 		}
 		return nil, false
 	}
 	t.loaded = true
 	var s renameState
-	if err := json.Unmarshal(data, &s); err != nil || !s.valid() {
-		log.Warn("pending file rename state is corrupt; starting over")
+	if err := json.Unmarshal(data, &s); err != nil {
+		log.Warn("pending file rename state is corrupt; starting over", "error", err.Error())
+		return nil, true
+	}
+	if !s.valid() {
+		log.Warn("pending file rename state is invalid or from another version; starting over", "version", s.Version)
 		return nil, true
 	}
 	t.state = &s
@@ -278,6 +300,7 @@ func (t *renameTracker) saveLocked() {
 		return
 	}
 	t.saved = true
+	t.saveWarned = false
 }
 
 // fileRenameStore keeps the state in a file. read is how the file is read: on
@@ -310,6 +333,9 @@ type windowsRebootRegistry interface {
 	PendingFileRenames() ([]string, error)
 }
 
+// renameReadWarn logs an unreadable PendingFileRenameOperations value once.
+var renameReadWarn sync.Once
+
 // detectWindowsPendingReboot is DetectPendingReboot on Windows, with the
 // registry and the rename tracker passed in. A nil tracker counts every rename.
 func detectWindowsPendingReboot(reg windowsRebootRegistry, renames *renameTracker) (bool, []string) {
@@ -329,7 +355,12 @@ func detectWindowsPendingReboot(reg windowsRebootRegistry, renames *renameTracke
 	// those a restart already failed to apply. An empty or absent value is
 	// passed on too: the tracker must see a rename go away, or one that comes
 	// back after a restart would read as stale.
-	if entries, err := reg.PendingFileRenames(); err == nil && renames.applicable(entries) > 0 {
+	// An unreadable value counts as no renames, as it always has.
+	if entries, err := reg.PendingFileRenames(); err != nil {
+		renameReadWarn.Do(func() {
+			log.Warn("PendingFileRenameOperations unreadable; not counted", "error", err.Error())
+		})
+	} else if renames.applicable(entries) > 0 {
 		reasons = append(reasons, "Pending file rename operations")
 	}
 

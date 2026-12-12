@@ -200,8 +200,9 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	// Flush to the device before the rename, so a power loss cannot leave the
-	// renamed file present but empty. An empty ledger reads back as corrupt,
-	// which means "zero used": the user silently gets their whole budget again.
+	// renamed file present but empty. A caller may read an empty file as
+	// corrupt: the deferral ledger then reads as "zero used", and the user
+	// silently gets their whole budget again.
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return err

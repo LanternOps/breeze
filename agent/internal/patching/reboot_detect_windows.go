@@ -17,7 +17,7 @@ import (
 // DetectPendingReboot checks multiple sources to determine if a reboot is pending.
 // Returns true if any source indicates a pending reboot, along with the reasons.
 // Pending file renames that a restart already failed to apply are not counted
-// (#13881, reboot_renames.go).
+// (see reboot_renames.go).
 func DetectPendingReboot() (bool, []string) {
 	return detectWindowsPendingReboot(systemRebootRegistry{}, systemRenameTracker())
 }
@@ -34,8 +34,9 @@ var systemRenameTracker = sync.OnceValue(func() *renameTracker {
 	return newRenameTracker(store, currentRenameBoot)
 })
 
-// currentRenameBoot is this boot's identity: the kernel's BootId (Windows 8+)
-// and the boot time. Without either, renames are counted as before.
+// currentRenameBoot is this boot's identity: the boot counter Windows keeps
+// under PrefetchParameters (Windows 8+) and the boot time. Without either,
+// renames are counted as before (the tracker logs that once).
 func currentRenameBoot() (renameBoot, bool) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
 		`SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters`, registry.QUERY_VALUE)
