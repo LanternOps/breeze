@@ -6,14 +6,14 @@
  */
 import './setup';
 import { afterAll, describe, expect, it } from 'vitest';
-import { withSystemDbAccessContext } from '../../db';
+import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   readTokenLimitField,
   recordTokenLimitField,
   settledTokenLimitFieldWrites,
   writeTokenLimitField,
 } from '../../services/aiModels/tokenLimitFieldStore';
-import { createPartner } from './db-utils';
+import { createOrganization, createPartner } from './db-utils';
 import { closeRegistryFixtures, fixtureSql as adminSql, seedByokConnection, seedOffering } from './aiModelRegistryFixtures';
 
 const RUN = !!process.env.DATABASE_URL;
@@ -38,7 +38,7 @@ describe.skipIf(!RUN)('token limit field store (#13800)', () => {
     const s = await seed();
     const before = await rowOf(s.offeringId);
     expect(await readTokenLimitField(s.key)).toBeNull();
-    recordTokenLimitField(s.key, 'max_completion_tokens');
+    recordTokenLimitField(s.key, 'max_completion_tokens', () => {});
     await settledTokenLimitFieldWrites();
     expect(await readTokenLimitField(s.key)).toBe('max_completion_tokens');
     const after = await rowOf(s.offeringId);
@@ -46,11 +46,25 @@ describe.skipIf(!RUN)('token limit field store (#13800)', () => {
     expect(new Date(after.updated_at as Date).toISOString()).toBe(new Date(before.updated_at as Date).toISOString());
   });
 
+  it('writes under the system scope even when called inside an org request context', async () => {
+    const s = await seed();
+    const org = await createOrganization({ partnerId: s.partnerId });
+    await withDbAccessContext(
+      { scope: 'organization', orgId: org.id, accessibleOrgIds: [org.id], accessiblePartnerIds: [], userId: null },
+      async () => {
+        recordTokenLimitField(s.key, 'max_completion_tokens', () => {});
+        await settledTokenLimitFieldWrites();
+        expect(await readTokenLimitField(s.key)).toBe('max_completion_tokens');
+      },
+    );
+    expect((await rowOf(s.offeringId)).token_limit_field).toBe('max_completion_tokens');
+  });
+
   it('is isolated by model and by connection', async () => {
     const s = await seed();
     const otherModel = await seedOffering({ partnerId: s.partnerId, connectionId: s.connectionId, modelId: 'mistral', source: 'discovered' });
     const elsewhere = await seed();
-    recordTokenLimitField(s.key, 'max_completion_tokens');
+    recordTokenLimitField(s.key, 'max_completion_tokens', () => {});
     await settledTokenLimitFieldWrites();
     expect(await readTokenLimitField({ ...s.key, model: 'mistral' })).toBeNull();
     expect(await readTokenLimitField(elsewhere.key)).toBeNull();
@@ -60,7 +74,7 @@ describe.skipIf(!RUN)('token limit field store (#13800)', () => {
 
   it('a config_version bump retires the value, and a stale writer matches zero rows', async () => {
     const s = await seed(4);
-    recordTokenLimitField(s.key, 'max_completion_tokens');
+    recordTokenLimitField(s.key, 'max_completion_tokens', () => {});
     await settledTokenLimitFieldWrites();
     await adminSql`UPDATE partner_ai_connections SET config_version = 5 WHERE id = ${s.connectionId}`;
     expect(await readTokenLimitField({ ...s.key, configVersion: 5 })).toBeNull();

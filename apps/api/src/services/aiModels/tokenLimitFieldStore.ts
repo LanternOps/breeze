@@ -9,8 +9,9 @@
  *    on: a URL, key or model change starts from nothing;
  *  - reads and writes run in the system context after `runOutsideDbContext`,
  *    never inside a request transaction;
- *  - best-effort: a failed read answers null (the gateway then learns from the
- *    endpoint), a failed write is logged and reported, never rethrown;
+ *  - best-effort: a failed or slow read answers null (the gateway then learns
+ *    from the endpoint), a failed write is logged and reported, never
+ *    rethrown, and the caller is told so it can write again later;
  *  - it never touches `updated_at`, the offering's write version.
  */
 import { and, eq, sql } from 'drizzle-orm';
@@ -26,6 +27,9 @@ export interface TokenLimitFieldKey {
   /** The wire model: the offering's model_id on that connection. */
   model: string;
 }
+
+/** The read sits in front of the upstream request, so it may not hold the turn longer than this. */
+export const TOKEN_LIMIT_FIELD_READ_TIMEOUT_MS = 1_000;
 
 const pending = new Set<Promise<void>>();
 
@@ -46,8 +50,9 @@ function report(operation: 'read' | 'write', key: TokenLimitFieldKey, error: unk
 
 /** The stored field for this connection version and model, or null when none is stored or it cannot be read. */
 export async function readTokenLimitField(key: TokenLimitFieldKey): Promise<AiTokenLimitField | null> {
+  let timer: NodeJS.Timeout | undefined;
   try {
-    const rows = await runOutsideDbContext(() => withSystemDbAccessContext(
+    const read = runOutsideDbContext(() => withSystemDbAccessContext(
       () => db.select({ field: partnerAiModels.tokenLimitField })
         .from(partnerAiModels)
         .where(and(
@@ -59,10 +64,16 @@ export async function readTokenLimitField(key: TokenLimitFieldKey): Promise<AiTo
         .limit(1),
       'aiModels.tokenLimitFieldStore',
     ));
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('timed out')), TOKEN_LIMIT_FIELD_READ_TIMEOUT_MS);
+    });
+    const rows = await Promise.race([read, timeout]);
     return rows[0]?.field ?? null;
   } catch (error) {
     report('read', key, error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -79,14 +90,15 @@ export async function writeTokenLimitField(key: TokenLimitFieldKey, field: AiTok
   return rows.length > 0;
 }
 
-/** Fire-and-forget: never throws, never delays the turn. */
-export function recordTokenLimitField(key: TokenLimitFieldKey, field: AiTokenLimitField): void {
+/** Fire-and-forget: never throws, never delays the turn. `onFailure` runs when the write could not be made. */
+export function recordTokenLimitField(key: TokenLimitFieldKey, field: AiTokenLimitField, onFailure: () => void): void {
   const task = (async () => {
     try {
       await runOutsideDbContext(() => withSystemDbAccessContext(
         () => writeTokenLimitField(key, field), 'aiModels.tokenLimitFieldStore'));
     } catch (error) {
       report('write', key, error);
+      onFailure();
     }
   })();
   pending.add(task);

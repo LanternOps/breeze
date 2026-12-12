@@ -161,7 +161,10 @@ function rejectsLimitField(status: number, text: string, field: AiTokenLimitFiel
   if (status !== 400) return false;
   try {
     const error = (JSON.parse(text) as { error?: { code?: unknown; param?: unknown } } | null)?.error;
-    return error?.code === 'unsupported_parameter' && error.param === field;
+    // `unknown_parameter` counts only for the newer field: it is how a remembered
+    // one is refused by a server that has never heard of it.
+    return error?.param === field && (error.code === 'unsupported_parameter'
+      || (field === 'max_completion_tokens' && error.code === 'unknown_parameter'));
   } catch {
     return false;
   }
@@ -171,7 +174,7 @@ function rejectsLimitField(status: number, text: string, field: AiTokenLimitFiel
  * First-level cache over the offering's persisted field (#13800): the limit
  * field each connection version and model was found to need.
  */
-const limitFieldMemo = new Map<string, AiTokenLimitField>();
+const limitFieldMemo = new Map<string, { field: AiTokenLimitField; unpersisted?: boolean }>();
 const LIMIT_FIELD_MEMO_MAX_ENTRIES = 1_000;
 
 export function __resetLimitFieldMemoForTests(): void {
@@ -179,10 +182,21 @@ export function __resetLimitFieldMemoForTests(): void {
 }
 
 function rememberLimitField(memoKey: string, field: AiTokenLimitField): void {
+  if (limitFieldMemo.get(memoKey)?.field === field) return;
   if (!limitFieldMemo.has(memoKey) && limitFieldMemo.size >= LIMIT_FIELD_MEMO_MAX_ENTRIES) {
     limitFieldMemo.delete(limitFieldMemo.keys().next().value as string);
   }
-  limitFieldMemo.set(memoKey, field);
+  limitFieldMemo.set(memoKey, { field });
+}
+
+/** Persists a learned field; a failed write is marked so a later successful send writes it again. */
+function persistLimitField(memoKey: string, key: TokenLimitFieldKey, field: AiTokenLimitField): void {
+  const entry = limitFieldMemo.get(memoKey);
+  if (entry) entry.unpersisted = false;
+  recordTokenLimitField(key, field, () => {
+    const current = limitFieldMemo.get(memoKey);
+    if (current?.field === field) current.unpersisted = true;
+  });
 }
 
 /**
@@ -201,11 +215,12 @@ async function sendWithLimitField(
   sendWith: (maxTokens: number, field: AiTokenLimitField) => Promise<Response>,
 ): Promise<{ res: Response; detail: string | null }> {
   const memoKey = `${key.connectionId}:${key.configVersion}:${key.model}`;
-  const known = limitFieldMemo.get(memoKey) ?? await readTokenLimitField(key);
+  const known = limitFieldMemo.get(memoKey)?.field ?? await readTokenLimitField(key);
   const field = known ?? 'max_tokens';
   const first = await sendWith(maxTokens, field);
   if (first.ok) {
     rememberLimitField(memoKey, field);
+    if (limitFieldMemo.get(memoKey)?.unpersisted) persistLimitField(memoKey, key, field);
     return { res: first, detail: null };
   }
   const detail = await readUpstreamErrorText(first, grant, GATEWAY_ERROR_TEXT_MAX);
@@ -222,7 +237,7 @@ async function sendWithLimitField(
     limitFieldMemo.delete(memoKey);
   } else {
     rememberLimitField(memoKey, other);
-    recordTokenLimitField(key, other);
+    persistLimitField(memoKey, key, other);
   }
   return { res, detail: retryDetail };
 }

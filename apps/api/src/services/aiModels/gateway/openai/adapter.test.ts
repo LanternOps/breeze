@@ -927,6 +927,51 @@ describe('the limit field is persisted and shared by processes (#13800)', () => 
     expect(recordFieldMock).not.toHaveBeenCalled();
   });
 
+  it('a write that failed is made again on the next successful request', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    recordFieldMock.mockImplementationOnce((_k, _field, onFailure?: () => void) => { onFailure?.(); });
+    await ask(clientFor());
+    expect(storedFields.size).toBe(0);
+    await ask(clientFor());
+    await ask(clientFor());
+    expect(storedFields.get('c:1:qwen')).toBe('max_completion_tokens');
+    expect(recordFieldMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('the newer field is stored when the retry fails for an unrelated reason', async () => {
+    reply = (body) => (fieldOf(body) === 'max_tokens' ? refuse('max_tokens') : new Response('busy', { status: 429 }));
+    await expect(ask(clientFor())).rejects.toThrow();
+    expect(storedFields.get('c:1:qwen')).toBe('max_completion_tokens');
+  });
+
+  it('a remembered newer field refused as unknown_parameter is corrected', async () => {
+    const sent: string[] = [];
+    storedFields.set('c:1:qwen', 'max_completion_tokens');
+    reply = (body) => {
+      sent.push(fieldOf(body));
+      return fieldOf(body) === 'max_tokens' ? ok() : new Response(JSON.stringify({ error: {
+        message: 'Unrecognized request argument', param: 'max_completion_tokens', code: 'unknown_parameter',
+      } }), { status: 400 });
+    };
+    await ask(clientFor());
+    expect(sent).toEqual(['max_completion_tokens', 'max_tokens']);
+    expect(storedFields.get('c:1:qwen')).toBe('max_tokens');
+  });
+
+  it('the in-process value is not shared between connections', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    await ask(clientFor());
+    reply = accepting('max_tokens', sent);
+    const g = gw.grant({
+      config: { source: 'gateway', kind: 'openai_compatible', partnerId: 'p2', connectionId: 'd', configVersion: 1, baseUrl: 'https://llm.example.com/v1' },
+      credential: { secret: 'sk-upstream-secret-1' }, wireModels: ['qwen'], orgId: 'o2', aiSessionId: null, purpose: 'dispatch',
+    });
+    await ask(new Anthropic({ baseURL: g.baseUrl, apiKey: GATEWAY_PLACEHOLDER_KEY, maxRetries: 0 }));
+    expect(sent.slice(2)).toEqual(['qwen:max_tokens']);
+  });
+
   it('a verification grant stores what it learned', async () => {
     const sent: string[] = [];
     reply = accepting('max_completion_tokens', sent);
