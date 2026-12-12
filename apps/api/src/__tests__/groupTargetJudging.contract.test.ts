@@ -56,7 +56,7 @@ describe('device group target judging', () => {
       // One device, with the whole-group reads behind an exclusion kept for a caller's scan.
       'apps/api/src/services/maintenanceService.ts': ['device+scan'],
       'apps/api/src/services/configurationPolicy.ts': ['device'],
-      'apps/api/src/services/featureConfigResolver.ts': ['device', 'group+scan', 'device'],
+      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group+scan'],
