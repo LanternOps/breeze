@@ -82,7 +82,12 @@ export function resolveAutoPrepareConfig(
   };
 }
 
-const optOutStorage = new AsyncLocalStorage<true>();
+/**
+ * 'never': neverAutoPrepare — no automatic preparation, and the text is denied.
+ * 'uncounted': withoutAutoPrepareCounting — already-admitted texts still run
+ * prepared, but nothing here counts toward (or wins) admission.
+ */
+const scopeStorage = new AsyncLocalStorage<'never' | 'uncounted'>();
 
 /**
  * Runs `query` so that no statement it executes is automatically prepared, and
@@ -91,8 +96,14 @@ const optOutStorage = new AsyncLocalStorage<true>();
  * builder must not have been awaited already.
  */
 export function neverAutoPrepare<T>(query: PromiseLike<T> | (() => PromiseLike<T>)): Promise<T> {
+  // A started Promise already ran (or is running) its query outside the scope:
+  // accepting it would opt out nothing. A drizzle builder is a lazy thenable,
+  // not a Promise; pass it, or a function that builds and returns it.
+  if (query instanceof Promise) {
+    return Promise.reject(new TypeError('neverAutoPrepare: pass a drizzle builder or a function, not a started Promise'));
+  }
   return new Promise<T>((resolve, reject) => {
-    optOutStorage.run(true, () => {
+    scopeStorage.run('never', () => {
       try {
         const value: PromiseLike<T> | T = typeof query === 'function' ? query() : query;
         // `then` is called here, inside the scope: a drizzle builder executes
@@ -107,6 +118,18 @@ export function neverAutoPrepare<T>(query: PromiseLike<T> | (() => PromiseLike<T
       }
     });
   });
+}
+
+/**
+ * Runs `fn` so that the statements it executes neither count toward admission
+ * nor are admitted; texts admitted elsewhere still run prepared. For one-shot
+ * boot work that loops one statement many times after counting has started
+ * (the detached startup tasks in index.ts), which must not take slots from the
+ * cap. A `neverAutoPrepare` scope inside or around it still wins.
+ */
+export function withoutAutoPrepareCounting<T>(fn: () => T): T {
+  if (scopeStorage.getStore() === 'never') return fn();
+  return scopeStorage.run('uncounted', fn);
 }
 
 export interface AutoPrepareSnapshot {
@@ -152,7 +175,8 @@ export function createAutoPrepareAdmission(config: AutoPrepareConfig): AutoPrepa
     executionsTotal += 1;
     windowExecutions += 1;
     if (!counting || params.length === 0) return false;
-    if (optOutStorage.getStore() === true) {
+    const scope = scopeStorage.getStore();
+    if (scope === 'never') {
       // Bounded like the counting map; a full deny set still refuses this
       // execution, it just stops remembering new texts.
       if (denied.size < AUTO_PREPARE_CANDIDATE_CAP) denied.add(query);
@@ -164,7 +188,7 @@ export function createAutoPrepareAdmission(config: AutoPrepareConfig): AutoPrepa
       windowPrepared += 1;
       return true;
     }
-    if (candidates === null) return false; // statement cap reached
+    if (candidates === null || scope === 'uncounted') return false; // cap reached, or boot work
     const hits = (candidates.get(query) ?? 0) + 1;
     if (hits < minHits) {
       if (hits > 1 || candidates.size < AUTO_PREPARE_CANDIDATE_CAP) candidates.set(query, hits);
@@ -178,9 +202,24 @@ export function createAutoPrepareAdmission(config: AutoPrepareConfig): AutoPrepa
     return true;
   }
 
+  // What drizzle calls on every unnamed execution. A throw here would fail the
+  // query it was asked about; degrade to unprepared instead (warned once).
+  let callbackFaultReported = false;
+  function safeAdmit(query: string, params: unknown[]): boolean {
+    try {
+      return admit(query, params);
+    } catch (error) {
+      if (!callbackFaultReported) {
+        callbackFaultReported = true;
+        console.error('[db-auto-prepare] admission callback threw; executing unprepared', error);
+      }
+      return false;
+    }
+  }
+
   return {
     config,
-    callback: config.mode === 'on' ? admit : undefined,
+    callback: config.mode === 'on' ? safeAdmit : undefined,
     admit,
     startCounting() {
       counting = true;

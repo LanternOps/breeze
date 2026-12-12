@@ -5,6 +5,7 @@ import {
   formatAutoPrepareLogLine,
   neverAutoPrepare,
   resolveAutoPrepareConfig,
+  withoutAutoPrepareCounting,
   type AutoPrepareAdmission,
 } from './autoPrepare';
 
@@ -141,6 +142,41 @@ describe('createAutoPrepareAdmission', () => {
     };
     expect(await neverAutoPrepare(thenable)).toBe(false);
     expect(admission.admit('built $1', P)).toBe(false);
+  });
+
+  it('an uncounted scope never counts or admits, but still uses admitted texts', async () => {
+    const admission = started(2, 10);
+    run(admission, 'hot $1', 2); // admitted outside
+    const inside = await withoutAutoPrepareCounting(async () => ({
+      hot: run(admission, 'hot $1', 2),
+      boot: run(admission, 'boot $1', 50),
+    }));
+    expect(inside).toEqual({ hot: [true, true], boot: Array(50).fill(false) });
+    expect(admission.snapshot()).toMatchObject({ admitted: 1, candidates: 0, denied: 0 });
+    // The boot text was not counted: outside, it starts from zero.
+    expect(run(admission, 'boot $1', 2)).toEqual([false, true]);
+  });
+
+  it('neverAutoPrepare wins over an enclosing uncounted scope', async () => {
+    const admission = started(1, 10);
+    admission.admit('q $1', P);
+    const result = await withoutAutoPrepareCounting(() => neverAutoPrepare(async () => admission.admit('q $1', P)));
+    expect(result).toBe(false);
+    expect(admission.snapshot().denied).toBe(1);
+  });
+
+  it('neverAutoPrepare refuses a started Promise (its query ran outside the scope)', async () => {
+    await expect(neverAutoPrepare(Promise.resolve(1))).rejects.toThrow(TypeError);
+  });
+
+  it('a callback fault degrades to unprepared instead of failing the query', () => {
+    const admission = createAutoPrepareAdmission({ mode: 'on', minHits: 1, maxStatements: 10 });
+    admission.startCounting();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(admission.callback!('q $1', null as unknown as unknown[])).toBe(false);
+    expect(admission.callback!('q $1', null as unknown as unknown[])).toBe(false);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 
   it('counts executions and prepared executions, and resets them per log window', () => {

@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import postgres, { type Sql } from 'postgres';
 import { eq, gt, sql } from 'drizzle-orm';
 import { startPgWireProxy, type PgWireProxy } from './helpers/pgWireProxy';
-import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 import { devices, sites } from '../../db/schema';
 import { isRecoverablePostgresConnectionTeardown } from '../../services/rejectionSuppressions';
 
@@ -219,6 +219,41 @@ describeIf('automatic statement preparation (#13913)', () => {
     expect(proxy!.frontendLog.filter((m) => m.type === 'P' && m.query?.includes('autoprep_optout') && m.statementName !== '')).toEqual([]);
   });
 
+  it('the opted-out call sites never prepare: command claim scan, revalidation read, event feed', async () => {
+    // MIN_HITS=1: anything NOT opted out is named from its first execution.
+    const { db } = await loadOn(1);
+    const { claimPendingCommandsForDevice } = await import('../../services/commandDispatch');
+    const { queryDeviceEventFeed } = await import('../../services/deviceEventFeed');
+    const agentId = await deviceAgentId(deviceA);
+    const from = proxy!.frontendLog.length;
+    for (let i = 0; i < 6; i += 1) {
+      await db.withSystemDbAccessContext(() =>
+        claimPendingCommandsForDevice({ deviceId: deviceA, agentId, installIncarnation: 1 }, 10, 'agent'),
+      );
+      await db.withSystemDbAccessContext(() =>
+        queryDeviceEventFeed(
+          { id: deviceA, orgId: orgA },
+          { page: 1, limit: 10, actions: ['device.'], includeAutomated: true, withTotal: true },
+        ),
+      );
+    }
+    const parses = proxy!.frontendLog.slice(from).filter((m) => m.type === 'P' && m.query !== null);
+    const pendingScans = parses.filter(
+      (m) => /^select /.test(m.query!) && m.query!.includes('from "device_commands"') && m.query!.includes('"device_commands"."status" = $'),
+    );
+    const feedReads = parses.filter(
+      (m) => /^select /.test(m.query!) && m.query!.includes('from "audit_logs"') && m.query!.includes('LIKE $'),
+    );
+    // Positive anchors: the revalidation read and the claim scan ran every
+    // time (2 x 6), and the feed's arms ran every time.
+    expect(pendingScans.length).toBeGreaterThanOrEqual(12);
+    expect(feedReads.length).toBeGreaterThanOrEqual(12);
+    expect(pendingScans.filter((m) => m.statementName !== '').map((m) => m.query)).toEqual([]);
+    expect(feedReads.filter((m) => m.statementName !== '').map((m) => m.query)).toEqual([]);
+    // Control: the same transactions DID prepare their other statements.
+    expect(parses.some((m) => m.statementName !== '' && m.query!.startsWith("select set_config('breeze."))).toBe(true);
+  });
+
   it('with the flag off nothing is prepared', async () => {
     const { db, autoPrepare } = await loadFreshDb({ DB_AUTO_PREPARE_MIN_HITS: '1' });
     autoPrepare.startAutoPrepareCounting(() => undefined); // a no-op when off
@@ -284,9 +319,10 @@ describeIf('automatic statement preparation (#13913)', () => {
 
   it('type variants of one text stay bounded per connection', async () => {
     const { db } = await loadOn(1);
-    // postgres.js infers a parameter type per value: boolean 16, bigint 20,
-    // bytea 17, everything else (string, number, null) unknown 0. A Date is not
-    // usable here: drizzle installs a pass-through serializer for timestamptz.
+    // postgres.js infers a parameter type per value: boolean, bigint, bytea,
+    // and unknown for everything else (string, number, null), which the server
+    // resolves to text here. A Date is not usable: drizzle installs a
+    // pass-through serializer for timestamptz.
     const variants: unknown[] = [true, 'text', null, 123n, 7, false, 'x', Buffer.from('b')];
     for (let round = 0; round < 10; round += 1) {
       for (const value of variants) {
@@ -295,10 +331,13 @@ describeIf('automatic statement preparation (#13913)', () => {
     }
     const statements = await preparedOnBackend(db, 'autoprep_types');
     console.info('[#13913] type variants, pg_prepared_statements on the backend:', JSON.stringify(statements));
-    // One statement per distinct parameter-type signature postgres.js infers
-    // (bool, unknown, timestamptz, int8): bounded, not one per execution.
-    expect(statements.reduce((n, s) => n + s.n, 0)).toBeLessThanOrEqual(4);
-    expect(statements.every((s) => s.n === 1)).toBe(true);
+    // Exactly one statement per distinct inferred type signature, not one per execution.
+    expect(statements.map((st) => [st.types, st.n])).toEqual([
+      ['{bigint}', 1],
+      ['{boolean}', 1],
+      ['{bytea}', 1],
+      ['{text}', 1],
+    ]);
   });
 
   it('concurrent first executions of one admitted text', async () => {
