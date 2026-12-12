@@ -1558,6 +1558,10 @@
         "helperCeiling": "Über diese Gruppe gilt vom Helper nur die Berechtigungsstufe, und nur dort, wo sie niedriger ist als das, was das Gerät sonst erhält.",
         "notApplied": "{{features}} gilt über diese Gruppe nicht für Geräte.",
         "advice": "Richten Sie die Gruppe nach Angaben aus, die Breeze verwaltet (Standort, Organisation, Betriebssystem), damit diese Funktionen vollständig gelten."
+      },
+      "brokenGroup": {
+        "intro": "Die Gruppe \"{{group}}\" wählt keine Geräte zur Ausführung aus, bis sie korrigiert ist.",
+        "otherFeatures": "Die übrigen Funktionen der Richtlinie gelten über diese Gruppe weiterhin."
       }
     },
     "targetPicker": {
@@ -2177,7 +2181,8 @@
       "deployingTo": "Bereitstellung für",
       "customer": "Kunde",
       "allTargetsBelongToThisCustomer": "Alle ausgewählten Ziele gehören zu diesem Kunden.",
-      "allOrgsSelectCustomer": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter einen Kunden aus, um diese Bereitstellung zu adressieren."
+      "allOrgsSelectCustomer": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter einen Kunden aus, um diese Bereitstellung zu adressieren.",
+      "savedWithNotes": "Gespeichert. Hinweise vom Server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",

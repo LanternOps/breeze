@@ -1558,6 +1558,10 @@
         "helperCeiling": "A través de este grupo, del Helper solo se aplica su nivel de permisos, y solo donde es más bajo que lo que el dispositivo recibe de otro modo.",
         "notApplied": "{{features}} no se aplicará a los dispositivos a través de este grupo.",
         "advice": "Base el grupo en datos que controla Breeze (sitio, organización, sistema operativo) para que estas funciones se apliquen por completo."
+      },
+      "brokenGroup": {
+        "intro": "El grupo \"{{group}}\" no selecciona ningún dispositivo para ejecutar hasta que se corrija.",
+        "otherFeatures": "Las demás funciones de la política siguen aplicándose a través de este grupo."
       }
     },
     "targetPicker": {
@@ -2177,7 +2181,8 @@
       "deployingTo": "Implementando en",
       "customer": "Cliente",
       "allTargetsBelongToThisCustomer": "Todos los objetivos seleccionados pertenecen a este cliente.",
-      "allOrgsSelectCustomer": "Estás viendo todas las organizaciones. Elige un cliente en el selector de organizaciones para dirigir esta implementación."
+      "allOrgsSelectCustomer": "Estás viendo todas las organizaciones. Elige un cliente en el selector de organizaciones para dirigir esta implementación.",
+      "savedWithNotes": "Guardado. Notas del servidor: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",

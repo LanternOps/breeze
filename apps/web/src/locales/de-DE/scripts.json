@@ -755,7 +755,6 @@
       "selectedCount": "{{count}} Gruppe(n) ausgewählt",
       "dynamic": "Dynamisch",
       "deviceCount": "{{count}} Gerät(e)",
-      "refusedReason": "Als Ausführungsziel nicht verfügbar: Die Regeln dieser Gruppe beruhen auf Feldern, die ein Gerät selbst meldet ({{fields}}).",
       "loading": "Gerätegruppen werden geladen...",
       "loadFailed": "Gerätegruppen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",

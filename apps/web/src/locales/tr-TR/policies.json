@@ -1558,6 +1558,10 @@
         "helperCeiling": "Bu grup üzerinden Helper'ın yalnızca izin düzeyi uygulanır ve yalnızca cihazın başka şekilde aldığından daha düşük olduğu yerde.",
         "notApplied": "{{features}} bu grup üzerinden cihazlara uygulanmaz.",
         "advice": "Bu özelliklerin tam olarak uygulanması için grubu Breeze'in yönettiği bilgilere (konum, kuruluş, işletim sistemi) göre eşleştirin."
+      },
+      "brokenGroup": {
+        "intro": "\"{{group}}\" grubu düzeltilene kadar çalıştırılacak hiçbir cihaz seçmez.",
+        "otherFeatures": "İlkenin diğer özellikleri bu grup üzerinden uygulanmaya devam eder."
       }
     },
     "targetPicker": {
@@ -2177,7 +2181,8 @@
       "deployingTo": "Şuraya dağıtılıyor",
       "customer": "Müşteri",
       "allTargetsBelongToThisCustomer": "Seçilen tüm hedefler bu müşteriye aittir.",
-      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin."
+      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin.",
+      "savedWithNotes": "Kaydedildi. Sunucudan notlar: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",

@@ -755,7 +755,6 @@
       "selectedCount": "{{count}} group(s) selected",
       "dynamic": "Dynamic",
       "deviceCount": "{{count}} device(s)",
-      "refusedReason": "Unavailable as a run target: this group's rules match on fields a device reports about itself ({{fields}}).",
       "loading": "Loading device groups...",
       "loadFailed": "Could not load device groups.",
       "retry": "Retry",

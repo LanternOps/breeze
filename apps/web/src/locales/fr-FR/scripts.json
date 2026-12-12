@@ -755,7 +755,6 @@
       "selectedCount": "{{count}} groupe(s) sélectionné(s)",
       "dynamic": "Dynamique",
       "deviceCount": "{{count}} appareil(s)",
-      "refusedReason": "Indisponible comme cible d'exécution : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
       "loading": "Chargement des groupes d'appareils...",
       "loadFailed": "Impossible de charger les groupes d'appareils.",
       "retry": "Réessayer",

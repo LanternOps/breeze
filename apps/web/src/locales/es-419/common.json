@@ -510,7 +510,6 @@
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
       "dynamic": "Dinámico",
-      "refusedGroup": "No disponible como destino: las reglas de este grupo se basan en campos que el propio dispositivo informa ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",
       "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos."
@@ -575,6 +574,30 @@
       },
       "softwareName": "Nombre del software",
       "softwareVersion": "Versión del software"
+    },
+    "groupExecution": {
+      "skip": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo.",
+      "skipFields": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo: su regla usa {{fields}}, datos que informa el propio dispositivo.",
+      "skipFieldsReferenced": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo: un grupo al que hacen referencia sus reglas usa {{fields}}, datos que informa el propio dispositivo.",
+      "reasons": {
+        "unavailable": "No se pudo resolver este grupo: ya no existe o no es visible aquí.",
+        "unavailableReferenced": "No se pudo resolver un grupo al que hacen referencia las reglas de este grupo: ya no existe o no pertenece a la misma organización. Quite la referencia o apúntela a un grupo de la misma organización.",
+        "unavailableUnnamed": "No se puede resolver este grupo: este grupo, o uno al que hacen referencia sus reglas, no está disponible para usted aquí. Revise los grupos a los que hacen referencia sus reglas.",
+        "cycle": "Las reglas de este grupo hacen referencia a grupos en una cadena que vuelve a uno de ellos. Quite una de las referencias.",
+        "limit": "Las reglas de este grupo hacen referencia, directamente o a través de otros grupos, a más grupos de dispositivos de los que admite un destino. Reduzca la profundidad de las referencias.",
+        "unexplainedMembers": "Este grupo tiene miembros que su definición no explica: vuelva a guardar un grupo dinámico sin reglas, o quite los dispositivos de un grupo estático y agréguelos de nuevo.",
+        "unexplainedMembersReferenced": "Un grupo referenciado tiene miembros que su definición no explica: vuelva a guardar un grupo dinámico sin reglas, o quite los dispositivos de un grupo estático y agréguelos de nuevo.",
+        "unreadableRules": "No se pueden leer las reglas de este grupo. Abra el grupo y vuelva a guardar sus reglas.",
+        "unreadableRulesReferenced": "No se pueden leer las reglas de un grupo referenciado. Abra ese grupo y vuelva a guardar sus reglas."
+      },
+      "policy": {
+        "fields": "La regla de este grupo usa {{fields}}, datos que informa el propio dispositivo.",
+        "fieldsReferenced": "Un grupo al que hacen referencia las reglas de este grupo usa {{fields}}, datos que informa el propio dispositivo.",
+        "skips_one": "{{features}} omitirá este grupo.",
+        "skips_other": "{{features}} omitirán este grupo.",
+        "applies_one": "{{features}} sigue aplicándose.",
+        "applies_other": "{{features}} siguen aplicándose."
+      }
     }
   },
   "account": {
@@ -699,8 +722,8 @@
         "switched": "Cambiado a {{name}}",
         "linkedOrgUnavailable": "La organización vinculada no está disponible. Se muestra tu selección actual."
       },
-      "fleetView_one": "Vista de flota \u00b7 {{count}} organización",
-      "fleetView_other": "Vista de flota \u00b7 {{count}} organizaciones",
+      "fleetView_one": "Vista de flota · {{count}} organización",
+      "fleetView_other": "Vista de flota · {{count}} organizaciones",
       "noSelection": "Seleccionar organización",
       "searchOrganizations": "Buscar organizaciones…",
       "noMatches": "Ninguna organización coincide",
