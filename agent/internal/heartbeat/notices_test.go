@@ -234,6 +234,30 @@ func TestSessionEndedNoticeReplacesToastWhenPromptPath(t *testing.T) {
 	}
 }
 
+// #12829: back-to-back sessions stacked their ended cards on Assist. A new
+// ended notice replaces the previous one for the same person.
+func TestSessionEndedNoticeReplacesThePreviousOne(t *testing.T) {
+	const first, second = "6f1c2d9e-0a4b-4c3d-9e8f-123456789abc", "7a2d3e0f-1b5c-4d4e-8f90-23456789abcd"
+	probe := noticeProbe(t, "dana", 501, true)
+	h := noticeHeartbeat(t, []string{"notice.info@1"}, probe)
+	for _, id := range []string{first, second} {
+		rememberDesktopPrompt(id, &ipc.DesktopPrompt{NotifyOnEnd: true})
+		h.handleConsentSessionEnd(id)
+	}
+	eventually(t, func() bool { return len(envelopesOf(probe, ipc.TypePromptShow)) == 2 }, "both ended notices")
+	eventually(t, func() bool { return len(envelopesOf(probe, ipc.TypePromptClose)) == 1 }, "the first notice closed")
+	var c ipc.PromptClose
+	if err := json.Unmarshal(envelopesOf(probe, ipc.TypePromptClose)[0].Payload, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.PromptID != "notice:session_ended:"+first || c.Reason != ipc.PromptCloseSuperseded {
+		t.Fatalf("close = %+v, want the first notice superseded", c)
+	}
+	if !h.promptHost.IsOpen("notice:session_ended:" + second) {
+		t.Fatal("the newest ended notice must stay open")
+	}
+}
+
 func TestSessionEndedLegacyToastMatchesPromptkinds(t *testing.T) {
 	got, want := sessionNoticeRequest("Breeze Agent", "Remote session ended"), promptkinds.LegacyRemoteSessionEnded()
 	same := reflect.DeepEqual(got, want)

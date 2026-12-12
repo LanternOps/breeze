@@ -38,33 +38,25 @@ import { inArray } from 'drizzle-orm';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 import { sumStoredSnapshotBytes } from './backupStoredBytes';
-import { classifyBackupFailureDetail, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS, splitReparseSkipNotice } from '@breeze/shared';
+import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
+import { backupFailureFields } from './backupFailureSummary';
 import { VOLUME_ROOT_TARGET_REFUSAL } from './aiToolSchemasBackup';
-import { redactAiToolOutputText } from './aiToolOutput';
 import {
   getProviderCoverageForDevices,
   listBackupHealthRows,
   summarizeBackupHealth,
 } from './backupHealthReadModel';
 
-const FAILURE_SUMMARY_MAX_CHARS = 200;
-
 // #11768: what an assistant needs to tell the user what to do about a failed
 // job. The raw errorLog is replaced by the category, the optional finer cause
-// and one redacted, truncated line (the terminal diagnostic, without the
-// reparse-skip note). The summary is untrusted agent text: it is fenced via
-// RAW_TEXT_FIELDS_BY_TOOL in aiToolOutput.ts.
+// and one redacted, truncated line, built by the same code the device Backup
+// tab reads through the jobs route (#13805). The summary is untrusted agent
+// text: it is fenced via RAW_TEXT_FIELDS_BY_TOOL in aiToolOutput.ts.
 export function withFailureFields<T extends { status: string; errorLog?: string | null }>(
   job: T,
 ): Omit<T, 'errorLog'> & { failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
   const { errorLog, ...rest } = job;
-  const { category, cause } = classifyBackupFailureDetail({ status: job.status, errorLog });
-  const lines = (splitReparseSkipNotice(errorLog).diagnostic ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-  const last = lines[lines.length - 1];
-  const summary = category && last
-    ? redactAiToolOutputText(last).slice(0, FAILURE_SUMMARY_MAX_CHARS)
-    : null;
-  return { ...rest, failureCategory: category, failureCause: cause, failureSummary: summary };
+  return { ...rest, ...backupFailureFields({ status: job.status, errorLog }) };
 }
 
 

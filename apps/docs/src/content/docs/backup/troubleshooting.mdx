@@ -32,7 +32,7 @@ A run that the agent stopped on purpose shows **Cancelled**, even when its statu
 
 ### Specific causes
 
-When the message says more than the category, Breeze also names a specific cause and shows its advice in place of the category's general advice. The badge keeps the category. A failure with no recognised cause keeps the category advice.
+When the message says more than the category, Breeze also names a specific cause and shows its advice in place of the category's general advice. The badge keeps the category, except for **Interrupted by an agent restart**, which replaces **Cancelled**. A failure with no recognised cause keeps the category advice.
 
 | Cause | What Breeze can tell from the message | What to do |
 |---|---|---|
@@ -43,6 +43,7 @@ When the message says more than the category, Breeze also names a specific cause
 | **Storage operation failed** | Breeze tried a storage operation several times and the destination kept answering with a server error (HTTP 5xx). | Usually temporary or a provider incompatibility. Contact support if it repeats. |
 | **Upload session ended** | The upload session expired or could not be renewed before the run finished. | Nothing. The next run continues from where this one stopped. |
 | **Backup process stopped** | The backup process on the device exited mid-run. | Commonly the device slept, restarted or shut down. Keep it awake and on during the backup window. |
+| **Interrupted by an agent restart** | The agent stopped the backup process itself because it was being updated, its service was stopped, or the device was shutting down. Shown in the **Cancelled** category. Needs a Breeze agent that reports this cause. With an older agent, the failure shows as **Agent problem** with **Backup process stopped**. | Nothing. The next run continues from where this one stopped. |
 | **Run interrupted on the device** | The run was cancelled on the device. | Commonly a restart or shutdown. |
 | **Run never started** | Breeze queued the run but the device never started it. | Usually another backup was still running or the agent was restarting. |
 | **No signal from the device** | Breeze stopped hearing from the device during the run. | Check that the device stayed online. |

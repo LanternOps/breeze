@@ -142,6 +142,7 @@
     "verificationActions": "Azioni di verifica",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Esegui controlli per validare integrità e recuperabilità del backup.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Il dispositivo è offline. La verifica richiede un agente connesso.",
+    "verificationStartsOnlyWhenOnline": "La verifica parte solo quando lo stato del dispositivo è Online. Riprova quando lo è.",
     "integrityCheck": "Controllo integrità",
     "testRestore": "Ripristino di test",
     "refresh": "Aggiorna",
@@ -160,6 +161,8 @@
     "noBackupConfigured": "Nessun backup configurato",
     "assignABackupPolicyToProtectThisDevice": "Assegna un criterio di backup per proteggere questo dispositivo.",
     "lastBackup": "Ultimo backup",
+    "lastBackupEnded": "terminato {{time}}",
+    "lastBackupNoneFinished": "Ancora nessun backup terminato",
     "policyAssigned": "Criterio assegnato",
     "awaitingFirstBackupRun": "In attesa della prima esecuzione del backup",
     "lastSuccess": "Ultimo successo:",
@@ -168,7 +171,10 @@
     "starting": "Avvio...",
     "backupStartedForThisDevice": "Backup avviato per questo dispositivo.",
     "aBackupIsAlreadyRunningForThisDevice": "Un backup è già in esecuzione per questo dispositivo.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Per questo dispositivo è già presente un backup in coda o in esecuzione.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Il dispositivo è offline. I backup richiedono un agente connesso.",
+    "backupsStartOnlyWhenOnline": "I backup partono solo quando lo stato del dispositivo è Online. Riprova quando lo è.",
+    "fullLog": "Log completo",
     "refresh": "Aggiorna",
     "jobHistory": "Cronologia processi",
     "type": "Tipo",
@@ -231,6 +237,7 @@
       "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
       "waiting_for_previous_run": "In attesa del rilascio di un’esecuzione interrotta",
+      "checking": "Controllo dei dati già caricati",
       "resuming": "Ripresa di un backup interrotto",
       "scanning": "Analisi dei file",
       "backing_up": "Backup in esecuzione"
@@ -239,6 +246,9 @@
       "title": "Backup in corso",
       "processedOfTotal": "{{done}} di {{total}} elaborati",
       "processed": "{{done}} elaborati",
+      "checked": "{{done}} controllati",
+      "checkedWithFiles_one": "{{done}} controllati · {{files}} file",
+      "checkedWithFiles_other": "{{done}} controllati · {{files}} file",
       "lastHeard": "Ultimo segnale dal dispositivo: {{relative}}",
       "mode": {
         "file": "Backup dei file",
@@ -1318,6 +1328,10 @@
     },
     "helper_stopped": {
       "hint": "Il processo di backup sul dispositivo è stato interrotto durante l’esecuzione, comunemente perché il dispositivo è andato in stop, si è riavviato o si è spento. Mantienilo attivo e acceso durante la finestra di backup."
+    },
+    "agent_restarted": {
+      "label": "Interrotto da un riavvio dell’agente",
+      "hint": "L’agente è stato aggiornato o riavviato durante questo backup, quindi l’esecuzione si è fermata. Il dispositivo non ha alcun problema. L’esecuzione successiva riprende da dove si è fermata questa."
     },
     "run_cancelled_on_device": {
       "hint": "L’esecuzione è stata interrotta sul dispositivo, comunemente da un riavvio o da uno spegnimento."

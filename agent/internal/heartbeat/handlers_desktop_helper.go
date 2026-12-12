@@ -987,15 +987,29 @@ func kickstartDarwinDesktopHelpers() {
 	}
 	restarted := ensureDarwinHelperPrereqs()
 
-	reviveDarwinUserHelpers(defaultLaunchAgentReviver, withoutUIDs(findGUIUserUIDs(), restarted))
+	guiUIDs := findGUIUserUIDs()
+	reviveDarwinUserHelpers(defaultLaunchAgentReviver, withoutUIDs(guiUIDs, restarted))
 
 	// Also kickstart the login-window helper.
-	if code, out := runLaunchctl("kickstart", "-k",
-		"loginwindow/com.breeze.desktop-helper-loginwindow"); code != 0 {
+	kickstartLoginWindowHelper(runLaunchctl, len(guiUIDs) > 0)
+}
+
+// kickstartLoginWindowHelper kickstarts the loginwindow-domain helper.
+// With a user signed in that service is not loaded in the loginwindow
+// domain, so a failed kickstart is the expected state: log it at info.
+// Warn is kept for a failure with no user signed in, where a login-window
+// session should exist.
+func kickstartLoginWindowHelper(kick launchctlFunc, userSignedIn bool) {
+	code, out := kick("kickstart", "-k", "loginwindow/com.breeze.desktop-helper-loginwindow")
+	switch {
+	case code == 0:
+		log.Info("post-update: kickstarted login-window desktop helper")
+	case userSignedIn:
+		log.Info("post-update: no login-window session while a user is signed in, nothing to restart",
+			"exitCode", code, "output", out)
+	default:
 		log.Warn("post-update: launchctl kickstart login-window helper failed",
 			"exitCode", code, "output", out)
-	} else {
-		log.Info("post-update: kickstarted login-window desktop helper")
 	}
 }
 

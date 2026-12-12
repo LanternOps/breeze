@@ -299,6 +299,14 @@ func TestOddCaptureSizeIsNotAResolutionChange(t *testing.T) {
 // fed to it to fail), and the resize is retried only after a backoff.
 func TestResolutionChangeEncoderResizeFailureBacksOff(t *testing.T) {
 	recordAnnouncements(t)
+
+	// Drive the backoff from a fake clock that only moves when the test says so,
+	// so "inside the backoff" is a fact the test sets, not a race with the runner.
+	clock := time.Unix(1_700_000_000, 0)
+	prevNow := geometryNow
+	geometryNow = func() time.Time { return clock }
+	t.Cleanup(func() { geometryNow = prevNow })
+
 	s, cap, stub, _ := newGeometryTestSession(t, 1920, 1080, "openh264")
 	stub.mu.Lock()
 	stub.dimErr = errFakeResize
@@ -325,7 +333,7 @@ func TestResolutionChangeEncoderResizeFailureBacksOff(t *testing.T) {
 	stub.mu.Lock()
 	stub.dimErr = nil
 	stub.mu.Unlock()
-	s.encoderResizeRetryAt = time.Now().Add(-time.Millisecond)
+	clock = clock.Add(encoderResizeRetryBackoff)
 	s.captureAndSendFrame(16 * time.Millisecond)
 	if w, h, _, encodes, _ := stub.snapshot(); w != 2560 || h != 1440 || encodes != 1 {
 		t.Fatalf("after the backoff: encoder %dx%d, encodes %d; want 2560x1440 and 1", w, h, encodes)

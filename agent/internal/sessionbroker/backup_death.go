@@ -176,7 +176,7 @@ func (b *Broker) reportBackupHelperDeath(session *Session) (redispatch []string)
 	sort.Strings(neverStarted)
 	sort.Slice(queued, func(i, j int) bool { return queued[i].admitted < queued[j].admitted })
 
-	failure := backupSessionEndedError(session)
+	failure := executingRunEndedError(session, stopping)
 	for _, commandID := range executing {
 		backupLog.Warn("backup helper session ended with a run in flight, failing the job",
 			"sessionId", session.SessionID,

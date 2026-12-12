@@ -3719,6 +3719,16 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		if b.onMessage != nil {
 			b.onMessage(s, env)
 		}
+	case backupHelperStoppingType:
+		// Not forwarded anywhere: it only decides how this session's end is
+		// reported (executingRunEndedError).
+		if !s.HasScope("backup") {
+			log.Warn("dropping unauthorized backup helper message",
+				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
+			return
+		}
+		s.backupHelperStopSignalled.Store(true)
+		backupLog.Info("backup helper is exiting on a shutdown signal", "sessionId", s.SessionID)
 	case backupipc.TypeBackupResult, backupipc.TypeBackupProgress, backupipc.TypeBackupReady:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unauthorized backup helper message",

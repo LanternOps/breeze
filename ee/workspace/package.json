@@ -16,7 +16,7 @@
     "@breeze/extension-sdk": "workspace:*",
     "@breeze/extension-web-sdk": "workspace:*",
     "@breeze/shared": "workspace:*",
-    "drizzle-orm": "0.45.4",
+    "drizzle-orm": "catalog:",
     "hono": "4.13.23",
     "mailparser": "^3.9.38",
     "re2-wasm": "^1.0.2",
