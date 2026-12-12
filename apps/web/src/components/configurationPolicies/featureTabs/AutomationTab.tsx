@@ -19,6 +19,7 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
+import HashLink from "@/components/shared/HashLink";
 import AutomationRunHistory, {
   type RunHistorySource,
 } from "@/components/automations/AutomationRunHistory";
@@ -414,11 +415,12 @@ export default function AutomationTab({
     testId: string,
     ariaLabel?: string,
   ) => (
-    <a
-      href="#automation"
+    <HashLink
+      hash="automation"
       data-testid={testId}
       data-feature-dirty-ignore
       aria-label={ariaLabel}
+      // Vetoes the navigation: the link opens a dialog on this tab.
       onClick={(event) => {
         event.preventDefault();
         setHistorySource(source);
@@ -426,7 +428,7 @@ export default function AutomationTab({
       className="pointer-events-auto shrink-0 text-xs font-medium text-primary hover:underline"
     >
       {label}
-    </a>
+    </HashLink>
   );
   const meta = FEATURE_META.automation;
   return (
