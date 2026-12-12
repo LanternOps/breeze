@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 
 import { withDbAccessContext } from '../../db';
+import type { FilterConditionGroup } from '../../services/filterEngine';
 import { createAccessToken } from '../../services/jwt';
 import { updateOrgDeviceGroup, updatePartnerDeviceGroup, type DeviceGroupRow, type OrgDeviceGroupRow } from '../../services/deviceGroupSave';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
@@ -94,7 +95,7 @@ describe('PATCH /groups/:id expectedUpdatedAt', () => {
 
     const saved = await withDbAccessContext(ctxFor(f.auth), () => updateOrgDeviceGroup(
       readBefore,
-      { filterConditions: WEB_RULE },
+      { filterConditions: WEB_RULE as FilterConditionGroup },
       { expectedUpdatedAt: readBefore.updatedAt.toISOString() },
     ));
     expect(saved.ok).toBe(false);
