@@ -853,6 +853,38 @@ export const deviceGroupMemberships = pgTable('device_group_memberships', {
   }),
 }));
 
+// A person's decision about one device in one device group (#13824), kept
+// beside the rule's memberships. org_id is the DEVICE's organization, as on
+// memberships. The device composite FK is DEFERRABLE INITIALLY DEFERRED in
+// 2027-02-17-110000-device-group-admissions.sql (Drizzle has no deferrable
+// option): breeze_cascade_device_org_id() deletes these rows on a device org
+// move before COMMIT checks it. The deferred owner trigger in the same file
+// holds an org group's admission to that org and a partner group's to an org
+// of that partner.
+export const deviceGroupAdmissionStateEnum = pgEnum('device_group_admission_state', ['admitted', 'dismissed']);
+
+export const deviceGroupAdmissions = pgTable('device_group_admissions', {
+  groupId: uuid('group_id').notNull().references(() => deviceGroups.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull(),
+  orgId: uuid('org_id').notNull(),
+  state: deviceGroupAdmissionStateEnum('state').notNull(),
+  decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).defaultNow().notNull(),
+  /** device_groups.filter_revision the person saw when deciding. */
+  groupRevision: integer('group_revision').notNull(),
+  /** A person chose to keep the admission while the rule does not match. */
+  keptAt: timestamp('kept_at', { withTimezone: true }),
+}, (table) => ({
+  pk: primaryKey({ name: 'device_group_admissions_pkey', columns: [table.groupId, table.deviceId] }),
+  deviceOrgFk: foreignKey({
+    columns: [table.deviceId, table.orgId],
+    foreignColumns: [devices.id, devices.orgId],
+    name: 'device_group_admissions_device_org_fk',
+  }),
+  deviceIdx: index('device_group_admissions_device_idx').on(table.deviceId),
+  orgIdx: index('device_group_admissions_org_idx').on(table.orgId),
+}));
+
 // Audit log for group membership changes
 export const groupMembershipLogActionEnum = pgEnum('group_membership_log_action', ['added', 'removed']);
 export const groupMembershipLogReasonEnum = pgEnum('group_membership_log_reason', [

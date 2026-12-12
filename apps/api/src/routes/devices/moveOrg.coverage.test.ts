@@ -1645,6 +1645,51 @@ describe('device_group_memberships cross-org detach coverage (#3182)', () => {
 });
 
 /**
+ * device_group_admissions follow memberships on a device org move (#13824).
+ *
+ * An admission is a person's decision about a device record in its org. A
+ * move ends it: `breeze_cascade_device_org_id()` deletes the rows next to the
+ * membership detach, inside the same merge fence and before the generic
+ * re-stamp loop, and the device-axis composite FK is INITIALLY DEFERRED for
+ * the same reason the membership one is. Static source assertions; the live
+ * behaviour is in `deviceGroupAdmissionsTenancy.integration.test.ts`.
+ */
+describe('device_group_admissions device org move coverage (#13824)', () => {
+  const migrations = () => readdirSync(MIGRATIONS_DIR)
+    .filter((name) => /^\d{4}-.*\.sql$/.test(name))
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, body: readFileSync(`${MIGRATIONS_DIR}${name}`, 'utf8') }));
+
+  it('declares the device-axis composite FK INITIALLY DEFERRED and the owner trigger deferred', () => {
+    const all = migrations().map(({ body }) => body).join('\n');
+    const fk = all.match(/CONSTRAINT device_group_admissions_device_org_fk FOREIGN KEY \(device_id, org_id\)\s+REFERENCES public\.devices \(id, org_id\)[^,;)]*/);
+    expect(fk, 'no migration declares device_group_admissions_device_org_fk').toBeTruthy();
+    expect(fk![0].replace(/\s+/g, ' ')).toContain('REFERENCES public.devices (id, org_id) DEFERRABLE INITIALLY DEFERRED');
+    const trigger = all.match(/CREATE CONSTRAINT TRIGGER device_group_admissions_group_owner_check[\s\S]*?;/);
+    expect(trigger, 'no migration creates the admission owner trigger').toBeTruthy();
+    expect(trigger![0].replace(/\s+/g, ' ')).toContain('DEFERRABLE INITIALLY DEFERRED');
+  });
+
+  it('breeze_cascade_device_org_id() deletes the admissions inside the merge fence, before the generic re-stamp loop', () => {
+    const { name, body } = newestCascadeFunctionBody();
+    const detach = body.indexOf('DELETE FROM public.device_group_admissions WHERE device_id = NEW.id');
+    const loop = body.indexOf('breeze_device_child_orgid_tables()');
+    expect(detach, `${name}: no device_group_admissions delete in the newest breeze_cascade_device_org_id()`).toBeGreaterThan(-1);
+    expect(detach, `${name}: the admissions delete must run before the generic re-stamp loop`).toBeLessThan(loop);
+    const membershipDetach = body.indexOf('DELETE FROM public.device_group_memberships WHERE device_id = NEW.id');
+    const fenceEnd = body.indexOf('END IF;', membershipDetach);
+    expect(detach, `${name}: the admissions delete belongs in the membership detach's merge fence`).toBeGreaterThan(membershipDetach);
+    expect(detach).toBeLessThan(fenceEnd);
+    const secondPass = body.indexOf('DELETE FROM public.device_group_admissions dga');
+    expect(secondPass, `${name}: no admissions second pass after the generic loop`).toBeGreaterThan(loop);
+  });
+
+  it('keeps device_group_admissions in the denormalized re-stamp list as a backstop', () => {
+    expect(deviceOrgDenormalizedTables).toContain('device_group_admissions');
+  });
+});
+
+/**
  * #4622 — `manual_assets` cross-org detach.
  *
  * `manual_assets` is org-scoped hand-entered inventory that may point at the

@@ -202,6 +202,25 @@ describe('a group that references another group is judged on the referenced grou
     expect(await auditDetails(SCRIPT_RUN_REFUSED_ACTION, y)).toMatchObject({ reason: 'cycle' });
   }, 10_000);
 
+  it('a cycle behind a hostname rule is refused as a cycle, not as device-reported fields', async () => {
+    const x = await seedGroup({ type: 'static' });
+    const y = await referencing('equals', x);
+    await getTestDb().execute(sql`
+      UPDATE device_groups SET type = 'dynamic', filter_conditions = ${JSON.stringify(all(cond('groupId', 'equals', y)))}::jsonb,
+        filter_fields_used = '{groupId}' WHERE id = ${x}
+    `);
+    const h = await seedGroup({
+      filter: all(cond('hostname', 'contains', 'pos'), cond('groupId', 'equals', x)),
+      fieldsUsed: ['hostname', 'groupId'],
+      members: ruleMembers(d1, d2),
+    });
+
+    await expectRefusedScriptRun(h);
+    expect(await auditDetails(SCRIPT_RUN_REFUSED_ACTION, h)).toMatchObject({ reason: 'cycle' });
+    const { refusedGroups } = await withDbAccessContext(orgContext(orgId), () => resolveExecutionSafeGroupIds([h], { members: { scope: 'group' } }));
+    expect(refusedGroups).toEqual([expect.objectContaining({ id: h, reason: 'cycle' })]);
+  }, 10_000);
+
   it('a chain past the bound of 50 groups is refused; one at the bound is allowed', async () => {
     const chain = async (length: number) => {
       let next = await seedGroup({ type: 'static', members: manualMembers(d1) });
