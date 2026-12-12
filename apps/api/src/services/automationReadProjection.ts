@@ -113,6 +113,11 @@ export async function projectAutomationRunsToSites(
       automationId: run.automationId,
       configPolicyId: run.configPolicyId,
       configItemName: run.configItemName,
+      configItemKey: run.configItemKey,
+      skipReason: run.skipReason,
+      // An org-wide count, like the run counters below; not recomputable from
+      // the visible children, so withheld.
+      devicesNotAdmitted: null,
       triggeredBy: run.triggeredBy,
       occurrenceKey: run.occurrenceKey,
       createdAt: run.createdAt,

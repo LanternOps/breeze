@@ -5265,6 +5265,7 @@ async function admitConfigPolicyAutomationRun(
         automationId: null,
         configPolicyId: context.configPolicyId,
         configItemName: options.automation.name,
+        configItemKey: options.automation.itemKey,
         triggeredBy: options.triggeredBy,
         status: 'running',
         devicesTargeted: admittedTargetIds.length,
@@ -5357,7 +5358,7 @@ function configPolicyAdmissionFailureReason(error: unknown): string {
 }
 
 export async function recordConfigPolicyAutomationRunNotStarted(options: {
-  automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name'>;
+  automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name' | 'itemKey'>;
   configPolicyId: string;
   triggeredBy: string;
   status: 'skipped' | 'failed';
@@ -5377,6 +5378,7 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
         automationId: null,
         configPolicyId: options.configPolicyId,
         configItemName: options.automation.name,
+        configItemKey: options.automation.itemKey,
         triggeredBy: options.triggeredBy,
         status: options.status,
         skipReason: failed ? null : options.skipReason ?? null,

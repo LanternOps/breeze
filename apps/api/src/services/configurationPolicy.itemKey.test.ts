@@ -65,12 +65,14 @@ interface Captured {
   automationDeletes: number;
 }
 
-function captureTx(storedLink?: Item) {
+function captureTx(storedLink?: Item, liveRows: Item[] = []) {
   const captured: Captured = { linkInserts: [], automationRows: [], linkSets: [], automationDeletes: 0 };
   const tx: any = {
     select: vi.fn((fields?: Record<string, unknown>) => {
       // authorizeConfigPolicyAutomationSettings reads the policy owner.
       if (fields && 'orgId' in fields) return selectRows([{ orgId: 'org-1', partnerId: null }]);
+      // The update reads the link's live items' keys before it rewrites them.
+      if (fields && 'itemKey' in fields) return selectRows(liveRows);
       return selectRows(storedLink ? [storedLink] : []);
     }),
     insert: vi.fn((table: unknown) => ({
@@ -138,7 +140,7 @@ describe('config-policy automation item key', () => {
   });
 
   it('a save keeps each item\'s key across the delete and re-insert', async () => {
-    const captured = captureTx(storedAutomationLink);
+    const captured = captureTx(storedAutomationLink, [{ itemKey: K1, name: 'First' }, { itemKey: K2, name: 'Second' }]);
     await updateFeatureLink('link-1', {
       inlineSettings: { items: [item('First', { itemKey: K1 }), item('Second', { itemKey: K2.toUpperCase() })] },
     }, 'policy-1');
@@ -150,7 +152,7 @@ describe('config-policy automation item key', () => {
   });
 
   it('two items with the same name keep different keys', async () => {
-    const captured = captureTx(storedAutomationLink);
+    const captured = captureTx(storedAutomationLink, [{ itemKey: K1, name: 'Same' }]);
     await updateFeatureLink('link-1', {
       inlineSettings: {
         items: [
@@ -184,6 +186,38 @@ describe('config-policy automation item key', () => {
     expect(keys[1]).not.toBe('not-a-uuid');
     const mirrored = (captured.linkSets[0]!.inlineSettings as { items: Item[] }).items;
     expect(mirrored.map((i) => i.itemKey)).toEqual(keys);
+  });
+
+  it('an update keeps only keys of the link\'s own live items', async () => {
+    // K2 belongs to another item (another link, or one removed earlier): kept,
+    // it would merge that item's run history into this one.
+    const captured = captureTx(storedAutomationLink, [{ itemKey: K1, name: 'Own' }]);
+    await updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Own', { itemKey: K1 }), item('Foreign', { itemKey: K2 })] },
+    }, 'policy-1');
+
+    const keys = captured.automationRows.map((r) => r.itemKey as string);
+    expect(keys[0]).toBe(K1);
+    expect(keys[1]).toMatch(UUID);
+    expect(keys[1]).not.toBe(K2);
+  });
+
+  it('an item sent without a key keeps the key of the live item with the same unique name', async () => {
+    // A caller that rebuilds the items from names (an assistant edit) still
+    // keeps each item's history. A name two live items share is ambiguous.
+    const captured = captureTx(storedAutomationLink, [
+      { itemKey: K1, name: 'Nightly' },
+      { itemKey: K2, name: 'Twin' },
+      { itemKey: '33333333-3333-4333-8333-333333333333', name: 'Twin' },
+    ]);
+    await updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Twin'), item('Nightly')] },
+    }, 'policy-1');
+
+    const keys = captured.automationRows.map((r) => r.itemKey as string);
+    expect(keys[1]).toBe(K1);
+    expect(keys[0]).toMatch(UUID);
+    expect([K2, '33333333-3333-4333-8333-333333333333']).not.toContain(keys[0]);
   });
 
   it('a new link mints fresh keys even when the settings carry keys (policy copy, child override)', async () => {

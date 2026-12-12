@@ -1993,10 +1993,16 @@ const AUTOMATION_ITEM_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  * second and later use of one key in a save, get a fresh key. `freshKeys` mints
  * a key for every item: a new link's items (a create, a copy into another
  * policy, a child's override of its parent) have no history of their own.
+ *
+ * `liveItems` (an update) are the link's live rows before the rewrite: a sent
+ * key is kept only when it is one of theirs, so a key copied from another item
+ * cannot merge that item's run history into this one; and an item sent with no
+ * usable key takes the key of the live item with the same name when that name
+ * is unique on both sides (a caller that rebuilds items by name keeps history).
  */
 async function normalizeConfigPolicyAutomationSettings(
   settings: unknown,
-  options: { freshKeys?: boolean } = {},
+  options: { freshKeys?: boolean; liveItems?: ReadonlyArray<{ itemKey: string; name: string }> } = {},
 ): Promise<{
   settings: Record<string, unknown>;
   actions: AutomationAction[];
@@ -2008,21 +2014,48 @@ async function normalizeConfigPolicyAutomationSettings(
   const source = settings as Record<string, unknown>;
   const sourceItems = Array.isArray(source.items) ? source.items : [];
   const actions: AutomationAction[] = [];
+  const rows = sourceItems.map((item) => (
+    item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {}
+  ));
+  const names = rows.map((row, index) => String(row.name ?? `Automation ${index + 1}`));
+  const liveKeys = options.liveItems ? new Set(options.liveItems.map((live) => live.itemKey)) : null;
+
+  // Pass 1: keys the caller sent that may be kept.
   const usedKeys = new Set<string>();
-  const items = sourceItems.map((item, index) => {
-    const row = item && typeof item === 'object' && !Array.isArray(item)
-      ? item as Record<string, unknown>
-      : {};
+  const keys: (string | null)[] = rows.map((row) => {
+    if (options.freshKeys) return null;
+    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+    if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
+    if (liveKeys && !liveKeys.has(sent)) return null;
+    usedKeys.add(sent);
+    return sent;
+  });
+
+  // Pass 2: an item without a kept key takes a live item's key by unique
+  // name, else a new one.
+  const countBy = (list: readonly string[]) => list.reduce(
+    (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1),
+    new Map<string, number>(),
+  );
+  const incomingNameCounts = countBy(names);
+  const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
+  const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
-    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
-    const itemKey = !options.freshKeys && sent && AUTOMATION_ITEM_KEY_PATTERN.test(sent) && !usedKeys.has(sent)
-      ? sent
-      : randomUUID();
+    let itemKey = keys[index];
+    if (!itemKey && !options.freshKeys) {
+      const name = names[index]!;
+      const byName = liveKeyByName.get(name);
+      if (byName && incomingNameCounts.get(name) === 1 && liveNameCounts.get(name) === 1 && !usedKeys.has(byName)) {
+        itemKey = byName;
+      }
+    }
+    itemKey ??= randomUUID();
     usedKeys.add(itemKey);
     return {
       ...row,
-      name: String(row.name ?? `Automation ${index + 1}`),
+      name: names[index]!,
       actions: normalizedActions,
       itemKey,
     };
@@ -2749,7 +2782,16 @@ export async function updateFeatureLink(
     }
 
     if (existing.featureType === 'automation' && updates.inlineSettings !== undefined) {
-      const normalized = await normalizeConfigPolicyAutomationSettings(updates.inlineSettings);
+      // The live items' keys, which the items this save writes may keep (none
+      // to read for a save that empties the link).
+      const incoming = (updates.inlineSettings as { items?: unknown } | null)?.items;
+      const liveItems = Array.isArray(incoming) && incoming.length > 0
+        ? await tx
+          .select({ itemKey: configPolicyAutomations.itemKey, name: configPolicyAutomations.name })
+          .from(configPolicyAutomations)
+          .where(and(eq(configPolicyAutomations.featureLinkId, linkId), isNull(configPolicyAutomations.retiredAt)))
+        : [];
+      const normalized = await normalizeConfigPolicyAutomationSettings(updates.inlineSettings, { liveItems });
       updates.inlineSettings = normalized.settings;
       await authorizeConfigPolicyAutomationSettings(tx, existing.configPolicyId, normalized.actions);
       // The rewrite below deletes the live rows and keeps the retired ones. A

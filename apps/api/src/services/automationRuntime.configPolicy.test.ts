@@ -635,7 +635,7 @@ describe('executeConfigPolicyAutomationRun', () => {
     vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
 
     const run = await recordConfigPolicyAutomationRunNotStarted({
-      automation: { id: 'cpa-1', name: 'Nightly' },
+      automation: { id: 'cpa-1', name: 'Nightly', itemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
       configPolicyId: 'cp-1',
       triggeredBy: 'schedule:202601011000',
       status: 'skipped',
@@ -651,6 +651,8 @@ describe('executeConfigPolicyAutomationRun', () => {
     const recorded = valuesMock.mock.calls[0]![0];
     expect(recorded).toEqual(expect.objectContaining({
       automationId: null,
+      configItemName: 'Nightly',
+      configItemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       status: 'skipped',
       skipReason: 'no_target_devices',
       devicesFailed: 0,
@@ -665,7 +667,7 @@ describe('executeConfigPolicyAutomationRun', () => {
     vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
 
     await recordConfigPolicyAutomationRunNotStarted({
-      automation: { id: 'cpa-1', name: 'Nightly' },
+      automation: { id: 'cpa-1', name: 'Nightly', itemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
       configPolicyId: 'cp-1',
       triggeredBy: 'schedule:202601011000',
       status: 'failed',

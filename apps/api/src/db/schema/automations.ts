@@ -226,6 +226,14 @@ export const automationRuns = pgTable('automation_runs', {
   terminalCompletedIdx: index('automation_runs_terminal_completed_at_idx')
     .on(table.completedAt)
     .where(sql`${table.status} IN ('completed', 'failed', 'partial', 'cancelled', 'skipped')`),
+  // #13827: the configuration-policy run list (newest first, keyset on
+  // (started_at, id)) per automation item and per policy (2027-02-17-100150).
+  configItemKeyStartedIdx: index('automation_runs_config_item_key_started_idx')
+    .on(table.configItemKey, table.startedAt.desc(), table.id.desc())
+    .where(sql`${table.configItemKey} IS NOT NULL`),
+  configPolicyStartedIdx: index('automation_runs_config_policy_started_idx')
+    .on(table.configPolicyId, table.startedAt.desc(), table.id.desc())
+    .where(sql`${table.automationId} IS NULL`),
   executionClaimCheck: check(
     'automation_runs_execution_claim_chk',
     sql`(${table.executionClaimedBy} IS NULL) = (${table.executionClaimedAt} IS NULL)`,
