@@ -162,7 +162,9 @@ export default function ToastContainer() {
     // matching rule in styles/globals.css.
     // z-index was never the issue: the toast sat on top of the rail's
     // interactive controls, so the anchor is what has to move.
-    <div className="fixed right-6 z-50 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
+    // z-70 sits above every modal layer (Dialog/Drawer z-50, nested modals
+    // z-60), which portal later and won the z-50 tie, hiding errors (#11821).
+    <div className="fixed right-6 z-70 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
       {toasts.map(toast => {
         const isError = toast.type === 'error';
         const isWarning = toast.type === 'warning';
