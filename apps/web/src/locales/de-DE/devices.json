@@ -5600,6 +5600,8 @@
     "loadFailed": "Die gespeicherten Filter, die nicht umgewandelt wurden, konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "truncated": "Es wurden mehr gespeicherte Filter nicht umgewandelt, als hier aufgeführt sind. Wählen Sie eine Organisation aus, um die Liste einzugrenzen.",
+    "loadMore": "Mehr laden",
+    "loadMoreFailed": "Weitere gespeicherte Filter konnten nicht geladen werden.",
     "retryStateUnavailable": "Einige gespeicherte Filter, deren Umwandlung fehlgeschlagen ist, werden derzeit möglicherweise nicht aufgeführt.",
     "reasons": {
       "invalid_json": "Die gespeicherte Regel konnte nicht gelesen werden.",
@@ -5656,6 +5658,8 @@
     "updateConfirmTitle": "Die Regel der Gruppe „{{name}}“ aktualisieren?",
     "updateConfirmMessage": "Die neue Regel gilt überall, wo diese Gruppe verwendet wird. Alle Richtlinien, Automatisierungen und Ziele, die auf die Gruppe verweisen, wirken sich künftig auf die Geräte aus, die der neuen Regel entsprechen.",
     "updateConfirmStale": "Jemand hat die Regel dieser Gruppe geändert, nachdem Sie mit der Bearbeitung begonnen haben. Beim Aktualisieren wird diese Änderung durch Ihren Filter ersetzt.",
+    "updateConflict": "Diese Gruppe wurde geändert, während Sie bestätigt haben. Es wurde nichts gespeichert. Laden Sie sie neu, um den aktuellen Stand zu sehen, und aktualisieren Sie dann erneut.",
+    "reload": "Neu laden",
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"

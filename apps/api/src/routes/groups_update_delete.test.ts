@@ -330,6 +330,63 @@ describe('groups routes', () => {
       expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
     });
 
+    describe('expectedUpdatedAt (#13450)', () => {
+      const patch = (body: Record<string, unknown>) => app.request(`/groups/${GROUP_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+      const readGroup = () => vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([makeGroup({ updatedAt: new Date('2026-01-01T00:00:00.123Z') })])
+          })
+        })
+      } as any);
+
+      it('answers 409 GROUP_CHANGED and writes nothing when the group read is newer than expected', async () => {
+        readGroup();
+        const res = await patch({ name: 'Mine', expectedUpdatedAt: '2025-12-31T00:00:00.000Z' });
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('GROUP_CHANGED');
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 GROUP_CHANGED when the conditional UPDATE matches no row', async () => {
+        readGroup();
+        vi.mocked(db.update).mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) })
+          })
+        } as any);
+        const res = await patch({ name: 'Mine', expectedUpdatedAt: '2026-01-01T00:00:00.123Z' });
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('GROUP_CHANGED');
+      });
+
+      it('accepts the same instant written with an offset', async () => {
+        readGroup();
+        const set = vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeGroup({ name: 'Mine' })]) })
+        });
+        vi.mocked(db.update).mockReturnValueOnce({ set } as any);
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any);
+        const res = await patch({ name: 'Mine', expectedUpdatedAt: '2026-01-01T01:00:00.123+01:00' });
+        expect(res.status).toBe(200);
+        // The precondition is not a stored field.
+        expect(set.mock.calls[0]![0]).not.toHaveProperty('expectedUpdatedAt');
+      });
+
+      it('refuses a malformed expectedUpdatedAt with 400 and writes nothing', async () => {
+        readGroup();
+        const res = await patch({ name: 'Mine', expectedUpdatedAt: 'yesterday' });
+        expect(res.status).toBe(400);
+        expect(db.update).not.toHaveBeenCalled();
+      });
+    });
+
     it('should return 404 for non-existent group', async () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({

@@ -5600,6 +5600,8 @@
     "loadFailed": "Dönüştürülemeyen kayıtlı filtreler yüklenemedi.",
     "retry": "Yeniden dene",
     "truncated": "Burada listelenenlerden daha fazla kayıtlı filtre dönüştürülmedi. Listeyi daraltmak için bir kuruluş seçin.",
+    "loadMore": "Daha fazla yükle",
+    "loadMoreFailed": "Daha fazla kayıtlı filtre yüklenemedi.",
     "retryStateUnavailable": "Dönüştürülemeyen bazı kayıtlı filtreler şu anda listelenmeyebilir.",
     "reasons": {
       "invalid_json": "Filtrenin kayıtlı kuralı okunamadı.",
@@ -5656,6 +5658,8 @@
     "updateConfirmTitle": "“{{name}}” grubunun kuralı güncellensin mi?",
     "updateConfirmMessage": "Yeni kural, bu grubun kullanıldığı her yerde geçerli olur. Gruba başvuran tüm ilkeler, otomasyonlar ve hedefler, yeni kuralla eşleşen cihazlar üzerinde işlem yapar.",
     "updateConfirmStale": "Siz düzenlemeye başladıktan sonra biri bu grubun kuralını değiştirdi. Güncelleme, bu değişikliğin yerine sizin filtrenizi koyar.",
+    "updateConflict": "Siz onaylarken bu grup değiştirildi, bu yüzden hiçbir şey kaydedilmedi. Şimdiki hâlini görmek için yeniden yükleyin, ardından yeniden güncelleyin.",
+    "reload": "Yeniden yükle",
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
     "updateFailed": "Grup güncellenemedi"
