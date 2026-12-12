@@ -28,12 +28,15 @@ vi.mock('../db/schema', () => ({
     filterConditions: 'group.filterConditions',
     filterFieldsUsed: 'group.filterFieldsUsed',
     orgId: 'group.orgId',
+    partnerId: 'group.partnerId',
     siteId: 'group.siteId',
+    filterRevision: 'group.filterRevision',
   },
   devices: { id: 'device.id', orgId: 'device.orgId', siteId: 'device.siteId' },
   deviceGroupMemberships: {
     groupId: 'membership.groupId',
     deviceId: 'membership.deviceId',
+    orgId: 'membership.orgId',
     isPinned: 'membership.isPinned',
   },
   groupMembershipLog: {},
@@ -68,6 +71,13 @@ function selectChain(rows: unknown[], _withLimit = false) {
   return { from: vi.fn().mockReturnValue(from) };
 }
 
+/** Awaited directly by the whole-group writers; `.returning()` by the per-device apply. */
+function deleteResult() {
+  return Object.assign(Promise.resolve(undefined), {
+    returning: vi.fn().mockResolvedValue([{ groupId: 'group-1' }]),
+  });
+}
+
 function membershipJoinChain(rows: unknown[]) {
   return {
     from: vi.fn().mockReturnValue({
@@ -81,7 +91,7 @@ function membershipJoinChain(rows: unknown[]) {
 describe('evaluateGroupMembership persisted site scope', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mockDelete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+    mockDelete.mockReturnValue({ where: vi.fn().mockReturnValue(deleteResult()) });
     mockInsert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
     mockUpdate.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) });
   });
@@ -133,15 +143,18 @@ describe('evaluateGroupMembership persisted site scope', () => {
 
   it('removes an existing membership when a device is outside the persisted group site', async () => {
     const filter = { operator: 'AND', conditions: [] };
+    const siteGroup = {
+      id: 'group-1', orgId: 'org-1', siteId: 'site-1', type: 'dynamic',
+      filterConditions: filter, filterFieldsUsed: ['osType'],
+    };
     mockSelect
-      .mockReturnValueOnce(selectChain([{
-        id: 'group-1', orgId: 'org-1', siteId: 'site-1', type: 'dynamic',
-        filterConditions: filter, filterFieldsUsed: ['osType'],
-      }], true))
+      .mockReturnValueOnce(selectChain([siteGroup], true))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
-      .mockReturnValueOnce(selectChain([{ deviceId: 'device-1', isPinned: false }], true))
+      // The read phase reads the device's rows for every candidate in one query.
+      .mockReturnValueOnce(selectChain([{ groupId: 'group-1', isPinned: false }]))
+      // Under the export lock: the device, then the planned group, are read again.
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
-      .mockReturnValueOnce(selectChain([{ deviceId: 'device-1', isPinned: false }], true));
+      .mockReturnValueOnce(selectChain([siteGroup]));
 
     const result = await evaluateDeviceMembershipForGroup('group-1', 'device-1');
 
@@ -152,15 +165,16 @@ describe('evaluateGroupMembership persisted site scope', () => {
 
   it('reevaluates site-scoped dynamic groups when the device site changes', async () => {
     const filter = { operator: 'AND', conditions: [] };
+    const siteGroup = {
+      id: 'group-1', orgId: 'org-1', siteId: 'site-1', type: 'dynamic',
+      filterConditions: filter, filterFieldsUsed: ['osType'],
+    };
     mockSelect
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
-      .mockReturnValueOnce(selectChain([{
-        id: 'group-1', orgId: 'org-1', siteId: 'site-1', type: 'dynamic',
-        filterConditions: filter, filterFieldsUsed: ['osType'],
-      }]))
-      .mockReturnValueOnce(selectChain([{ deviceId: 'device-1', isPinned: false }], true))
+      .mockReturnValueOnce(selectChain([siteGroup]))
+      .mockReturnValueOnce(selectChain([{ groupId: 'group-1', isPinned: false }]))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
-      .mockReturnValueOnce(selectChain([{ deviceId: 'device-1', isPinned: false }], true));
+      .mockReturnValueOnce(selectChain([siteGroup]));
 
     const result = await updateDeviceMembership('device-1', ['siteId'], 'org-1');
 
@@ -229,7 +243,7 @@ describe('dynamic group membership excludes decommissioned devices (#9933)', () 
 
   beforeEach(() => {
     vi.resetAllMocks();
-    mockDelete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+    mockDelete.mockReturnValue({ where: vi.fn().mockReturnValue(deleteResult()) });
     mockInsert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
   });
 
@@ -237,10 +251,10 @@ describe('dynamic group membership excludes decommissioned devices (#9933)', () 
     mockSelect
       .mockReturnValueOnce(selectChain([dynamicGroup], true))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }], true))
-      .mockReturnValueOnce(selectChain([{ deviceId: 'device-1', isPinned: false }], true))
-      // membershipWriteGuard re-reads the device and the diff after the export lock.
+      .mockReturnValueOnce(selectChain([{ groupId: 'group-1', isPinned: false }]))
+      // Under the export lock: the device, then the planned group, are read again.
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }], true))
-      .mockReturnValueOnce(selectChain([{ deviceId: 'device-1', isPinned: false }], true));
+      .mockReturnValueOnce(selectChain([dynamicGroup]));
     mockDeviceMatchesFilter.mockResolvedValue(false);
 
     const result = await evaluateDeviceMembershipForGroup('group-1', 'device-1');

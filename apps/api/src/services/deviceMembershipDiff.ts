@@ -12,12 +12,13 @@
  * This module never imports groupMembership.ts; groupMembership.ts re-exports
  * what its other callers use from here.
  */
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, organizations } from '../db/schema';
 import { deviceMatchesFilter } from './filterEngine';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { collectGroupRefs } from './groupFilterRefs';
+import { acquireMembershipExportOrgLock } from './deviceGroupOwnership';
 import { isHiddenOrgType } from './unassignedPool/visibility';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 
@@ -32,6 +33,22 @@ import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
  * Pinned and static rows are explicit admin choices and are kept as they are.
  */
 export const GROUP_FILTER_SCOPE = { excludeDecommissioned: true } as const;
+
+/**
+ * Advisory class of the per-device re-evaluation lock. Fixed class ids in
+ * use: 118001, 1000200, 1000201, 1000202, 1000257, 1000258, 1000301, 1000302.
+ */
+export const DEVICE_REEVALUATION_LOCK_CLASS = 1000401;
+
+/**
+ * Jobs for one device take this key first, holding nothing else, so a newer
+ * job reads the device only after an older one has committed its writes. It
+ * is a transaction lock: the caller runs inside the job's transaction. The
+ * class id is a literal in the statement so pg_stat_activity names the wait.
+ */
+export async function acquireDeviceReevaluationLock(deviceId: string): Promise<void> {
+  await db.execute(sql`SELECT pg_advisory_xact_lock(${sql.raw(String(DEVICE_REEVALUATION_LOCK_CLASS))}, hashtext(${deviceId}::text))`);
+}
 
 export async function schedulePeripheralMembershipChanges(
   deviceIds: readonly string[],
@@ -258,4 +275,122 @@ export async function logAndScheduleMembershipChanges(
     ...applied.removed.map((groupId) => ({ groupId, deviceId: device.id, orgId: device.orgId, action: 'removed' as const, reason: 'filter_unmatch' as const })),
   ]);
   await schedulePeripheralMembershipChanges([device.id], 'dynamic_membership_changed');
+}
+
+export type PlanCheck =
+  | { status: 'current' }
+  /** The device is gone, moved organization, or its partner or partner-group eligibility changed. */
+  | { status: 'ineligible' }
+  /**
+   * The device's site or some candidate group changed. `groups` are the fresh
+   * rows of the planned set that still own the device; `changedGroups` is every
+   * group when the site changed.
+   */
+  | { status: 'stale'; device: EvaluationDevice; changedGroups: string[]; groups: CandidateGroup[] };
+
+function sameDefinition(planned: CandidateGroup, current: CandidateGroup | undefined): boolean {
+  return current !== undefined && current.orgId === planned.orgId && current.partnerId === planned.partnerId
+    && current.type === planned.type && current.siteId === planned.siteId
+    && current.filterRevision === planned.filterRevision
+    && JSON.stringify(current.filterConditions) === JSON.stringify(planned.filterConditions);
+}
+
+/**
+ * Under the export lock: has anything the plan was computed from changed?
+ * One device read and one read of the planned groups. Never adds a group to
+ * the planned set, so no group or advisory lock is needed after the export lock.
+ */
+export async function checkPlanUnderLock(plan: DeviceMembershipPlan): Promise<PlanCheck> {
+  const device = await readEvaluationDevice(plan.device.id);
+  if (!device || device.orgId !== plan.device.orgId || device.partnerId !== plan.device.partnerId
+    || canJoinPartnerGroups(device) !== canJoinPartnerGroups(plan.device)) {
+    return { status: 'ineligible' };
+  }
+  const rows = plan.groups.length === 0 ? [] : await db.select({
+    id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId, type: deviceGroups.type,
+    siteId: deviceGroups.siteId, filterConditions: deviceGroups.filterConditions, filterRevision: deviceGroups.filterRevision,
+  }).from(deviceGroups).where(inArray(deviceGroups.id, plan.groups.map((g) => g.id)));
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const siteMoved = device.siteId !== plan.device.siteId;
+  const changedGroups = plan.groups.filter((g) => siteMoved || !sameDefinition(g, current.get(g.id))).map((g) => g.id);
+  if (changedGroups.length === 0) return { status: 'current' };
+  const groups = plan.groups.flatMap((g) => {
+    const row = current.get(g.id);
+    return row && row.type === 'dynamic' && ownsDevice(row, device) ? [row] : [];
+  });
+  return { status: 'stale', device, changedGroups, groups };
+}
+
+/** `ids` plus every planned group whose rule references one of them, transitively. */
+function withReferencingGroups(ids: readonly string[], groups: readonly CandidateGroup[]): Set<string> {
+  const refs = candidateRefs(groups);
+  const closure = new Set(ids);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [id, groupRefs] of refs) {
+      if (!closure.has(id) && [...groupRefs].some((ref) => closure.has(ref))) {
+        closure.add(id);
+        grew = true;
+      }
+    }
+  }
+  return closure;
+}
+
+/**
+ * The write phase of a plan whose result differs from the device's rows:
+ * 1. this device organization's export lock, before any membership row;
+ * 2. the recheck: an ineligible device writes nothing; a changed site or group
+ *    is evaluated again here, once, over the planned set only (a deleted or
+ *    re-owned group drops out, and so does nothing else);
+ * 3. one DELETE and one INSERT for every non-deferred group;
+ * 4. each deferred group, in reference order, evaluated and written after the
+ *    groups it references;
+ * 5. one log insert and one after-commit peripheral request.
+ */
+export async function applyDeviceMembershipPlan(
+  plan: DeviceMembershipPlan,
+  opts: { collectFailures: boolean },
+): Promise<{ evaluatedGroups: number; added: number; removed: number }> {
+  await acquireMembershipExportOrgLock(plan.device.orgId);
+  const check = await checkPlanUnderLock(plan);
+  if (check.status === 'ineligible') return { evaluatedGroups: plan.evaluatedGroups, added: 0, removed: 0 };
+
+  let device = plan.device;
+  let desired = new Map(plan.desired);
+  let deferredGroups = plan.groups.filter((g) => plan.deferred.includes(g.id));
+  if (check.status === 'stale') {
+    device = check.device;
+    const fresh = new Map(check.groups.map((g) => [g.id, g]));
+    const deferred = new Set(plan.deferred);
+    // Groups that reference a changed group follow it. Deferred groups are
+    // evaluated after the writes anyway, from their fresh rows.
+    const affected = withReferencingGroups(check.changedGroups, plan.groups);
+    const again = await planDeviceMembershipChanges(device,
+      check.groups.filter((g) => affected.has(g.id) && !deferred.has(g.id)), opts);
+    desired = new Map([...desired].filter(([id]) => fresh.has(id) && !affected.has(id)));
+    for (const [id, state] of again.desired) desired.set(id, state);
+    deferredGroups = orderByGroupReferences(check.groups.filter((g) => deferred.has(g.id) || again.deferred.includes(g.id)));
+  }
+
+  const applied = await applyDesiredMemberships(device, desired);
+  let evaluatedGroups = desired.size;
+  const failures: unknown[] = [];
+  for (const group of deferredGroups) {
+    try {
+      const single = await planDeviceMembershipChanges(device, [group], { collectFailures: false });
+      evaluatedGroups += single.evaluatedGroups;
+      if (!single.changed) continue;
+      const written = await applyDesiredMemberships(device, single.desired);
+      applied.added.push(...written.added);
+      applied.removed.push(...written.removed);
+    } catch (error) {
+      if (!opts.collectFailures) throw error;
+      console.error(`Failed to evaluate membership for group ${group.id}:`, error);
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw evaluationFailure(failures, plan.groups.length, device.id);
+  await logAndScheduleMembershipChanges(device, applied);
+  return { evaluatedGroups, added: applied.added.length, removed: applied.removed.length };
 }

@@ -6,8 +6,9 @@ import { deviceMatchesFilter, evaluateFilter, extractFieldsFromFilter } from './
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { acquirePartnerGroupRowLocks, acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock } from './deviceGroupOwnership';
 import {
-  GROUP_FILTER_SCOPE, canJoinPartnerGroups, ownsDevice, readEvaluationDevice, schedulePeripheralMembershipChanges,
-  type EvaluationDevice,
+  GROUP_FILTER_SCOPE, acquireDeviceReevaluationLock, applyDeviceMembershipPlan, canJoinPartnerGroups, ownsDevice,
+  planDeviceMembershipChanges, readEvaluationDevice, schedulePeripheralMembershipChanges,
+  type CandidateGroup, type EvaluationDevice,
 } from './deviceMembershipDiff';
 
 export { schedulePeripheralMembershipChanges };
@@ -266,8 +267,21 @@ async function countGroupMemberships(groupId: string): Promise<number> {
   return Number(row?.count ?? 0);
 }
 
-/** Single-group compatibility entry point; never backfills device_groups. */
+/**
+ * Plan every candidate first (no export lock), then write only when some
+ * group's membership changes. See applyDeviceMembershipPlan for the locked part.
+ */
+async function evaluateDeviceCandidates(
+  device: EvaluationDevice, candidates: readonly CandidateGroup[], opts: { collectFailures: boolean },
+): Promise<MembershipUpdateSummary> {
+  const plan = await planDeviceMembershipChanges(device, candidates, opts);
+  if (!plan.changed) return { evaluatedGroups: plan.evaluatedGroups, added: 0, removed: 0 };
+  return applyDeviceMembershipPlan(plan, opts);
+}
+
+/** Single-group compatibility entry point; never backfills device_groups. Same lock order as evaluateDeviceGroupMemberships. */
 export async function evaluateDeviceMembershipForGroup(groupId: string, deviceId: string): Promise<MembershipUpdateSummary> {
+  await acquireDeviceReevaluationLock(deviceId);
   const [group] = await db.select().from(deviceGroups).where(eq(deviceGroups.id, groupId)).limit(1);
   if (!group || group.type !== 'dynamic' || !isFilterConditionGroup(group.filterConditions)) {
     return { evaluatedGroups: 0, added: 0, removed: 0 };
@@ -283,60 +297,9 @@ export async function evaluateDeviceMembershipForGroup(groupId: string, deviceId
       || current.type !== 'dynamic' || !isFilterConditionGroup(current.filterConditions)) {
       return { evaluatedGroups: 0, added: 0, removed: 0 };
     }
-    return writeDeviceMembership(current, device, current.filterConditions);
+    return evaluateDeviceCandidates(device, [current], { collectFailures: false });
   }
-  return writeDeviceMembership(group, device, group.filterConditions);
-}
-
-/** Lazy, once per device evaluation; never acquires another org's export lock. */
-function membershipWriteGuard(device: EvaluationDevice) {
-  let locked = false;
-  let eligible = true;
-  return async (): Promise<{ eligible: boolean; acquired: boolean }> => {
-    if (locked) return { eligible, acquired: false };
-    await acquireMembershipExportOrgLock(device.orgId);
-    locked = true;
-    // A move can finish during the export wait. Re-read before inserting any
-    // membership with the old org, and refresh site scope for the diff retry.
-    const current = await readEvaluationDevice(device.id);
-    eligible = current !== undefined && current.orgId === device.orgId;
-    if (eligible && current) Object.assign(device, current);
-    return { eligible, acquired: true };
-  };
-}
-
-async function writeDeviceMembership(
-  group: GroupForResolution, device: EvaluationDevice, filter: FilterConditionGroup,
-  beforeWrite = membershipWriteGuard(device),
-): Promise<MembershipUpdateSummary> {
-  const unchanged = { evaluatedGroups: 1, added: 0, removed: 0 };
-  const groupId = group.id;
-  const deviceId = device.id;
-  const outsideSite = group.siteId !== null && device.siteId !== group.siteId;
-  const matches = !outsideSite && await deviceMatchesFilter(deviceId, filter, GROUP_FILTER_SCOPE);
-  const predicate = and(eq(deviceGroupMemberships.groupId, groupId),
-    eq(deviceGroupMemberships.orgId, device.orgId), eq(deviceGroupMemberships.deviceId, deviceId));
-  const [membership] = await db.select({ deviceId: deviceGroupMemberships.deviceId, isPinned: deviceGroupMemberships.isPinned })
-    .from(deviceGroupMemberships).where(predicate).limit(1);
-  const add = matches && !membership;
-  const remove = membership && !matches && (outsideSite || !membership.isPinned);
-  if (!add && !remove) return unchanged;
-
-  const guard = await beforeWrite();
-  if (!guard.eligible) return unchanged;
-  // Recompute after the first export wait: another device evaluator or a move
-  // may have committed while we waited. Subsequent groups already hold it.
-  if (guard.acquired) return writeDeviceMembership(group, device, filter, beforeWrite);
-  if (add) {
-    await db.insert(deviceGroupMemberships).values({ groupId, deviceId, orgId: device.orgId, addedBy: 'dynamic_rule' })
-      .onConflictDoNothing();
-    await logMembershipChange(groupId, deviceId, 'added', 'filter_match', device.orgId);
-  } else {
-    await db.delete(deviceGroupMemberships).where(predicate);
-    await logMembershipChange(groupId, deviceId, 'removed', 'filter_unmatch', device.orgId);
-  }
-  await schedulePeripheralMembershipChanges([deviceId], 'dynamic_membership_changed');
-  return { evaluatedGroups: 1, added: add ? 1 : 0, removed: add ? 0 : 1 };
+  return evaluateDeviceCandidates(device, [group], { collectFailures: false });
 }
 
 export async function evaluateGroupMembership(groupId: string): Promise<MembershipUpdateSummary> {
@@ -597,14 +560,19 @@ export async function pruneGroupMembershipsOutsideSite(
 }
 
 /**
- * Both created and changed events use this path. All partner row locks and ALL
- * shared advisory locks precede the first write, including writes to org groups.
- * Then, lazily on the first nonempty diff, take this device org's export lock
- * BEFORE any membership row write (orgMerge.ts:1308 precedent). The move path
- * moveDeviceOrgInTransaction takes export locks before its cascading membership
- * delete; waiting without membership/device row locks breaks that former cycle.
- * No group/advisory lock is acquired after a membership write. Only this device's
- * org is touched, preserving ascending-org export-lock order.
+ * Both created and changed events use this path (#13870). In one job transaction:
+ * 1. this device's re-evaluation key, taken first while holding nothing, so
+ *    jobs for one device run one after another;
+ * 2. ALL partner group rows FOR KEY SHARE and ALL shared (group, org) keys,
+ *    then a refresh of those rows, before any write (partnerGroupEvaluation.ts);
+ * 3. the read phase: every candidate's filter and one membership read, with no
+ *    export lock and no write, so jobs of one organization overlap here;
+ * 4. only when some group's membership changes: this device org's export lock,
+ *    BEFORE any membership row (the order org merge and moveDeviceOrgInTransaction
+ *    use), a recheck of the device and the planned groups, and the set-based
+ *    writes (deviceMembershipDiff.ts).
+ * No group or advisory lock is taken after the export lock, and only the
+ * device's own org is locked, preserving ascending-org export-lock order.
  */
 export async function evaluateDeviceGroupMemberships(
   deviceId: string, options: { changedFields?: string[]; all?: boolean } = {},
@@ -612,6 +580,7 @@ export async function evaluateDeviceGroupMemberships(
   const changedFields = options.changedFields ?? [];
   const summary: MembershipUpdateSummary = { evaluatedGroups: 0, added: 0, removed: 0 };
   if (!options.all && changedFields.length === 0) return summary;
+  await acquireDeviceReevaluationLock(deviceId);
   const device = await readEvaluationDevice(deviceId);
   if (!device) return summary;
   // Candidates are chosen in SQL from the stored field list (#13184 C6): every
@@ -646,24 +615,7 @@ export async function evaluateDeviceGroupMemberships(
       return latest ? [latest] : [];
     });
   }
-  const beforeWrite = membershipWriteGuard(device);
-  const failures: unknown[] = [];
-  for (const group of candidates) {
-    if (!isFilterConditionGroup(group.filterConditions)) continue;
-    try {
-      const result = await writeDeviceMembership(group, device, group.filterConditions, beforeWrite);
-      summary.evaluatedGroups += result.evaluatedGroups;
-      summary.added += result.added;
-      summary.removed += result.removed;
-    } catch (error) {
-      if (!options.all) throw error;
-      console.error(`Failed to evaluate membership for group ${group.id}:`, error);
-      failures.push(error);
-    }
-  }
-  if (failures.length > 0) throw new AggregateError(failures,
-    `device.created: ${failures.length} of ${candidates.length} dynamic group evaluations failed for device ${deviceId}`);
-  return summary;
+  return evaluateDeviceCandidates(device, candidates, { collectFailures: options.all === true });
 }
 
 export async function updateDeviceMembership(
