@@ -294,3 +294,55 @@ func TestRestoredRestartIsAnnouncedToTheUserHelperNotTheSystemHelper(t *testing.
 		t.Fatalf("OS invoked during the test: %d / %d", os1, os2)
 	}
 }
+
+// The re-announce wiring at the broker level (#12833): a helper whose session
+// authenticates draws the restored restart's card through the broker's notify
+// targets, and a session that cannot show a warning does not use it up.
+func TestSessionAuthenticatedHandlerAnnouncesTheRestoredRestart(t *testing.T) {
+	newMgr := restoreTestManagers(t)
+	t1, os1 := &e2eTimers{fns: map[time.Duration][]func(){}}, 0
+	m1 := newMgr(t1, &os1)
+	if err := m1.Schedule(time.Hour, time.Now().Add(time.Hour), "Patch", "patch_job"); err != nil {
+		t.Fatal(err)
+	}
+	m1.Stop()
+
+	f := newRCFixture(t, "notice.info", "restart.prompt", "restart.final")
+	f.owners = nil
+	f.clock.mu.Lock()
+	f.clock.t = time.Now()
+	f.clock.mu.Unlock()
+	t2, os2 := &e2eTimers{fns: map[time.Duration][]func(){}}, 0
+	m2 := newMgr(t2, &os2)
+	f.card.mgr = m2
+	m2.SetRestartSurface(f.card)
+	t.Cleanup(m2.Stop)
+	if !m2.RestorePendingReboot() {
+		t.Fatal("not restored")
+	}
+	withDeadline(t, "restored lead rung", func() { t2.runAt(0) })
+	f.dir.take()
+
+	watchdog := newHelperTokenSession(t, "watchdog-auth", []string{"watchdog"})
+	h := &Heartbeat{rebootMgr: m2, sessionBroker: newTestBrokerWithSessions(t, watchdog.session)}
+	f.owners = []prompthost.Owner{rcOwnerA}
+	withDeadline(t, "watchdog authenticates", func() { h.handleHelperSessionAuthenticated(watchdog.session) })
+	if shows := rcShows(f.dir.take(), "assist-a"); len(shows) != 0 {
+		t.Fatalf("a session with no notify target used up the announcement: %+v", shows)
+	}
+
+	user := newHelperTokenSession(t, "user-auth", []string{"notify"})
+	user.session.HelperRole = ipc.HelperRoleUser
+	h.sessionBroker = newTestBrokerWithSessions(t, watchdog.session, user.session)
+	withDeadline(t, "user helper authenticates", func() { h.handleHelperSessionAuthenticated(user.session) })
+	if shows := rcShows(f.dir.take(), "assist-a"); len(shows) != 1 {
+		t.Fatalf("cards after a notify helper authenticated = %+v, want the restored restart's card", shows)
+	}
+	withDeadline(t, "second helper authenticates", func() { h.handleHelperSessionAuthenticated(user.session) })
+	if again := rcShows(f.dir.take(), "assist-a"); len(again) != 0 {
+		t.Fatalf("announced again to a later session: %+v", again)
+	}
+	if os1 != 0 || os2 != 0 {
+		t.Fatalf("OS invoked during the test: %d / %d", os1, os2)
+	}
+}
