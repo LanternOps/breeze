@@ -16,7 +16,7 @@ type pamDialogField struct {
 	Value string
 }
 
-const pamDialogAutoApprovedSubline = "Your IT policy allows this program to run as administrator."
+const pamDialogAutoApprovedSubline = "Breeze: your IT policy allows this to run as administrator."
 
 // pamDialogHeadline names the requesting program: "msiexec.exe is requesting
 // elevation". Falls back to a generic line when the path is unknown.

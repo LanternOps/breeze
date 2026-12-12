@@ -58,13 +58,13 @@ func TestLegacyPamDialogContentIsUnchanged(t *testing.T) {
 func TestAutoApprovedPamDialogContent(t *testing.T) {
 	req := ipc.PamRequestDialog{ExePath: `C:\Windows\System32\mmc.exe`, AutoApproved: true, TimeoutSeconds: 90}
 	c := pamDialogContentFromRequest(req)
-	if c.Headline != "Run mmc.exe as administrator?" || c.Subline != "Your IT policy allows this program to run as administrator." {
+	if c.Headline != "Run mmc.exe as administrator?" || c.Subline != "Breeze: your IT policy allows this to run as administrator." {
 		t.Fatalf("auto-approved headline/subline = %q / %q", c.Headline, c.Subline)
 	}
 	if c.ApproveLabel != "&Run as administrator" || c.DenyLabel != "&Cancel" {
 		t.Fatalf("auto-approved labels = %q %q", c.ApproveLabel, c.DenyLabel)
 	}
-	if body := buildPamDialogBody(req); !strings.Contains(body, "Your IT policy allows this program to run as administrator.") || !strings.HasSuffix(body, "Run mmc.exe as administrator?") {
+	if body := buildPamDialogBody(req); !strings.Contains(body, "Breeze: your IT policy allows this to run as administrator.") || !strings.HasSuffix(body, "Run mmc.exe as administrator?") {
 		t.Fatalf("auto-approved fallback body = %q", body)
 	}
 }
