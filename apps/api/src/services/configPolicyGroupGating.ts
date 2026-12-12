@@ -14,6 +14,7 @@
  * restricting remote_access row is a legitimate use.
  */
 import { eq, inArray } from 'drizzle-orm';
+import type { PolicyAssignmentEffect } from '@breeze/shared';
 import { db, withDbTransaction } from '../db';
 import { configPolicyEffectiveFeatureLinks, deviceGroups } from '../db/schema';
 import {
@@ -26,6 +27,8 @@ import {
   UNRESOLVABLE_EXECUTION_GROUP_FIELD,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import type { AuthContext } from '../middleware/auth';
+import { readablePolicyIds } from './configPolicyReadable';
 
 /**
  * One assignment notice. The parts let a client word it in the user's
@@ -146,4 +149,35 @@ async function readWarnings(configPolicyId: string, groupIds: string[]): Promise
     );
   }
   return warningsForSelfReportedGroupAssignment(featureTypes, refusedGroups, new Map(nameRows.map((r) => [r.id, r.name])));
+}
+
+/**
+ * What a policy assignment to a device group does, per feature type of the
+ * policy (its effective links, own and inherited): for a group the
+ * execution-target judge refuses, the execution-gated features skip it
+ * (`EXECUTION_GATED_FEATURE_TYPES`, the classification the resolver applies)
+ * and the rest still apply; for a group it allows, everything applies.
+ * `remote_access`, `containment` and `helper` count as skipping: through a
+ * refused group they can only restrict a device, never grant it anything.
+ *
+ * Null when the caller may not read the policy (`readablePolicyIds`), so an
+ * unknown policy and an unreadable one look the same. Reads in the caller's
+ * DB context.
+ */
+export async function policyAssignmentEffect(
+  policyId: string,
+  auth: AuthContext,
+): Promise<{ whenRefused: PolicyAssignmentEffect; whenAllowed: PolicyAssignmentEffect } | null> {
+  const [readable] = await readablePolicyIds(auth, [policyId]);
+  if (!readable) return null;
+  const linkRows = await db
+    .selectDistinct({ featureType: configPolicyEffectiveFeatureLinks.featureType })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(eq(configPolicyEffectiveFeatureLinks.configPolicyId, policyId));
+  const featureTypes = [...new Set(linkRows.map((r) => String(r.featureType)))].sort();
+  const skips = featureTypes.filter((ft) => isExecutionGatedFeatureType(ft as ConfigFeatureType));
+  return {
+    whenRefused: { skips, applies: featureTypes.filter((ft) => !skips.includes(ft)) },
+    whenAllowed: { skips: [], applies: featureTypes },
+  };
 }
