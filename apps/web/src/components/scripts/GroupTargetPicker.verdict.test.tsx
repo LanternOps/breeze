@@ -69,7 +69,7 @@ describe('script run group verdicts', () => {
     await choose('g-named');
     expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
     await waitFor(() => expect(summary()).toContain('0 unique device'));
-    expect(execute().disabled).toBe(true);
+    await waitFor(() => expect(execute().disabled).toBe(true));
   });
 
   it('keeps the run button when another chosen group runs, and counts only that group', async () => {

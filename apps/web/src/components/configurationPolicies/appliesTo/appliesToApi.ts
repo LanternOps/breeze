@@ -97,17 +97,15 @@ export function parseDelta(body: unknown): AssignmentDelta | null {
 
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
-const PANEL = 'policies:configurationPolicies.appliesToPanel';
-
 /** What the execution-gated features do through a group, from the parts of one notice. */
 function featureOutcome(detail: Record<string, unknown>): string[] | null {
   const { restrictOnly, helperCeiling, notApplied } = detail;
   if (!isStringList(restrictOnly) || !isStringList(notApplied)) return null;
   const labels = (types: string[]) => types.map((ft) => configFeatureLabel(ft as ConfigFeatureType)).join(', ');
   const parts: string[] = [];
-  if (restrictOnly.length > 0) parts.push(i18n.t(`${PANEL}.selfReportedGroup.restrictOnly`, { features: labels(restrictOnly) }));
-  if (helperCeiling === true) parts.push(i18n.t(`${PANEL}.selfReportedGroup.helperCeiling`));
-  if (notApplied.length > 0) parts.push(i18n.t(`${PANEL}.selfReportedGroup.notApplied`, { features: labels(notApplied) }));
+  if (restrictOnly.length > 0) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.restrictOnly', { features: labels(restrictOnly) }));
+  if (helperCeiling === true) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.helperCeiling'));
+  if (notApplied.length > 0) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.notApplied', { features: labels(notApplied) }));
   return parts;
 }
 
@@ -124,9 +122,9 @@ function wordGroupWarning(detail: Record<string, unknown>): string | null {
     const { refusedFields } = detail;
     if (!isStringList(refusedFields)) return null;
     return [
-      i18n.t(`${PANEL}.selfReportedGroup.intro`, { group, fields: refusedFields.join(', ') }),
+      i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.intro', { group, fields: refusedFields.join(', ') }),
       ...outcome,
-      i18n.t(`${PANEL}.selfReportedGroup.advice`),
+      i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.advice'),
     ].join(' ');
   }
 
@@ -135,10 +133,10 @@ function wordGroupWarning(detail: Record<string, unknown>): string | null {
     if (!BROKEN_REASONS.includes(reason)) return null;
     const viaReference = typeof detail.causeGroupId === 'string' && detail.causeGroupId.toLowerCase() !== groupId.toLowerCase();
     return [
-      i18n.t(`${PANEL}.brokenGroup.intro`, { group }),
+      i18n.t('policies:configurationPolicies.appliesToPanel.brokenGroup.intro', { group }),
       brokenGroupReason(reason, viaReference),
       ...outcome,
-      i18n.t(`${PANEL}.brokenGroup.otherFeatures`),
+      i18n.t('policies:configurationPolicies.appliesToPanel.brokenGroup.otherFeatures'),
     ].join(' ');
   }
   return null;

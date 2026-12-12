@@ -53,14 +53,19 @@ export function parseGroupVerdicts(body: unknown): GroupExecutionVerdict[] {
 
 /** Why a group's definition is broken and what fixes it. `viaReference`: a group its rules reference decided. */
 export function brokenGroupReason(reason: GroupExecutionRefusalReason | undefined, viaReference: boolean): string {
-  const t = (key: string) => i18n.t(/* i18n-dynamic */ `common:filters.groupExecution.reasons.${key}`);
   switch (reason) {
-    case 'unavailable': return t(viaReference ? 'unavailableReferenced' : 'unavailable');
-    case 'cycle': return t('cycle');
-    case 'limit': return t('limit');
-    case 'unexplained_members': return t(viaReference ? 'unexplainedMembersReferenced' : 'unexplainedMembers');
-    case 'unreadable_rules': return t(viaReference ? 'unreadableRulesReferenced' : 'unreadableRules');
-    default: return '';
+    case 'unavailable':
+      return viaReference ? i18n.t('common:filters.groupExecution.reasons.unavailableReferenced') : i18n.t('common:filters.groupExecution.reasons.unavailable');
+    case 'cycle':
+      return i18n.t('common:filters.groupExecution.reasons.cycle');
+    case 'limit':
+      return i18n.t('common:filters.groupExecution.reasons.limit');
+    case 'unexplained_members':
+      return viaReference ? i18n.t('common:filters.groupExecution.reasons.unexplainedMembersReferenced') : i18n.t('common:filters.groupExecution.reasons.unexplainedMembers');
+    case 'unreadable_rules':
+      return viaReference ? i18n.t('common:filters.groupExecution.reasons.unreadableRulesReferenced') : i18n.t('common:filters.groupExecution.reasons.unreadableRules');
+    default:
+      return '';
   }
 }
 

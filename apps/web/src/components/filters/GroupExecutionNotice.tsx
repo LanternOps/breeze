@@ -35,7 +35,9 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
     const names = (types: string[]) => types.map((type) => configFeatureLabel(type as ConfigFeatureType)).join(', ');
     sentences = [
       reportedFields
-        ? t(viaReference ? 'filters.groupExecution.policy.fieldsReferenced' : 'filters.groupExecution.policy.fields', { fields: labels })
+        ? (viaReference
+          ? t('filters.groupExecution.policy.fieldsReferenced', { fields: labels })
+          : t('filters.groupExecution.policy.fields', { fields: labels }))
         : brokenGroupReason(reason, viaReference),
       t('filters.groupExecution.policy.skips', { count: effect.skips.length, features: names(effect.skips) }),
       effect.applies.length > 0
@@ -43,7 +45,9 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
         : '',
     ];
   } else if (reportedFields) {
-    sentences = [t(viaReference ? 'filters.groupExecution.skipFieldsReferenced' : 'filters.groupExecution.skipFields', { fields: labels })];
+    sentences = [viaReference
+      ? t('filters.groupExecution.skipFieldsReferenced', { fields: labels })
+      : t('filters.groupExecution.skipFields', { fields: labels })];
   } else {
     sentences = [t('filters.groupExecution.skip'), brokenGroupReason(reason, viaReference)];
   }
