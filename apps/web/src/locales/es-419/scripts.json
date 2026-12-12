@@ -263,7 +263,8 @@
       "running": "En ejecución",
       "success": "Éxito",
       "failed": "Fallido",
-      "partial": "Parcial"
+      "partial": "Parcial",
+      "skipped": "Omitida"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} acción no se pudo detener y puede seguir ejecutándose por su cuenta.",
       "uncancellableActions_other": "{{count}} acciones no se pudieron detener y pueden seguir ejecutándose por su cuenta.",
       "cancelRunSuccess_one": "Cancelado: {{count}} ejecución detenida.",
-      "cancelRunSuccess_other": "Cancelado: {{count}} ejecuciones detenidas."
+      "cancelRunSuccess_other": "Cancelado: {{count}} ejecuciones detenidas.",
+      "loadMore": "Cargar más"
     },
     "timestamps": {
       "started": "Iniciado: {{date}}",
@@ -349,8 +351,21 @@
       "truncated": "Salida truncada: el texto completo no se muestra en esta vista."
     },
     "errors": {
-      "cancelRun": "No se pudo cancelar la ejecución."
-    }
+      "cancelRun": "No se pudo cancelar la ejecución.",
+      "load": "No se pudo cargar el historial de ejecuciones.",
+      "forbidden": "No tienes permiso para ver el historial de ejecuciones."
+    },
+    "skipReason": {
+      "no_target_devices": "No había dispositivos de destino.",
+      "no_admitted_members": "El grupo revisado no tiene dispositivos admitidos.",
+      "policy_inactive": "La política de configuración no está activa.",
+      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento."
+    },
+    "notAdmitted_one": "{{count}} propuesta sin admitir",
+    "notAdmitted_other": "{{count}} propuestas sin admitir",
+    "summaryMore": "Ejecuciones mostradas: {{shown}}. Hay ejecuciones anteriores disponibles.",
+    "loading": "Cargando…",
+    "noMatch": "Ninguna ejecución cargada tiene este estado."
   },
   "automationsPage": {
     "fallback": {

@@ -263,7 +263,8 @@
       "running": "Running",
       "success": "Success",
       "failed": "Failed",
-      "partial": "Partial"
+      "partial": "Partial",
+      "skipped": "Skipped"
     }
   },
   "automationRunHistory": {
@@ -291,7 +292,9 @@
       "empty": "No per-device results recorded for this run."
     },
     "errors": {
-      "cancelRun": "Failed to cancel the run."
+      "cancelRun": "Failed to cancel the run.",
+      "load": "Couldn't load run history.",
+      "forbidden": "You don't have permission to view run history."
     },
     "actions": {
       "hideLogs": "Hide Logs",
@@ -303,7 +306,8 @@
       "cancelRunSuccess_one": "Cancelled — {{count}} execution stopped.",
       "cancelRunSuccess_other": "Cancelled — {{count}} executions stopped.",
       "uncancellableActions_one": "{{count}} action could not be stopped and may still be running on its own.",
-      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own."
+      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own.",
+      "loadMore": "Load more"
     },
     "timestamps": {
       "started": "Started: {{date}}",
@@ -350,7 +354,18 @@
       "hide_other": "Hide command output ({{count}})",
       "label": "Command (action {{index}})",
       "truncated": "Output truncated — the full text is not kept in this view."
-    }
+    },
+    "skipReason": {
+      "no_target_devices": "No devices were targeted.",
+      "no_admitted_members": "The reviewed group has no admitted devices.",
+      "policy_inactive": "The configuration policy is not active.",
+      "all_devices_in_maintenance": "All target devices were in a maintenance window."
+    },
+    "notAdmitted_one": "{{count}} proposal not admitted",
+    "notAdmitted_other": "{{count}} proposals not admitted",
+    "summaryMore": "Runs shown: {{shown}}. Older runs are available.",
+    "loading": "Loading…",
+    "noMatch": "No loaded runs have this status."
   },
   "automationsPage": {
     "fallback": {
