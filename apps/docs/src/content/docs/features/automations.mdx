@@ -203,6 +203,18 @@ The run's status becomes `cancelled` once the stop is processed.
 | `failed` | All actions failed, or the automation could not start |
 | `partial` | Some device targets succeeded and some failed; at least one of each |
 | `cancelled` | The run was stopped before all actions completed |
+| `skipped` | A policy-managed run did not run on any device, deliberately; `skipReason` says why |
+
+A `skipped` run carries one of these reasons in `skipReason`:
+
+| Reason | Meaning |
+|--------|---------|
+| `no_target_devices` | The policy's assignments resolve to no devices |
+| `policy_inactive` | The configuration policy is not active |
+| `all_devices_in_maintenance` | Every target device is in a maintenance window that suppresses automations |
+| `no_admitted_members` | Reserved for reviewed device groups: the target group has no admitted devices. Not written yet |
+
+A slot that could not run because a check failed (for example, no target device's maintenance status could be read) is recorded as `failed`, not `skipped`.
 
 <Aside>
   When filtering runs by status in the API, use `completed` (not `success`).
@@ -277,10 +289,21 @@ You can define multiple automations per feature link by adding additional items 
 | `actions` | array | Yes | Ordered list of action objects |
 | `onFailure` | string | No | `stop`, `continue`, or `notify`. Defaults to `stop` |
 | `sortOrder` | integer | No | Ordering when multiple automations share a feature link |
+| `itemKey` | uuid | No | Stable identity of the item, set by the server. Send back the value you read to keep the item's run history across edits; a new item gets one, and a new feature link (including a copied policy) gets new keys for every item |
 
 ### Viewing policy-managed automations
 
-Automations created through Configuration Policies appear in `GET /automations` alongside legacy standalone automations. Policy-managed automations include a `configPolicyId` field in the response. Their runs include both `configPolicyId` and `configItemName`; the `automationId` field is `null` for policy-managed runs.
+Automations created through Configuration Policies appear in `GET /automations` alongside legacy standalone automations. Policy-managed automations include a `configPolicyId` field in the response. Their runs include `configPolicyId`, the item's `configItemName` as it was when the run started, and its `itemKey`; the `automationId` field is `null` for policy-managed runs.
+
+**Run history of a policy's automations:**
+
+```
+GET /configuration-policies/:id/automation-runs?itemKey=&cursor=&limit=
+```
+
+Runs are returned newest first, `limit` 1-100 (default 25). With `itemKey`, the list is that item's runs under every policy you can read that runs it (an item defined on a parent policy runs under each child policy that inherits it). Without it, the list is every run of the policy, including runs recorded before items had a key. Pass `pagination.nextCursor` as `cursor` for the next page; a cursor whose run is no longer in the list (for example, removed by run retention) answers `400` with `code: "invalid_cursor"`, and the client starts again from the first page. Each run adds `itemKey`, `itemName`, `skipReason` and `devicesNotAdmitted` (reserved for reviewed device groups, `null` until then) to the run fields below.
+
+Reading these runs needs the policy's read access and `automations:read`. Operators of the owning partner can read the runs of a partner-owned (MSP-managed) policy. Run counts are shown to every reader of the policy. A reader limited to some sites or organizations sees device lists and log lines only for the devices it can access, and no run-level log lines.
 
 <Aside type="tip">
   Devices in an active maintenance window with automation suppression enabled are automatically excluded from a policy-managed automation's run, for both schedule and event triggers. This does not apply to standalone automations created directly on the Jobs page. See [Automation and Patching Suppression](/features/maintenance-windows/#automation-and-patching-suppression) for the full behavior.
@@ -492,7 +515,7 @@ GET /automations/runs/:runId
 
 | Field | Description |
 |-------|-------------|
-| `status` | `running`, `success`, `failed`, or `partial` |
+| `status` | `running`, `success`, `failed`, `partial`, `cancelled` or `skipped` |
 | `triggeredBy` | How the run was triggered: `schedule`, `event`, `webhook`, or `manual` |
 | `devicesTargeted` | Total number of devices the run was dispatched to |
 | `devicesSucceeded` | Number of devices where all actions completed successfully |
@@ -582,6 +605,7 @@ Automation configurations are managed through Configuration Policies:
 |--------|------|-------------|
 | POST | `/configuration-policies/:id/features` | Add automation feature (`featureType: "automation"`) |
 | PATCH | `/configuration-policies/:id/features/:linkId` | Update automation settings |
+| GET | `/configuration-policies/:id/automation-runs` | Run history of the policy's automations (`?itemKey=&cursor=&limit=`) |
 | DELETE | `/configuration-policies/:id/features/:linkId` | Remove automation feature |
 
 ### Legacy endpoints (backwards compatibility)

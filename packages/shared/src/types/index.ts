@@ -527,8 +527,10 @@ export interface ScriptExecution {
 
 export type AutomationTriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
 export type AutomationOnFailure = 'stop' | 'continue' | 'notify';
+// `skipped` (#9900 A1a): a slot that deliberately did not run; the reason is
+// an AUTOMATION_RUN_SKIP_REASONS value.
 export const AUTOMATION_RUN_STATUSES = [
-  'running', 'completed', 'failed', 'partial', 'cancelled',
+  'running', 'completed', 'failed', 'partial', 'cancelled', 'skipped',
 ] as const;
 export type AutomationRunStatus = typeof AUTOMATION_RUN_STATUSES[number];
 export type PolicyEnforcement = 'monitor' | 'warn' | 'enforce';

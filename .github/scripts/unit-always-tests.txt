@@ -66,6 +66,7 @@ apps/api/src/__tests__/integration/callerVerification.integration.test.ts
 apps/api/src/__tests__/integration/cisBaselineScheduleAuthority.integration.test.ts
 apps/api/src/__tests__/integration/clearAutoCreatedContractNotes.integration.test.ts
 apps/api/src/__tests__/integration/configComplianceAlertDelivery.integration.test.ts
+apps/api/src/__tests__/integration/configPolicyAutomationItemKey.integration.test.ts
 apps/api/src/__tests__/integration/configPolicyReferenceConcurrency.integration.test.ts
 apps/api/src/__tests__/integration/configPolicyReferenceGateConcurrency.integration.test.ts
 apps/api/src/__tests__/integration/connectionHealthEvents.integration.test.ts
