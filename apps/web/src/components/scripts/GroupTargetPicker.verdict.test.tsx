@@ -1,0 +1,101 @@
+import '@/lib/i18n';
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import ScriptExecutionModal, { type Device } from './ScriptExecutionModal';
+import type { Script } from './ScriptList';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  getAmbientOrgId: () => null,
+  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+}));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+
+const script: Script = {
+  id: 'sc-1', name: 'Rotate token', language: 'powershell', category: 'Maintenance', osTypes: ['windows'],
+  createdAt: '2026-08-13T00:00:00.000Z', updatedAt: '2026-08-13T00:00:00.000Z',
+};
+const devices: Device[] = [{ id: 'd-1', hostname: 'ws-01', os: 'windows', status: 'online', siteId: 's-1', siteName: 'HQ' }];
+const groups = [
+  { id: 'g-ok', name: 'Front desk', type: 'static', deviceCount: 1 },
+  { id: 'g-named', name: 'Named hosts', type: 'dynamic', deviceCount: 2 },
+];
+const members: Record<string, string[]> = { 'g-ok': ['d-1'], 'g-named': ['d-2', 'd-3'] };
+
+const respond = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+let verdictStatus = 200;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  verdictStatus = 200;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/groups/execution-verdicts') {
+      const { groupIds } = JSON.parse(String(init!.body)) as { groupIds: string[] };
+      return respond({
+        data: groupIds.map((groupId) => ({
+          groupId,
+          execution: groupId === 'g-named'
+            ? { source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: groupId, memberCount: 2 }
+            : { source: 'members', memberCount: 1 },
+        })),
+      }, verdictStatus);
+    }
+    const match = url.match(/^\/device-groups\/([^/]+)\/devices/);
+    if (match) {
+      return respond({ data: members[match[1]!]!.map((deviceId) => ({ deviceId, hostname: deviceId, status: 'online', osType: 'windows' })) });
+    }
+    return respond({ data: groups });
+  });
+});
+
+async function choose(id: string) {
+  render(<ScriptExecutionModal script={script} devices={devices} isOpen onClose={vi.fn()} onExecute={vi.fn()} />);
+  fireEvent.click(screen.getByTestId('run-target-mode-groups'));
+  fireEvent.click(await screen.findByTestId(`group-checkbox-${id}`));
+}
+
+const summary = () => screen.getByTestId('group-summary').textContent;
+const execute = () => screen.getByText('Execute').closest('button') as HTMLButtonElement;
+
+describe('script run group verdicts', () => {
+  it('shows the notice and does not offer a run that would reach no chosen group', async () => {
+    await choose('g-named');
+    expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
+    await waitFor(() => expect(summary()).toContain('0 unique device'));
+    await waitFor(() => expect(execute().disabled).toBe(true));
+  });
+
+  it('keeps the run button when another chosen group runs, and counts only that group', async () => {
+    await choose('g-named');
+    fireEvent.click(screen.getByTestId('group-checkbox-g-ok'));
+    await screen.findByTestId('group-execution-notice-g-named');
+    await waitFor(() => expect(summary()).toContain('1 unique device'));
+    expect(screen.queryByTestId('group-execution-notice-g-ok')).toBeNull();
+    expect(execute().disabled).toBe(false);
+  });
+
+  it('words a refusal that names no deciding group neutrally and does not count the group', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => url === '/groups/execution-verdicts'
+      ? respond({ data: [{ groupId: 'g-named', execution: { source: 'refused', reason: 'unavailable', fields: [], memberCount: 2 } }] })
+      : base(url, init));
+    await choose('g-named');
+    expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+    await waitFor(() => expect(summary()).toContain('0 unique device'));
+  });
+
+  it('does not hold the run back when the verdict cannot be read', async () => {
+    verdictStatus = 500;
+    await choose('g-named');
+    await waitFor(() => expect(summary()).toContain('2 unique device'));
+    expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
+    expect(execute().disabled).toBe(false);
+  });
+});

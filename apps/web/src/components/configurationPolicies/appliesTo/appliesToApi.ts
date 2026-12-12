@@ -1,11 +1,12 @@
 import { fetchWithAuth } from '../../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
 import { i18n } from '@/lib/i18n';
+import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { TARGET_LEVEL_ORDER, type ConfigPolicyTargetLevel } from '../appliesToSummary';
 import { configFeatureLabel } from '../configPolicyLabels';
-import type { ConfigFeatureType } from '@breeze/shared';
+import type { ConfigFeatureType, GroupExecutionRefusalReason } from '@breeze/shared';
 import type { ApplyPayload, StoredAssignment } from './appliesToDraft';
 
 // Client and wire parsers for the applies-to panel (#12467, plan W02c P1).
@@ -96,34 +97,64 @@ export function parseDelta(body: unknown): AssignmentDelta | null {
 
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
-/** One assignment notice worded in the user's language from the parts the API sends. */
-function wordGroupWarning(detail: Record<string, unknown>): string | null {
-  const { groupId, groupName, refusedFields, restrictOnly, helperCeiling, notApplied } = detail;
-  if (typeof groupId !== 'string' || !isStringList(refusedFields) || !isStringList(restrictOnly) || !isStringList(notApplied)) {
-    return null;
-  }
+/** What the execution-gated features do through a group, from the parts of one notice. */
+function featureOutcome(detail: Record<string, unknown>): string[] | null {
+  const { restrictOnly, helperCeiling, notApplied } = detail;
+  if (!isStringList(restrictOnly) || !isStringList(notApplied)) return null;
   const labels = (types: string[]) => types.map((ft) => configFeatureLabel(ft as ConfigFeatureType)).join(', ');
-  const parts = [
-    i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.intro', { group: typeof groupName === 'string' && groupName !== '' ? groupName : groupId, fields: refusedFields.join(', ') }),
-  ];
+  const parts: string[] = [];
   if (restrictOnly.length > 0) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.restrictOnly', { features: labels(restrictOnly) }));
   if (helperCeiling === true) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.helperCeiling'));
   if (notApplied.length > 0) parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.notApplied', { features: labels(notApplied) }));
-  parts.push(i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.advice'));
-  return parts.join(' ');
+  return parts;
+}
+
+const BROKEN_REASONS: readonly GroupExecutionRefusalReason[] = ['unavailable', 'cycle', 'limit', 'unexplained_members', 'unreadable_rules'];
+
+/** One assignment notice worded in the user's language from the parts the API sends. */
+function wordGroupWarning(detail: Record<string, unknown>): string | null {
+  const { code, groupId, groupName } = detail;
+  const outcome = featureOutcome(detail);
+  if (typeof groupId !== 'string' || !outcome) return null;
+  const group = typeof groupName === 'string' && groupName !== '' ? groupName : groupId;
+
+  if (code === 'self_reported_group') {
+    const { refusedFields } = detail;
+    if (!isStringList(refusedFields)) return null;
+    return [
+      i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.intro', { group, fields: refusedFields.join(', ') }),
+      ...outcome,
+      i18n.t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.advice'),
+    ].join(' ');
+  }
+
+  if (code === 'broken_group') {
+    const reason = detail.reason as GroupExecutionRefusalReason;
+    if (!BROKEN_REASONS.includes(reason)) return null;
+    const viaReference = typeof detail.causeGroupId === 'string' ? detail.causeGroupId.toLowerCase() !== groupId.toLowerCase() : undefined;
+    return [
+      i18n.t('policies:configurationPolicies.appliesToPanel.brokenGroup.intro', { group }),
+      brokenGroupReason(reason, viaReference),
+      ...outcome,
+      i18n.t('policies:configurationPolicies.appliesToPanel.brokenGroup.otherFeatures'),
+    ].join(' ');
+  }
+  return null;
 }
 
 /**
- * The notices of a dry-run or Apply answer, in the user's language: worded
- * from `warningDetails` when the server sends them, else the English
- * `warnings` text. Anything malformed is dropped.
+ * The notices of a dry-run or Apply answer, in the user's language: each worded
+ * from its `warningDetails` entry, or that entry's English `message` when it
+ * cannot be worded; with no usable entry, the English `warnings` text. Anything
+ * malformed is dropped.
  */
 export function parseWarnings(body: unknown): string[] {
   if (!isRecord(body)) return [];
   if (Array.isArray(body.warningDetails)) {
     const worded = body.warningDetails.flatMap((d) => {
-      const text = isRecord(d) && d.code === 'self_reported_group' ? wordGroupWarning(d) : null;
-      return text ? [text] : [];
+      if (!isRecord(d)) return [];
+      const text = wordGroupWarning(d) ?? (typeof d.message === 'string' ? d.message : '');
+      return text.trim() ? [text] : [];
     });
     if (worded.length > 0) return worded;
   }

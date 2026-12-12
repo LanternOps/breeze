@@ -1044,6 +1044,10 @@ const REPOINT_TABLES: readonly string[] = [
   "device_filesystem_cleanup_runs",
   "device_filesystem_scan_state",
   "device_filesystem_snapshots",
+  // #13824: repointed with their device and group, like memberships; the
+  // device-org trigger's merge fence keeps them, and the deferred owner check
+  // sees the group and the row in the survivor at COMMIT.
+  "device_group_admissions",
   "device_group_memberships",
   "device_groups",
   "device_hardware",

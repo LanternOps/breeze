@@ -1,0 +1,113 @@
+import '@/lib/i18n';
+
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { GroupExecutionVerdict } from '@breeze/shared';
+
+import { GroupExecutionNotice } from './GroupExecutionNotice';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+
+const refused = (execution: Partial<GroupExecutionVerdict['execution']>, policyEffect?: GroupExecutionVerdict['policyEffect']) => ({
+  groupId: 'g-1',
+  execution: { source: 'refused' as const, causeGroupId: 'g-1', memberCount: 3, ...execution },
+  ...(policyEffect ? { policyEffect } : {}),
+});
+
+const text = () => screen.getByTestId('group-execution-notice-g-1').textContent;
+
+describe('GroupExecutionNotice', () => {
+  it('says execution features will skip a group whose rule uses a reported field, by its label', () => {
+    render(<GroupExecutionNotice verdict={refused({ reason: 'refused_fields', fields: ['hostname', 'custom.asset'] })} />);
+    expect(text()).toBe(
+      'Scripts, automations and software deployments will skip this group: its rule uses Hostname, custom.asset, which the device reports itself.',
+    );
+  });
+
+  it('says the field comes from a referenced group when another group decided', () => {
+    render(<GroupExecutionNotice verdict={refused({ reason: 'refused_fields', fields: ['hostname'], causeGroupId: 'g-2' })} />);
+    expect(text()).toContain('a group its rules reference uses Hostname');
+  });
+
+  it.each([
+    ['cycle', 'Remove one of the references'],
+    ['unavailable', 'no longer exists or is not visible here'],
+    ['limit', 'Reduce how deeply groups reference each other'],
+    ['unexplained_members', 'save a dynamic group with no rules again'],
+    ['unreadable_rules', 'save its rules again'],
+  ] as const)('gives the reason and the fix for %s', (reason, fix) => {
+    render(<GroupExecutionNotice verdict={refused({ reason })} />);
+    expect(text()).toContain('will skip this group');
+    expect(text()).toContain(fix);
+  });
+
+  const hidden = (policyEffect?: GroupExecutionVerdict['policyEffect']) =>
+    refused({ reason: 'unavailable', fields: [], causeGroupId: undefined }, policyEffect);
+
+  it('stays neutral when the answer names no deciding group', () => {
+    render(<GroupExecutionNotice verdict={hidden()} />);
+    expect(text()).toBe(
+      'Scripts, automations and software deployments will skip this group. This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.',
+    );
+  });
+
+  it('stays neutral on a policy when the answer names no deciding group', () => {
+    render(<GroupExecutionNotice context="policy" verdict={hidden({ skips: ['software_policy'], applies: [] })} />);
+    expect(text()).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+    expect(text()).toMatch(/Software[^.]* will skip this group\./);
+    expect(text()).not.toContain('undefined');
+  });
+
+  it('renders nothing for a group whose members run', () => {
+    const { container } = render(
+      <GroupExecutionNotice verdict={{ groupId: 'g-1', execution: { source: 'members', memberCount: 3 } }} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('renders nothing without a verdict', () => {
+    const { container } = render(<GroupExecutionNotice verdict={undefined} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('names the policy features that skip the group and the ones that still apply', () => {
+    render(
+      <GroupExecutionNotice
+        context="policy"
+        verdict={refused(
+          { reason: 'refused_fields', fields: ['hostname'] },
+          { skips: ['software_policy', 'maintenance'], applies: ['patch', 'monitoring'] },
+        )}
+      />,
+    );
+    expect(text()).toContain('uses Hostname');
+    expect(text()).toMatch(/Software.*[Mm]aintenance.* will skip this group\./);
+    expect(text()).toMatch(/[Pp]atch.*[Mm]onitoring.* still apply\./);
+    expect(text()).not.toContain('Scripts, automations');
+  });
+
+  it('says a restrict-only feature only makes a device stricter instead of listing it as skipping', () => {
+    render(
+      <GroupExecutionNotice
+        context="policy"
+        verdict={refused(
+          { reason: 'refused_fields', fields: ['hostname'] },
+          { skips: ['remote_access', 'helper', 'software_policy'], applies: [] },
+        )}
+      />,
+    );
+    expect(text()).toMatch(/Remote Access can only make a device stricter/);
+    expect(text()).toContain('the Helper applies only its permission level');
+    expect(text()).toMatch(/Software[^.]* will skip this group\./);
+    expect(text()).not.toMatch(/Remote Access[^.]* will skip/);
+  });
+
+  it('renders nothing for a policy none of whose features skip the group, or with no effect', () => {
+    const none = render(
+      <GroupExecutionNotice context="policy" verdict={refused({ reason: 'cycle' }, { skips: [], applies: ['patch'] })} />,
+    );
+    expect(none.container).toBeEmptyDOMElement();
+    const missing = render(<GroupExecutionNotice context="policy" verdict={refused({ reason: 'cycle' })} />);
+    expect(missing.container).toBeEmptyDOMElement();
+  });
+});

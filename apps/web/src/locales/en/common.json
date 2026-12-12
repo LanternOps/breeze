@@ -510,7 +510,6 @@
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
       "dynamic": "Dynamic",
-      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
       "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
       "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
@@ -575,6 +574,30 @@
       },
       "softwareName": "Software name",
       "softwareVersion": "Software version"
+    },
+    "groupExecution": {
+      "skip": "Scripts, automations and software deployments will skip this group.",
+      "skipFields": "Scripts, automations and software deployments will skip this group: its rule uses {{fields}}, which the device reports itself.",
+      "skipFieldsReferenced": "Scripts, automations and software deployments will skip this group: a group its rules reference uses {{fields}}, which the device reports itself.",
+      "reasons": {
+        "unavailable": "This group could not be resolved: it no longer exists or is not visible here.",
+        "unavailableReferenced": "A group this group's rules reference could not be resolved: it no longer exists or is not in the same organization. Remove the reference, or point it at a group of the same organization.",
+        "unavailableUnnamed": "This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.",
+        "cycle": "This group's rules reference groups in a chain that leads back to one of them. Remove one of the references.",
+        "limit": "This group's rules reference more device groups, directly or through other groups, than a target may. Reduce how deeply groups reference each other.",
+        "unexplainedMembers": "This group holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unexplainedMembersReferenced": "A group this group's rules reference holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unreadableRules": "This group's rules cannot be read. Open the group and save its rules again.",
+        "unreadableRulesReferenced": "The rules of a group this group references cannot be read. Open that group and save its rules again."
+      },
+      "policy": {
+        "fields": "This group's rule uses {{fields}}, which the device reports itself.",
+        "fieldsReferenced": "A group this group's rules reference uses {{fields}}, which the device reports itself.",
+        "skips_one": "{{features}} will skip this group.",
+        "skips_other": "{{features}} will skip this group.",
+        "applies_one": "{{features}} still applies.",
+        "applies_other": "{{features}} still apply."
+      }
     }
   },
   "account": {
@@ -699,8 +722,8 @@
         "switched": "Switched to {{name}}",
         "linkedOrgUnavailable": "The linked organization is not available. Showing your current selection instead."
       },
-      "fleetView_one": "Fleet view \u00b7 {{count}} organization",
-      "fleetView_other": "Fleet view \u00b7 {{count}} organizations",
+      "fleetView_one": "Fleet view · {{count}} organization",
+      "fleetView_other": "Fleet view · {{count}} organizations",
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",

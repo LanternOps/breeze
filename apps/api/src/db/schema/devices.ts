@@ -811,6 +811,14 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedRevision: integer('evaluated_revision').notNull().default(0),
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
+  // When an evaluation of this org group last failed; cleared by the next
+  // evaluation that stamps the group (#13430).
+  evaluationFailedAt: timestamp('evaluation_failed_at'),
+  // Set in the transaction of a queued evaluation that changed this org
+  // group's members; cleared once the groups whose rules reference it are
+  // queued, unless a later evaluation set a newer mark. The 15-minute sweep
+  // queues a group whose mark is more than 5 minutes old (#13430).
+  fanOutOwedAt: timestamp('fan_out_owed_at'),
   parentId: uuid('parent_id'),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -843,6 +851,38 @@ export const deviceGroupMemberships = pgTable('device_group_memberships', {
     foreignColumns: [devices.id, devices.orgId],
     name: 'device_group_memberships_device_org_fk',
   }),
+}));
+
+// A person's decision about one device in one device group (#13824), kept
+// beside the rule's memberships. org_id is the DEVICE's organization, as on
+// memberships. The device composite FK is DEFERRABLE INITIALLY DEFERRED in
+// 2027-02-17-110000-device-group-admissions.sql (Drizzle has no deferrable
+// option): breeze_cascade_device_org_id() deletes these rows on a device org
+// move before COMMIT checks it. The deferred owner trigger in that migration
+// holds an org group's admission to that org and a partner group's to an org
+// of that partner.
+export const deviceGroupAdmissionStateEnum = pgEnum('device_group_admission_state', ['admitted', 'dismissed']);
+
+export const deviceGroupAdmissions = pgTable('device_group_admissions', {
+  groupId: uuid('group_id').notNull().references(() => deviceGroups.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull(),
+  orgId: uuid('org_id').notNull(),
+  state: deviceGroupAdmissionStateEnum('state').notNull(),
+  decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).defaultNow().notNull(),
+  /** device_groups.filter_revision the person saw when deciding. */
+  groupRevision: integer('group_revision').notNull(),
+  /** A person chose to keep the admission while the rule does not match. */
+  keptAt: timestamp('kept_at', { withTimezone: true }),
+}, (table) => ({
+  pk: primaryKey({ name: 'device_group_admissions_pkey', columns: [table.groupId, table.deviceId] }),
+  deviceOrgFk: foreignKey({
+    columns: [table.deviceId, table.orgId],
+    foreignColumns: [devices.id, devices.orgId],
+    name: 'device_group_admissions_device_org_fk',
+  }),
+  deviceIdx: index('device_group_admissions_device_idx').on(table.deviceId),
+  orgIdx: index('device_group_admissions_org_idx').on(table.orgId),
 }));
 
 // Audit log for group membership changes

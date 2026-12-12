@@ -368,6 +368,7 @@ export default function AppliesToPanel({
         <h3 id="applies-to-add-heading" className="text-sm font-semibold">{t('configurationPolicies.appliesToPanel.addTargetHeading')}</h3>
         <TargetPicker
           owner={owner}
+          policyId={policyId}
           offerOrganization={!allOrgs}
           isListed={isListed}
           disabled={applying || activating}

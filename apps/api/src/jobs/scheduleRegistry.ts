@@ -351,7 +351,7 @@ export const JOB_SCHEDULES = {
   // fewest coarse neighbours.
   'device-group-time-relative-sweep': '12,27,42,57 * * * *',
   // Device groups absorb saved filters W2a (#13184 C7): hourly saved filter
-  // conversion run (report by default; SAVED_FILTER_CONVERSION_MODE). :22 is
+  // conversion run (enforce by default; SAVED_FILTER_CONVERSION_MODE). :22 is
   // the free hourly minute in the ≡ 2 (mod 5) lane.
   'saved-filter-conversion': '22 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer

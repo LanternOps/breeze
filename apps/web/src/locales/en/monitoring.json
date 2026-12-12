@@ -388,6 +388,7 @@
     "selectMonitor": "Select a monitor",
     "noMonitorsForPartnerGroup": "No monitor can watch this group. A partner-wide group takes only partner-wide monitors, and there are none.",
     "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
+    "partnerWideMonitorsHidden": "Partner-wide monitors are not listed: deploying one takes full partner access.",
     "existingPolicy": "Attach to an existing configuration policy",
     "newPolicy": "Create a policy for",
     "levels": {

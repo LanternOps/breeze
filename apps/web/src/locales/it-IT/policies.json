@@ -192,7 +192,9 @@
         "unnamedChannel": "Canale senza nome",
         "deploySoftware2": "deploy_software",
         "software": "Software",
-        "unnamedSoftware": "Software senza nome"
+        "unnamedSoftware": "Software senza nome",
+        "runHistory": "Cronologia esecuzioni",
+        "allRuns": "Tutte le esecuzioni"
       },
       "backupTab": {
         "daily": "Giornaliero",
@@ -1556,6 +1558,10 @@
         "helperCeiling": "Tramite questo gruppo, dell’Helper si applica solo il livello di autorizzazione, e solo dove è inferiore a ciò che il dispositivo riceve altrimenti.",
         "notApplied": "{{features}} non si applicherà ai dispositivi tramite questo gruppo.",
         "advice": "Basa il gruppo su dati gestiti da Breeze (sede, organizzazione, sistema operativo) perché queste funzioni si applichino per intero."
+      },
+      "brokenGroup": {
+        "intro": "Il gruppo \"{{group}}\" non seleziona alcun dispositivo su cui eseguire finché non viene corretto.",
+        "otherFeatures": "Le altre funzionalità del criterio si applicano comunque tramite questo gruppo."
       }
     },
     "targetPicker": {
@@ -2175,7 +2181,8 @@
       "deployingTo": "Distribuzione a",
       "customer": "Cliente",
       "allTargetsBelongToThisCustomer": "Tutti i target selezionati appartengono a questo cliente.",
-      "allOrgsSelectCustomer": "Stai visualizzando tutte le organizzazioni. Scegli un cliente nel selettore delle organizzazioni per indirizzare questa distribuzione."
+      "allOrgsSelectCustomer": "Stai visualizzando tutte le organizzazioni. Scegli un cliente nel selettore delle organizzazioni per indirizzare questa distribuzione.",
+      "savedWithNotes": "Salvato. Note del server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",

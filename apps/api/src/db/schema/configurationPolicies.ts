@@ -276,6 +276,9 @@ export const configPolicyAutomations = pgTable('config_policy_automations', {
   actions: jsonb('actions').notNull(),
   onFailure: automationOnFailureEnum('on_failure').notNull().default('stop'),
   sortOrder: integer('sort_order').notNull().default(0),
+  // Stable item identity across saves (2027-02-17-100200): a save deletes and
+  // re-inserts the live rows, copying each item's `itemKey` from the settings.
+  itemKey: uuid('item_key').notNull().defaultRandom(),
   // W05c1 retirement (2026-10-23-120000-legacy-source-retirement-columns.sql):
   // Converted or operator-retired rows stay for history; readers filter
   // retired_at IS NULL. FK to monitor_definitions ON DELETE SET NULL in SQL.

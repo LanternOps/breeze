@@ -47,6 +47,14 @@ vi.mock('../services/automationReadProjection', () => ({
   scanProjectedAutomationRuns: scanProjectedAutomationRunsMock,
 }));
 
+// #13827: a config-policy run answers to a reader of its policy. The policy
+// read is the seam; the projection and serializers stay real.
+const readableConfigPolicyMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/configPolicyAutomationRuns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/configPolicyAutomationRuns')>()),
+  readableConfigPolicy: readableConfigPolicyMock,
+}));
+
 vi.mock('../jobs/automationWorker', () => ({
   enqueueAutomationRun: vi.fn(async () => ({ enqueued: true, jobId: 'job-1' }))
 }));
@@ -2985,31 +2993,36 @@ describe('automations routes', () => {
   // F3 (IDOR): config-policy run cross-tenant access
   // ============================================
 
-  it('returns 404 for a config-policy run whose org the caller cannot access', async () => {
-    // First select: the run (automationId null, configPolicyId set).
-    vi.mocked(db.select)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-              automationId: null,
-              configPolicyId: 'policy-1',
-              configItemName: 'Patch Policy',
-              status: 'running',
-              logs: [],
-            }])
-          })
-        })
-      } as any)
-      // Second select: the config policy resolving to org-OTHER (not accessible).
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ orgId: 'org-OTHER' }])
-          })
-        })
-      } as any);
+  function configPolicyRunSelectOnce() {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            automationId: null,
+            configPolicyId: 'policy-1',
+            configItemName: 'Patch Policy',
+            configItemKey: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            triggeredBy: 'schedule:slot',
+            status: 'skipped',
+            skipReason: 'no_target_devices',
+            devicesNotAdmitted: null,
+            devicesTargeted: 0,
+            devicesSucceeded: 0,
+            devicesFailed: 0,
+            devicesCancelled: 0,
+            targetDeviceIds: null,
+            triggerContext: { secret: 'trigger-context' },
+            logs: [{ level: 'warning', message: 'Skipped: the policy\'s assignments resolve to no devices' }],
+          }]),
+        }),
+      }),
+    } as any);
+  }
+
+  it('a config-policy run is 404 for a caller who cannot read its policy', async () => {
+    configPolicyRunSelectOnce();
+    readableConfigPolicyMock.mockResolvedValueOnce(null);
 
     const res = await app.request('/automations/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
       method: 'GET',
@@ -3022,50 +3035,45 @@ describe('automations routes', () => {
     // Must not leak any of the config-policy run details.
     expect(JSON.stringify(body)).not.toContain('policy-1');
     expect(JSON.stringify(body)).not.toContain('Patch Policy');
+    expect(readableConfigPolicyMock).toHaveBeenCalledWith('policy-1', expect.objectContaining({ orgId: 'org-123' }));
   });
 
-  it('returns 200 for a config-policy run whose org the caller can access', async () => {
-    vi.mocked(db.select)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-              automationId: null,
-              configPolicyId: 'policy-1',
-              configItemName: 'Patch Policy',
-              status: 'running',
-              logs: [],
-            }])
-          })
-        })
-      } as any)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ orgId: 'org-123' }])
-          })
-        })
-      } as any)
-      // Third select: per-device results (#2023).
-      .mockReturnValueOnce(deviceResultsSelectMock([]))
-      // Fourth select: the run's script executions (#3162).
-      .mockReturnValueOnce(scriptExecutionsSelectMock([]))
-      .mockReturnValueOnce(commandResultsSelectMock([]));
+  for (const [label, owner] of [
+    ['org-owned', { id: 'policy-1', orgId: 'org-123', partnerId: null }],
+    ['partner-owned', { id: 'policy-1', orgId: null, partnerId: 'partner-123' }],
+  ] as const) {
+    it(`a config-policy run is readable by a reader of its policy (${label})`, async () => {
+      configPolicyRunSelectOnce();
+      readableConfigPolicyMock.mockResolvedValueOnce(owner);
+      vi.mocked(db.select)
+        // Per-device results (#2023), script executions (#3162), command results (#3188).
+        .mockReturnValueOnce(deviceResultsSelectMock([]))
+        .mockReturnValueOnce(scriptExecutionsSelectMock([]))
+        .mockReturnValueOnce(commandResultsSelectMock([]));
 
-    const res = await app.request('/automations/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
-      method: 'GET',
-      headers: { Authorization: 'Bearer valid-token' }
+      const res = await app.request('/automations/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer valid-token' }
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        configPolicyId: 'policy-1',
+        configItemName: 'Patch Policy',
+        itemName: 'Patch Policy',
+        itemKey: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        status: 'skipped',
+        skipReason: 'no_target_devices',
+        automation: null,
+        deviceResults: [],
+        logs: ["[warning] Skipped: the policy's assignments resolve to no devices"],
+      });
+      // The trigger context is withheld from the run view.
+      expect(body.triggerContext).toBeUndefined();
     });
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.id).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-    expect(body.configPolicyId).toBe('policy-1');
-    expect(body.configItemName).toBe('Patch Policy');
-    expect(body.automation).toBeNull();
-    expect(body.deviceResults).toEqual([]);
-  });
+  }
 
   it('returns 404 for an automation-backed run whose org the caller cannot access', async () => {
     // First select: the run (automationId set).
@@ -3983,7 +3991,7 @@ describe('automations routes — POST /runs/:runId/cancel (#3525 W05)', () => {
     expect(cancelAutomationRunMock).not.toHaveBeenCalled();
   });
 
-  it('404s a config-policy run (OD10-B: out of scope, and its RLS arm hides partner-owned policies)', async () => {
+  it('404s a config-policy run (stop is not offered for runs without an automation row)', async () => {
     mockSelectOnce([{ ...orgRun, automationId: null, configPolicyId: 'policy-1' }]);
     const res = await post();
     expect(res.status).toBe(404);
@@ -4145,6 +4153,7 @@ describe('automations routes — target validation on write (#8598)', () => {
     const res = await send(method, method === 'POST' ? '/automations' : `/automations/${AUTOMATION_ID}`, {
       ...(method === 'POST' ? { name: 'Group target', trigger: { type: 'manual' }, actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }] } : {}),
       conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G1] });
@@ -4167,6 +4176,7 @@ describe('automations routes — target validation on write (#8598)', () => {
     expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith({
       owner: { orgId: 'org-123', partnerId: null },
       conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
     });
     expect(db.insert).not.toHaveBeenCalled();
     expect(checkAutomationTargetsWithinSiteScope).not.toHaveBeenCalled();
@@ -4213,6 +4223,7 @@ describe('automations routes — target validation on write (#8598)', () => {
     expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith({
       owner: { orgId: 'org-123', partnerId: null },
       conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
     });
     expect(db.update).not.toHaveBeenCalled();
   });

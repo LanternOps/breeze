@@ -29,9 +29,9 @@ From v0.132.0, the web app no longer creates, edits or deletes saved filters; sa
 
 A background job can convert saved filters to dynamic device groups in the same organization. Each group keeps the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on until the name is unique. See [Device Groups](/features/device-groups/).
 
-`SAVED_FILTER_CONVERSION_MODE` controls the job. `off` disables it. The default, `report`, only logs counts. Operators can also run `pnpm --filter @breeze/api saved-filter-conversion:report`. Conversion starts only when an operator sets the mode to `enforce`.
+`SAVED_FILTER_CONVERSION_MODE` controls the job. The default, `enforce`, converts (from the release after v0.132.1; before it, the default was `report`). `report` only logs counts and `off` disables the job. Operators can also run `pnpm --filter @breeze/api saved-filter-conversion:report`, which only counts, whatever the mode. See [Saved filters become device groups](/deploy/upgrades/#unreleased-saved-filters-become-device-groups) for what happens at upgrade.
 
-Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. In `enforce`, a filter that cannot convert as it stands does not use up its organization's hourly allowance, so valid filters still convert. Each run checks up to 5,000 unconverted filters per organization, in pages of 500, until it finds that organization's 25 filters to convert; filters beyond 5,000 wait for a later run, and the job logs the organization and how many it skipped. A filter that failed evaluation is retried after a backoff of about 1, 2, 4 hours, up to 24 hours. See the [API reference](/reference/api/#device-groups).
+Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. In `enforce`, a filter that cannot convert as it stands does not use up its organization's hourly allowance, so valid filters still convert. Each run reads up to 5,000 unconverted filters per organization, in pages of 500, until it finds that organization's 25 filters to convert; filters beyond 5,000 wait for a later run, and the job logs the organization and how many it skipped. In `enforce`, the next run starts just after the last filter the previous run read, so filters behind more than 5,000 that cannot convert are still reached; this position is kept in Redis, and without Redis every run starts at the beginning. A rule nested more than 200 levels deep (about 100 nested condition groups) is reported as `invalid_filter`, and the list and `GET /api/v1/filters` return its rule as `null`. A filter that failed evaluation is retried after a backoff of about 1, 2, 4 hours, up to 24 hours. See the [API reference](/reference/api/#device-groups).
 
 ### Creating a Saved Filter
 
@@ -466,7 +466,7 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
 
 ### Filters
 
-The saved filter CRUD endpoints and saved filter preview are deprecated and retained for one release. Each returns `Deprecation: true`. A `Sunset` date will be announced later. Ad-hoc preview remains unchanged.
+The saved filter CRUD endpoints and saved filter preview are deprecated and retained for one release. Each returns `Deprecation: true` and `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc preview remains unchanged.
 
 | Method | Path | Description |
 |---|---|---|

@@ -23,6 +23,11 @@ export interface GroupEvaluation {
   state: "pending" | "current" | "partial";
   evaluatedAt: string | null;
   failedOrgs: number;
+  /**
+   * When an evaluation of the group last failed, if none has succeeded since
+   * (#13430). Optional: an API from before #13430 does not send it.
+   */
+  failedAt?: string | null;
 }
 
 export const GROUP_REFRESH_POLL_INTERVAL_MS = 5_000;
@@ -111,6 +116,11 @@ export function GroupEvaluationStatus({
       {ownerScope === "partner" && evaluation.state === "partial" && !refreshing && (
         <p className="mt-1">{t("partnerGroups.retryHint")}</p>
       )}
+      {evaluation.failedAt && !refreshing && (
+        <p data-testid={`group-evaluation-failed-${groupId}`} className="mt-1 text-amber-700 dark:text-amber-400">
+          {t("groupEvaluation.failed", { time: formatDateTime(evaluation.failedAt) })}
+        </p>
+      )}
       {/* Always rendered so screen readers announce what appears in it. */}
       <div role="status" aria-live="polite">
         {refreshing && <span className="sr-only">{t("groupEvaluation.evaluating")}</span>}
@@ -168,6 +178,12 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
     }, ms));
   };
 
+  const clearTimer = (key: string) => {
+    const existing = timers.current.get(key);
+    if (existing) clearTimeout(existing);
+    timers.current.delete(key);
+  };
+
   const setRefreshing = (groupId: string, on: boolean) => setRefreshingIds((prev) => {
     if (prev.has(groupId) === on) return prev;
     const next = new Set(prev);
@@ -220,6 +236,8 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
 
   const refresh = useCallback(async (group: RefreshableGroup) => {
     const groupId = group.id;
+    // A new Refresh ends any countdown from an earlier one.
+    clearTimer(`retry:${groupId}`);
     setRetry(groupId, null);
     setOutcome(groupId, null);
     setRefreshing(groupId, true);
@@ -240,8 +258,19 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
         const seconds = typeof body?.retryAfterSeconds === "number" && body.retryAfterSeconds > 0
           ? Math.ceil(body.retryAfterSeconds)
           : 60;
-        setRetry(groupId, seconds);
-        setTimer(`retry:${groupId}`, () => setRetry(groupId, null), seconds * 1000);
+        // Counts down once a second against a deadline, so a late tick does not
+        // stretch it, and clears when it runs out.
+        const deadline = Date.now() + seconds * 1000;
+        const tick = () => {
+          const left = Math.ceil((deadline - Date.now()) / 1000);
+          if (left <= 0) {
+            setRetry(groupId, null);
+            return;
+          }
+          setRetry(groupId, left);
+          setTimer(`retry:${groupId}`, tick, Math.min(1000, deadline - Date.now()));
+        };
+        tick();
       }
       // Every other failure was toasted by runAction (a 503 with the server's message).
       return;

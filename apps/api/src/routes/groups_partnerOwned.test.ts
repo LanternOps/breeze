@@ -222,6 +222,13 @@ describe('partner-owned groups W3', () => {
     vi.mocked(validateFilter).mockReturnValue({ valid: true, errors: [] });
     app = new Hono(); app.route('/groups', groupRoutes);
   });
+  it('POST /groups/execution-verdicts reaches the verdicts route behind the auth middleware', async () => {
+    const res = await request('POST', '/execution-verdicts', { groupIds: [GROUP_ID_2] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [{ groupId: GROUP_ID_2, execution: { source: 'refused', reason: 'unavailable', memberCount: 0 } }] });
+    expect(authMiddleware).toHaveBeenCalled();
+    expect((await request('POST', '/execution-verdicts', { groupIds: [] })).status).toBe(400);
+  });
   it.each(['selected', 'none'])('POST partner denies %s before validation', async access => {
     setScope('partner', access);
     expect((await request('POST', '', {ownerScope: 'partner'})).status).toBe(403);
@@ -254,6 +261,18 @@ describe('partner-owned groups W3', () => {
     expect(db.update).not.toHaveBeenCalled();
     expect(writeRouteAudit).not.toHaveBeenCalled();
     expect(requestPartnerGroupEvaluationAfterCommit).not.toHaveBeenCalled();
+  });
+  it.each([
+    {access: 'all', allowedSiteIds: [SITE_ID] as string[] | false, error: 'Access to this site denied'},
+    {access: 'all', allowedSiteIds: [] as string[] | false, error: 'Access to this site denied'},
+    {access: 'selected', allowedSiteIds: false as string[] | false, error: PARTNER_WIDE_WRITE_DENIED_MESSAGE},
+  ])('PATCH partner ($access, sites $allowedSiteIds) refuses before comparing a stale expectedUpdatedAt', async ({access, allowedSiteIds, error}) => {
+    setScope('partner', access, PARTNER_ID, allowedSiteIds);
+    vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    const res = await request('PATCH', '/'+GROUP_ID, {name: 'Changed', expectedUpdatedAt: '2000-01-01T00:00:00.000Z'});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({error});
+    expect(db.update).not.toHaveBeenCalled();
   });
   it('POST partner stamps token owner and enqueues evaluation', async () => {
     const values=insert();
@@ -395,7 +414,7 @@ describe('partner-owned groups W3', () => {
   });
   it.each([['pending',2,1,3],['partial',2,2,3],['current',2,2,0]] as const)('evaluation state %s',async(state,filterRevision,evaluatedRevision,evaluationFailedOrgs)=>{
     vi.mocked(db.select).mockReturnValueOnce(query([makeGroup({filterRevision,evaluatedRevision,evaluationFailedOrgs})]) as never);
-    const res=await request('GET','/'+GROUP_ID);expect((await res.json()).data.evaluation).toEqual({state,evaluatedAt:null,failedOrgs:evaluationFailedOrgs});
+    const res=await request('GET','/'+GROUP_ID);expect((await res.json()).data.evaluation).toEqual({state,evaluatedAt:null,failedOrgs:evaluationFailedOrgs,failedAt:null});
   });
   it('partner siteId filter is permitted',async()=>{
     insert();const res=await request('POST','',{ownerScope:'partner',name:'Sites',type:'dynamic',filterConditions:{operator:'AND',conditions:[{field:'siteId',operator:'equals',value:SITE_ID}]}});expect(res.status).toBe(201);

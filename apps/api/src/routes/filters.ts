@@ -11,7 +11,8 @@
  * group id when the caller can see that group, and 404 (as GET) otherwise.
  * Row writes match only unconverted rows (`converted_at IS NULL`), so an edit
  * never lands on a row converted under the old rule. POST and PATCH refuse a
- * rule the engine cannot run. Every CRUD route carries `Deprecation: true`.
+ * rule the engine cannot run. Every CRUD route carries `Deprecation: true`
+ * and `Sunset: SAVED_FILTER_SHIM_SUNSET`.
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -26,6 +27,7 @@ import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterConditionGroup } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { writeRouteAudit } from '../services/auditEvents';
+import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
 import {
   filterConditionGroupSchema,
@@ -65,10 +67,18 @@ const previewQuerySchema = z.object({
 
 filterRoutes.use('*', authMiddleware);
 
-/** The saved filter CRUD routes are deprecated; a later wave adds `Sunset`. */
+/**
+ * When the saved filter CRUD routes go (RFC 8594 HTTP-date): the release that
+ * drops `saved_filters` (#13184 W6b). Set in W6a (#13194) and provisional: the
+ * owner has not ruled the date, so it lives here alone.
+ */
+export const SAVED_FILTER_SHIM_SUNSET = 'Sun, 31 Jan 2027 23:59:59 GMT';
+
+/** The saved filter CRUD routes are deprecated and carry their `Sunset` date. */
 const deprecated: MiddlewareHandler = async (c, next) => {
   await next();
   c.res.headers.set('Deprecation', 'true');
+  c.res.headers.set('Sunset', SAVED_FILTER_SHIM_SUNSET);
 };
 
 function convertedResponse(c: { json(body: unknown, status: 410): Response }, id: string): Response {
@@ -137,7 +147,8 @@ function mapFilterRow(filter: typeof savedFilters.$inferSelect): SavedFilterResp
     orgId: filter.orgId,
     name: filter.name,
     description: filter.description ?? null,
-    conditions: filter.conditions,
+    // A stored rule too deep to serialize is returned as null (#13435).
+    conditions: storedRuleForResponse(filter.conditions),
     createdBy: filter.createdBy ?? null,
     createdAt: filter.createdAt.toISOString(),
     updatedAt: filter.updatedAt.toISOString(),
@@ -685,6 +696,11 @@ filterRoutes.post(
         return c.json({ error: 'Saved filter not found' }, 404);
       }
       filter = { id: group.id, orgId: group.orgId, name: group.name, conditions: group.filterConditions };
+    }
+
+    // A stored rule too deep to walk is refused before the engine walks it (#13435).
+    if (storedRuleTooDeep(filter.conditions)) {
+      return c.json({ error: 'Invalid filter conditions', details: [`The rule is nested more than ${MAX_STORED_RULE_DEPTH} levels deep`] }, 400);
     }
 
     let preview;

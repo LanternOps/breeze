@@ -106,10 +106,11 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const activeGroup = activeId ? groups.find((group) => group.id === activeId) ?? null : null;
 
   // The group whose rule "Edit rule" copied into the list filter, with the rule
-  // as it was then (Update group compares it with the stored rule). Kept while
-  // the list shows a rule (changed or not); a group reference or no filter
-  // ends it.
-  const [editing, setEditing] = useState<{ id: string; rule: FilterConditionGroup } | null>(null);
+  // and the group's updatedAt as they were then (Update group compares the rule
+  // with the stored one, and sends the time as its precondition when its own
+  // re-read yields none). Kept while the list shows a rule (changed or not); a group
+  // reference or no filter ends it.
+  const [editing, setEditing] = useState<{ id: string; rule: FilterConditionGroup; updatedAt: string | null } | null>(null);
   useEffect(() => {
     if (value === null || activeId !== null) setEditing(null);
   }, [value, activeId]);
@@ -179,7 +180,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const editRule = (group: MenuGroup) => {
     if (!group.filterConditions) return;
     onApply(group.filterConditions);
-    setEditing({ id: group.id, rule: group.filterConditions });
+    setEditing({ id: group.id, rule: group.filterConditions, updatedAt: group.updatedAt });
     close();
   };
 
@@ -297,7 +298,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                       <button
                         type="button"
                         data-testid="device-group-menu-update-group"
-                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value, loadedRule: editing.rule })}
+                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value, loadedRule: editing.rule, loadedUpdatedAt: editing.updatedAt })}
                         className="inline-flex h-7 items-center rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground transition hover:opacity-90"
                       >
                         {t('deviceGroupMenu.updateGroup')}

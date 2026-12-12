@@ -263,7 +263,8 @@
       "running": "Wird ausgeführt",
       "success": "Erfolg",
       "failed": "Fehlgeschlagen",
-      "partial": "Teilweise"
+      "partial": "Teilweise",
+      "skipped": "Übersprungen"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} Aktion konnte nicht gestoppt werden und läuft möglicherweise weiterhin eigenständig.",
       "uncancellableActions_other": "{{count}} Aktionen konnten nicht gestoppt werden und laufen möglicherweise weiterhin eigenständig.",
       "cancelRunSuccess_one": "Abgebrochen — {{count}} Ausführung gestoppt.",
-      "cancelRunSuccess_other": "Abgebrochen — {{count}} Ausführungen gestoppt."
+      "cancelRunSuccess_other": "Abgebrochen — {{count}} Ausführungen gestoppt.",
+      "loadMore": "Mehr laden"
     },
     "timestamps": {
       "started": "Gestartet: {{date}}",
@@ -349,8 +351,21 @@
       "truncated": "Ausgabe gekürzt — der vollständige Text wird in dieser Ansicht nicht angezeigt."
     },
     "errors": {
-      "cancelRun": "Die Ausführung konnte nicht abgebrochen werden."
-    }
+      "cancelRun": "Die Ausführung konnte nicht abgebrochen werden.",
+      "load": "Ausführungsverlauf konnte nicht geladen werden.",
+      "forbidden": "Sie haben keine Berechtigung, den Ausführungsverlauf anzuzeigen."
+    },
+    "skipReason": {
+      "no_target_devices": "Es waren keine Geräte als Ziel vorhanden.",
+      "no_admitted_members": "Die überprüfte Gruppe hat keine zugelassenen Geräte.",
+      "policy_inactive": "Die Konfigurationsrichtlinie ist nicht aktiv.",
+      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster."
+    },
+    "notAdmitted_one": "{{count}} Vorschlag nicht zugelassen",
+    "notAdmitted_other": "{{count}} Vorschläge nicht zugelassen",
+    "summaryMore": "Angezeigte Ausführungen: {{shown}}. Ältere Ausführungen sind verfügbar.",
+    "loading": "Wird geladen…",
+    "noMatch": "Keine geladene Ausführung hat diesen Status."
   },
   "automationsPage": {
     "fallback": {
@@ -740,7 +755,6 @@
       "selectedCount": "{{count}} Gruppe(n) ausgewählt",
       "dynamic": "Dynamisch",
       "deviceCount": "{{count}} Gerät(e)",
-      "refusedReason": "Als Ausführungsziel nicht verfügbar: Die Regeln dieser Gruppe beruhen auf Feldern, die ein Gerät selbst meldet ({{fields}}).",
       "loading": "Gerätegruppen werden geladen...",
       "loadFailed": "Gerätegruppen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",

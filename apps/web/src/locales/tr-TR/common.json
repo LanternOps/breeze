@@ -510,7 +510,6 @@
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
       "dynamic": "Dinamik",
-      "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
       "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
       "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir."
@@ -575,6 +574,30 @@
       },
       "softwareName": "Yazılım adı",
       "softwareVersion": "Yazılım sürümü"
+    },
+    "groupExecution": {
+      "skip": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak.",
+      "skipFields": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "skipFieldsReferenced": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "reasons": {
+        "unavailable": "Bu grup çözümlenemedi: artık yok veya burada görünmüyor.",
+        "unavailableReferenced": "Bu grubun kurallarının başvurduğu bir grup çözümlenemedi: artık yok veya aynı kuruluşta değil. Başvuruyu kaldırın veya aynı kuruluştaki bir gruba yönlendirin.",
+        "unavailableUnnamed": "Bu grup çözümlenemiyor: grubun kendisi veya kurallarının başvurduğu bir grup burada sizin için kullanılabilir değil. Kurallarının başvurduğu grupları gözden geçirin.",
+        "cycle": "Bu grubun kuralları, gruplardan birine geri dönen bir zincir oluşturuyor. Başvurulardan birini kaldırın.",
+        "limit": "Bu grubun kuralları, doğrudan veya başka gruplar üzerinden, bir hedefin izin verdiğinden fazla cihaz grubuna başvuruyor. Grupların birbirine başvurma derinliğini azaltın.",
+        "unexplainedMembers": "Bu grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unexplainedMembersReferenced": "Başvurulan bir grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unreadableRules": "Bu grubun kuralları okunamıyor. Grubu açın ve kurallarını yeniden kaydedin.",
+        "unreadableRulesReferenced": "Başvurulan bir grubun kuralları okunamıyor. O grubu açın ve kurallarını yeniden kaydedin."
+      },
+      "policy": {
+        "fields": "Bu grubun kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "fieldsReferenced": "Bu grubun kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "skips_one": "{{features}} bu grubu atlayacak.",
+        "skips_other": "{{features}} bu grubu atlayacak.",
+        "applies_one": "{{features}} yine uygulanır.",
+        "applies_other": "{{features}} yine uygulanır."
+      }
     }
   },
   "account": {
@@ -699,8 +722,8 @@
         "switched": "{{name}} olarak değiştirildi",
         "linkedOrgUnavailable": "Bağlantıdaki kuruluş kullanılamıyor. Bunun yerine geçerli seçiminiz gösteriliyor."
       },
-      "fleetView_one": "Filo görünümü \u00b7 {{count}} kuruluş",
-      "fleetView_other": "Filo görünümü \u00b7 {{count}} kuruluş",
+      "fleetView_one": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_other": "Filo görünümü · {{count}} kuruluş",
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",

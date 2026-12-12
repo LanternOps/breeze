@@ -7,10 +7,14 @@ import {
   SiteCeilingWriteDeniedError,
   type SiteCeilingAuth,
 } from './siteCeilingAccess';
+import { checkGroupTargetsForSave, type GroupTargetBrokenBody } from './groupTargetSaveRule';
+import type { RefusalCaller } from './groupRefusalDisclosure';
 
 /**
  * Shared creation path for generic deployments (`deployments` table), used by
- * both `POST /deployments` and the `manage_deployments` AI tool.
+ * both `POST /deployments` and the `manage_deployments` AI tool. `PUT
+ * /deployments/:id` runs the same target checks (`assertOwnTargetDevices`,
+ * `checkTargetGroups`) on a replaced target.
  *
  * A deployment has no site of its own: its target (`all`, a filter, groups or
  * a device list) is resolved against the whole organization when it is
@@ -137,22 +141,61 @@ export async function assertOwnTargetDevices(orgId: string, targetConfig: unknow
   }
 }
 
+/** A `groups` target names a group whose definition is broken (`groupTargetSaveRule.ts`). */
+export class BrokenTargetGroupsError extends Error {
+  readonly body: GroupTargetBrokenBody;
+
+  constructor(body: GroupTargetBrokenBody) {
+    super(body.error);
+    this.name = 'BrokenTargetGroupsError';
+    this.body = body;
+  }
+}
+
+/**
+ * The save rule for a `groups` target, before the draft is persisted: a group
+ * the execution-target judge refuses for a broken definition throws
+ * `BrokenTargetGroupsError`; a group refused only for device-reported fields
+ * is accepted and its warning returned. A requested group that is not one of
+ * the organization's (unknown, or another organization's) is not refused here:
+ * as before, the deployment resolver drops it when the deployment is
+ * initialized. Other target types name no group and read nothing. `caller`:
+ * who saves (what the answer may say about a referenced group).
+ */
+export async function checkTargetGroups(orgId: string, targetConfig: unknown, caller: RefusalCaller): Promise<string[]> {
+  if (!targetConfig || typeof targetConfig !== 'object') return [];
+  const config = targetConfig as { type?: unknown; groupIds?: unknown };
+  if (config.type !== 'groups' || !Array.isArray(config.groupIds)) return [];
+  const groupIds = config.groupIds.filter((id): id is string => typeof id === 'string');
+  const check = await checkGroupTargetsForSave(groupIds, { orgId }, caller);
+  if (!check.ok) throw new BrokenTargetGroupsError(check.body);
+  return check.warnings;
+}
+
+export interface DraftDeploymentResult {
+  deployment: typeof deployments.$inferSelect | undefined;
+  /** Notices for target groups that run on no device until their rule changes. */
+  warnings: string[];
+}
+
 /**
  * Insert a deployment in `draft` status. Throws `SiteCeilingWriteDeniedError`
  * before any database access when the caller may not change deployments, and
  * `ForeignTargetDeviceIdsError` when a listed target device is not the
  * organization's, and `TooManyTargetDeviceIdsError` when the id list is
- * longer than `MAX_TARGET_DEVICE_IDS`.
+ * longer than `MAX_TARGET_DEVICE_IDS`, and `BrokenTargetGroupsError` when a
+ * target group's definition is broken.
  */
 export async function createDraftDeployment(
-  auth: SiteCeilingAuth,
+  auth: SiteCeilingAuth & RefusalCaller,
   values: DraftDeploymentValues,
-): Promise<typeof deployments.$inferSelect | undefined> {
+): Promise<DraftDeploymentResult> {
   if (!canMutateOrgWideGovernance(auth)) throw new SiteCeilingWriteDeniedError();
   await assertOwnTargetDevices(values.orgId, values.targetConfig);
+  const warnings = await checkTargetGroups(values.orgId, values.targetConfig, auth);
   const [deployment] = await db
     .insert(deployments)
     .values({ ...values, status: 'draft' })
     .returning();
-  return deployment;
+  return { deployment, warnings };
 }

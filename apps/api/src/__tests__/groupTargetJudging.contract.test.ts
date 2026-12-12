@@ -65,6 +65,10 @@ describe('device group target judging', () => {
       'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
+      // What a feature does with a chosen group, for a picker (POST /groups/execution-verdicts).
+      'apps/api/src/routes/groupsExecution.ts': ['group'],
+      // The save-time rule for a standalone automation's or a deployment's groups target.
+      'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
       'apps/api/src/services/automationRuntimeConditionGroups.ts': ['group'],
       // A partner's own groups as an execution target (a partner-wide automation's

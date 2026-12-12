@@ -58,6 +58,10 @@ export const ERROR_CODES = {
   // A device group save ran into a concurrent membership change; nothing was
   // saved, and the same save may be sent again.
   GROUP_SAVE_RETRY: 'GROUP_SAVE_RETRY',
+  // A device group save sent with an expected `updatedAt` (PATCH /groups/:id)
+  // found the group changed since that time; nothing was saved. Reload the
+  // group and make the change again.
+  GROUP_CHANGED: 'GROUP_CHANGED',
   // Refresh of a device group's members (POST /groups/:id/evaluate) is limited
   // to one request per group per minute; the answer carries retryAfterSeconds.
   GROUP_REFRESH_RATE_LIMITED: 'GROUP_REFRESH_RATE_LIMITED',
@@ -69,6 +73,12 @@ export const ERROR_CODES = {
   // organization does not own are rejected at create/update time instead of
   // being silently dropped when the deployment is initialized.
   FOREIGN_TARGET_DEVICE_IDS: 'FOREIGN_TARGET_DEVICE_IDS',
+  // A standalone run, an automation or a deployment saved with a device group
+  // the execution-target judge refuses for a broken definition (unavailable,
+  // cycle, limit, unexplained_members, unreadable_rules); the answer is 400 and
+  // carries the groups and reasons. A group refused only for device-reported
+  // fields is saved, with a warning.
+  GROUP_TARGET_BROKEN: 'GROUP_TARGET_BROKEN',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

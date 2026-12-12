@@ -192,6 +192,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/aiToolsVulnerability.ts': 'joins devices only to apply the caller\'s site axis to the CVE/software labels of finding ids the caller named or a device-gated read returned (#9532); selects no targets',
   'services/alertCorrelationRca.ts': 'human-facing root-cause read model for the alert correlation route',
   'services/automationReadProjection.ts': 'projects automation run history to a viewer\'s allowed sites',
+  'services/configPolicyAutomationRuns.ts': 'reads configuration-policy run history and projects its devices to the reader; selects no targets',
   'services/drReadAuthorization.ts': 'request-path read filtering of DR plans/executions by site/device authority for a human caller',
   'services/endpointManagementReport.ts': 'org-scoped endpoint management report generation for a human reader',
   'services/fleetFindings/query.ts': 'list/detail query layer for the fleet findings feed shown to a human or read-only AI tool',

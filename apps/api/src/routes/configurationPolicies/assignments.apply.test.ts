@@ -588,7 +588,7 @@ describe('POST /:id/assignments/apply', () => {
     const preview = await apply({ add: [{ level: 'device_group', targetId: GROUP_ID }], dryRun: true });
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({ dryRun: true, warnings: ['remote access can only restrict here'], warningDetails: [detail] });
-    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }], expect.objectContaining({ scope: expect.any(String) }));
 
     groupWarningsMock.mockClear();
     assignPolicyMock.mockClear();

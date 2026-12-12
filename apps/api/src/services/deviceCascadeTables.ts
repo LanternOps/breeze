@@ -178,7 +178,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // (ON DELETE SET NULL), so delete the state rows before the episodes.
   'monitor_device_state', 'monitor_episodes',
   'agent_health_observations', 'software_inventory_observations',
-  'device_group_memberships', 'group_membership_log',
+  'device_group_admissions', 'device_group_memberships', 'group_membership_log',
   'device_hardware',
   'device_hardware_components',
   'device_hardware_events',

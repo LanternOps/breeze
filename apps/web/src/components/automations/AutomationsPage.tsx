@@ -3,12 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
 import AutomationList, { type Automation } from './AutomationList';
-import AutomationRunHistory, {
-  type AutomationRun as RunHistoryRun,
-  type DeviceRunResult,
-  type DeviceCommandResult,
-  type DeviceScriptResult,
-} from './AutomationRunHistory';
+import AutomationRunHistory from './AutomationRunHistory';
+export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -125,137 +121,9 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
   };
 }
 
-function toRunHistoryRun(raw: unknown, automation: Automation): RunHistoryRun {
-  const run = isPlainRecord(raw) ? raw : {};
-
-  const status = asString(run.status) === 'completed'
-    ? 'success'
-    : ((asString(run.status) ?? 'running') as RunHistoryRun['status']);
-
-  const triggeredByRaw = asString(run.triggeredBy) ?? 'manual';
-  const triggeredBy = (triggeredByRaw.split(':')[0] ?? triggeredByRaw) as RunHistoryRun['triggeredBy'];
-
-  const logLines = Array.isArray(run.logs)
-    ? run.logs
-      .map((entry) => {
-        if (typeof entry === 'string') return entry;
-        if (isPlainRecord(entry)) {
-          const message = asString(entry.message);
-          if (!message) return null;
-          const level = asString(entry.level) ?? 'info';
-          return `[${level}] ${message}`;
-        }
-        return null;
-      })
-      .filter((value): value is string => Boolean(value))
-    : [];
-
-  return {
-    id: asString(run.id) ?? '',
-    automationId: automation.id,
-    automationName: automation.name,
-    triggeredBy,
-    startedAt: asString(run.startedAt) ?? new Date().toISOString(),
-    completedAt: asString(run.completedAt),
-    status,
-    devicesTotal: Number(run.devicesTargeted ?? 0),
-    devicesSuccess: Number(run.devicesSucceeded ?? 0),
-    devicesFailed: Number(run.devicesFailed ?? 0),
-    devicesSkipped: 0,
-    deviceResults: [],
-    logs: logLines
-  };
-}
-
-const RUN_HISTORY_POLL_MS = 4000;
 /** The conversions list route caps `limit` at 100; 20 pages covers 2,000 live conversions per state. */
 const CONVERSION_PAGE_SIZE = 100;
 const CONVERSION_PAGES_MAX = 20;
-
-const DEVICE_RESULT_STATUSES = ['pending', 'running', 'success', 'failed', 'skipped'] as const;
-
-/** Parse the per-device script executions a run queued (#3162). */
-function toDeviceScriptResults(raw: unknown): DeviceScriptResult[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parsed = raw
-    .map((entry): DeviceScriptResult | null => {
-      if (!isPlainRecord(entry)) return null;
-      const executionId = asString(entry.executionId);
-      const scriptId = asString(entry.scriptId);
-      if (!executionId || !scriptId) return null;
-      return {
-        executionId,
-        scriptId,
-        scriptName: asString(entry.scriptName),
-        status: asString(entry.status) ?? 'pending',
-        exitCode: typeof entry.exitCode === 'number' ? entry.exitCode : undefined,
-        stdout: asString(entry.stdout),
-        stdoutTruncated: entry.stdoutTruncated === true,
-        stderr: asString(entry.stderr),
-        stderrTruncated: entry.stderrTruncated === true,
-        error: asString(entry.error),
-      };
-    })
-    .filter((entry): entry is DeviceScriptResult => entry !== null);
-  // Dropping every row silently would render identically to "this run queued no
-  // scripts", hiding a backend contract break (renamed field, null scriptId)
-  // behind an empty panel. Say so.
-  if (raw.length > 0 && parsed.length === 0) {
-    console.warn(
-      `[AutomationsPage] discarded all ${raw.length} script result(s) for a device — unexpected payload shape`,
-    );
-  }
-  return parsed.length > 0 ? parsed : undefined;
-}
-
-/** Parse the per-device execute_command results a run produced (#3188). */
-export function toDeviceCommandResults(raw: unknown): DeviceCommandResult[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parsed = raw
-    .map((entry): DeviceCommandResult | null => {
-      if (!isPlainRecord(entry)) return null;
-      if (typeof entry.actionIndex !== 'number') return null;
-      return {
-        actionIndex: entry.actionIndex,
-        status: asString(entry.status) ?? 'pending',
-        output: asString(entry.output),
-        outputTruncated: entry.outputTruncated === true,
-        error: asString(entry.error),
-        errorTruncated: entry.errorTruncated === true,
-        message: asString(entry.message),
-      };
-    })
-    .filter((entry): entry is DeviceCommandResult => entry !== null);
-  if (raw.length > 0 && parsed.length === 0) {
-    console.warn(
-      `[AutomationsPage] discarded all ${raw.length} command result(s) for a device — unexpected payload shape`,
-    );
-  }
-  return parsed.length > 0 ? parsed : undefined;
-}
-
-function toDeviceRunResult(raw: unknown): DeviceRunResult | null {
-  if (!isPlainRecord(raw)) return null;
-  const deviceId = asString(raw.deviceId);
-  if (!deviceId) return null;
-  const statusRaw = asString(raw.status) ?? 'pending';
-  const status = (DEVICE_RESULT_STATUSES as readonly string[]).includes(statusRaw)
-    ? (statusRaw as DeviceRunResult['status'])
-    : 'pending';
-  const duration = typeof raw.duration === 'number' ? raw.duration : undefined;
-  return {
-    deviceId,
-    deviceName: asString(raw.deviceName) ?? deviceId,
-    status,
-    startedAt: asString(raw.startedAt),
-    completedAt: asString(raw.completedAt),
-    duration,
-    output: asString(raw.output),
-    error: asString(raw.error),
-    scriptResults: toDeviceScriptResults(raw.scriptResults),
-    commandResults: toDeviceCommandResults(raw.commandResults),
-  };
-}
 
 export default function AutomationsPage() {
   const { t } = useTranslation('scripts');
@@ -269,7 +137,6 @@ export default function AutomationsPage() {
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
-  const [runHistory, setRunHistory] = useState<RunHistoryRun[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [tab, setTab] = useHashTab<JobTab>(JOB_TABS, 'all');
   const switchTab = (next: JobTab) => {
@@ -319,38 +186,6 @@ export default function AutomationsPage() {
     }
   }, [stableT]);
 
-  const fetchRunHistory = useCallback(async (automation: Automation) => {
-    try {
-      const response = await fetchWithAuth(`/automations/${automation.id}/runs`);
-      if (response.ok) {
-        const data = await response.json();
-        const rows = data.data ?? data.runs ?? [];
-        setRunHistory(Array.isArray(rows) ? rows.map((row: unknown) => toRunHistoryRun(row, automation)) : []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchRunDetail = useCallback(async (runId: string) => {
-    try {
-      const response = await fetchWithAuth(`/automations/runs/${runId}`);
-      if (!response.ok) return null;
-      const data = await response.json();
-      const deviceResults = Array.isArray(data.deviceResults)
-        ? data.deviceResults
-          .map(toDeviceRunResult)
-          .filter((r: DeviceRunResult | null): r is DeviceRunResult => r !== null)
-        : [];
-      const logs = Array.isArray(data.logs)
-        ? data.logs.filter((l: unknown): l is string => typeof l === 'string')
-        : undefined;
-      return { deviceResults, logs };
-    } catch {
-      return null;
-    }
-  }, []);
-
   // Fidelity for the column: the live (shadow / switched) conversions. A 404
   // means Flows are off here; the column is then not shown at all.
   const conversionsSeq = useRef(0);
@@ -384,19 +219,6 @@ export default function AutomationsPage() {
   useEffect(() => {
     if (flowsOn) void fetchConversions();
   }, [flowsOn, fetchConversions]);
-
-  // Live progress: while the history modal is open and any run is still in
-  // progress, re-poll the run list so counts/statuses update (#2023). Stops
-  // automatically once no run is running (or the modal closes).
-  useEffect(() => {
-    if (modalMode !== 'history' || !selectedAutomation) return;
-    const hasRunningRun = runHistory.some((run) => run.status === 'running');
-    if (!hasRunningRun) return;
-    const timer = setInterval(() => {
-      void fetchRunHistory(selectedAutomation);
-    }, RUN_HISTORY_POLL_MS);
-    return () => clearInterval(timer);
-  }, [modalMode, selectedAutomation, runHistory, fetchRunHistory]);
 
   const handleEdit = (automation: Automation) => {
     void navigateTo(`/jobs/${automation.id}`);
@@ -451,16 +273,14 @@ export default function AutomationsPage() {
     }
   };
 
-  const handleViewHistory = async (automation: Automation) => {
+  const handleViewHistory = (automation: Automation) => {
     setSelectedAutomation(automation);
-    await fetchRunHistory(automation);
     setModalMode('history');
   };
 
   const handleCloseModal = () => {
     setModalMode('closed');
     setSelectedAutomation(null);
-    setRunHistory([]);
   };
 
   const handleConfirmDelete = async () => {
@@ -643,14 +463,12 @@ export default function AutomationsPage() {
       {/* Run History Modal */}
       {modalMode === 'history' && selectedAutomation && (
         <AutomationRunHistory
-          runs={runHistory}
+          source={{ kind: 'automation', id: selectedAutomation.id }}
           isOpen={true}
           onClose={handleCloseModal}
           automationName={selectedAutomation.name}
-          onLoadRunDetail={fetchRunDetail}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
-          onRunCancelled={() => void fetchRunHistory(selectedAutomation)}
         />
       )}
     </div>
