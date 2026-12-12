@@ -32,6 +32,34 @@ import { HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, seed
 
 const runDb = it.runIf(HAS_DB);
 
+/**
+ * `dropped`: an audit row written through `writeAuditEvent` (after the
+ * caller's transaction, on its own connection) is dropped, as if the process
+ * had died right after the conversion committed.
+ * `failConversionRow`: the conversion's success audit row is built with no
+ * action, so its insert fails (NOT NULL) inside the conversion's transaction.
+ */
+const deferredAudits = vi.hoisted(() => ({ dropped: false, failConversionRow: false }));
+vi.mock('../../services/auditEvents', async (original) => {
+  const actual = await original<typeof import('../../services/auditEvents')>();
+  return {
+    ...actual,
+    writeAuditEvent: (...args: Parameters<typeof actual.writeAuditEvent>) => {
+      if (!deferredAudits.dropped) actual.writeAuditEvent(...args);
+    },
+    buildAuditLogParams: (...args: Parameters<typeof actual.buildAuditLogParams>) => {
+      const params = actual.buildAuditLogParams(...args);
+      return deferredAudits.failConversionRow && params.action === 'device_group.converted_from_saved_filter'
+        ? { ...params, action: null as unknown as string }
+        : params;
+    },
+  };
+});
+
+const conversionAudits = (id: string) => sys(() => db.select({
+  id: auditLogs.id, orgId: auditLogs.orgId, actorType: auditLogs.actorType, result: auditLogs.result, details: auditLogs.details,
+}).from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, 'device_group.converted_from_saved_filter'))));
+
 function memoryStore(): ConversionStateStore & { keys: Map<string, string> } {
   const keys = new Map<string, string>();
   return {
@@ -305,10 +333,55 @@ describe('saved filter conversion (enforce)', () => {
     expect(report).toMatchObject({ converted: 0, changedDuringRun: 1, retryNextRun: 0 });
     expect(await groupRow(row.id)).toBeUndefined();
     expect((await filterRow(row.id))!.convertedAt).toBeNull();
+    // The success audit row was written in the conversion's transaction and rolled back with it.
+    expect(await conversionAudits(row.id)).toEqual([]);
 
     const next = await run('enforce', [o.orgId]);
     expect(next.converted).toBe(1);
     expect((await groupRow(row.id))!.filterConditions).toEqual(WINDOWS_RULE);
+    expect(await conversionAudits(row.id)).toHaveLength(1);
+  });
+
+  runDb('a success audit row that cannot be inserted rolls back the group and the mark; the row converts next run', async () => {
+    const o = await org();
+    const row = await savedFilter(o.orgId);
+    deferredAudits.failConversionRow = true;
+    let report: SavedFilterConversionReport;
+    try {
+      report = await run('enforce', [o.orgId]);
+    } finally {
+      deferredAudits.failConversionRow = false;
+    }
+    expect(report).toMatchObject({ converted: 0 });
+    expect(report.skipped.evaluation_failed).toBe(1);
+    expect(await groupRow(row.id)).toBeUndefined();
+    expect(await members(row.id)).toEqual([]);
+    expect((await filterRow(row.id))!.convertedAt).toBeNull();
+    expect(await conversionAudits(row.id)).toEqual([]);
+
+    // Its backoff is in the store `run` was given; a fresh store converts it.
+    const next = await run('enforce', [o.orgId]);
+    expect(next.converted).toBe(1);
+    expect(await conversionAudits(row.id)).toHaveLength(1);
+  });
+
+  runDb('the success audit row commits with the conversion: it is there when the run returns, even if nothing is written after commit', async () => {
+    const o = await org();
+    const row = await savedFilter(o.orgId);
+    deferredAudits.dropped = true;
+    try {
+      const report = await run('enforce', [o.orgId]);
+      expect(report.converted).toBe(1);
+    } finally {
+      deferredAudits.dropped = false;
+    }
+    expect(await groupRow(row.id)).toBeDefined();
+    const audits = await conversionAudits(row.id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      orgId: o.orgId, actorType: 'system', result: 'success',
+      details: { savedFilterId: row.id, savedFilterName: row.name, deviceCount: 2 },
+    });
   });
 
   runDb('an organization whose erasure or merge has started converts nothing and its rows are left alone', async () => {
