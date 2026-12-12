@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@breeze/shared';
+import { ERROR_CODES, checkFilterBounds } from '@breeze/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { deployments, devices } from '../db/schema';
@@ -77,6 +77,19 @@ export class TooManyTargetDeviceIdsError extends Error {
     this.name = 'TooManyTargetDeviceIdsError';
     this.limit = limit;
   }
+}
+
+/** A target filter over the filter limits (`MAX_FILTER_CONDITIONS`, `MAX_FILTER_DEPTH`). */
+export class FilterTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FilterTooLargeError';
+  }
+}
+
+/** API refusal body for `FilterTooLargeError`, as the route's schema answers the same input. */
+export function filterTooLargeRefusal(err: FilterTooLargeError): { error: string; code: 'FILTER_TOO_LARGE' } {
+  return { error: err.message, code: ERROR_CODES.FILTER_TOO_LARGE };
 }
 
 /**
@@ -183,7 +196,8 @@ export interface DraftDeploymentResult {
  * before any database access when the caller may not change deployments, and
  * `ForeignTargetDeviceIdsError` when a listed target device is not the
  * organization's, and `TooManyTargetDeviceIdsError` when the id list is
- * longer than `MAX_TARGET_DEVICE_IDS`, and `BrokenTargetGroupsError` when a
+ * longer than `MAX_TARGET_DEVICE_IDS`, `FilterTooLargeError` when a target
+ * filter is over the filter limits, and `BrokenTargetGroupsError` when a
  * target group's definition is broken.
  */
 export async function createDraftDeployment(
@@ -191,6 +205,9 @@ export async function createDraftDeployment(
   values: DraftDeploymentValues,
 ): Promise<DraftDeploymentResult> {
   if (!canMutateOrgWideGovernance(auth)) throw new SiteCeilingWriteDeniedError();
+  // The route's schema checks this too; the AI tool reaches here with an unchecked config.
+  const filterIssue = checkFilterBounds((values.targetConfig as { filter?: unknown } | null)?.filter);
+  if (filterIssue) throw new FilterTooLargeError(filterIssue.message);
   await assertOwnTargetDevices(values.orgId, values.targetConfig);
   const warnings = await checkTargetGroups(values.orgId, values.targetConfig, auth);
   const [deployment] = await db

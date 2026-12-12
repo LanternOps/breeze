@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_FILTER_CONDITIONS, MAX_FILTER_DEPTH, checkFilterBounds } from '@breeze/shared';
 
 import {
   MAX_STORED_RULE_DEPTH,
@@ -98,5 +99,27 @@ describe('storedRuleForResponse (#13435)', () => {
     let deep: unknown = rule;
     for (let i = 0; i < MAX_STORED_RULE_DEPTH; i++) deep = { operator: 'AND', conditions: [deep] };
     expect(storedRuleForResponse(deep)).toBeNull();
+  });
+});
+
+describe('stored rules and the filter request limits', () => {
+  it('reads back the deepest rule a request may send', () => {
+    // Each nested group takes two levels and the leaf one more; this is the deepest checkFilterBounds accepts.
+    const groups = Math.floor((MAX_FILTER_DEPTH - 1) / 2);
+    let rule: Record<string, unknown> = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'a' }] };
+    for (let i = 1; i < groups; i++) rule = { operator: 'OR', conditions: [rule] };
+    expect(checkFilterBounds(rule)).toBeNull();
+    expect(storedRuleTooDeep(rule)).toBe(false);
+    expect(storedRuleForResponse(rule)).toBe(rule);
+    expect(parseGroupFilterShape(rule).ok).toBe(true);
+  });
+
+  it('parses a stored rule with more conditions than a request may send', () => {
+    const rule = {
+      operator: 'OR',
+      conditions: Array.from({ length: MAX_FILTER_CONDITIONS + 100 }, (_, i) => ({ field: 'hostname', operator: 'equals', value: `h-${i}` })),
+    };
+    expect(parseGroupFilterShape(rule).ok).toBe(true);
+    expect(storedRuleTooDeep(rule)).toBe(false);
   });
 });

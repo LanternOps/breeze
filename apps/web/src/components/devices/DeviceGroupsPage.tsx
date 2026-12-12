@@ -442,9 +442,11 @@ export default function DeviceGroupsPage() {
    *
    * Membership is NOT part of the group's definition: `PATCH /device-groups/:id`
    * has no `deviceIds` field, so folding membership into it is a write that
-   * silently does nothing (#3554). Adds go to `POST /:id/devices` in one call;
-   * removals are one `DELETE /:id/devices/:deviceId` each, because the API
-   * offers no bulk-remove verb.
+   * silently does nothing (#3554). Its one caller moves a single device
+   * between two groups: the add is one `POST /:id/devices` and the removal one
+   * `DELETE /:id/devices/:deviceId`. A caller with more than
+   * `BULK_GROUP_MEMBERSHIP_CAP` devices sends them in batches
+   * (`membershipBatches`).
    */
   const applyMembershipChanges = async (
     groupId: string,

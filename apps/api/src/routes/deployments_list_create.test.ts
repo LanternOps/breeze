@@ -330,6 +330,20 @@ describe('deployment routes', () => {
       expect(body.data.status).toBe('draft');
     });
 
+    it('answers 400 FILTER_TOO_LARGE for a filter target of 501 conditions, without persisting', async () => {
+      const filter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => ({ field: 'osType', operator: 'equals', value: 'windows' })) };
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, targetType: 'filter', targetConfig: { type: 'filter', filter } })
+      });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('should return 403 when MFA is not satisfied', async () => {
       (globalThis as any).__denyMfa = true;
       try {

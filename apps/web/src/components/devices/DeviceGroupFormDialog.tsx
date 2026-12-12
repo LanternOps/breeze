@@ -19,11 +19,13 @@ import { asList } from "@/lib/asList";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { Dialog } from "../shared/Dialog";
+import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
 import { FilterPreview } from "../filters/FilterPreview";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
+import { membershipBatches } from "./bulkGroupMembership";
 import { legacyRulesToFilterConditions } from "./filterMigration";
 import { deviceOsType, type DeviceGroupRule } from "./deviceGroupMatching";
 import {
@@ -342,21 +344,37 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const partnerOnlyRefused = mode === "create" && partnerOnly && partnerGroupFilterHasRefusedField(form.filterConditions);
 
   /**
-   * Membership is NOT part of the group's definition: adds go to
-   * `POST /:id/devices` in one call; removals are one
-   * `DELETE /:id/devices/:deviceId` each (no bulk-remove verb).
+   * Adds devices to a static group through `POST /:id/devices`, one request
+   * per batch of the per-request cap. `onBatchAdded` counts what landed;
+   * `quiet` leaves the failure message to the caller.
    */
-  const applyMembershipChanges = async (groupId: string, change: { add: string[]; remove: string[] }) => {
+  const addMembers = async (
+    groupId: string,
+    deviceIds: readonly string[],
+    options: { quiet?: boolean; onBatchAdded?: (count: number) => void } = {},
+  ) => {
     const errorFallback = t("deviceGroupsPage.failedToUpdateGroupMembership");
-    if (change.add.length > 0) {
+    for (const batch of membershipBatches(deviceIds)) {
       await runAction({
         request: () => fetchWithAuth(`/device-groups/${groupId}/devices`, {
           method: "POST",
-          body: JSON.stringify({ deviceIds: change.add }),
+          body: JSON.stringify({ deviceIds: batch }),
         }),
         errorFallback,
+        ...(options.quiet ? { suppressErrorToast: () => true } : {}),
       });
+      options.onBatchAdded?.(batch.length);
     }
+  };
+
+  /**
+   * Membership is NOT part of the group's definition: adds go to
+   * `POST /:id/devices` in batches of the per-request cap; removals are one
+   * `DELETE /:id/devices/:deviceId` each.
+   */
+  const applyMembershipChanges = async (groupId: string, change: { add: string[]; remove: string[] }) => {
+    const errorFallback = t("deviceGroupsPage.failedToUpdateGroupMembership");
+    await addMembers(groupId, change.add);
     for (const deviceId of change.remove) {
       await runAction({
         request: () => fetchWithAuth(`/device-groups/${groupId}/devices/${deviceId}`, { method: "DELETE" }),
@@ -404,6 +422,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     const isEdit = mode === "edit" && Boolean(group);
     const isDynamic = isPartnerForm || form.type === "dynamic";
     let groupSaved = false;
+    let laterDeviceIds: string[] = [];
     try {
       // `filterConditions` is the only membership representation this form
       // authors; it never sends legacy `rules` (the server evaluates only the
@@ -431,8 +450,11 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         payload.filterConditions = null;
       } else {
         // Devices are only meaningful for a static group; the create route
-        // rejects a non-empty list on a dynamic one.
-        payload.deviceIds = form.deviceIds;
+        // rejects a non-empty list on a dynamic one. The create carries one
+        // request's worth (the per-request cap); the rest are added after it.
+        const [firstBatch = [], ...rest] = membershipBatches(form.deviceIds);
+        payload.deviceIds = firstBatch;
+        laterDeviceIds = rest.flat();
       }
 
       const saved = await runAction<{ data?: DeviceGroupFormGroup }>({
@@ -445,7 +467,25 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       });
       groupSaved = true;
 
-      // Membership rides its own endpoints, and only on edit — create carried
+      // A create with more devices than one request takes adds the rest now.
+      // A failed batch leaves the group saved with the devices added so far.
+      // One message says how many, and the dialog closes as saved, so a retry
+      // edits that group instead of creating a second one.
+      if (!isEdit && laterDeviceIds.length > 0) {
+        const total = form.deviceIds.length;
+        let added = total - laterDeviceIds.length;
+        const createdId = saved?.data?.id;
+        try {
+          if (!createdId) throw new Error("The created group came back without an id");
+          await addMembers(createdId, laterDeviceIds, { quiet: true, onBatchAdded: (count) => { added += count; } });
+        } catch (batchErr) {
+          onChanged?.();
+          if (batchErr instanceof ActionError && batchErr.status === 401) return;
+          showToast({ type: "error", message: t("deviceGroupForm.createdWithSomeDevices", { name: trimmedName, added, total }) });
+        }
+      }
+
+      // Membership rides its own endpoints on edit — create carried
       // `deviceIds` in the POST body. The definition is saved first so a
       // dynamic→static conversion is committed before the membership calls.
       if (isEdit && !isDynamic) {

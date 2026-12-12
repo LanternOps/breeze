@@ -38,6 +38,8 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Algunos de los dispositivos seleccionados están fuera de esta organización",
   "GROUP_TARGET_BROKEN": "Un grupo de dispositivos de este destino no puede seleccionar dispositivos: hace referencia a un grupo inexistente o de otra organización, hace referencia a grupos en un ciclo o con demasiada profundidad, contiene miembros que sus reglas no explican o tiene reglas que no se pueden leer. Corrija el grupo o elija otro.",
   "PREFERENCES_TOO_LARGE": "Tus preferencias guardadas son demasiado grandes (máximo 64 KB)",
+  "FILTER_TOO_LARGE": "Este filtro tiene demasiadas condiciones o está anidado demasiado",
+  "TOO_MANY_DEVICES": "Demasiados dispositivos en una sola solicitud. Envíalos en lotes más pequeños.",
   "SCAN_ALREADY_QUEUED": "Ya hay un análisis en cola para este dispositivo.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Ese contacto ya no existe o no está disponible para ti.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Este contacto no tiene correo electrónico. Agrégalo primero.",

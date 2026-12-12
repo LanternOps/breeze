@@ -2,6 +2,7 @@ import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
+import { withFilterBounds } from '@breeze/shared';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { deployments, deploymentDevices, devices } from '../db/schema';
@@ -100,7 +101,8 @@ const targetConfigSchema = z.object({
   // updated, and an unbounded array would build an unbounded SQL statement.
   deviceIds: z.array(z.string().guid()).max(MAX_TARGET_DEVICE_IDS).optional(),
   groupIds: z.array(z.string().guid()).optional(),
-  filter: z.any().optional()
+  // Within the filter limits (MAX_FILTER_CONDITIONS, MAX_FILTER_DEPTH).
+  filter: withFilterBounds(z.any()).optional()
 });
 
 const scheduleSchema = z.object({

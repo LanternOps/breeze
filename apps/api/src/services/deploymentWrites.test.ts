@@ -14,6 +14,8 @@ import { resolveExecutionSafeGroupIds } from './executionTargetGating';
 import {
   BrokenTargetGroupsError,
   createDraftDeployment,
+  FilterTooLargeError,
+  filterTooLargeRefusal,
   ForeignTargetDeviceIdsError,
   MAX_TARGET_DEVICE_IDS,
   TooManyTargetDeviceIdsError,
@@ -136,6 +138,36 @@ describe('createDraftDeployment', () => {
       expect((err as { limit: number }).limit).toBe(MAX_TARGET_DEVICE_IDS);
       expect(select).not.toHaveBeenCalled();
       expect(insert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a filter target (shared by POST /deployments and the AI tool)', () => {
+    const unrestricted = { ...READER, scope: 'organization' as const, allowedSiteIds: undefined };
+    const leaf = { field: 'osType', operator: 'equals', value: 'windows' };
+
+    it('refuses a filter of 501 conditions before any database access', async () => {
+      const filter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => leaf) };
+      const err: unknown = await createDraftDeployment(unrestricted, { ...VALUES, targetType: 'filter', targetConfig: { type: 'filter', filter } })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(FilterTooLargeError);
+      expect(filterTooLargeRefusal(err as FilterTooLargeError)).toMatchObject({ code: 'FILTER_TOO_LARGE' });
+      expect(select).not.toHaveBeenCalled();
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a filter nested 10,000 groups deep without recursing', async () => {
+      let filter: Record<string, unknown> = { operator: 'AND', conditions: [leaf] };
+      for (let i = 0; i < 10_000; i++) filter = { operator: 'OR', conditions: [filter] };
+      await expect(createDraftDeployment(unrestricted, { ...VALUES, targetType: 'filter', targetConfig: { type: 'filter', filter } }))
+        .rejects.toBeInstanceOf(FilterTooLargeError);
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('inserts a filter within the limits', async () => {
+      insert.mockReturnValue({ values: vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'dep-1' }]) })) });
+      const filter = { operator: 'AND', conditions: Array.from({ length: 500 }, () => leaf) };
+      await expect(createDraftDeployment(unrestricted, { ...VALUES, targetType: 'filter', targetConfig: { type: 'filter', filter } }))
+        .resolves.toMatchObject({ deployment: { id: 'dep-1' } });
     });
   });
 
