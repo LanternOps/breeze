@@ -474,7 +474,7 @@ func TestStartDesktopViaHelperAlwaysOnKeepsLegacyPath(t *testing.T) {
 	if !called {
 		t.Fatal("always-on must still use the legacy helper finder")
 	}
-	if result.Status != "failed" || result.Error != "no capable helper available after spawn attempt" {
+	if result.Status != "failed" || result.Error != "no capable helper available after spawn attempt; the desktop helper may be reconnecting after a dropped session, retry in a few seconds" {
 		t.Fatalf("legacy failure message changed: %+v", result)
 	}
 	acquired, released, waited, _ := f.snapshot()
