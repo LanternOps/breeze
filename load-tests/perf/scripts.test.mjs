@@ -26,6 +26,27 @@ const SCRAPE = [
   '',
 ].join('\n');
 
+// INFO server cpu memory commandstats as redis-cli prints it (CRLF line ends).
+const REDIS_INFO = [
+  '# Server',
+  'redis_version:8.12.0',
+  'redis_mode:standalone',
+  '# Memory',
+  'used_memory:1553056',
+  'used_memory_rss:20762624',
+  'maxmemory:268435456',
+  '# CPU',
+  'used_cpu_sys:1.25',
+  'used_cpu_user:2.5',
+  'used_cpu_sys_children:0.125',
+  'used_cpu_user_children:0.0625',
+  'used_cpu_sys_main_thread:1.2',
+  '# Commandstats',
+  'cmdstat_evalsha:calls=1200,usec=60000,usec_per_call=50.00,rejected_calls=0,failed_calls=0',
+  'cmdstat_client|setname:calls=3,usec=9,usec_per_call=3.00,rejected_calls=0,failed_calls=0',
+  '',
+].join('\r\n');
+
 function script(file, body) {
   writeFileSync(file, body);
   chmodSync(file, 0o755);
@@ -45,7 +66,7 @@ function makeFixture({ envExample = true } = {}) {
     copyFileSync(path.join(HERE, f), path.join(perf, f));
     chmodSync(path.join(perf, f), 0o755);
   }
-  writeFileSync(path.join(repo, '.breeze-stack.json'), JSON.stringify({ project: 'stubproj', pgContainer: 'stub-pg' }));
+  writeFileSync(path.join(repo, '.breeze-stack.json'), JSON.stringify({ project: 'stubproj', pgContainer: 'stub-pg', redisContainer: 'stub-redis' }));
   if (envExample) {
     writeFileSync(
       path.join(repo, '.env.example'),
@@ -88,6 +109,7 @@ function makeFixture({ envExample = true } = {}) {
     '#!/usr/bin/env bash\n' +
       'case "$*" in\n' +
       '  "ps "*) echo stub-api ;;\n' +
+      '  "exec stub-redis "*) [ -f "$STUB_REDIS_INFO" ] && cat "$STUB_REDIS_INFO" ;;\n' +
       '  *"node -e"*) [ -f "$STUB_SCRAPE" ] && cat "$STUB_SCRAPE" ;;\n' +
       '  *psql*) cat > /dev/null; echo "${STUB_XACT-777}" ;;\n' +
       '  "info "*) echo "8 34359738368" ;;\n' +
@@ -114,7 +136,9 @@ function makeFixture({ envExample = true } = {}) {
   script(path.join(bin, 'lscpu'), '#!/usr/bin/env bash\n[ -n "${STUB_LSCPU_MODEL:-}" ] && echo "Model name:          $STUB_LSCPU_MODEL"\nexit 0\n');
   const scrapeFile = path.join(root, 'scrape.txt');
   writeFileSync(scrapeFile, SCRAPE);
-  return { root, repo, perf, bin, scrapeFile, log: path.join(root, 'stub.log'), envSnapshot: path.join(root, 'env.snapshot') };
+  const redisInfoFile = path.join(root, 'redis-info.txt');
+  writeFileSync(redisInfoFile, REDIS_INFO);
+  return { root, repo, perf, bin, scrapeFile, redisInfoFile, log: path.join(root, 'stub.log'), envSnapshot: path.join(root, 'env.snapshot') };
 }
 
 function run(fx, file, args, extraEnv = {}) {
@@ -126,6 +150,7 @@ function run(fx, file, args, extraEnv = {}) {
       PATH: `${fx.bin}${path.delimiter}${process.env.PATH}`,
       STUB_LOG: fx.log,
       STUB_SCRAPE: fx.scrapeFile,
+      STUB_REDIS_INFO: fx.redisInfoFile,
       STUB_ENV_SNAPSHOT: fx.envSnapshot,
       INTERVAL: '0',
       MAX_SAMPLES: '2',
@@ -204,6 +229,43 @@ test('sample.sh writes scrape_ok=0 when the scrape is empty or the xact query fa
   assert.equal(row[2], 'NaN');
 });
 
+test('sample.sh writes Redis CPU, memory and commandstats next to the samples (#13655)', () => {
+  const fx = makeFixture();
+  const csv = path.join(fx.root, 'samples.csv');
+  assert.equal(run(fx, 'sample.sh', [csv], { MAX_SAMPLES: '2' }).code, 0);
+  const redis = readFileSync(path.join(fx.root, 'samples.redis.csv'), 'utf8').trim().split('\n');
+  assert.equal(redis[0], 'ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok');
+  assert.equal(redis.length, 3);
+  const ts = redis[1].split(',')[0];
+  // CPU is server + fork children, user + system; the main-thread split is not added again.
+  assert.equal(redis[1], `${ts},redis-8.12.0,3.9375,1553056,20762624,268435456,1`);
+  const cmds = readFileSync(path.join(fx.root, 'samples.redis-commands.csv'), 'utf8').trim().split('\n');
+  assert.equal(cmds[0], 'ts,command,calls,usec');
+  assert.deepEqual(cmds.slice(1, 3), [`${ts},evalsha,1200,60000`, `${ts},client|setname,3,9`]);
+  assert.equal(cmds.length, 5);
+});
+
+test('sample.sh names a Valkey server by its server_name and version (#13655)', () => {
+  const fx = makeFixture();
+  writeFileSync(fx.redisInfoFile, REDIS_INFO.replace('redis_version:8.12.0', 'redis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.1'));
+  const csv = path.join(fx.root, 'samples.csv');
+  assert.equal(run(fx, 'sample.sh', [csv], { MAX_SAMPLES: '1' }).code, 0);
+  const row = readFileSync(path.join(fx.root, 'samples.redis.csv'), 'utf8').trim().split('\n')[1].split(',');
+  assert.equal(row[1], 'valkey-9.2.1');
+  assert.equal(row.at(-1), '1');
+});
+
+test('a failed Redis INFO writes ok=0 and no command rows, and leaves the API row alone (#13655)', () => {
+  const fx = makeFixture();
+  writeFileSync(fx.redisInfoFile, 'NOAUTH Authentication required.\r\n');
+  const csv = path.join(fx.root, 'samples.csv');
+  assert.equal(run(fx, 'sample.sh', [csv], { MAX_SAMPLES: '1' }).code, 0);
+  const row = readFileSync(path.join(fx.root, 'samples.redis.csv'), 'utf8').trim().split('\n')[1].split(',');
+  assert.deepEqual(row.slice(1), ['unknown', 'NaN', 'NaN', 'NaN', 'NaN', '0']);
+  assert.equal(readFileSync(path.join(fx.root, 'samples.redis-commands.csv'), 'utf8').trim(), 'ts,command,calls,usec');
+  assert.equal(readFileSync(csv, 'utf8').trim().split('\n')[1].split(',').at(-1), '1');
+});
+
 test('sample.sh needs an output path', () => {
   const fx = makeFixture();
   assert.equal(run(fx, 'sample.sh', []).code, 64);
@@ -237,6 +299,15 @@ test('run-perf.sh generates a throwaway .env without copying secrets, and remove
   // a leftover generated .env from a crashed run is replaced, not refused
   writeFileSync(path.join(fx.repo, '.env'), `${MARKER}\nJWT_SECRET=stale\n`);
   assert.equal(run(fx, 'run-perf.sh', ['--profile', 'nightly-200', '--out-dir', out]).code, 0);
+});
+
+test('run-perf.sh records the Redis sidecars in the KPI record (#13655)', () => {
+  const fx = makeFixture();
+  const out = path.join(fx.root, 'out');
+  const r = run(fx, 'run-perf.sh', ['--profile', 'smoke', '--out-dir', out]);
+  assert.equal(r.code, 0, r.err);
+  const cli = r.log.split('\n').find((l) => l.startsWith('cli build '));
+  assert.ok(cli.includes(`--redis ${out}/samples.redis.csv --redis-commands ${out}/samples.redis-commands.csv`), cli);
 });
 
 test('run-perf.sh exports a fresh 48-hex METRICS_SCRAPE_TOKEN on each run', () => {
