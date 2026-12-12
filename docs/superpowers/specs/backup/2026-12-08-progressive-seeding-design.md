@@ -499,8 +499,11 @@ New in v2, for the maintainer's review:
 ## 10. Not verified
 
 - No design element here has been built or run.
-- Which digest tier each supported destination offers, including the reference machine's.
-  If it offers neither, this design does not help that machine.
+- Which digest tier each other supported destination offers. The reference machine's
+  provider was probed on 2026-12-12 with signed single-part uploads to a bucket without
+  default encryption: it stores and returns a SHA-256 checksum (tier A), its ETag equals
+  the MD5 (tier B), and it rejects a wrong SHA-256 and a wrong Content-MD5. Not probed
+  there: multipart uploads, presigned URLs, an encrypted bucket.
 - That a single-part ETag equals the MD5 on each destination, with bucket encryption on.
 - How long sealing and attestation take between slices; that time is idle.
 - Whether the manifest records the root path behind each `path_N` label.

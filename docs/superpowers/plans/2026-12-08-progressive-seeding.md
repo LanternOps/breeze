@@ -428,7 +428,7 @@ W08a (API): paged manifest reader for GC, reconcile and hydration. W08b (agent):
 | W04b | View per slice; sleep and reboot mid-slice; agent self-update at slice time |
 | W04c | Final restore compared by bytes and access control against the cutoff; checkpoint attestation end to end |
 | W05 | Restore of an early folder after its predecessor was released |
-| W06 | Which tier (A, B or none) each supported destination offers, including the reference machine's, with bucket encryption on |
+| W06 | Which tier (A, B or none) each supported destination offers, with bucket encryption on; multipart and presigned uploads on the reference machine's provider (single-part passed both tiers on 2026-12-12) |
 
 ## Pilot gate (condition for the first canary)
 
@@ -444,7 +444,7 @@ On a real Windows machine with about 2 million files and a brokered destination;
 ## Not verified in code
 
 - Nothing here has been built or run.
-- Which digest tier each supported destination offers, including the reference machine's (if neither, seeding does not help it); that a single-part ETag equals the MD5 with bucket encryption on.
+- Which digest tier each other supported destination offers; that a single-part ETag equals the MD5 with bucket encryption on. The reference machine's provider passed both tiers for signed single-part uploads on 2026-12-12, including rejection of a wrong digest (design §10); multipart, presigned URLs and an encrypted bucket were not probed.
 - How long sealing and attestation take between slices; that time is idle.
 - Whether the manifest records the root path behind each `path_N` label.
 - How breach events reach notifications beyond `createBreachEvent`, and how an SLA config maps to selections (RPO is per device: W02c).
