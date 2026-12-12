@@ -1,12 +1,16 @@
 import { and, arrayOverlaps, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { FilterConditionGroup } from './filterEngine';
-import { db, getCurrentDbAccessContext, hasDbAccessContext, runAfterDbContextCommit } from '../db';
-import { deviceGroups, deviceGroupMemberships, devices, groupMembershipLog, organizations } from '../db/schema';
+import { db, getCurrentDbAccessContext, hasDbAccessContext } from '../db';
+import { deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
 import { deviceMatchesFilter, evaluateFilter, extractFieldsFromFilter } from './filterEngine';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { acquirePartnerGroupRowLocks, acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock } from './deviceGroupOwnership';
-import { isHiddenOrgType } from './unassignedPool/visibility';
-import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
+import {
+  GROUP_FILTER_SCOPE, canJoinPartnerGroups, ownsDevice, readEvaluationDevice, schedulePeripheralMembershipChanges,
+  type EvaluationDevice,
+} from './deviceMembershipDiff';
+
+export { schedulePeripheralMembershipChanges };
 
 type MembershipAction = 'added' | 'removed';
 type MembershipReason = 'manual' | 'filter_match' | 'filter_unmatch' | 'pinned' | 'unpinned';
@@ -28,24 +32,6 @@ export interface MembershipUpdateSummary {
    * a logged error — see `evaluateGroupMembership`.
    */
   materialized?: number;
-}
-
-export async function schedulePeripheralMembershipChanges(
-  deviceIds: readonly string[],
-  reason: 'dynamic_membership_changed' | 'manual_membership_changed' | 'membership_pin_changed',
-): Promise<void> {
-  const ids = [...new Set(deviceIds)];
-  runAfterDbContextCommit(`groupMembership.${reason}`, async () => {
-    for (let offset = 0; offset < ids.length; offset += 100) {
-      await Promise.all(ids.slice(offset, offset + 100).map(async (deviceId) => {
-        try {
-          await schedulePeripheralPolicyDevice(deviceId, reason);
-        } catch (error) {
-          console.error(`[groupMembership] failed to schedule peripheral reconciliation for ${deviceId}:`, error);
-        }
-      }));
-    }
-  });
 }
 
 /**
@@ -87,18 +73,6 @@ export interface EffectiveGroupMembers {
 }
 
 const SLOW_GROUP_EVALUATION_MS = 250;
-
-/**
- * Removed (decommissioned) devices are never members of a dynamic group
- * (#9933): membership feeds policy and patch targeting, and /devices hides
- * them. Passed to EVERY filter evaluation in this module — the whole-group
- * resolver, its single-device billing twin, and the per-device evaluator — so
- * the three cannot drift (groupMembership.parity.integration.test.ts).
- * Decommission and restore enqueue a re-evaluation (services/deviceDecommission.ts,
- * services/deviceLifecycle.ts), which is what drops and re-adds the rows.
- * Pinned and static rows are explicit admin choices and are kept as they are.
- */
-const GROUP_FILTER_SCOPE = { excludeDecommissioned: true } as const;
 
 /**
  * The one read-only definition of "who is in this group" (#3205 W02). Used by
@@ -290,26 +264,6 @@ async function countGroupMemberships(groupId: string): Promise<number> {
     .from(deviceGroupMemberships)
     .where(eq(deviceGroupMemberships.groupId, groupId));
   return Number(row?.count ?? 0);
-}
-
-type EvaluationDevice = { id: string; orgId: string; siteId: string | null; partnerId: string; orgType: string };
-
-async function readEvaluationDevice(deviceId: string): Promise<EvaluationDevice | undefined> {
-  const [device] = await db.select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId,
-    partnerId: organizations.partnerId, orgType: organizations.type })
-    .from(devices).innerJoin(organizations, eq(organizations.id, devices.orgId))
-    .where(eq(devices.id, deviceId)).limit(1);
-  return device;
-}
-
-/** Quick Support and holding-org devices never join a partner-wide group. */
-function canJoinPartnerGroups(device: EvaluationDevice): boolean {
-  return !isHiddenOrgType(device.orgType);
-}
-
-function ownsDevice(group: GroupForResolution, device: EvaluationDevice): boolean {
-  return group.orgId !== null ? group.orgId === device.orgId
-    : group.partnerId === device.partnerId && canJoinPartnerGroups(device);
 }
 
 /** Single-group compatibility entry point; never backfills device_groups. */
