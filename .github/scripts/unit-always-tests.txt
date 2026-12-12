@@ -842,9 +842,14 @@ apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts
 apps/web/src/lib/__tests__/no-direct-random-uuid.test.ts
 apps/web/src/lib/__tests__/no-envelope-fallthrough.test.ts
+apps/web/src/lib/__tests__/no-fixed-inset-overlay.test.ts
+apps/web/src/lib/__tests__/no-handwritten-tablist.test.ts
 apps/web/src/lib/__tests__/no-hash-in-usestate.test.ts
+apps/web/src/lib/__tests__/no-locale-date-time.test.ts
+apps/web/src/lib/__tests__/no-orphan-pages.test.ts
 apps/web/src/lib/__tests__/no-silent-mutations.test.ts
 apps/web/src/lib/__tests__/no-translated-comparisons.test.ts
+apps/web/src/lib/__tests__/no-window-confirm.test.ts
 apps/web/src/lib/__tests__/no-wipe-history-state.test.ts
 apps/web/src/lib/__tests__/settingsPageRegistry.test.ts
 apps/web/src/lib/__tests__/systemPageRoutes.test.ts
