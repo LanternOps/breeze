@@ -108,7 +108,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   // The group whose rule "Edit rule" copied into the list filter, with the rule
   // and the group's updatedAt as they were then (Update group compares the rule
   // with the stored one, and sends the time as its precondition when its own
-  // re-read fails). Kept while the list shows a rule (changed or not); a group
+  // re-read yields none). Kept while the list shows a rule (changed or not); a group
   // reference or no filter ends it.
   const [editing, setEditing] = useState<{ id: string; rule: FilterConditionGroup; updatedAt: string | null } | null>(null);
   useEffect(() => {

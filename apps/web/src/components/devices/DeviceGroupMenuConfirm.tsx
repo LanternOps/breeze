@@ -147,6 +147,14 @@ export function DeviceGroupMenuConfirm({ confirmation, onClose, onGone, onDone }
   const storedRule = stored.check;
   // A new opening starts without the previous one's refusal.
   useEffect(() => setConflict(false), [confirmation]);
+  // A Reload ends the refusal only when its read succeeds; a failed read keeps
+  // the refusal and Reload, rather than fall back to the time that was refused.
+  const reloadPending = useRef(false);
+  useEffect(() => {
+    if (!reloadPending.current || stored.rereading) return;
+    reloadPending.current = false;
+    if (stored.check !== 'unknown') setConflict(false);
+  }, [stored.rereading, stored.check]);
 
   if (!confirmation) return null;
   const { group } = confirmation;
@@ -157,7 +165,7 @@ export function DeviceGroupMenuConfirm({ confirmation, onClose, onGone, onDone }
   const reloading = stored.rereading;
 
   const reload = () => {
-    setConflict(false);
+    reloadPending.current = true;
     stored.reread();
   };
 

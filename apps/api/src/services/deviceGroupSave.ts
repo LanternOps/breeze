@@ -428,13 +428,14 @@ const groupChangedRefusal = () => refused(409, {
  * #13450): the stored time at the millisecond precision the API answers with.
  * A row the database stamped (`defaultNow()`) holds microseconds; the API's
  * ISO string truncates them, and so does this comparison. The expected value
- * is an ISO instant; as a `timestamp` it reads as the UTC wall time the
- * column holds. Being the UPDATE's own predicate, the compare and the write
- * are one statement: a concurrent save that commits first makes this one
- * match no row.
+ * is any ISO instant; it is rewritten in UTC (`toISOString`) first, because
+ * the `::timestamp` cast drops an offset and the column holds UTC wall time.
+ * Being the UPDATE's own predicate, the compare and the write are one
+ * statement: a concurrent save that commits first makes this one match no row.
  */
 export function updatedAtMatches(expectedUpdatedAt: string): SQL {
-  return sql`date_trunc('milliseconds', ${deviceGroups.updatedAt}) = ${expectedUpdatedAt}::timestamp`;
+  const utc = new Date(expectedUpdatedAt).toISOString();
+  return sql`date_trunc('milliseconds', ${deviceGroups.updatedAt}) = ${utc}::timestamp`;
 }
 
 /** 40P01 deadlock_detected, 40001 serialization_failure. */

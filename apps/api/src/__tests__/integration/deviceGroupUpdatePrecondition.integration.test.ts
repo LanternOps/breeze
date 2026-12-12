@@ -22,7 +22,8 @@ import { ERROR_CODES } from '@breeze/shared';
 
 import { withDbAccessContext } from '../../db';
 import { createAccessToken } from '../../services/jwt';
-import { updateOrgDeviceGroup, type OrgDeviceGroupRow } from '../../services/deviceGroupSave';
+import { updateOrgDeviceGroup, updatePartnerDeviceGroup, type DeviceGroupRow, type OrgDeviceGroupRow } from '../../services/deviceGroupSave';
+import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 import { WEB_RULE, WINDOWS_RULE, call, ctxFor, groupRow, members, HAS_DB, setup, sorted, unique } from './deviceGroupSaveFixtures';
 
@@ -140,6 +141,23 @@ describe('PATCH /groups/:id expectedUpdatedAt', () => {
     expect(stale.status).toBe(409);
     expect(stale.body.code).toBe(ERROR_CODES.GROUP_CHANGED);
     expect(await groupRow(id)).toEqual(before);
+
+    // The save path's own UPDATE, for a caller that read the group before the rename committed.
+    const readBefore = { ...before! } as DeviceGroupRow;
+    const renamed = await call(asPartner, 'PATCH', `/groups/${id}`, { name: unique('p3') });
+    expect(renamed.status).toBe(200);
+    const afterRename = await groupRow(id);
+    const partnerAuth = { scope: 'partner', partnerId: f.env.partner.id, partnerOrgAccess: 'all' } as Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess'>;
+    const ctx = buildDbAccessContext({ scope: 'partner', orgId: null, accessibleOrgIds: [f.env.organization.id], partnerId: f.env.partner.id, userId: user.id });
+    const direct = await withDbAccessContext(ctx, () => updatePartnerDeviceGroup(
+      partnerAuth, readBefore, { name: unique('p4') }, {}, readBefore.updatedAt.toISOString(),
+    ));
+    expect(direct.ok).toBe(false);
+    if (!direct.ok) {
+      expect(direct.refusal.status).toBe(409);
+      expect(direct.refusal.body.code).toBe(ERROR_CODES.GROUP_CHANGED);
+    }
+    expect(await groupRow(id)).toEqual(afterRename);
   });
 
   runDb('refuses a malformed expectedUpdatedAt with 400', async () => {

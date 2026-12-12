@@ -226,6 +226,20 @@ describe('changing an opened group\'s rule', () => {
     });
   });
 
+  it('keeps the refusal and Reload when the reload cannot read the group', async () => {
+    patchResponse = response({ error: 'changed', code: 'GROUP_CHANGED' }, 409);
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await screen.findByTestId('update-group-confirm-conflict');
+
+    rereadResponse = response({ error: 'Internal error' }, 500);
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveTextContent(i18n.t('devices:deviceGroupMenu.reload')));
+    expect(screen.getByTestId('update-group-confirm-conflict')).toBeInTheDocument();
+    expect(writes().filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+  });
+
   it('changes nothing when the confirmation is cancelled', async () => {
     await editRuleThenChange('g-org');
     await openUpdateConfirm();

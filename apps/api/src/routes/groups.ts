@@ -808,7 +808,7 @@ groupRoutes.patch(
     const payload = parsed.data;
     // Optional precondition (#13450): the group's `updatedAt` as the client
     // last read it. Parsed apart from the payload, so it is never a stored or
-    // audited field. A mismatch with the group read above answers here; the
+    // audited field. A mismatch with the group the middleware resolved answers here; the
     // save repeats the compare in its UPDATE, so a save that commits between
     // this read and that write still refuses this one.
     const precondition = z.object({ expectedUpdatedAt: z.string().datetime({ offset: true }).optional() }).safeParse(body.body);

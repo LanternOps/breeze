@@ -206,6 +206,23 @@ describe('UnconvertedSavedFilters', () => {
       expect(screen.queryByTestId('unconverted-saved-filters-load-more-error')).not.toBeInTheDocument();
     });
 
+    it('drops a next page that answers after the organization changed', async () => {
+      let resolvePage2: (value: Response) => void = () => {};
+      mockFetch
+        .mockResolvedValueOnce(response({ data: [row()], truncated: true, nextCursor: 'c1' }))
+        .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolvePage2 = resolve; }))
+        .mockResolvedValueOnce(response({ data: [row({ id: 'filter-2', orgId: 'org-2' })], truncated: true, nextCursor: 'c2' }));
+      render(<UnconvertedSavedFilters />);
+      await userEvent.click(await screen.findByTestId('unconverted-saved-filters-load-more'));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+      await screen.findByTestId('unconverted-saved-filter-filter-2');
+
+      resolvePage2(response({ data: [row({ id: 'filter-old' })], truncated: false, nextCursor: null }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByTestId('unconverted-saved-filter-filter-old')).not.toBeInTheDocument();
+      expect(screen.getByTestId('unconverted-saved-filters-load-more')).toBeEnabled();
+    });
+
     it('keeps the note for a truncated list that carries no cursor', async () => {
       mockFetch.mockResolvedValue(response({ data: [row()], truncated: true }));
       render(<UnconvertedSavedFilters />);
