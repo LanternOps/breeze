@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backupipc"
+	"github.com/breeze-rmm/agent/internal/ipc"
 )
 
 // wantAgentStopText is the wire text, pinned literally: packages/shared
@@ -118,5 +119,84 @@ func TestBackupHelperDeath_ExecutingRun_HelperExitsOnItsOwn_KeepsCrashText(t *te
 
 	if got := decodeBackupResult(t, rig.nextForwarded(t)).Stderr; got != "backup helper exited unexpectedly" {
 		t.Fatalf("Stderr = %q, want the crash text", got)
+	}
+}
+
+// sendStoppingNotice plays breeze-backup's shutdown-signal path: the notice
+// that it is exiting on a shutdown signal, sent on the IPC connection ahead of
+// its exit (cmd/breeze-backup/main.go announceShutdownSignal).
+func (r *backupDeathRig) sendStoppingNotice(t *testing.T) {
+	t.Helper()
+	if err := r.helper.SendTyped("stopping", backupHelperStoppingType, map[string]string{"reason": "signal"}); err != nil {
+		t.Fatalf("send stopping notice: %v", err)
+	}
+}
+
+func stopBackupHelperFast(t *testing.T, b *Broker) {
+	t.Helper()
+	origGrace := backupHelperStopGrace
+	backupHelperStopGrace = 10 * time.Millisecond
+	defer func() { backupHelperStopGrace = origGrace }()
+	b.StopBackupHelper()
+}
+
+// #13804 review: on a reboot or service stop the OS signals the helper too,
+// and it can exit cleanly BEFORE the agent's own stop sets `stopping`. That run
+// was still reported as a crash. The helper's notice, read on the same ordered
+// connection ahead of its EOF, decides it whichever way the two events race.
+func TestBackupHelperDeath_SignalledExitBeforeAgentStop_ReportsAgentStop(t *testing.T) {
+	rig := newBufferedBackupDeathRig(t)
+	rig.startAsyncRun(t, "cmd-run-1", true)
+
+	rig.sendStoppingNotice(t)
+	rig.killHelper(t)
+	stopBackupHelperFast(t, rig.broker) // the agent's stop lands after the helper is gone
+
+	result := decodeBackupResult(t, rig.nextForwarded(t))
+	if result.CommandID != "cmd-run-1" || result.Stderr != wantAgentStopText {
+		t.Fatalf("result = %+v, want cmd-run-1 failed with %q", result, wantAgentStopText)
+	}
+	rig.expectNoForwarded(t)
+}
+
+// The other ordering: the agent's stop has begun, then the helper announces its
+// signalled exit and goes. Same text.
+func TestBackupHelperDeath_AgentStopThenSignalledExit_ReportsAgentStop(t *testing.T) {
+	rig := newBufferedBackupDeathRig(t)
+	rig.startAsyncRun(t, "cmd-run-1", true)
+
+	stopBackupHelperFast(t, rig.broker)
+	rig.sendStoppingNotice(t)
+	rig.killHelper(t)
+
+	if got := decodeBackupResult(t, rig.nextForwarded(t)).Stderr; got != wantAgentStopText {
+		t.Fatalf("Stderr = %q, want %q", got, wantAgentStopText)
+	}
+	rig.expectNoForwarded(t)
+}
+
+// A helper that is killed, crashes or is OOM-killed sends no notice, and with
+// the agent still running that stays a crash.
+func TestBackupHelperDeath_KilledWithoutNotice_KeepsCrashText(t *testing.T) {
+	rig := newBufferedBackupDeathRig(t)
+	rig.startAsyncRun(t, "cmd-run-1", true)
+
+	rig.killHelper(t)
+
+	if got := decodeBackupResult(t, rig.nextForwarded(t)).Stderr; got != backupHelperDiedError {
+		t.Fatalf("Stderr = %q, want %q", got, backupHelperDiedError)
+	}
+}
+
+// Only the backup helper's own session can mark its exit as signalled: the
+// notice from a session without the backup scope is dropped.
+func TestBackupHelperStoppingNotice_WithoutBackupScope_IsIgnored(t *testing.T) {
+	s := &Session{SessionID: "user-helper", AllowedScopes: []string{"notify"}, done: make(chan struct{})}
+	b := &Broker{sessions: make(map[string]*Session), byIdentity: make(map[string][]*Session)}
+
+	b.dispatchHelperMessage(s, &ipc.Envelope{ID: "x", Type: backupHelperStoppingType})
+
+	if s.backupHelperStopSignalled.Load() {
+		t.Fatal("a session without the backup scope marked a backup helper exit as signalled")
 	}
 }
