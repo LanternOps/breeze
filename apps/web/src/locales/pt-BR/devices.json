@@ -5584,6 +5584,7 @@
     "evaluated": "Avaliado {{time}}",
     "pending": "Ainda não avaliado · avaliação na fila",
     "pendingSince": "Avaliação na fila · última avaliação: {{time}}",
+    "failed": "A última avaliação falhou ({{time}}). Os membros podem estar desatualizados.",
     "evaluating": "Avaliando…",
     "refresh": "Atualizar",
     "refreshFailed": "Não foi possível atualizar o grupo",

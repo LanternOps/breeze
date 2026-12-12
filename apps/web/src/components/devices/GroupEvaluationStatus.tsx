@@ -23,6 +23,11 @@ export interface GroupEvaluation {
   state: "pending" | "current" | "partial";
   evaluatedAt: string | null;
   failedOrgs: number;
+  /**
+   * When an evaluation of the group last failed, if none has succeeded since
+   * (#13430). Optional: an API from before #13430 does not send it.
+   */
+  failedAt?: string | null;
 }
 
 export const GROUP_REFRESH_POLL_INTERVAL_MS = 5_000;
@@ -110,6 +115,11 @@ export function GroupEvaluationStatus({
       </div>
       {ownerScope === "partner" && evaluation.state === "partial" && !refreshing && (
         <p className="mt-1">{t("partnerGroups.retryHint")}</p>
+      )}
+      {evaluation.failedAt && !refreshing && (
+        <p data-testid={`group-evaluation-failed-${groupId}`} className="mt-1 text-amber-700 dark:text-amber-400">
+          {t("groupEvaluation.failed", { time: formatDateTime(evaluation.failedAt) })}
+        </p>
       )}
       {/* Always rendered so screen readers announce what appears in it. */}
       <div role="status" aria-live="polite">

@@ -525,6 +525,8 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
   await db.update(deviceGroups).set({
     evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${group.filterRevision})`,
     evaluatedAt: new Date(),
+    // This evaluation succeeded: an earlier failure no longer describes the group (#13430).
+    evaluationFailedAt: null,
   }).where(eq(deviceGroups.id, groupId));
 
   return {

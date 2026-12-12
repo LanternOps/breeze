@@ -44,6 +44,25 @@ describe('GroupEvaluationStatus', () => {
     expect(screen.getByTestId('group-refresh-g')).toBeEnabled();
   });
 
+  it('says when the last evaluation of an organization group failed, beside its older evaluated time (#13430)', () => {
+    render(<GroupEvaluationStatus groupId="g" ownerScope="organization" onRefresh={vi.fn()}
+      evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0, failedAt: LATER }} />);
+    const status = screen.getByTestId('group-evaluation-g');
+    expect(status).toHaveTextContent(i18n.t('devices:groupEvaluation.evaluated', { time: formatDateTime(EVALUATED_AT) }));
+    expect(screen.getByTestId('group-evaluation-failed-g')).toHaveTextContent(
+      i18n.t('devices:groupEvaluation.failed', { time: formatDateTime(LATER) }),
+    );
+  });
+
+  it('shows no failure while refreshing, or when none is reported', () => {
+    const { rerender } = render(<GroupEvaluationStatus groupId="g" ownerScope="organization" refreshing
+      evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0, failedAt: LATER }} />);
+    expect(screen.queryByTestId('group-evaluation-failed-g')).not.toBeInTheDocument();
+    rerender(<GroupEvaluationStatus groupId="g" ownerScope="organization"
+      evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0, failedAt: null }} />);
+    expect(screen.queryByTestId('group-evaluation-failed-g')).not.toBeInTheDocument();
+  });
+
   it('keeps the partner copy, per organization', () => {
     render(<GroupEvaluationStatus groupId="g" ownerScope="partner" evaluation={{ state: 'partial', evaluatedAt: EVALUATED_AT, failedOrgs: 2 }} />);
     const status = screen.getByTestId('group-evaluation-g');
