@@ -213,6 +213,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [formError, setFormError] = useState<string>();
   const [assignmentQuery, setAssignmentQuery] = useState("");
   const [loadedDevices, setLoadedDevices] = useState<DeviceGroupFormDevice[]>([]);
+  const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
   // Membership on an existing static group is edited against the server's own
   // answer, not the list payload: the diff on save issues DELETEs, so a stale
   // baseline would drop rows the user never touched. `undefined` means "not
@@ -224,6 +225,21 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
 
   const isPartnerForm = mode === "edit" ? group?.ownerScope === "partner" : ownerScope === "partner";
   const devices = props.devices ?? loadedDevices;
+
+  const formOrgId = (mode === "edit" ? group?.orgId : undefined) ?? (mode === "create" ? fleet.bodyOrgId : undefined);
+  // A Device Group condition names a group of the same organization by id (#13448).
+  const ruleFields = useMemo(() => {
+    if (isPartnerForm) return partnerGroupFilterFields(filterFields);
+    const options = orgGroups.filter((g) => g.ownerScope !== "partner" && g.id !== group?.id
+      // A create with no owner organization chosen yet has no groups to offer.
+      && (formOrgId ? g.orgId === formOrgId : mode === "edit"));
+    return filterFields.map((field) => field.key !== "groupId" ? field : {
+      ...field,
+      type: "enum" as const,
+      enumValues: options.map((g) => g.id),
+      enumLabels: Object.fromEntries(options.map((g) => [g.id, g.name])),
+    });
+  }, [isPartnerForm, filterFields, orgGroups, group?.id, formOrgId, mode]);
 
   const {
     preview: formPreview,
@@ -238,8 +254,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     // Pin to the group's own org when editing (All-orgs view has no injected
     // org, so a negated group filter would match every org's devices — #9262),
     // or to the chosen owner org when creating.
-    orgId: isPartnerForm ? undefined :
-      (mode === "edit" ? group?.orgId : undefined) ?? (mode === "create" ? fleet.bodyOrgId : undefined),
+    orgId: isPartnerForm ? undefined : formOrgId,
   });
 
   /**
@@ -314,6 +329,17 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       .catch(() => undefined);
     return () => { active = false; };
   }, [open, props.devices]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void fetchWithAuth("/device-groups")
+      .then(async (response) => {
+        if (response.ok && active) setOrgGroups(asList<DeviceGroupFormGroup>(await response.json(), "groups"));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open]);
 
   const siteNameById = useMemo(() => {
     const names = new Map<string, string>();
@@ -604,7 +630,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               <FilterBuilder
                 value={form.filterConditions}
                 onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
-                filterFields={isPartnerForm ? partnerGroupFilterFields(filterFields) : filterFields}
+                filterFields={ruleFields}
                 showPreview={false}
               />
               {showLagHint && (

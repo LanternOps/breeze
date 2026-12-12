@@ -562,6 +562,8 @@
       "hostnameExample": "örneğin, srv-web-01",
       "softwareExample": "örneğin Chrome",
       "enterValue": "Değeri girin",
+      "selectValue": "Bir değer seçin",
+      "unknownGroup": "Bilinmeyen grup",
       "units": {
         "minutes": "dakika",
         "hours": "saat",
