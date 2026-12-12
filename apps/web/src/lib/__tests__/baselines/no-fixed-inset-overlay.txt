@@ -28,7 +28,6 @@ components/configurationPolicies/featureTabs/RemediationScriptPicker.tsx
 components/configurationPolicies/featureTabs/SoftwareCatalogPicker.tsx
 components/devices/DeviceActions.tsx
 components/devices/DeviceEdrPanel.tsx
-components/devices/DeviceGroupsPage.tsx
 components/devices/DeviceScriptHistory.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceVulnerabilitiesTab.tsx
