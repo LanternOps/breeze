@@ -69,8 +69,8 @@ filterRoutes.use('*', authMiddleware);
 
 /**
  * When the saved filter CRUD routes go (RFC 8594 HTTP-date): the release that
- * drops `saved_filters` (#13184 W6b). Set in W6a (#13194); the owner has not
- * ruled the date, so it lives here alone.
+ * drops `saved_filters` (#13184 W6b). Set in W6a (#13194) and provisional: the
+ * owner has not ruled the date, so it lives here alone.
  */
 export const SAVED_FILTER_SHIM_SUNSET = 'Sun, 31 Jan 2027 23:59:59 GMT';
 
