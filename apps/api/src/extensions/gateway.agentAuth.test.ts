@@ -196,19 +196,27 @@ let lookedUpAgentIds: unknown[] = [];
  * `eq(devices.agentId, X)` is faked to `{ left, right: X }`. Set
  * `ignoreAgentId` to prove the flat-path assertions depend on that.
  */
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function mockDeviceLookup(options: { ignoreAgentId?: boolean } = {}) {
   vi.mocked(db.select).mockImplementation((() => {
     const terminal = {
       where: vi.fn((condition: { left?: unknown; right?: unknown }) => {
         lookedUpAgentIds.push(condition?.right);
         const found = options.ignoreAgentId || condition?.right === AGENT_ID;
-        return { limit: vi.fn().mockResolvedValue(found ? [device()] : []) };
+        return { limit: vi.fn().mockReturnValue(preparedLookup(found ? [device()] : [])) };
       }),
     };
     return {
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue(terminal),
-        ...terminal,
       }),
     };
   }) as never);
