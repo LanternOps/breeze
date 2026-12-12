@@ -63,7 +63,7 @@ import { Queue, Worker } from 'bullmq';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { db, hasDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
-import { deviceGroups, organizations, savedFilters } from '../db/schema';
+import { auditLogs, deviceGroups, organizations, savedFilters } from '../db/schema';
 import {
   checkConvertedOrgGroup,
   createConvertedOrgDeviceGroup,
@@ -75,7 +75,8 @@ import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership'
 import { FilterQueryTimeoutError } from '../services/filterEngine';
 import { orgRuleIndex, partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleIndex } from '../services/groupFilterRefs';
 import { AUTOMATION_ELIGIBLE_ORG_STATUSES } from '../services/tenantStatus';
-import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
+import { buildAuditLogParams, requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
+import { markRequestAuditWritten } from '../services/auditService';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { isPgUniqueViolation, pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
 import { safeErrorMessage } from '../services/aiModels/safeDbError';
@@ -377,7 +378,7 @@ async function recordConversionFailure(store: ConversionStateStore | null, row: 
 // ---------------------------------------------------------------------------
 
 type RowOutcome =
-  | { kind: 'converted'; name: string; collided: boolean; deviceCount: number }
+  | { kind: 'converted'; collided: boolean }
   | { kind: 'skipped'; reason: SavedFilterSkipReason; details: string[]; cause: SkipCause }
   | { kind: 'busy' }
   | { kind: 'changed' }
@@ -408,6 +409,23 @@ function isEligibleOrg(org: { status: string; deletedAt: Date | null } | undefin
 async function takenGroupNames(orgId: string): Promise<Set<string>> {
   const rows = await db.select({ name: deviceGroups.name }).from(deviceGroups).where(eq(deviceGroups.orgId, orgId));
   return new Set(rows.map((row) => row.name));
+}
+
+/**
+ * The success audit row, inserted in the conversion's own transaction: the
+ * group, the mark and this row commit together or not at all, so a process
+ * that stops right after the commit still leaves the row. If the insert
+ * fails, the conversion rolls back and the row is retried with backoff.
+ */
+async function insertConversionAudit(row: SavedFilterRow, name: string, deviceCount: number): Promise<void> {
+  const { actorType = 'system', partnerId: _partnerId, trigger: _trigger, ...auditRow } = buildAuditLogParams(requestLikeFromSnapshot({}), {
+    orgId: row.orgId, action: 'device_group.converted_from_saved_filter', resourceType: 'device_group',
+    resourceId: row.id, resourceName: name, result: 'success', actorType: 'system', actorId: null,
+    details: { savedFilterId: row.id, savedFilterName: row.name, deviceCount },
+  });
+  // An org row carries no partner id (audit_logs_partner_only_without_org_chk).
+  await db.insert(auditLogs).values({ actorType, ...auditRow, orgId: row.orgId, partnerId: null });
+  markRequestAuditWritten();
 }
 
 async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilterConversionOptions, 'rowDeadlineMs'>> & Pick<SavedFilterConversionOptions, 'beforeMark'>): Promise<RowOutcome> {
@@ -446,6 +464,7 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
         throw new RowOutcomeSignal({ kind: 'skipped', reason: 'evaluation_failed', details: ['The conversion ran past its deadline'], cause: 'deadline' });
       }
       await options.beforeMark?.({ id: row.id, orgId: row.orgId });
+      await insertConversionAudit(row, name, created.deviceCount);
       const marked = await db.update(savedFilters).set({ convertedAt: new Date() })
         .where(and(
           eq(savedFilters.id, row.id),
@@ -455,7 +474,7 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
         ))
         .returning({ id: savedFilters.id });
       if (marked.length === 0) throw new RowOutcomeSignal({ kind: 'changed' });
-      return { kind: 'converted', name, collided, deviceCount: created.deviceCount };
+      return { kind: 'converted', collided };
     }, 'savedFilterConversion.row'));
   } catch (error) {
     if (error instanceof RowOutcomeSignal) return error.outcome;
@@ -814,12 +833,8 @@ async function convertDue(dueByOrg: Map<string, SavedFilterRow[]>, report: Saved
     switch (outcome.kind) {
       case 'converted':
         report.converted += 1;
+        // Its success audit row committed with the conversion (insertConversionAudit).
         if (outcome.collided) report.nameCollisions += 1;
-        audit({
-          orgId: row.orgId, action: 'device_group.converted_from_saved_filter', resourceType: 'device_group',
-          resourceId: row.id, resourceName: outcome.name, result: 'success',
-          details: { savedFilterId: row.id, savedFilterName: row.name, deviceCount: outcome.deviceCount },
-        });
         break;
       case 'skipped':
         report.skipped[outcome.reason] += 1;

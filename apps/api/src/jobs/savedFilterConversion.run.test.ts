@@ -20,6 +20,9 @@ const state = vi.hoisted(() => ({
   org: { status: 'active', deletedAt: null as Date | null, partnerId: 'partner-1' },
   locked: true,
   markRows: [{ id: 'marked' }] as unknown[],
+  /** Rows inserted through `db.insert` (the conversion's audit row), and whether that insert fails. */
+  inserts: [] as Array<{ table: unknown; values: Record<string, unknown> }>,
+  failInsert: false,
   queue: {
     getRepeatableJobs: vi.fn(async () => [{ name: 'saved-filter-conversion', key: 'repeat-key' }]),
     removeRepeatableByKey: vi.fn(async () => undefined),
@@ -56,6 +59,12 @@ vi.mock('../db', async () => {
       select: vi.fn((fields?: Record<string, unknown>) => chain((table) => resolveSelect(table, fields))),
       execute: vi.fn(async () => [{ locked: state.locked }]),
       update: vi.fn(() => chain(() => state.markRows)),
+      insert: vi.fn((table: unknown) => ({
+        values: async (values: Record<string, unknown>) => {
+          if (state.failInsert) throw pgError('XX000');
+          state.inserts.push({ table, values });
+        },
+      })),
     },
     hasDbAccessContext: () => false,
     runOutsideDbContext: (fn: () => unknown) => fn(),
@@ -103,7 +112,10 @@ vi.mock('./savedFilterConversionScan', () => {
   };
 });
 vi.mock('../services/redis', () => ({ getRedis: () => null, getBullMQConnection: () => ({}) }));
-vi.mock('../services/auditEvents', () => ({ writeAuditEvent: vi.fn(), requestLikeFromSnapshot: () => ({}) }));
+vi.mock('../services/auditEvents', async (original) => ({
+  ...await original<typeof import('../services/auditEvents')>(),
+  writeAuditEvent: vi.fn(),
+}));
 vi.mock('../services/deviceGroupSave', () => ({
   checkConvertedOrgGroup: vi.fn(async () => ({ ok: true, plan: {} })),
   createConvertedOrgDeviceGroup: vi.fn(async () => ({ ok: true, group: {}, deviceCount: 2 })),
@@ -118,6 +130,7 @@ vi.mock('bullmq', () => ({
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
 import { db } from '../db';
+import { auditLogs } from '../db/schema';
 import { writeAuditEvent } from '../services/auditEvents';
 import { checkConvertedOrgGroup, createConvertedOrgDeviceGroup } from '../services/deviceGroupSave';
 import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership';
@@ -192,9 +205,46 @@ describe('runSavedFilterConversion (enforce)', () => {
     state.takenNames = [];
     state.markRows = [{ id: 'marked' }];
     state.locked = true;
+    state.inserts = [];
+    state.failInsert = false;
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     error = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it('writes the success audit row in the conversion\'s own transaction, before the mark', async () => {
+    const row = scanRow(ORG_A);
+    state.scanRows = [row];
+
+    const report = await runSavedFilterConversion('enforce', { store: memoryStore() });
+
+    expect(report.converted).toBe(1);
+    expect(state.inserts).toHaveLength(1);
+    expect(state.inserts[0]!.table).toBe(auditLogs);
+    expect(state.inserts[0]!.values).toMatchObject({
+      orgId: ORG_A, partnerId: null, actorType: 'system', initiatedBy: 'schedule',
+      action: 'device_group.converted_from_saved_filter', resourceType: 'device_group', resourceId: row.id,
+      resourceName: SECRET_NAME, result: 'success',
+      details: { savedFilterId: row.id, savedFilterName: SECRET_NAME, deviceCount: 2 },
+    });
+    expect(vi.mocked(db.insert).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(db.update).mock.invocationCallOrder[0]!);
+    // Not written again after commit.
+    expect(vi.mocked(writeAuditEvent).mock.calls.filter(([, event]) => event.action === 'device_group.converted_from_saved_filter')).toEqual([]);
+  });
+
+  it('a success audit row that cannot be written fails the conversion: not marked, evaluation_failed, backed off', async () => {
+    const row = scanRow(ORG_A);
+    state.scanRows = [row];
+    state.failInsert = true;
+    const store = memoryStore();
+
+    const report = await runSavedFilterConversion('enforce', { store });
+
+    expect(report).toMatchObject({ converted: 0 });
+    expect(report.skipped.evaluation_failed).toBe(1);
+    expect(db.update).not.toHaveBeenCalled();
+    expect([...store.keys.keys()].some((key) => key.includes(`:backoff:${row.id}:`))).toBe(true);
+    expect(bucketSum(report)).toBe(report.rows);
   });
 
   it('a refused row with a lower id takes no per-org place: the valid row converts in the same run', async () => {
