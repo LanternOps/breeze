@@ -974,7 +974,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       // execution-gated feature. Worked out before the write.
       const warnings = await selfReportedGroupAssignmentWarnings(input.configPolicyId as string, [
         { level: String(input.level), targetId },
-      ]);
+      ], auth);
 
       // assignPolicy returns null (instead of throwing) on a duplicate — see
       // the comment on its onConflictDoNothing insert in configurationPolicy.ts

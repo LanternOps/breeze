@@ -38,6 +38,8 @@ import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGr
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
+import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
+import { groupsExecutionRoutes } from './groupsExecution';
 import { ERROR_CODES } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
@@ -213,21 +215,6 @@ const deviceIdParamSchema = z.object({
 
 groupRoutes.use('*', authMiddleware);
 
-async function ensureOrgAccess(
-  orgId: string,
-  auth: Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>
-) {
-  if (auth.scope === 'organization') {
-    return auth.orgId === orgId;
-  }
-
-  if (auth.scope === 'partner') {
-    return auth.canAccessOrg(orgId);
-  }
-
-  return true;
-}
-
 async function getOrgIdsForAuth(
   auth: Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds'>
 ): Promise<string[] | null> {
@@ -241,14 +228,6 @@ async function getOrgIdsForAuth(
   }
 
   return null;
-}
-
-async function canReadGroup(
-  group: typeof deviceGroups.$inferSelect,
-  auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>,
-): Promise<boolean> {
-  if (group.orgId !== null) return ensureOrgAccess(group.orgId, auth);
-  return auth.scope === 'system' || (auth.scope === 'partner' && auth.partnerOrgAccess !== 'none' && group.partnerId !== null && group.partnerId === auth.partnerId);
 }
 
 function redactPartnerGroup(group: typeof deviceGroups.$inferSelect, auth: Pick<AuthContext, 'scope'>): boolean {
@@ -302,16 +281,6 @@ async function getGroupForReadView(groupId: string, auth: AuthContext) {
   if (!partnerId) return null;
   const [row] = await readPartnerGroupsForOrgSession(partnerId, { groupId });
   return row ? orgReadRow(row) : null;
-}
-
-function memberOrgCondition(auth: AuthContext, requestedOrgId?: string): SQL | undefined {
-  if (requestedOrgId && auth.scope !== 'system' && !(auth.accessibleOrgIds ?? []).includes(requestedOrgId)) return sql`false`;
-  if (auth.scope === 'organization') return auth.orgId ? eq(deviceGroupMemberships.orgId, auth.orgId) : sql`false`;
-  if (auth.scope === 'partner') return and(
-    inArray(deviceGroupMemberships.orgId, auth.accessibleOrgIds ?? []),
-    requestedOrgId ? eq(deviceGroupMemberships.orgId, requestedOrgId) : undefined,
-  );
-  return requestedOrgId ? eq(deviceGroupMemberships.orgId, requestedOrgId) : undefined;
 }
 
 // The site-axis gate for an existing group lives in services/groupSiteAccess so
@@ -592,6 +561,11 @@ groupRoutes.get(
   zValidator('query', unconvertedSavedFiltersQuerySchema),
   unconvertedSavedFiltersHandler,
 );
+
+// POST /execution-verdicts - what an execution feature does with each chosen
+// group (feature #13824 A0a). Mounted here so this router's authMiddleware runs
+// first; before `/:id`.
+groupRoutes.route('/', groupsExecutionRoutes);
 
 // GET /:id - Get single group
 groupRoutes.get(

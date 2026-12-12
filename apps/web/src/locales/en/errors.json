@@ -36,6 +36,7 @@
   "PARTNER_GROUP_READ_ONLY": "This partner-wide device group can't be changed here",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Partner-wide device groups cannot be used in group filters, and their filters cannot reference groups or organizations",
   "FOREIGN_TARGET_DEVICE_IDS": "Some of the targeted devices are outside this organization",
+  "GROUP_TARGET_BROKEN": "A device group in this target cannot select devices: it references a missing or another organization's group, references groups in a loop or too deeply, holds members its rules do not explain, or has rules that cannot be read. Fix the group or choose another one.",
   "SCAN_ALREADY_QUEUED": "A scan is already queued for this device.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "That contact no longer exists or is not available to you.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "This contact has no email address. Add one first.",

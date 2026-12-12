@@ -236,6 +236,13 @@ vi.mock('../services/softwareDownloadPolicy', () => ({
   setSiteSoftwareDownloadPolicy: vi.fn(),
 }));
 
+// The deployment save rule's judge (groupTargetSaveRule.ts): every group is
+// allowed here; software.deployments.groupTarget.test.ts covers its refusals.
+vi.mock('../services/executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] })),
+}));
+
 vi.mock('../services/deploymentTargetResolver', () => ({
   resolveDeploymentTargets: vi.fn().mockResolvedValue([]),
 }));

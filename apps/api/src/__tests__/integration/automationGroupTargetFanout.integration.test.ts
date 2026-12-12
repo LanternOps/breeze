@@ -373,6 +373,7 @@ describe('caller-context resolution cannot see another org\'s group', () => {
 
   it("automation validation in an org's context rejects a sibling org's group", async () => {
     const r = await withDbAccessContext(orgContext(f.orgA), () => validateAutomationTargetConditions({
+      caller: { scope: 'organization', orgId: f.orgA, partnerId: null, accessibleOrgIds: [f.orgA], canAccessOrg: (id: string) => id === f.orgA },
       owner: { orgId: f.orgA, partnerId: null },
       conditions: { type: 'groups', groupIds: [f.groupA, f.groupB] },
     }));

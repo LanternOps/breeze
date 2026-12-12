@@ -222,6 +222,13 @@ describe('partner-owned groups W3', () => {
     vi.mocked(validateFilter).mockReturnValue({ valid: true, errors: [] });
     app = new Hono(); app.route('/groups', groupRoutes);
   });
+  it('POST /groups/execution-verdicts reaches the verdicts route behind the auth middleware', async () => {
+    const res = await request('POST', '/execution-verdicts', { groupIds: [GROUP_ID_2] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [{ groupId: GROUP_ID_2, execution: { source: 'refused', reason: 'unavailable', memberCount: 0 } }] });
+    expect(authMiddleware).toHaveBeenCalled();
+    expect((await request('POST', '/execution-verdicts', { groupIds: [] })).status).toBe(400);
+  });
   it.each(['selected', 'none'])('POST partner denies %s before validation', async access => {
     setScope('partner', access);
     expect((await request('POST', '', {ownerScope: 'partner'})).status).toBe(403);

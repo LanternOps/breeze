@@ -594,7 +594,7 @@ describe('configuration policy AI tools', () => {
       targetId: GROUP_ID,
     }, makeAuth());
 
-    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }], expect.objectContaining({ scope: expect.any(String) }));
     expect(groupWarningsMock.mock.invocationCallOrder.at(-1)).toBeLessThan(assignPolicyMock.mock.invocationCallOrder.at(-1)!);
     expect(JSON.parse(output)).toMatchObject({
       success: true,

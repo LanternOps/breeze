@@ -73,6 +73,12 @@ export const ERROR_CODES = {
   // organization does not own are rejected at create/update time instead of
   // being silently dropped when the deployment is initialized.
   FOREIGN_TARGET_DEVICE_IDS: 'FOREIGN_TARGET_DEVICE_IDS',
+  // A standalone run, an automation or a deployment saved with a device group
+  // the execution-target judge refuses for a broken definition (unavailable,
+  // cycle, limit, unexplained_members, unreadable_rules); the answer is 400 and
+  // carries the groups and reasons. A group refused only for device-reported
+  // fields is saved, with a warning.
+  GROUP_TARGET_BROKEN: 'GROUP_TARGET_BROKEN',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

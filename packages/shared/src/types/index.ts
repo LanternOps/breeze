@@ -19,6 +19,7 @@ export * from './aiModelRegistry';
 export * from './aiModelQuality';
 export * from './hourBlock';
 export * from './remoteSessionEndReason';
+export * from './deviceGroupExecution';
 
 // ============================================
 // Multi-Tenancy Types
