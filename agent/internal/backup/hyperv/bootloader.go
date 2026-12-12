@@ -3,6 +3,7 @@ package hyperv
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/hosttool"
@@ -13,29 +14,33 @@ import (
 // system partition, then an NTFS Windows partition on the rest of the disk.
 // The ESP is formatted as a basic data partition and retyped afterwards, so
 // formatting never depends on the Storage cmdlets accepting an ESP.
-// The last output line is "<esp>,<windows>" (parsePartitionLetters).
+// FAT32 carries no ACL and protectVolumeRoot guards only the Windows volume,
+// so the ESP gets no drive letter here: configureBootLoader mounts it by its
+// volume GUID path only for the bcdboot run. The last output line is
+// "<esp volume GUID path>,<windows letter>" (parsePartitionLayout).
 func partitionVHDXScript(vhdxPath string) string {
 	return fmt.Sprintf(`
 $ErrorActionPreference = 'Stop'
 $disk = Mount-VHD -Path '%s' -PassThru | Get-Disk
 Initialize-Disk -Number $disk.Number -PartitionStyle GPT
-$esp = New-Partition -DiskNumber $disk.Number -Size 260MB -AssignDriveLetter
-Format-Volume -Partition $esp -FileSystem FAT32 -NewFileSystemLabel 'System' -Confirm:$false | Out-Null
+$esp = New-Partition -DiskNumber $disk.Number -Size 260MB
+$espVolume = (Format-Volume -Partition $esp -FileSystem FAT32 -NewFileSystemLabel 'System' -Confirm:$false).Path
 Set-Partition -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
 Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'BreezeRestore' -Confirm:$false | Out-Null
-$esp = Get-Partition -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber
-"$($esp.DriveLetter),$($part.DriveLetter)"
+"$espVolume,$($part.DriveLetter)"
 `, escapePSString(vhdxPath))
 }
 
-// parsePartitionLetters reads partitionVHDXScript's last output line: two
-// distinct single drive letters, ESP first.
-func parsePartitionLetters(out string) (esp, win string, err error) {
+var volumeGUIDPath = regexp.MustCompile(`^\\\\\?\\Volume\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}\\$`)
+
+// parsePartitionLayout reads partitionVHDXScript's last output line: the
+// ESP's volume GUID path (\\?\Volume{GUID}\) and the Windows volume's letter.
+func parsePartitionLayout(out string) (espVolume, win string, err error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	fields := strings.Split(strings.TrimSpace(lines[len(lines)-1]), ",")
-	if len(fields) != 2 || !isDriveLetter(fields[0]) || !isDriveLetter(fields[1]) || strings.EqualFold(fields[0], fields[1]) {
-		return "", "", fmt.Errorf("unexpected drive letters after partitioning: %q", out)
+	if len(fields) != 2 || !volumeGUIDPath.MatchString(fields[0]) || !isDriveLetter(fields[1]) {
+		return "", "", fmt.Errorf("unexpected partition layout output: %q", out)
 	}
 	return fields[0], fields[1], nil
 }
@@ -49,8 +54,8 @@ func isDriveLetter(s string) bool {
 // (hosttool.SystemTool), copying the restored system's boot files from
 // <win>:\Windows onto the EFI system partition <esp>:. It is never a bare
 // name resolved through PATH and never a binary from the restored volume,
-// the same rule the rebuild engine follows for bcdboot. Both letters come
-// from parsePartitionLetters; anything else is refused.
+// the same rule the rebuild engine follows for bcdboot. Anything but two
+// distinct drive letters is refused.
 func bcdbootCommand(esp, win string) (exe string, args []string, err error) {
 	if !isDriveLetter(esp) || !isDriveLetter(win) || strings.EqualFold(esp, win) {
 		return "", nil, fmt.Errorf("invalid drive letters: ESP %q, Windows %q", esp, win)

@@ -148,7 +148,7 @@ func RestoreAsVM(
 	}
 	slog.Info("vmrestore: mounting and partitioning VHDX")
 
-	espLetter, driveLetter, err := mountAndPartitionVHDX(vhdxPath)
+	espVolume, driveLetter, err := mountAndPartitionVHDX(vhdxPath)
 	if err != nil {
 		result.Error = err.Error()
 		dismountVHDX(vhdxPath)
@@ -201,7 +201,7 @@ func RestoreAsVM(
 	// A restored Windows system gets its boot files on the ESP, or the Gen 2
 	// VM has nothing to boot (#7493). Any other restore is a data disk.
 	if _, err := os.Stat(driveLetter + `:\Windows`); err == nil {
-		if err := configureBootLoader(espLetter, driveLetter); err != nil {
+		if err := configureBootLoader(espVolume, driveLetter); err != nil {
 			result.Error = fmt.Sprintf("configure boot loader: %v", err)
 			return result, fmt.Errorf("vmrestore: %s", result.Error)
 		}
@@ -251,13 +251,14 @@ func RestoreAsVM(
 }
 
 // mountAndPartitionVHDX mounts a VHDX, lays it out with partitionVHDXScript,
-// and returns the EFI system partition's and the Windows volume's letters.
-func mountAndPartitionVHDX(vhdxPath string) (esp, win string, err error) {
+// and returns the EFI system partition's volume GUID path and the Windows
+// volume's letter.
+func mountAndPartitionVHDX(vhdxPath string) (espVolume, win string, err error) {
 	out, err := runPS(partitionVHDXScript(vhdxPath))
 	if err != nil {
 		return "", "", fmt.Errorf("mount/partition: %w", err)
 	}
-	return parsePartitionLetters(out)
+	return parsePartitionLayout(out)
 }
 
 // dismountVHDX safely dismounts a VHDX.

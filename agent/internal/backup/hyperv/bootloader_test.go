@@ -58,8 +58,9 @@ func TestPowerShellExe_IsHostSystem32Binary(t *testing.T) {
 }
 
 // #7493: a Gen 2 VM boots only from an EFI system partition. The restore disk
-// gets a FAT32 ESP (GPT type c12a7328-...) beside the NTFS Windows volume,
-// and the script reports both letters, ESP first.
+// gets a FAT32 ESP (GPT type c12a7328-...) beside the NTFS Windows volume.
+// FAT32 has no ACL, so the ESP is created without a drive letter (it gets one
+// only around bcdboot) and the script reports its volume GUID path instead.
 func TestPartitionVHDXScript_CreatesEFISystemPartition(t *testing.T) {
 	s := partitionVHDXScript(`C:\restore\it's.vhdx`)
 	for _, want := range []string{
@@ -76,16 +77,30 @@ func TestPartitionVHDXScript_CreatesEFISystemPartition(t *testing.T) {
 	if strings.Index(s, "FAT32") > strings.Index(s, "NTFS") {
 		t.Error("the ESP must be created before the Windows partition takes the rest of the disk")
 	}
+	if n := strings.Count(s, "-AssignDriveLetter"); n != 1 {
+		t.Errorf("script assigns %d drive letters, want 1 (the Windows volume only; the ESP stays unlettered):\n%s", n, s)
+	}
+	for line := range strings.SplitSeq(s, "\n") {
+		if strings.Contains(line, "-AssignDriveLetter") && !strings.Contains(line, "-UseMaximumSize") {
+			t.Errorf("a drive letter is assigned to a partition other than the Windows volume: %q", line)
+		}
+	}
 }
 
-func TestParsePartitionLetters(t *testing.T) {
-	esp, win, err := parsePartitionLetters("WARNING: noise\r\nS,E\r\n")
-	if err != nil || esp != "S" || win != "E" {
-		t.Fatalf("parsePartitionLetters = %q, %q, %v; want S, E, nil", esp, win, err)
+func TestParsePartitionLayout(t *testing.T) {
+	const vol = `\\?\Volume{0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9}\`
+	esp, win, err := parsePartitionLayout("WARNING: noise\r\n" + vol + ",E\r\n")
+	if err != nil || esp != vol || win != "E" {
+		t.Fatalf("parsePartitionLayout = %q, %q, %v; want %q, E, nil", esp, win, err, vol)
 	}
-	for _, bad := range []string{"", "E", "S,", ",E", "S,E,F", "SS,E", "S,S", "1,E"} {
-		if esp, win, err := parsePartitionLetters(bad); err == nil {
-			t.Errorf("parsePartitionLetters(%q) = %q, %q; want an error", bad, esp, win)
+	for _, bad := range []string{
+		"", "E", "S,E", vol, vol + ",", "," + "E", vol + ",E,F", vol + ",EE", vol + ",1",
+		`\\?\Volume{0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9},E`,
+		`\\?\Volume{not-a-guid}\,E`,
+		`C:\,E`,
+	} {
+		if esp, win, err := parsePartitionLayout(bad); err == nil {
+			t.Errorf("parsePartitionLayout(%q) = %q, %q; want an error", bad, esp, win)
 		}
 	}
 }
