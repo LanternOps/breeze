@@ -5,7 +5,7 @@ import { DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
-import { AGENT_SORT_KEYS, buildDeviceListOrder, CUSTOM_SORT_ALIAS } from './sort';
+import { agentSortKeys, buildDeviceListOrder, CUSTOM_SORT_ALIAS } from './sort';
 
 const dialect = new PgDialect();
 const render = (parts: SQL[]) => parts.map((part) => dialect.sqlToQuery(part).sql);
@@ -23,7 +23,7 @@ describe('buildDeviceListOrder', () => {
   });
 
   it('covers every shared sort key: agent keys compile, the others are refused for agent rows', () => {
-    expect(new Set([...AGENT_SORT_KEYS, ...NON_AGENT_KEYS])).toEqual(new Set(DEVICE_LIST_SORT_KEYS));
+    expect(new Set([...agentSortKeys(), ...NON_AGENT_KEYS])).toEqual(new Set(DEVICE_LIST_SORT_KEYS));
     for (const key of NON_AGENT_KEYS) {
       expect(() => buildDeviceListOrder({ key: key as DeviceListSortKey, dir: 'asc' })).toThrow(
         expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }),

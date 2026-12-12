@@ -81,15 +81,16 @@ export function lanIpSql(): SQL {
 }
 
 /** The natural order and the Device column: display name, else hostname. */
-const NAME_EXPR = sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
+const nameExpr = (): SQL => sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
 
 /**
  * Agent-device sort expressions. `null` means the value is the same for every
  * agent row (the order falls to the tie-breakers). A key absent here is not
  * valid for agent rows (network and manual columns, W3a1).
  */
-const AGENT_SORT: Partial<Record<DeviceListSortKey, SQL | null>> = {
-  hostname: NAME_EXPR,
+function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
+  return {
+  hostname: nameExpr(),
   class: null,
   organization: sql`lower(${organizations.name})`,
   site: sql`lower(${sites.name})`,
@@ -129,7 +130,15 @@ const AGENT_SORT: Partial<Record<DeviceListSortKey, SQL | null>> = {
   serial: blankless(sql`${deviceHardware.serialNumber}`),
   productSku: blankless(sql`${deviceHardware.productSku}`),
   hardwareModel: blankless(sql`${deviceHardware.model}`),
-};
+  };
+}
+
+let agentSortCache: Partial<Record<DeviceListSortKey, SQL | null>> | null = null;
+/** Built on first use, not at import: modules that import the device routes may mock the schema partially. */
+function agentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
+  agentSortCache ??= buildAgentSort();
+  return agentSortCache;
+}
 
 export interface DeviceListOrder {
   orderBy: SQL[];
@@ -158,7 +167,7 @@ export function buildDeviceListOrder(
   const ties = [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
     sql`${tieBreak.id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
 
-  if (!sort) return { orderBy: [sql`${NAME_EXPR} ASC NULLS LAST`, ...ties] };
+  if (!sort) return { orderBy: [sql`${nameExpr()} ASC NULLS LAST`, ...ties] };
 
   const customKey = sort.key.startsWith('custom.') ? getCustomFieldKey(sort.key) : null;
   if (sort.key.startsWith('custom.')) {
@@ -166,10 +175,11 @@ export function buildDeviceListOrder(
     return customOrder(customKey, sort.dir, ties);
   }
 
-  if (!Object.prototype.hasOwnProperty.call(AGENT_SORT, sort.key)) {
+  const expressions = agentSort();
+  if (!Object.prototype.hasOwnProperty.call(expressions, sort.key)) {
     throw invalidListQuery(`Sort key ${sort.key} is not valid for agent devices`, ['sort', 'key']);
   }
-  const expr = AGENT_SORT[sort.key];
+  const expr = expressions[sort.key];
   return { orderBy: expr ? [sql`${expr} ${direction(sort.dir)}`, ...ties] : ties };
 }
 
@@ -201,4 +211,6 @@ function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): Dev
 }
 
 /** The sort keys agent rows accept (tests and the benchmark walk them). */
-export const AGENT_SORT_KEYS = Object.keys(AGENT_SORT) as DeviceListSortKey[];
+export function agentSortKeys(): DeviceListSortKey[] {
+  return Object.keys(agentSort()) as DeviceListSortKey[];
+}
