@@ -865,6 +865,12 @@
     "connectPax8": "Connecter Pax8",
     "never": "Jamais",
     "notYetRun": "Pas encore en route",
+    "lastSyncFailed": "Échec de la dernière synchronisation",
+    "syncStates": {
+      "success": "Réussie",
+      "failed": "Échec",
+      "running": "En cours"
+    },
     "observingQuantity": "quantité observée",
     "observationPaused": "observation en pause",
     "pauseObservations": "Mettre les observations en pause",

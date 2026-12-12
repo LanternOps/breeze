@@ -1475,6 +1475,9 @@ async function devicesWonByPolicyAutomation(
 ): Promise<{ winners: string[]; unresolved: number }> {
   const winners: string[] = [];
   let unresolved = 0;
+  // The resolver judges each device's candidate groups whole, as the group
+  // assignment's own run does; with one scan each group is read once for the set.
+  const scan = createExecutionTargetScan();
   const WINNER_BATCH_SIZE = 50;
   for (let i = 0; i < deviceIds.length; i += WINNER_BATCH_SIZE) {
     const batch = deviceIds.slice(i, i + WINNER_BATCH_SIZE);
@@ -1484,7 +1487,7 @@ async function devicesWonByPolicyAutomation(
         // A device whose automations cannot be resolved is skipped, not assumed
         // to win: an unresolvable device is a denial, not an absence of
         // constraint.
-        resolved: await resolveAutomationsForDeviceWithPolicy(deviceId),
+        resolved: await resolveAutomationsForDeviceWithPolicy(deviceId, db, { scan }),
       })),
     );
     for (const { deviceId, resolved } of resolvedBatch) {

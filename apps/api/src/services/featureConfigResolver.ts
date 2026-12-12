@@ -63,7 +63,7 @@ import type { TokenPayload } from './jwt';
 import type { DbExecutor } from './monitors/monitorCompiler';
 import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
-import { createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import { auditRefusedExecutionGroups, createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
@@ -340,6 +340,17 @@ async function resolveListFeatureWinner(
   executor: DbExecutor,
   candidacy?: SQL,
 ): Promise<{ featureLinkId: string; policyId: string; policyName: string } | null> {
+  const winner = (await listFeatureCandidates(hierarchy, featureType, executor, candidacy))[0];
+  return winner ? { featureLinkId: winner.featureLinkId, policyId: winner.policyId, policyName: winner.policyName } : null;
+}
+
+/** Every candidate assignment {@link resolveListFeatureWinner} ranks, winner first. */
+async function listFeatureCandidates(
+  hierarchy: DeviceHierarchy,
+  featureType: 'automation' | 'compliance',
+  executor: DbExecutor,
+  candidacy?: SQL,
+) {
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
 
@@ -355,8 +366,11 @@ async function resolveListFeatureWinner(
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,
       assignmentId: configPolicyAssignments.id,
+      assignmentTargetId: configPolicyAssignments.targetId,
       policyId: configurationPolicies.id,
       policyName: configurationPolicies.name,
+      policyOrgId: configurationPolicies.orgId,
+      policyPartnerId: configurationPolicies.partnerId,
     })
     .from(configPolicyAssignments)
     .innerJoin(
@@ -385,9 +399,42 @@ async function resolveListFeatureWinner(
       configPolicyAssignments.createdAt
     );
 
-  if (rows.length === 0) return null;
-  const winner = sortByHierarchy(rows)[0]!;
-  return { featureLinkId: winner.featureLinkId, policyId: winner.policyId, policyName: winner.policyName };
+  return sortByHierarchy(rows);
+}
+
+/**
+ * The audit action a config-policy automation's refused device group is
+ * recorded under, on every path that runs one: the scheduled run of a group
+ * assignment (`resolveDeviceIdsForAssignment` in jobs/automationWorker.ts) and
+ * the per-device winner below. Both go through `auditRefusedExecutionGroups`
+ * with the same owner, so one refusal is recorded once per window in each
+ * process, whichever path meets it first. The schedule path writes this
+ * string inline; keep the two equal.
+ */
+const AUTOMATION_TARGET_REFUSED_ACTION = 'automation_schedule.execution_target_refused_agent_reported_fields';
+
+/**
+ * Audit the refused groups that held a candidate automation assignment for
+ * this device, as the scheduled run of that assignment records them: against
+ * the assigned policy's organization, or its partner for a partner-wide policy.
+ */
+function auditRefusedAutomationGroups(
+  heldBack: Array<{ assignmentTargetId: string; policyOrgId: string | null; policyPartnerId: string | null }>,
+  refusedGroups: RefusedExecutionGroup[],
+): void {
+  const refusedById = new Map(refusedGroups.map((group) => [group.id.toLowerCase(), group]));
+  const byOwner = new Map<string, { orgId: string | null; partnerId: string | null; groups: Map<string, RefusedExecutionGroup> }>();
+  for (const row of heldBack) {
+    const group = refusedById.get(row.assignmentTargetId.toLowerCase());
+    if (!group) continue;
+    const key = `${row.policyOrgId ?? ''}:${row.policyPartnerId ?? ''}`;
+    const owner = byOwner.get(key) ?? { orgId: row.policyOrgId, partnerId: row.policyPartnerId, groups: new Map() };
+    owner.groups.set(group.id.toLowerCase(), group);
+    byOwner.set(key, owner);
+  }
+  for (const owner of byOwner.values()) {
+    auditRefusedExecutionGroups(owner.orgId, AUTOMATION_TARGET_REFUSED_ACTION, [...owner.groups.values()], { partnerId: owner.partnerId });
+  }
 }
 
 /**
@@ -402,9 +449,19 @@ async function resolveListFeatureWinner(
  * and the next policy up wins, as before #12488: retiring a row needs only
  * `alerts.write` (monitor conversion routes), while emptying a policy's list
  * needs `devices.write`, so retirement must not suppress broader automations.
+ *
+ * `automation` is execution_gated: a device group assignment is a candidate
+ * only when the shared execution-target judge accepts the group, judged
+ * whole (`scope: 'group'`), exactly as a scheduled run of that group
+ * assignment judges it (`resolveDeviceIdsForAssignment`). A refused group's
+ * assignment is not a candidate, so the next-ranked candidate wins; each
+ * refused group that held a candidate is audited. The event fan-out, the
+ * schedule path's per-device winner check and policy workflows all choose
+ * through here, so they agree on the winner. `options.scan` shares the
+ * whole-group reads across the devices of one pass.
  */
 export async function resolveAutomationAssignmentForDevice(
-  deviceId: string, executor: DbExecutor = db,
+  deviceId: string, executor: DbExecutor = db, options: { scan?: ExecutionTargetScan } = {},
 ): Promise<ResolvedDeviceAutomations | null> {
   const hierarchy = await loadDeviceHierarchy(deviceId, executor);
   if (!hierarchy) return null;
@@ -417,7 +474,21 @@ export async function resolveAutomationAssignmentForDevice(
   const survives = automationRowInEffect();
   const candidacy = automationLinkIsCandidate(configPolicyEffectiveFeatureLinks.id);
 
-  const winner = await resolveListFeatureWinner(hierarchy, 'automation', executor, candidacy);
+  // Candidates are read for every stored group; the groups that carry one are
+  // judged, and a refused group's candidates are set aside and audited.
+  const candidates = await listFeatureCandidates(hierarchy, 'automation', executor, candidacy);
+  const groupTargets = [...new Set(candidates
+    .filter((row) => row.assignmentLevel === 'device_group')
+    .map((row) => row.assignmentTargetId.toLowerCase()))];
+  const { scan } = options;
+  const { refusedGroups } = groupTargets.length > 0
+    ? await resolveExecutionSafeGroupIds(groupTargets, { members: { scope: 'group', ...(scan ? { scan } : {}) } })
+    : { refusedGroups: [] as RefusedExecutionGroup[] };
+  const refusedGroupIds = new Set(refusedGroups.map((group) => group.id.toLowerCase()));
+  const fromRefusedGroup = (row: (typeof candidates)[number]) =>
+    row.assignmentLevel === 'device_group' && refusedGroupIds.has(row.assignmentTargetId.toLowerCase());
+  if (refusedGroupIds.size > 0) auditRefusedAutomationGroups(candidates.filter(fromRefusedGroup), refusedGroups);
+  const winner = candidates.find((row) => !fromRefusedGroup(row));
   if (!winner) return null;
 
   // Same caller context.
@@ -431,9 +502,9 @@ export async function resolveAutomationAssignmentForDevice(
 }
 
 export async function resolveAutomationsForDeviceWithPolicy(
-  deviceId: string, executor: DbExecutor = db,
+  deviceId: string, executor: DbExecutor = db, options: { scan?: ExecutionTargetScan } = {},
 ): Promise<ResolvedDeviceAutomations | null> {
-  const winner = await resolveAutomationAssignmentForDevice(deviceId, executor);
+  const winner = await resolveAutomationAssignmentForDevice(deviceId, executor, options);
   return winner ? { ...winner, automations: winner.automations.filter((automation) => !automation.retiredAt) } : null;
 }
 

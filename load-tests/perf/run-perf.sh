@@ -2,7 +2,7 @@
 # load-tests/perf/run-perf.sh — one measured perf run (scaling W07, #8146).
 #   run-perf.sh --profile nightly-200|smoke --out-dir <dir> [--label clean|inject]
 # Brings up this checkout's wt-stack, runs the W02 simulator under sample.sh, and
-# writes $OUT/{idle.csv,samples.csv,samples.contexts.csv,agentsim.json,hardware.json,stack.json,kpi.json}.
+# writes $OUT/{idle.csv,samples.csv,samples.contexts.csv,samples.redis.csv,samples.redis-commands.csv,agentsim.json,hardware.json,stack.json,kpi.json}.
 #   run-perf.sh --storm <scenario> --out-dir <dir> [-- storm.sh flags...]   (#8642)
 # Storm mode brings up the same throwaway stack (admission enforce, caddy port
 # pinned) and runs load-tests/agentsim/storm.sh instead of the KPI run; the
@@ -218,10 +218,11 @@ wait "$SIM_PID" || sim_rc=$?
 SIM_PID=""
 # The simulator exits exactly at the window end, and kpi.mjs needs a counter
 # sample on both sides of each window edge. Keep sampling one more interval
-# (plus margin) so a row lands after window.end. The start edge needs nothing:
+# plus margin, and 6 s more for the bounded Redis call in sample.sh, so a row
+# lands after window.end. The start edge needs nothing:
 # the sampler starts before the simulator, and the window opens only after
 # ramp + warmup, so the first row already precedes it.
-sleep "${TAIL_SECONDS:-$(( ${INTERVAL:-10} + 10 ))}" &
+sleep "${TAIL_SECONDS:-$(( ${INTERVAL:-10} + 16 ))}" &
 wait $!
 stop_sampler
 if [ "$sim_rc" -ne 0 ]; then
@@ -270,5 +271,6 @@ echo '{"profile":"wt-stack-dev","role":"all","admissionMode":"observe","e2eMode"
 node "$HERE/cli.mjs" build --report "$OUT/agentsim.json" --samples "$OUT/samples.csv" --idle "$OUT/idle.csv" \
   --hardware "$OUT/hardware.json" --stack "$OUT/stack.json" \
   --contexts "$OUT/samples.contexts.csv" \
+  --redis "$OUT/samples.redis.csv" --redis-commands "$OUT/samples.redis-commands.csv" \
   --git-sha "$(git -C "$REPO" rev-parse HEAD)" --profile "$PROFILE" --out "$OUT/kpi.json"
 echo "run-perf: wrote $OUT/kpi.json" >&2

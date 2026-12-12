@@ -480,6 +480,9 @@ const actionLabels: Record<string, string> = {
   // Audit Log, not on the overview's deliberate-action rail.
   'device.reboot.user_postponed': 'Restart postponed at the device',
   'device.reboot.user_restart_now': 'Restart now chosen at the device',
+  // #12833 — a pending restart the agent did not perform (rebootUserActionAudit.ts).
+  'device.reboot.expired': 'Scheduled restart expired, not performed',
+  'device.reboot.expired_audit_log_disabled': 'Scheduled restart expired, not performed: audit log disabled',
   'device.maintenance.extend': 'Maintenance mode extended',
   'device.maintenance.disable': 'Maintenance mode disabled',
   'device.recovery_key.reveal': 'Recovery key revealed',
