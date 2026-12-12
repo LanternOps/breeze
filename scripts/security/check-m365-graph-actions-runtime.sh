@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-NODE_IMAGE='node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd'
+NODE_IMAGE='node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e'
 TMP_DIR="$(mktemp -d)"
 PROJECT_NAME="m365-actions-secret-smoke-$RANDOM-$$"
 OVERRIDE_FILE="$TMP_DIR/compose.override.yml"
@@ -27,7 +27,7 @@ docker info >/dev/null 2>&1 || { echo 'a running Docker daemon is required for t
 
 pnpm --filter=@breeze/m365-graph-actions-executor exec tsup \
   ../../scripts/security/m365-graph-actions-runtime-probe.ts \
-  --format cjs --platform node --target node22 --out-dir "$TMP_DIR" --clean false
+  --format cjs --platform node --target node26 --out-dir "$TMP_DIR" --clean false
 
 umask 077
 node - "$PRIVATE_JWK" <<'NODE'

@@ -1607,7 +1607,7 @@ if [ "${QA_TEST_DOCKER:-0}" = 1 ] && docker info >/dev/null 2>&1; then
     docker run -d --name "$DP-$svc" --network "$DNET" --network-alias "$svc" \
       --label "com.docker.compose.project=$DP" --label "com.docker.compose.service=$svc" "$img" "$@" >/dev/null
   }
-  dctr api node:24-alpine node -e 'require("http").createServer((q,r)=>r.end("api-ok")).listen(3001)'
+  dctr api node:26-alpine node -e 'require("http").createServer((q,r)=>r.end("api-ok")).listen(3001)'
   dctr caddy nginx:alpine
   docker run -d --name "$DP-caddy2" --network "$DNET" -p 127.0.0.1:0:80 nginx:alpine >/dev/null   # unrelated container: untouched
   sleep 2
