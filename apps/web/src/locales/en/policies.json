@@ -192,7 +192,9 @@
         "unnamedChannel": "Unnamed Channel",
         "deploySoftware2": "deploy_software",
         "software": "Software",
-        "unnamedSoftware": "Unnamed Software"
+        "unnamedSoftware": "Unnamed Software",
+        "runHistory": "Run history",
+        "allRuns": "All runs"
       },
       "backupTab": {
         "daily": "Daily",

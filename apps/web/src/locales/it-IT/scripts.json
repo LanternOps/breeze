@@ -263,7 +263,8 @@
       "running": "In esecuzione",
       "success": "Completata",
       "failed": "Non riuscita",
-      "partial": "Parziale"
+      "partial": "Parziale",
+      "skipped": "Saltata"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
       "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
       "cancelRunSuccess_one": "Annullato — {{count}} esecuzione interrotta.",
-      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte."
+      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte.",
+      "loadMore": "Carica altro"
     },
     "timestamps": {
       "started": "Avviata: {{date}}",
@@ -349,8 +351,19 @@
       "truncated": "Output troncato: il testo completo non è mostrato in questa vista."
     },
     "errors": {
-      "cancelRun": "Impossibile annullare l'esecuzione."
-    }
+      "cancelRun": "Impossibile annullare l'esecuzione.",
+      "load": "Impossibile caricare la cronologia delle esecuzioni."
+    },
+    "skipReason": {
+      "no_target_devices": "Nessun dispositivo era destinatario.",
+      "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
+      "policy_inactive": "Il criterio di configurazione non è attivo.",
+      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione."
+    },
+    "notAdmitted_one": "{{count}} proposta non ammessa",
+    "notAdmitted_other": "{{count}} proposte non ammesse",
+    "summaryMore": "Esecuzioni mostrate: {{shown}}. Sono disponibili esecuzioni precedenti.",
+    "loading": "Caricamento…"
   },
   "automationsPage": {
     "fallback": {

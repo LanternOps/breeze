@@ -263,7 +263,8 @@
       "running": "Çalışıyor",
       "success": "Başarılı",
       "failed": "Başarısız",
-      "partial": "Kısmi"
+      "partial": "Kısmi",
+      "skipped": "Atlandı"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu."
+      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
+      "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
       "started": "Başlangıç: {{date}}",
@@ -349,8 +351,19 @@
       "truncated": "Çıktı kısaltıldı — tam metin bu görünümde gösterilmez."
     },
     "errors": {
-      "cancelRun": "Çalıştırma iptal edilemedi."
-    }
+      "cancelRun": "Çalıştırma iptal edilemedi.",
+      "load": "Çalıştırma geçmişi yüklenemedi."
+    },
+    "skipReason": {
+      "no_target_devices": "Hedeflenen cihaz yoktu.",
+      "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
+      "policy_inactive": "Yapılandırma ilkesi etkin değil.",
+      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi."
+    },
+    "notAdmitted_one": "{{count}} öneri kabul edilmedi",
+    "notAdmitted_other": "{{count}} öneri kabul edilmedi",
+    "summaryMore": "Gösterilen çalıştırma: {{shown}}. Daha eski çalıştırmalar mevcut.",
+    "loading": "Yükleniyor…"
   },
   "automationsPage": {
     "fallback": {

@@ -19,6 +19,9 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
+import AutomationRunHistory, {
+  type RunHistorySource,
+} from "@/components/automations/AutomationRunHistory";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import {
@@ -43,6 +46,8 @@ type Action = {
   catalogId?: string;
 };
 type AutomationItem = {
+  /** Assigned by the API when the item is first saved; names its run history. */
+  itemKey?: string;
   name: string;
   enabled: boolean;
   triggerType: TriggerType;
@@ -282,6 +287,7 @@ export default function AutomationTab({
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   // Set by a Save that was blocked by an incomplete action (#13623).
   const [showValidation, setShowValidation] = useState(false);
+  const [historySource, setHistorySource] = useState<RunHistorySource | null>(null);
   // A read-only viewer's body sits in a disabled fieldset, so the expand toggle
   // cannot be pressed: show every automation's details unconditionally (#12469).
   const readOnly = useFeatureReadOnly();
@@ -400,8 +406,31 @@ export default function AutomationTab({
     const ok = await remove(existingLink.id);
     if (ok) onLinkChanged(null, "automation");
   };
+  // Run history is a read, so it is an anchor: a viewer's body is a disabled
+  // fieldset, which disables buttons but not links.
+  const historyLink = (
+    source: RunHistorySource,
+    label: string,
+    testId: string,
+    ariaLabel?: string,
+  ) => (
+    <a
+      href="#automation"
+      data-testid={testId}
+      data-feature-dirty-ignore
+      aria-label={ariaLabel}
+      onClick={(event) => {
+        event.preventDefault();
+        setHistorySource(source);
+      }}
+      className="pointer-events-auto shrink-0 text-xs font-medium text-primary hover:underline"
+    >
+      {label}
+    </a>
+  );
   const meta = FEATURE_META.automation;
   return (
+    <>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -442,6 +471,14 @@ export default function AutomationTab({
             </span>
           )}
         </div>
+        <div className="flex items-center gap-3">
+          {policyId &&
+            !!effectiveLink &&
+            historyLink(
+              { kind: "config_policy", policyId },
+              t("configurationPolicies.featureTabs.automationTab.allRuns"),
+              "automation-all-runs",
+            )}
         <button
           type="button"
           onClick={addItem}
@@ -452,6 +489,7 @@ export default function AutomationTab({
             "policies:configurationPolicies.featureTabs.automationTab.addAutomation",
           )}
         </button>
+        </div>
       </div>
 
       {/* Empty state */}
@@ -531,6 +569,18 @@ export default function AutomationTab({
                     </span>
                   )}
                 </button>
+                {policyId && item.itemKey &&
+                  historyLink(
+                    {
+                      kind: "config_policy_item",
+                      policyId,
+                      itemKey: item.itemKey,
+                      itemName: item.name,
+                    },
+                    t("configurationPolicies.featureTabs.automationTab.runHistory"),
+                    `automation-item-run-history-${index}`,
+                    `${t("configurationPolicies.featureTabs.automationTab.runHistory")}: ${item.name}`,
+                  )}
                 <button
                   type="button"
                   onClick={() => deleteItem(index)}
@@ -1019,5 +1069,14 @@ export default function AutomationTab({
         })}
       </div>
     </FeatureTabShell>
+    {/* Outside the shell, so filtering the history never marks the tab changed. */}
+    {historySource && (
+      <AutomationRunHistory
+        source={historySource}
+        isOpen
+        onClose={() => setHistorySource(null)}
+      />
+    )}
+    </>
   );
 }
