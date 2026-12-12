@@ -37,7 +37,7 @@ function orgContext(orgId: string): DbAccessContext {
   return { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: null };
 }
 
-interface EndedAudit { actor_type: string; org_id: string; resource_id: string; details: Record<string, unknown> }
+type EndedAudit = { actor_type: string; org_id: string; resource_id: string; details: Record<string, unknown> };
 
 async function endedAudits(deviceId: string): Promise<EndedAudit[]> {
   return getTestDb().execute<EndedAudit>(sql`
@@ -47,13 +47,18 @@ async function endedAudits(deviceId: string): Promise<EndedAudit[]> {
   `) as unknown as Promise<EndedAudit[]>;
 }
 
-/** Audits are written after commit; wait for exactly `count`. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+
+/** Audits are written after commit; wait for exactly `count`, then check no more arrive. */
 async function waitForEndedAudits(deviceId: string, count: number): Promise<EndedAudit[]> {
-  let rows: EndedAudit[] = [];
-  await vi.waitFor(async () => {
-    rows = await endedAudits(deviceId);
-    expect(rows).toHaveLength(count);
-  }, { timeout: 5_000, interval: 50 });
+  if (count > 0) {
+    await vi.waitFor(async () => {
+      expect((await endedAudits(deviceId)).length).toBeGreaterThanOrEqual(count);
+    }, { timeout: 5_000, interval: 50 });
+  }
+  await settle();
+  const rows = await endedAudits(deviceId);
+  expect(rows).toHaveLength(count);
   return rows;
 }
 
@@ -83,6 +88,18 @@ describe('decommission ends admissions', () => {
     // Any other writer of devices.status: the trigger ends them, with no audit of its own.
     await withSystemDbAccessContext(() => db.execute(sql`UPDATE devices SET status = 'decommissioned' WHERE id = ${f.stayerId}::uuid`));
     expect(await readAdmissions(f.stayerId)).toEqual([]);
+    await waitForEndedAudits(f.stayerId, 0);
+  });
+
+  it('a decommission that rolls back keeps the admissions and writes no audit row', async () => {
+    const f = await seedAdmissionsFixture();
+    await admitDeviceAndStayer(f);
+    await expect(withSystemDbAccessContext(() => db.transaction(async (tx) => {
+      await decommissionDeviceInTransaction(tx as unknown as DeviceDecommissionTx, { deviceId: f.deviceId, queueUninstall: false, actorUserId: f.userId });
+      throw new Error('rolled back on purpose');
+    }))).rejects.toThrow('rolled back on purpose');
+    expect(await readAdmissions(f.deviceId)).toHaveLength(2);
+    await waitForEndedAudits(f.deviceId, 0);
   });
 
   it('a status change other than decommission keeps admissions', async () => {
@@ -175,6 +192,20 @@ describe('organization and device org changes end admissions', () => {
     await withSystemDbAccessContext(() => db.execute(sql`UPDATE organizations SET partner_id = ${other.id}::uuid WHERE id = ${f.sourceOrgId}::uuid`));
     expect(await readAdmissions(f.deviceId), 'the org-group admission stays').toEqual([{ groupId: f.sourceGroupId, deviceId: f.deviceId, orgId: f.sourceOrgId }]);
     expect(await readAdmissions(f.stayerId)).toHaveLength(1);
+  });
+
+  it('a dismissed row ends like an admitted one, and the audit says which', async () => {
+    const f = await seedAdmissionsFixture();
+    await getTestDb().execute(sql`
+      INSERT INTO device_group_admissions (group_id, device_id, org_id, state, group_revision)
+      VALUES (${f.sourceGroupId}::uuid, ${f.deviceId}::uuid, ${f.sourceOrgId}::uuid, 'dismissed', 1)
+    `);
+    await withSystemDbAccessContext(() => db.transaction(async (tx) => {
+      await decommissionDeviceInTransaction(tx as unknown as DeviceDecommissionTx, { deviceId: f.deviceId, queueUninstall: false, actorUserId: f.userId });
+    }));
+    expect(await readAdmissions(f.deviceId)).toEqual([]);
+    const [audit] = await waitForEndedAudits(f.deviceId, 1);
+    expect(audit).toMatchObject({ details: { state: 'dismissed', cause: 'device_decommissioned' } });
   });
 
   it('the org-move route deletes admissions itself and the trigger finds nothing left', async () => {

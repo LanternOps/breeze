@@ -1,15 +1,15 @@
 /**
  * Server-controlled ends of device group admissions (#13824): events after
  * which a device no longer is what a person admitted, so its decisions end
- * without review. Each path deletes the rows in its own transaction and
+ * without review. Each path deletes the rows in the caller's transaction and
  * writes `device_group.admission.ended` per row, with a system actor and the
  * cause, once that transaction has committed.
  *
  * The database ends the same rows for every other writer: the device-org
  * trigger, the organization reparent trigger and the decommission status
  * trigger (2027-02-17-110000-device-group-admissions.sql). Those write no
- * audit row, so each path here deletes BEFORE the statement that fires its
- * trigger.
+ * audit row, so the decommission and org-move paths delete BEFORE the
+ * statement that fires their trigger. Site changes have no trigger.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { db } from '../db';

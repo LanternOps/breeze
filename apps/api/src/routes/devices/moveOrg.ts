@@ -44,6 +44,7 @@ import { invalidateDevicePolicyCaches } from '../../services/devicePolicyCache';
 import { checkPoolMembershipTransition } from '../../services/unassignedPool/orgType';
 import { TicketServiceError } from '../../services/ticketService';
 import { scheduleTicketLinkRemovalNotes } from '../../services/ticketLinkMoveNotes';
+import { auditEndedAdmissions } from '../../services/deviceGroupAdmissionEnd';
 import {
   DevicePoolMembershipRefusedError,
   moveDeviceOrgInTransaction,
@@ -387,6 +388,8 @@ moveOrgRoutes.post(
     // tickets. Registered here, once the move is final, and run only after
     // the request transaction commits (never inside the move: see moveTicketOrg).
     scheduleTicketLinkRemovalNotes(moved!.removedTicketLinks);
+    // #13824: the group admissions the move ended, audited the same way.
+    auditEndedAdmissions(moved!.endedAdmissions, 'device_org_move');
 
     // #8257: drop the device's cached heartbeat policy config once the move
     // has committed. The entries are org-bound, so this is belt and braces —

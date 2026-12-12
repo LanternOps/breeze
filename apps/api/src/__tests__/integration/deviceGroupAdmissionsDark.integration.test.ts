@@ -93,7 +93,7 @@ async function resolveEverything(f: Fixture) {
     }));
     out[`scriptRun:${name}`] = run.ok
       ? { ok: true, deviceIds: sorted(run.deviceIds), groups: run.resolvedGroups.map((g) => ({ refused: g.refused, memberCount: g.memberCount })) }
-      : { ok: false, code: run.code, groups: run.resolvedGroups.map((g) => ({ refused: g.refused })) };
+      : { ok: false, code: run.code, groups: (run.resolvedGroups ?? []).map((g) => ({ refused: g.refused })) };
     const assignment = await withDbAccessContext(ctx, () => resolveAssignmentDevices(
       { level: 'device_group', targetId: groupId, roleFilter: null, osFilter: null },
       { policyOrgId: f.orgId, policyPartnerId: null },
@@ -120,6 +120,10 @@ async function resolveEverything(f: Fixture) {
 describe('device group admissions change no execution path (dark)', () => {
   it('every resolver answers the same with admission rows present as with none', async () => {
     const f = await seed();
+    const [{ count }] = await getTestDb().execute<{ count: number }>(sql`
+      SELECT count(*)::int AS count FROM device_group_admissions WHERE org_id = ${f.orgId}::uuid
+    `) as unknown as Array<{ count: number }>;
+    expect(count, 'the comparison needs admission rows present').toBe(5);
     const withAdmissions = await resolveEverything(f);
     await getTestDb().execute(sql`DELETE FROM device_group_admissions WHERE org_id = ${f.orgId}::uuid`);
     const withoutAdmissions = await resolveEverything(f);

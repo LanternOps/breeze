@@ -30,8 +30,8 @@ export async function decommissionDeviceInTransaction(
   await assertNoUnresolvedIsolation(tx, { deviceId }, 'decommission');
   // A decommissioned device no longer is what a person admitted (#13824).
   // Before the status write, whose trigger would otherwise end the rows
-  // without an audit row.
-  auditEndedAdmissions(await deleteDeviceAdmissions(tx, deviceId), 'device_decommissioned');
+  // without an audit row; audited after this function's last write.
+  const endedAdmissions = await deleteDeviceAdmissions(tx, deviceId);
   const [updated] = await tx
     // own-device-row-allowlisted: decommission-device
     .update(devices)
@@ -130,5 +130,6 @@ export async function decommissionDeviceInTransaction(
     });
   }
 
+  auditEndedAdmissions(endedAdmissions, 'device_decommissioned');
   return { updated, uninstallQueued };
 }

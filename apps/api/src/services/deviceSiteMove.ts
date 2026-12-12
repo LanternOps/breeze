@@ -269,7 +269,7 @@ export async function executeDeviceSiteMove(args: {
 
       await rewriteDeviceSiteDenormalizedTables(tx, deviceId, toSiteId);
       // A device that leaves a site-bound group's site leaves that group's
-      // admissions (#13824); the move's savepoint takes them with it.
+      // admissions (#13824), inside the move's savepoint.
       endedAdmissions = await deleteDeviceAdmissionsOutsideSite(tx, deviceId, toSiteId);
     });
   } catch (error) {

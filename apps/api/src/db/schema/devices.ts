@@ -858,7 +858,7 @@ export const deviceGroupMemberships = pgTable('device_group_memberships', {
 // memberships. The device composite FK is DEFERRABLE INITIALLY DEFERRED in
 // 2027-02-17-110000-device-group-admissions.sql (Drizzle has no deferrable
 // option): breeze_cascade_device_org_id() deletes these rows on a device org
-// move before COMMIT checks it. The deferred owner trigger in the same file
+// move before COMMIT checks it. The deferred owner trigger in that migration
 // holds an org group's admission to that org and a partner group's to an org
 // of that partner.
 export const deviceGroupAdmissionStateEnum = pgEnum('device_group_admission_state', ['admitted', 'dismissed']);

@@ -1686,13 +1686,20 @@ describe('device_group_admissions device org move coverage (#13824)', () => {
 
   it('the move engine deletes the admissions itself, before the org flip that fires the trigger', () => {
     const src = readFileSync(fileURLToPath(new URL('../../services/deviceOrgMove/moveDeviceOrgInTransaction.ts', import.meta.url)), 'utf8');
-    const detach = src.indexOf('deleteDeviceAdmissions(tx, deviceId)');
+    const detach = src.indexOf('await deleteDeviceAdmissions(tx, deviceId)');
     const flip = src.indexOf('.update(devices)\n    .set({\n      orgId: targetOrgId');
     const loop = src.indexOf('for (const table of getDeviceOrgDenormalizedTables())');
     expect(detach, 'moveDeviceOrgInTransaction.ts: no admissions delete found').toBeGreaterThan(-1);
     expect(flip, 'moveDeviceOrgInTransaction.ts: the org flip was not found').toBeGreaterThan(-1);
     expect(detach, 'the admissions delete must run before the flip, or the trigger ends them without an audit row').toBeLessThan(flip);
     expect(detach).toBeLessThan(loop);
+    // The engine runs inside its callers' savepoints and retries, so it returns
+    // the ended rows and the callers audit them once the move is final.
+    expect(src, 'moveDeviceOrgInTransaction.ts must not register the admission audit itself').not.toContain('auditEndedAdmissions(');
+    for (const caller of ['../../routes/devices/moveOrg.ts', '../../services/unassignedPool/assignParkedDevice.ts']) {
+      const body = readFileSync(fileURLToPath(new URL(caller, import.meta.url)), 'utf8');
+      expect(body, `${caller} audits the admissions the move ended`).toContain("auditEndedAdmissions(");
+    }
   });
 
   it('keeps device_group_admissions in the denormalized re-stamp list as a backstop', () => {

@@ -1,7 +1,8 @@
 -- #13824 wave A2a: device_group_admissions, a person's decision about one
--- device in one device group, kept beside the rule's memberships. Nothing reads
--- or writes these rows yet; a later wave adds the admission routes and the
--- member reader that honours them.
+-- device in one device group, kept beside the rule's memberships. Nothing
+-- inserts or reads these rows yet; this change adds only the paths that end
+-- them. A later wave adds the admission routes and the member reader that
+-- honours them.
 --
 -- Tenancy shape 1 (direct org_id, the DEVICE's organization, as on
 -- device_group_memberships): RLS enabled and forced, breeze_has_org_access for
@@ -18,7 +19,8 @@
 --    the moved device's rows. Same shape as
 --    device_group_memberships_device_org_fk.
 --  * decided_by -> users(id) ON DELETE SET NULL: a user's erasure never
---    blocks; the audit log keeps who decided.
+--    blocks; the decision's audit row (written by the admission routes of a
+--    later wave) names who decided.
 --
 -- Owner integrity, deferred to COMMIT like the membership checks in
 -- 2027-01-12-200100-device-group-membership-owner-integrity.sql: an org
@@ -198,7 +200,8 @@ CREATE CONSTRAINT TRIGGER device_groups_admission_owner_revalidate
 -- Decommission is a status change, not a delete. Every writer of
 -- devices.status that decommissions a device ends its admissions here; the
 -- service paths delete them first and audit what they removed, so this finds
--- nothing left on those paths.
+-- nothing left on those paths. Any other writer ends them here without an
+-- audit row of their own.
 CREATE OR REPLACE FUNCTION public.breeze_device_decommission_clears_admissions()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
