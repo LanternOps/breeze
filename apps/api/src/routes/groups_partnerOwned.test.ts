@@ -402,7 +402,7 @@ describe('partner-owned groups W3', () => {
   });
   it.each([['pending',2,1,3],['partial',2,2,3],['current',2,2,0]] as const)('evaluation state %s',async(state,filterRevision,evaluatedRevision,evaluationFailedOrgs)=>{
     vi.mocked(db.select).mockReturnValueOnce(query([makeGroup({filterRevision,evaluatedRevision,evaluationFailedOrgs})]) as never);
-    const res=await request('GET','/'+GROUP_ID);expect((await res.json()).data.evaluation).toEqual({state,evaluatedAt:null,failedOrgs:evaluationFailedOrgs});
+    const res=await request('GET','/'+GROUP_ID);expect((await res.json()).data.evaluation).toEqual({state,evaluatedAt:null,failedOrgs:evaluationFailedOrgs,failedAt:null});
   });
   it('partner siteId filter is permitted',async()=>{
     insert();const res=await request('POST','',{ownerScope:'partner',name:'Sites',type:'dynamic',filterConditions:{operator:'AND',conditions:[{field:'siteId',operator:'equals',value:SITE_ID}]}});expect(res.status).toBe(201);

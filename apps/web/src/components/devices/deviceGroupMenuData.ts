@@ -3,7 +3,7 @@
 //
 // The parsers name every field they keep. A field the API adds later is
 // dropped here until it is added on purpose (deviceGroupMenuData.test.ts pins
-// the fields the menu needs: createdByMe, evaluation, description).
+// the fields the menu needs: createdByMe, evaluation with failedAt, description).
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import type { GroupEvaluation } from './GroupEvaluationStatus';
 import type { GroupOwnerScope } from './partnerGroups';
@@ -42,12 +42,13 @@ function isFilterGroup(value: unknown): value is FilterConditionGroup {
 
 function readEvaluation(value: unknown): GroupEvaluation | null {
   if (!isRecord(value)) return null;
-  const { state, evaluatedAt, failedOrgs } = value;
+  const { state, evaluatedAt, failedOrgs, failedAt } = value;
   if (state !== 'pending' && state !== 'current' && state !== 'partial') return null;
   return {
     state,
     evaluatedAt: typeof evaluatedAt === 'string' ? evaluatedAt : null,
     failedOrgs: typeof failedOrgs === 'number' ? failedOrgs : 0,
+    failedAt: typeof failedAt === 'string' ? failedAt : null,
   };
 }
 

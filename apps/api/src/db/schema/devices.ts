@@ -811,6 +811,14 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedRevision: integer('evaluated_revision').notNull().default(0),
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
+  // When an evaluation of this org group last failed; cleared by the next
+  // evaluation that stamps the group (#13430).
+  evaluationFailedAt: timestamp('evaluation_failed_at'),
+  // Set in the transaction of a queued evaluation that changed this org
+  // group's members; cleared once the groups whose rules reference it are
+  // queued, unless a later evaluation set a newer mark. The 15-minute sweep
+  // queues a group whose mark is more than 5 minutes old (#13430).
+  fanOutOwedAt: timestamp('fan_out_owed_at'),
   parentId: uuid('parent_id'),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),

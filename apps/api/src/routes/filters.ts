@@ -26,6 +26,7 @@ import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterConditionGroup } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { writeRouteAudit } from '../services/auditEvents';
+import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
 import {
   filterConditionGroupSchema,
@@ -137,7 +138,8 @@ function mapFilterRow(filter: typeof savedFilters.$inferSelect): SavedFilterResp
     orgId: filter.orgId,
     name: filter.name,
     description: filter.description ?? null,
-    conditions: filter.conditions,
+    // A stored rule too deep to serialize is returned as null (#13435).
+    conditions: storedRuleForResponse(filter.conditions),
     createdBy: filter.createdBy ?? null,
     createdAt: filter.createdAt.toISOString(),
     updatedAt: filter.updatedAt.toISOString(),
@@ -685,6 +687,11 @@ filterRoutes.post(
         return c.json({ error: 'Saved filter not found' }, 404);
       }
       filter = { id: group.id, orgId: group.orgId, name: group.name, conditions: group.filterConditions };
+    }
+
+    // A stored rule too deep to walk is refused before the engine walks it (#13435).
+    if (storedRuleTooDeep(filter.conditions)) {
+      return c.json({ error: 'Invalid filter conditions', details: [`The rule is nested more than ${MAX_STORED_RULE_DEPTH} levels deep`] }, 400);
     }
 
     let preview;

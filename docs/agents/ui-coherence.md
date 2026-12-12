@@ -411,7 +411,15 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
 
 ## 9. Still to do
 
-1. The guard tests in section 7, with baselines.
+1. The remaining guard tests in section 7. Built (#13814), in
+   `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
+   shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
+   a new offender or a stale entry fails): `no-window-confirm`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
+   with a `[param]` segment are exempt). Not built: the table-of-devices guard
+   (waits for the list component), the retired-noun guard, and the local date
+   formatter part of the rule 4 line.
 2. A coherence pass in the `ui-qa-sweep` skill.
 3. Specs for the four missing parts, list component first.
 4. The review of existing pages, registered as a feature (D8).

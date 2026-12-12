@@ -271,7 +271,7 @@ const requireReadableGroup = createMiddleware<GroupRouteEnv>(async (c, next) => 
 function orgReadRow(row: OrgSessionPartnerGroupRow): typeof deviceGroups.$inferSelect {
   return { ...row, orgId: null, siteId: null, parentId: null, rules: null, description: null, createdBy: null,
     filterConditions: null, filterFieldsUsed: [], filterRevision: 1,
-    evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0 };
+    evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0, evaluationFailedAt: null, fanOutOwedAt: null };
 }
 
 async function getGroupForReadView(groupId: string, auth: AuthContext) {

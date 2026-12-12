@@ -283,6 +283,27 @@ describe('filter routes', () => {
       );
     });
 
+    it('refuses with 400 a stored rule nested deeper than a rule may be, without evaluating it (#13435)', async () => {
+      let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+      for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([makeFilter({ conditions: deep })])
+          })
+        })
+      } as any);
+
+      const res = await app.request(`/filters/${FILTER_ID_1}/preview`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['The rule is nested more than 200 levels deep'] });
+      expect(vi.mocked(evaluateFilterWithPreview)).not.toHaveBeenCalled();
+    });
+
     it('should return 404 for preview of non-existent filter', async () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({

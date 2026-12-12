@@ -89,6 +89,13 @@ function makeFilter(overrides: Record<string, unknown> = {}) {
 }
 
 
+/** A group nested `levels` deep, built without recursion. */
+function deepRule(levels: number): Record<string, unknown> {
+  let rule: Record<string, unknown> = { field: 'hostname', operator: 'equals', value: 'x' };
+  for (let i = 0; i < levels; i++) rule = { operator: 'AND', conditions: [rule] };
+  return rule;
+}
+
 describe('filter routes', () => {
   let app: Hono;
 
@@ -132,6 +139,27 @@ describe('filter routes', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(2);
       expect(body.total).toBe(2);
+    });
+
+    it('returns a stored rule nested deeper than a rule may be as null, and still answers (#13435)', async () => {
+      const deep = deepRule(20_000);
+      expect(() => JSON.stringify(deep), 'fixture must be too deep to serialize').toThrow(RangeError);
+      const filters = [makeFilter({ conditions: deep }), makeFilter({ id: FILTER_ID_2, name: 'Offline Linux' })];
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue(filters)
+          })
+        })
+      } as any);
+
+      const res = await app.request('/filters', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      const byId = new Map(body.data.map((row: { id: string }) => [row.id, row]));
+      expect(byId.get(FILTER_ID_1)).toMatchObject({ name: 'Online Windows', conditions: null });
+      expect(byId.get(FILTER_ID_2)).toMatchObject({ conditions: makeFilter().conditions });
     });
 
     it('should filter by search term in name', async () => {
@@ -227,6 +255,21 @@ describe('filter routes', () => {
       const body = await res.json();
       expect(body.data.id).toBe(FILTER_ID_1);
       expect(body.data.name).toBe('Online Windows');
+    });
+
+    it('returns one stored rule nested deeper than a rule may be as null (#13435)', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([makeFilter({ conditions: deepRule(20_000) })])
+          })
+        })
+      } as any);
+
+      const res = await app.request(`/filters/${FILTER_ID_1}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({ id: FILTER_ID_1, conditions: null });
     });
 
     it('should return 404 when filter not found', async () => {

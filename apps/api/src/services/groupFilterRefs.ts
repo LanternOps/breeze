@@ -83,6 +83,38 @@ export function groupReferenceGraph(groups: readonly OrgRuleGroup[]): Map<string
   return graph;
 }
 
+/**
+ * An organization's rule groups with what the save checks derive from them,
+ * built once: a batch caller classifying many rows of one organization builds
+ * this once per organization instead of once per row (#13435).
+ */
+export interface OrgRuleIndex {
+  rules: readonly OrgRuleGroup[];
+  byId: ReadonlyMap<string, OrgRuleGroup>;
+  /** `groupReferenceGraph(rules)`. */
+  graph: ReadonlyMap<string, ReadonlySet<string>>;
+  /** `referencingGroups(graph)`. */
+  referencedBy: ReadonlyMap<string, readonly string[]>;
+}
+
+export function orgRuleIndex(rules: readonly OrgRuleGroup[]): OrgRuleIndex {
+  const graph = groupReferenceGraph(rules);
+  return { rules, byId: new Map(rules.map((rule) => [rule.id, rule])), graph, referencedBy: referencingGroups(graph) };
+}
+
+/** Each group to the groups whose rule references it directly: `graph` reversed. */
+export function referencingGroups(graph: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string[]> {
+  const referencedBy = new Map<string, string[]>();
+  for (const [id, refs] of graph) {
+    for (const ref of refs) {
+      const list = referencedBy.get(ref);
+      if (list) list.push(id);
+      else referencedBy.set(ref, [id]);
+    }
+  }
+  return referencedBy;
+}
+
 /** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
 export function findCycleInGraph(
   groupId: string,
@@ -103,20 +135,13 @@ export const MAX_DEPENDENT_GROUP_WALK = 50;
  * transitively, ordered so a group comes after the groups it references
  * within the set. `graph` maps each group to the groups its rule references.
  * Terminates on stored reference cycles; their members are appended in walk
- * order.
+ * order. `referencedBy`: `referencingGroups(graph)`, when the caller has it.
  */
 export function orderDependentGroups(
   groupId: string,
   graph: ReadonlyMap<string, ReadonlySet<string>>,
+  referencedBy: ReadonlyMap<string, readonly string[]> = referencingGroups(graph),
 ): string[] {
-  const referencedBy = new Map<string, string[]>();
-  for (const [id, refs] of graph) {
-    for (const ref of refs) {
-      const list = referencedBy.get(ref);
-      if (list) list.push(id);
-      else referencedBy.set(ref, [id]);
-    }
-  }
   const seen = new Set<string>([groupId]);
   const reachable: string[] = [];
   const queue = [groupId];
