@@ -518,7 +518,6 @@ func prepareSelfUninstallLinux(removeConfig bool) error {
 		watchdogService = "breeze-watchdog"
 		unitDst         = "/etc/systemd/system/breeze-agent.service"
 		watchdogUnitDst = "/etc/systemd/system/breeze-watchdog.service"
-		userUnitDst     = "/usr/lib/systemd/user/breeze-agent-user.service"
 		binaryPath      = "/usr/local/bin/breeze-agent"
 		watchdogBinary  = "/usr/local/bin/breeze-watchdog"
 		configDir       = "/etc/breeze"
@@ -538,7 +537,13 @@ func prepareSelfUninstallLinux(removeConfig bool) error {
 	}
 
 	removeFileLogged(watchdogUnitDst)
-	removeFileLogged(userUnitDst)
+	for _, p := range []string{
+		"/etc/systemd/user/graphical-session.target.wants/breeze-agent-user.service",
+		"/etc/systemd/user/breeze-agent-user.service",
+		"/usr/lib/systemd/user/breeze-agent-user.service",
+	} {
+		removeFileLogged(p)
+	}
 	removeFileLogged(watchdogBinary)
 
 	// Stopping our own unit kills this process, so it (plus unit/binary/config
