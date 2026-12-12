@@ -2942,6 +2942,65 @@ export async function checkInstallerSignSpend(
   }
 }
 
+// Why a public installer link answers 410 (#13820). The same value goes in
+// the body's `reason` and on the request log line (`reason=`), so a person
+// told "this link is used up" can be told apart from one whose link expired.
+// Only the link's own state is named, and only for a link the caller already
+// holds: an unknown code is still a bare 404.
+export type InstallerLinkGoneReason = "expired" | "usage_limit_reached";
+
+const INSTALLER_LINK_GONE_MESSAGES: Record<InstallerLinkGoneReason, string> = {
+  expired: "This link has expired.",
+  usage_limit_reached:
+    "This link has reached its maximum number of uses. Ask for a new link.",
+};
+
+/**
+ * The reason a link can no longer serve an installer, or null while it can.
+ * Expiry wins over a spent count: a new count would not revive it. Expired
+ * means `expiresAt <= now`, matching the claim's `expiresAt > clock` test.
+ */
+export function installerLinkGoneReason(
+  link: { expiresAt: Date | null; maxUsage: number | null; usageCount: number },
+  now: Date = new Date(),
+): InstallerLinkGoneReason | null {
+  if (link.expiresAt && new Date(link.expiresAt) <= now) return "expired";
+  if (link.maxUsage !== null && link.usageCount >= link.maxUsage) {
+    return "usage_limit_reached";
+  }
+  return null;
+}
+
+function installerLinkGone(c: Context, reason: InstallerLinkGoneReason): Response {
+  c.set("rejectReason", reason);
+  return c.json({ error: INSTALLER_LINK_GONE_MESSAGES[reason], reason }, 410);
+}
+
+/**
+ * Answer a HEAD on a public installer route (#13820). Hono runs the GET
+ * handler for HEAD and drops the body, so without this a link scanner's or
+ * prefetcher's HEAD claimed a use, minted a download key and a bootstrap
+ * token, and fetched the MSI. This answers from the link's state alone: no
+ * claim, no mint, no build, no signing-budget debit, no audit row. The
+ * headers describe the download a GET would start, minus its size and the
+ * per-download filename, which only exist once a token is minted.
+ */
+function installerHeadResponse(
+  c: Context,
+  link: { expiresAt: Date | null; maxUsage: number | null; usageCount: number },
+  platform: "windows" | "macos",
+): Response {
+  const gone = installerLinkGoneReason(link);
+  if (gone) return installerLinkGone(c, gone);
+  c.header(
+    "Content-Type",
+    platform === "windows" ? "application/octet-stream" : "application/zip",
+  );
+  c.header("Content-Disposition", "attachment");
+  c.header("Cache-Control", "no-store");
+  return c.body(null, 200);
+}
+
 // serveInstaller is the shared helper for both public-download and short-link routes.
 // `rawToken` is the plaintext enrollment key to embed in the installer.
 // `keyRow`  is the already-resolved enrollment key row (for validation and usage tracking).
@@ -3010,15 +3069,8 @@ async function serveInstaller(
   }
 
   // Validate key is still usable
-  if (keyRow.expiresAt && new Date(keyRow.expiresAt) < new Date()) {
-    return c.json({ error: "This download link has expired" }, 410);
-  }
-  if (keyRow.maxUsage !== null && keyRow.usageCount >= keyRow.maxUsage) {
-    return c.json(
-      { error: "This download link has been used the maximum number of times" },
-      410,
-    );
-  }
+  const gone = installerLinkGoneReason(keyRow);
+  if (gone) return installerLinkGone(c, gone);
   if (parentKeyTooCloseToExpiry(keyRow.expiresAt)) {
     // Public/unauthenticated path — no parent-key detail (name, id) in the
     // response, matching the other rejection messages in this function.
@@ -3233,11 +3285,25 @@ publicEnrollmentRoutes.get(
       );
     }
 
+    // HEAD reads the handle without spending it (#13820), and is held to
+    // the per-IP limit here because it never reaches serveInstaller's.
+    const isHead = c.req.method === "HEAD";
+    if (isHead) {
+      const limited = await enforcePublicInstallerIpRateLimit(c);
+      if (limited) return limited;
+    }
+
     let rawToken: string | null = null;
     if (h) {
-      const { consumeDownloadHandle } =
-        await import("../services/downloadHandle");
-      rawToken = await consumeDownloadHandle(h);
+      if (isHead) {
+        const { peekDownloadHandle } =
+          await import("../services/downloadHandle");
+        rawToken = await peekDownloadHandle(h);
+      } else {
+        const { consumeDownloadHandle } =
+          await import("../services/downloadHandle");
+        rawToken = await consumeDownloadHandle(h);
+      }
     }
     if (!rawToken) {
       return c.json({ error: "Invalid or expired download link" }, 404);
@@ -3269,6 +3335,7 @@ publicEnrollmentRoutes.get(
         return c.json({ error: "Invalid or expired download link" }, 404);
       }
 
+      if (isHead) return installerHeadResponse(c, enrollmentKey, platform);
       return serveInstaller(c, enrollmentKey, platform, finalToken);
     });
   },
@@ -3284,6 +3351,15 @@ publicShortLinkRoutes.get("/:code", async (c) => {
   const code = c.req.param("code");
   if (!code || code.length > 12) {
     return c.json({ error: "Not found" }, 404);
+  }
+
+  // A HEAD (link scanners, prefetchers, download managers probing the size)
+  // never claims a use (#13820); see installerHeadResponse. It is held to the
+  // per-IP limit up front because it never reaches serveInstaller's.
+  const isHead = c.req.method === "HEAD";
+  if (isHead) {
+    const limited = await enforcePublicInstallerIpRateLimit(c);
+    if (limited) return limited;
   }
 
   // System context required: public endpoint with no authenticated user, RLS has no org context
@@ -3309,6 +3385,8 @@ publicShortLinkRoutes.get("/:code", async (c) => {
       return c.json({ error: "Not found" }, 404);
     }
 
+    if (isHead) return installerHeadResponse(c, row, row.installerPlatform);
+
     // Per-short-code signing-spend cap (30/hour). Bound to the short code,
     // not the source IP, so an attacker rotating IPs can NOT burn through
     // the (expensive) signing-service budget for a single link.
@@ -3322,11 +3400,13 @@ publicShortLinkRoutes.get("/:code", async (c) => {
 
     // Atomic claim: decrement usage budget with a combined WHERE that
     // includes the expiry check. If this matches zero rows, return 410
-    // without ever inserting a child key.
+    // without ever inserting a child key. The row read above names the
+    // reason; when it still showed a free use, a concurrent request took the
+    // last one (an expiry crossed since then is caught by the fresh clock).
     if (!(await claimShortLinkUse(row))) {
-      return c.json(
-        { error: "This link has expired or reached its maximum usage limit." },
-        410,
+      return installerLinkGone(
+        c,
+        installerLinkGoneReason(row) ?? "usage_limit_reached",
       );
     }
 
