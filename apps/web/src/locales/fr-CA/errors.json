@@ -48,5 +48,9 @@
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Ce courriel correspond uniquement à une connexion Microsoft Entra. Aucune invitation au portail Web ne peut être envoyée.",
   "approval_request_missing": "Cette action ne peut plus être approuvée depuis la conversation. Redemandez-la à Breeze AI dans un nouveau message.",
   "GROUP_REFRESH_RATE_LIMITED": "Ce groupe a été actualisé il y a moins d’une minute. Réessayez dans un moment.",
-  "TENANT_INACTIVE": "L'organisation ou le partenaire de cet appareil n'est pas actif. L'appareil ne peut recevoir que des commandes de suppression et d'arrêt."
+  "TENANT_INACTIVE": "L'organisation ou le partenaire de cet appareil n'est pas actif. L'appareil ne peut recevoir que des commandes de suppression et d'arrêt.",
+  "INVALID_LIST_QUERY": "La requête de liste n'est pas valide.",
+  "LIST_QUERY_TIMEOUT": "Le chargement de la liste a pris trop de temps. Restreignez le filtre ou réessayez.",
+  "DEVICE_GROUP_NOT_FOUND": "Groupe d'appareils introuvable.",
+  "EXPORT_TOO_LARGE": "Trop de lignes à exporter. Restreignez le filtre à 10 000 lignes ou moins."
 }

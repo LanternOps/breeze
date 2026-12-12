@@ -48,5 +48,9 @@
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Questo indirizzo e-mail appartiene solo a un accesso Microsoft Entra. Non è possibile inviare un invito al portale web.",
   "approval_request_missing": "Questa azione non può più essere approvata dalla chat. Chiedilo di nuovo a Breeze AI in un nuovo messaggio.",
   "GROUP_REFRESH_RATE_LIMITED": "Questo gruppo è stato aggiornato meno di un minuto fa. Riprova tra poco.",
-  "TENANT_INACTIVE": "L'organizzazione o il partner di questo dispositivo non è attivo. Il dispositivo può ricevere solo comandi di rimozione e di arresto."
+  "TENANT_INACTIVE": "L'organizzazione o il partner di questo dispositivo non è attivo. Il dispositivo può ricevere solo comandi di rimozione e di arresto.",
+  "INVALID_LIST_QUERY": "La richiesta dell'elenco non è valida.",
+  "LIST_QUERY_TIMEOUT": "Il caricamento dell'elenco ha richiesto troppo tempo. Restringi il filtro o riprova.",
+  "DEVICE_GROUP_NOT_FOUND": "Gruppo di dispositivi non trovato.",
+  "EXPORT_TOO_LARGE": "Troppe righe da esportare. Restringi il filtro a 10.000 righe o meno."
 }

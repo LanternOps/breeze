@@ -1,0 +1,49 @@
+import { describe, it, expect } from 'vitest';
+import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
+import {
+  BULK_COMMAND_MAX_DEVICES,
+  BULK_LIFECYCLE_MAX_DEVICES,
+  BULK_SITE_MOVE_CAP,
+  createLinkGroupSchema,
+} from '../routes/devices/schemas';
+import { BULK_GROUP_MEMBERSHIP_CAP } from '../routes/groups';
+import { SCRIPT_RUN_MAX_DEVICES } from '../services/scriptRunRequest';
+import { MAINTENANCE_MAX_BULK_DEVICES } from '../services/maintenanceStepUpLimits';
+import { MIN_LINK_GROUP_SIZE, MAX_LINK_GROUP_SIZE } from '../services/deviceLinkGroups';
+
+describe('DEVICE_BULK_ACTIONS mirrors the API caps', () => {
+  const commands = ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'send-message', 'wake'] as const;
+  it.each(commands)('%s matches the bulk command cap', (id) => {
+    expect(DEVICE_BULK_ACTIONS[id].maxTargets).toBe(BULK_COMMAND_MAX_DEVICES);
+  });
+  it('run-script matches the script run cap', () => {
+    expect(DEVICE_BULK_ACTIONS['run-script'].maxTargets).toBe(SCRIPT_RUN_MAX_DEVICES);
+  });
+  it('maintenance actions match the maintenance cap', () => {
+    expect(DEVICE_BULK_ACTIONS['maintenance-on'].maxTargets).toBe(MAINTENANCE_MAX_BULK_DEVICES);
+    expect(DEVICE_BULK_ACTIONS['maintenance-off'].maxTargets).toBe(MAINTENANCE_MAX_BULK_DEVICES);
+  });
+  it('lifecycle actions match the lifecycle cap', () => {
+    for (const id of ['restore', 'permanent-delete'] as const) {
+      expect(DEVICE_BULK_ACTIONS[id].maxTargets).toBe(BULK_LIFECYCLE_MAX_DEVICES);
+    }
+  });
+  it('move-site matches the site move cap', () => {
+    expect(DEVICE_BULK_ACTIONS['move-site'].maxTargets).toBe(BULK_SITE_MOVE_CAP);
+  });
+  it('group membership actions match the membership cap', () => {
+    expect(DEVICE_BULK_ACTIONS['add-to-group'].maxTargets).toBe(BULK_GROUP_MEMBERSHIP_CAP);
+    expect(DEVICE_BULK_ACTIONS['remove-from-group'].maxTargets).toBe(BULK_GROUP_MEMBERSHIP_CAP);
+  });
+  it('link actions match the link group size bounds and the request schema', () => {
+    for (const id of ['link-multiboot', 'link-vm-host'] as const) {
+      expect(DEVICE_BULK_ACTIONS[id].minTargets).toBe(MIN_LINK_GROUP_SIZE);
+      expect(DEVICE_BULK_ACTIONS[id].maxTargets).toBe(MAX_LINK_GROUP_SIZE);
+    }
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MIN_LINK_GROUP_SIZE) }).success).toBe(true);
+    expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MIN_LINK_GROUP_SIZE - 1) }).success).toBe(false);
+    expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MAX_LINK_GROUP_SIZE) }).success).toBe(true);
+    expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MAX_LINK_GROUP_SIZE + 1) }).success).toBe(false);
+  });
+});
