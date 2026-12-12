@@ -242,6 +242,7 @@ const CLEANUP_TABLES = [
   'backup_erasure_manifests',
   'backup_erasure_fence_refs',
   'device_commands',
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_metrics',

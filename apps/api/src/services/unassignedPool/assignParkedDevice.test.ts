@@ -206,6 +206,7 @@ beforeEach(() => {
       removedTicketLinks: [],
       expiredElevationRequests: 0,
       removedConfigPolicyAssignments: [],
+      endedAdmissions: [],
     };
   });
 });
@@ -288,6 +289,7 @@ describe('assignParkedDevice', () => {
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
       customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: removed, expiredElevationRequests: 0,
       removedConfigPolicyAssignments: [],
+      endedAdmissions: [],
     }));
     await single();
     expect(scheduleTicketLinkRemovalNotes).toHaveBeenCalledWith(removed);
@@ -300,6 +302,7 @@ describe('assignParkedDevice', () => {
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
       customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: [], expiredElevationRequests: 0,
       removedConfigPolicyAssignments: removedAssignments,
+      endedAdmissions: [],
     }));
     await single();
     expect(writeAuditEvent).toHaveBeenCalledWith(request, expect.objectContaining({

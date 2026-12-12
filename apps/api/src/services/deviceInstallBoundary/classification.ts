@@ -167,6 +167,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   device_filesystem_scan_state: handled('install_state', 'scan checkpoint of the old OS is dropped'),
   device_filesystem_snapshots: history('filesystem analysis snapshots'),
   device_function_assessments: configuration('what the machine is for'),
+  device_group_admissions: configuration('a person’s admit or dismiss decision about the machine in a group; a reattach keeps its org, site and id (#13824)'),
   device_group_memberships: configuration('group membership (§5.1)'),
   device_hardware: history('hardware inventory; the TPM baseline survives (§5.1)'),
   device_hardware_components: history('hardware components'),
