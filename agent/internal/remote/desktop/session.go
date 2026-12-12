@@ -68,6 +68,9 @@ type Session struct {
 	// another one is the first after a monitor switch, whose own transition
 	// already ran (nil: unknown, sizes alone decide).
 	captureCap ScreenCapturer
+	// captureOrigin is captureCap's origin when it reports one (see
+	// CaptureOriginReporter).
+	captureOrigin image.Point
 
 	// displayWake keeps the display on for the session (#10874). Set in
 	// StartSession before the capture loop starts; released in doCleanup.

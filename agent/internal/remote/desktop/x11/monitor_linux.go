@@ -24,20 +24,27 @@ func Monitors(x *xgb.Conn, root xproto.Window, screenW, screenH int) ([]MonitorG
 	if err := randr.Init(x); err != nil {
 		return []MonitorGeom{{Name: "default", Width: screenW, Height: screenH, Primary: true}}, nil
 	}
-	reply, err := randr.GetMonitors(x, root, true).Reply()
-	if err != nil || len(reply.Monitors) == 0 {
+	out, err := monitorList(x, root, true)
+	if err != nil || len(out) == 0 {
 		return []MonitorGeom{{Name: "default", Width: screenW, Height: screenH, Primary: true}}, nil
+	}
+	return out, nil
+}
+
+// monitorList is RandR 1.5 GetMonitors (randr.Init must have run), in the
+// order Monitors returns. named resolves each name, one round trip apiece.
+func monitorList(x *xgb.Conn, root xproto.Window, named bool) ([]MonitorGeom, error) {
+	reply, err := randr.GetMonitors(x, root, true).Reply()
+	if err != nil {
+		return nil, err
 	}
 	out := make([]MonitorGeom, 0, len(reply.Monitors))
 	for _, m := range reply.Monitors {
-		out = append(out, MonitorGeom{
-			Name:    atomName(x, m.Name),
-			X:       int(m.X),
-			Y:       int(m.Y),
-			Width:   int(m.Width),
-			Height:  int(m.Height),
-			Primary: m.Primary,
-		})
+		g := MonitorGeom{X: int(m.X), Y: int(m.Y), Width: int(m.Width), Height: int(m.Height), Primary: m.Primary}
+		if named {
+			g.Name = atomName(x, m.Name)
+		}
+		out = append(out, g)
 	}
 	return out, nil
 }
