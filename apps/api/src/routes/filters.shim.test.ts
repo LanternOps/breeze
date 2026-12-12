@@ -10,7 +10,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { ERROR_CODES } from '@breeze/shared';
-import { filterRoutes } from './filters';
+import { filterRoutes, SAVED_FILTER_SHIM_SUNSET } from './filters';
+
+// The W6b release that removes the shim (#13194 W6a; date not yet ruled by the owner).
+const SUNSET = 'Sun, 31 Jan 2027 23:59:59 GMT';
 
 const FILTER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const FILTER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -173,7 +176,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get('Deprecation')).toBe('true');
-      expect(res.headers.get('Sunset')).toBeNull();
+      expect(res.headers.get('Sunset')).toBe(SUNSET);
       const body = await res.json();
       expect(body.total).toBe(2);
       expect(body.data[0]).toMatchObject({
@@ -222,6 +225,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get('Deprecation')).toBe('true');
+      expect(res.headers.get('Sunset')).toBe(SUNSET);
       expect((await res.json()).data).toMatchObject({ id: FILTER_B, name: 'Renamed group', conditions: GROUP_RULE, converted: true });
     });
 
@@ -244,6 +248,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(400);
       expect(res.headers.get('Deprecation')).toBe('true');
+      expect(res.headers.get('Sunset')).toBe(SUNSET);
       expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['Unknown field: nope'] });
       expect(db.insert).not.toHaveBeenCalled();
       expect(writeRouteAudit).not.toHaveBeenCalled();
@@ -270,6 +275,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(410);
       expect(res.headers.get('Deprecation')).toBe('true');
+      expect(res.headers.get('Sunset')).toBe(SUNSET);
       expect(await res.json()).toEqual({
         error: 'This saved filter is now a device group. Edit or delete it under /groups.',
         code: ERROR_CODES.SAVED_FILTER_CONVERTED,
@@ -381,6 +387,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get('Deprecation')).toBe('true');
+      expect(res.headers.get('Sunset')).toBe(SUNSET);
       expect(predicateOn((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(' is null');
     });
 
@@ -427,6 +434,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get('Deprecation')).toBe('true');
+      expect(res.headers.get('Sunset')).toBe(SUNSET);
       expect(vi.mocked(evaluateFilterWithPreview).mock.calls[0]?.[0]).toEqual(GROUP_RULE);
       expect(vi.mocked(evaluateFilterWithPreview).mock.calls[0]?.[1]).toMatchObject({ orgId: ORG_ID });
     });
@@ -448,5 +456,12 @@ describe('/filters compatibility shim', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('Deprecation')).toBeNull();
+    expect(res.headers.get('Sunset')).toBeNull();
+  });
+
+  it('the Sunset date is one HTTP-date constant, 2027-01-31 (#13194 W6a)', () => {
+    expect(SAVED_FILTER_SHIM_SUNSET).toBe(SUNSET);
+    expect(new Date(SAVED_FILTER_SHIM_SUNSET).toISOString()).toBe('2027-01-31T23:59:59.000Z');
+    expect(new Date(SAVED_FILTER_SHIM_SUNSET).toUTCString()).toBe(SAVED_FILTER_SHIM_SUNSET);
   });
 });

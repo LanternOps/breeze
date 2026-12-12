@@ -7,7 +7,9 @@
  * and the first evaluation are those of any group create. The group is
  * evaluated in the conversion transaction, so it is `current` on commit.
  *
- * `SAVED_FILTER_CONVERSION_MODE` (`off | report | enforce`, default `report`):
+ * `SAVED_FILTER_CONVERSION_MODE` (`off | report | enforce`, default `enforce`
+ * since #13194 W6a; unset or blank means the default, and any other value warns
+ * and runs `report`, never the default):
  * - `report` classifies every unconverted row with the checks that need no
  *   write, logs `saved_filter_conversion_report <json>` and writes nothing.
  *   Its counts say what `enforce` would attempt; `evaluation_failed` is
@@ -189,10 +191,14 @@ const RESUME_STATE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_GROUP_NAME = 255;
 const BUSY_SQLSTATES: ReadonlySet<string> = new Set(['55P03', '40P01', '40001']);
 
-/** The configured mode; anything but off/report/enforce warns and runs `report`. */
+/**
+ * The configured mode. Unset or blank (the Compose files pass an unset value as
+ * an empty string) is `enforce` (#13194 W6a). Anything but off/report/enforce
+ * warns and runs `report`: a typo never converts.
+ */
 export function savedFilterConversionMode(env: Record<string, string | undefined> = process.env): SavedFilterConversionMode {
   const raw = (env[MODE_ENV] ?? '').trim().toLowerCase();
-  if (raw === '') return 'report';
+  if (raw === '') return 'enforce';
   if (raw === 'off' || raw === 'report' || raw === 'enforce') return raw;
   console.warn(`[SavedFilterConversion] ${MODE_ENV}=${JSON.stringify(env[MODE_ENV])} is not off, report or enforce; running report`);
   return 'report';

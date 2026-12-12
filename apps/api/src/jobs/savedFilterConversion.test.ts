@@ -18,9 +18,17 @@ import {
 } from './savedFilterConversion';
 
 describe('savedFilterConversionMode', () => {
-  it('defaults to report', () => {
-    expect(savedFilterConversionMode({})).toBe('report');
-    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '' })).toBe('report');
+  it('defaults to enforce when unset (#13194 W6a)', () => {
+    expect(savedFilterConversionMode({})).toBe('enforce');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: undefined })).toBe('enforce');
+  });
+
+  it('treats an empty or blank value as unset, as the Compose files pass `${SAVED_FILTER_CONVERSION_MODE:-}`', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '' })).toBe('enforce');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '   ' })).toBe('enforce');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('reads off, report and enforce, case and space insensitive', () => {
@@ -29,10 +37,13 @@ describe('savedFilterConversionMode', () => {
     expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'REPORT' })).toBe('report');
   });
 
-  it('warns and runs report for anything else', () => {
+  it('warns and runs report for anything else, never the enforce default', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'convert' })).toBe('report');
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'enforced' })).toBe('report');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'true' })).toBe('report');
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[0]![0]).toContain('running report');
     warn.mockRestore();
   });
 });

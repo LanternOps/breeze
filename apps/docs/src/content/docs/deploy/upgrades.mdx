@@ -717,6 +717,20 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased: saved filters become device groups
+
+**Saved filters are now device groups. Upgrade through this release before the next one, which removes the saved-filter table.** An install that skips this release loses every saved filter that has not been converted.
+
+`SAVED_FILTER_CONVERSION_MODE` now defaults to `enforce`; unset or empty means `enforce`. No new variable and no migration: the variable is already mapped in both Compose files.
+
+**What converts at upgrade.** The conversion job runs when the worker starts and then hourly at :22. Each saved filter it can convert becomes a dynamic device group in the same organization, with the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on. The group's members are worked out in the same transaction, so it is current as soon as it appears. Each run converts at most 25 filters per organization, so a large organization takes several hourly runs. The saved filter row is kept and marked converted. `GET /api/v1/filters` serves it from its group, and `PATCH` or `DELETE` on it answers `410` with code `SAVED_FILTER_CONVERTED` and the group ID. Each conversion is audited as `device_group.converted_from_saved_filter`.
+
+**To defer it**, set `SAVED_FILTER_CONVERSION_MODE=report` (count what would convert, write nothing) or `off` (do nothing) in `.env` before you upgrade, then restart. Set it back to `enforce`, or remove it, before you upgrade to the next release. `pnpm --filter @breeze/api saved-filter-conversion:report` prints the same counts as one JSON report and writes nothing, whatever the mode.
+
+**Filters that could not convert** stay saved filters and are tried again on later runs. Anyone who can read devices sees them on the **Device Groups** page, in the list headed "saved filters were not converted to device groups", each with its reason. From there, **Open in editor** loads the rule into the Devices list so it can be fixed and saved as a group, and **Download JSON** saves a copy. The API lists them at `GET /api/v1/groups/unconverted-saved-filters`. Reasons: `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed` and `classification_failed`. A filter whose evaluation or classification failed is retried after about 1, 2, 4 hours, up to 24; the other reasons are checked again every run. Each run logs one `saved_filter_conversion_report` line with the counts. Fix or save these filters as groups before you upgrade to the next release. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
+
+The deprecated `/api/v1/filters` saved filter endpoints now also return `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc `POST /api/v1/filters/preview` is not deprecated.
+
 ### v0.132.0: Breeze Assist, disk space over time, device groups, preview features
 
 No new required variable. Several changes delete or reset data on upgrade and cannot be undone, and several permission checks are stricter, so read [Before you upgrade to v0.132.0](#before-you-upgrade-to-v01320) first. The sections after this one give the detail for retention, event triggers, Breeze Assist, Microsoft 365 backup and invite links.
@@ -833,7 +847,7 @@ None is required. Each is mapped in both shipped Compose files.
 | `PRINTER_READINGS_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_ENFORCE` | Retention for [printer supplies](/features/printer-supplies/) readings; report-only until enforced. |
 | `DB_STORAGE_LIMIT_GB` | The database's storage limit, for the database storage alerts. |
 | `REDIS_COMMAND_TIMEOUT_MS` | Timeout per command on the API's shared Redis client (default 5000). |
-| `SAVED_FILTER_CONVERSION_MODE` | Job that turns saved device filters into device groups: `report` (default) only logs. |
+| `SAVED_FILTER_CONVERSION_MODE` | Job that turns saved device filters into device groups: `report` (default in v0.132.x) only logs. The default becomes `enforce` in the next release; see [Saved filters become device groups](#unreleased-saved-filters-become-device-groups). |
 
 `ASSIST_IDENTITY_ROLLOUT`, `ASSIST_REQUESTS_ROLLOUT` and their partner lists are described in [Breeze Assist requests and per-person sign-in](#v01320-breeze-assist-requests-and-per-person-sign-in). `BACKUP_HYPERV_CHECKPOINT`, `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` and the Wisp switches are not available yet: leave them unset. Full descriptions are in [Environment Variables](/deploy/environment/).
 
