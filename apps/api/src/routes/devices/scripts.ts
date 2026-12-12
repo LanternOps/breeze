@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { eq, desc, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { scriptExecutions, scripts } from '../../db/schema';
+import { deviceCommands, scriptExecutions, scripts } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { getDeviceWithOrgCheck, canAccessDeviceSite } from './helpers';
@@ -71,6 +71,20 @@ scriptsRoutes.get(
         // and a device that moved tenants can hold a pointer into the source org.
         // Disclosure happens in GET /devices/:id/ai-origin, per-row, on demand.
         hasAiOrigin: sql<boolean>`(${scriptExecutions.aiSessionId} IS NOT NULL OR ${scriptExecutions.aiAgentRunId} IS NOT NULL)`,
+        // #13116 — when a run still waiting for delivery expires undelivered
+        // (device_commands.deliver_by, #5128). Correlated subquery in the same
+        // statement: no per-row read, same request DB context. NULL once the run
+        // is delivered or terminal, and for legacy commands with no deadline.
+        deliverBy: sql<string | null>`(
+          SELECT ${deviceCommands.deliverBy}
+          FROM ${deviceCommands}
+          WHERE ${deviceCommands.deviceId} = ${scriptExecutions.deviceId}
+            AND ${deviceCommands.type} = 'script'
+            AND ${deviceCommands.status} = 'pending'
+            AND ${scriptExecutions.status} IN ('pending', 'queued')
+            AND ${deviceCommands.payload}->>'executionId' = ${scriptExecutions.id}::text
+          LIMIT 1
+        )`.mapWith((v) => (v == null ? null : new Date(v as string | Date).toISOString())),
         startedAt: scriptExecutions.startedAt,
         completedAt: scriptExecutions.completedAt,
         createdAt: scriptExecutions.createdAt
