@@ -99,8 +99,10 @@ test('a Redis restart or a gap drops the summary with a note; the run stays vali
   assert.match(restart.notes.join('\n'), /^redis omitted: cpuSeconds decreased inside the window/m);
 
   const gap = redisRows().map((s, i) => (i >= 50 && i <= 55 ? { ...s, cpuSeconds: Number.NaN, scrapeOk: false } : s));
-  const rec = build({ redis: gap });
+  // A commands problem is not noted on top of Redis itself being omitted.
+  const rec = build({ redis: gap, redisCommandsNote: 'c.csv was not written' });
   assert.equal('redis' in rec.kpis, false);
+  assert.deepEqual(rec.notes.filter((n) => n.startsWith('redis')).length, 1);
   assert.match(rec.notes.join('\n'), /^redis omitted: no good sample for 70 s inside the window .*Redis was not observed/m);
 
   const none = build({ redis: [] });

@@ -78,8 +78,9 @@ SQL
       printf "%s,%s,%s,%.15g\n", ts, l, sc, n
     }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
   # Redis or Valkey (#13655), after the gated row so a slow server cannot delay it (it
-  # delays the next sample by at most 6 s, inside the 30 s gap limit and covered by
-  # the extra 6 s run-perf.sh waits after the window), stamped when the call starts:
+  # delays the next sample by at most 6 s, inside the 30 s gap limit at the default
+  # interval and covered by the extra 6 s run-perf.sh waits after the window), stamped
+  # when the call starts:
   # whichever of valkey-cli and redis-cli the image has, authenticated with the compose
   # secret and bounded to 5 s here and 4 s inside the container. Output is kept only
   # when the call exits 0, so an unreachable server, an auth error or a timeout (even
