@@ -40,7 +40,7 @@ export async function peekDownloadHandle(handle: string): Promise<string | null>
   if (!handle.startsWith(PREFIX)) return null;
   const redis = getRedis();
   if (!redis) {
-    console.error('[downloadHandle] Redis unavailable — treating handle as invalid');
+    console.error('[downloadHandle] Redis unavailable; treating handle as invalid');
     return null;
   }
   return redis.get(`download-handle:${handle}`).catch((error: unknown) => {

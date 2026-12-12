@@ -3335,7 +3335,17 @@ publicEnrollmentRoutes.get(
         return c.json({ error: "Invalid or expired download link" }, 404);
       }
 
-      if (isHead) return installerHeadResponse(c, enrollmentKey, platform);
+      if (isHead) {
+        // serveInstaller refuses a link key this close to expiry; say so here
+        // too, so the HEAD answer matches the GET it stands in for.
+        if (parentKeyTooCloseToExpiry(enrollmentKey.expiresAt)) {
+          return c.json(
+            { error: "This download link is expiring too soon to build an installer" },
+            410,
+          );
+        }
+        return installerHeadResponse(c, enrollmentKey, platform);
+      }
       return serveInstaller(c, enrollmentKey, platform, finalToken);
     });
   },
@@ -3353,8 +3363,8 @@ publicShortLinkRoutes.get("/:code", async (c) => {
     return c.json({ error: "Not found" }, 404);
   }
 
-  // A HEAD (link scanners, prefetchers, download managers probing the size)
-  // never claims a use (#13820); see installerHeadResponse. It is held to the
+  // A HEAD (link scanners, prefetchers, download managers) never claims a
+  // use (#13820); see installerHeadResponse. It is held to the
   // per-IP limit up front because it never reaches serveInstaller's.
   const isHead = c.req.method === "HEAD";
   if (isHead) {
@@ -3401,12 +3411,14 @@ publicShortLinkRoutes.get("/:code", async (c) => {
     // Atomic claim: decrement usage budget with a combined WHERE that
     // includes the expiry check. If this matches zero rows, return 410
     // without ever inserting a child key. The row read above names the
-    // reason; when it still showed a free use, a concurrent request took the
-    // last one (an expiry crossed since then is caught by the fresh clock).
+    // reason. When it still showed a free use, a capped link lost its last
+    // use to a concurrent request; an uncapped one can only have failed on
+    // expiry (the claim's database clock can run ahead of this process's).
     if (!(await claimShortLinkUse(row))) {
       return installerLinkGone(
         c,
-        installerLinkGoneReason(row) ?? "usage_limit_reached",
+        installerLinkGoneReason(row) ??
+          (row.maxUsage !== null ? "usage_limit_reached" : "expired"),
       );
     }
 

@@ -209,7 +209,12 @@ vi.mock("../services/enrollmentDefaults", () => ({
 // ============================================================
 // Import after mocks
 // ============================================================
-import { enrollmentKeyRoutes, publicEnrollmentRoutes, publicShortLinkRoutes } from "./enrollmentKeys";
+import {
+  enrollmentKeyRoutes,
+  installerLinkGoneReason,
+  publicEnrollmentRoutes,
+  publicShortLinkRoutes,
+} from "./enrollmentKeys";
 import { db } from "../db";
 import { createAuditLogAsync } from "../services/auditService";
 import * as installerBootstrapTokenIssuance from "../services/installerBootstrapTokenIssuance";
@@ -880,5 +885,77 @@ describe("#13820 HEAD on public installer routes and 410 reasons", () => {
 
     expect(res.status).toBe(410);
     expect((await res.json()).reason).toBe("usage_limit_reached");
+  });
+
+  it("HEAD answers a bare 404 when the trust gate refuses distribution, not 200 or 410", async () => {
+    partnerTrustMode.mockReturnValue("enforce");
+    evaluateCapability.mockResolvedValue({ allow: false });
+
+    // A used-up link: without the gate first, HEAD would say 410.
+    wireLink(liveLink({ usageCount: 1 }));
+    const shortLink = await app.request("/s/head1234567", { method: "HEAD" });
+    expect(shortLink.status).toBe(404);
+
+    wireLink(makeChildKeyRow());
+    const download = await app.request(
+      `/enrollment-keys/public-download/windows?h=dlh_${"1".repeat(32)}`,
+      { method: "HEAD" },
+    );
+    expect(download.status).toBe(404);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("HEAD /s/:code answers 404 for a link with no installer platform", async () => {
+    wireLink(liveLink({ installerPlatform: null }));
+
+    const res = await app.request("/s/head1234567", { method: "HEAD" });
+
+    expect(res.status).toBe(404);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("HEAD /public-download/:platform answers 410 for a link key too close to expiry, as GET does", async () => {
+    wireLink(makeChildKeyRow({ expiresAt: new Date(Date.now() + 5_000) }));
+
+    const res = await app.request(
+      `/enrollment-keys/public-download/windows?h=dlh_${"1".repeat(32)}`,
+      { method: "HEAD" },
+    );
+
+    expect(res.status).toBe(410);
+    expect(consumeDownloadHandleMock).not.toHaveBeenCalled();
+  });
+
+  it("a failed claim on a link with no use cap answers expired, never usage_limit_reached", async () => {
+    // The process clock still sees the link live; the claim's database clock
+    // did not. With no cap, expiry is the only reason left.
+    wireLink(liveLink({ maxUsage: null, usageCount: 7 }), []);
+
+    const res = await app.request("/s/head1234567");
+
+    expect(res.status).toBe(410);
+    expect((await res.json()).reason).toBe("expired");
+  });
+});
+
+describe("#13820 installerLinkGoneReason", () => {
+  const now = new Date("2026-12-12T12:00:00Z");
+
+  it("treats a link expiring exactly now as expired, matching the claim's expiresAt > clock", () => {
+    expect(installerLinkGoneReason({ expiresAt: now, maxUsage: 5, usageCount: 0 }, now)).toBe("expired");
+    expect(
+      installerLinkGoneReason({ expiresAt: new Date(now.getTime() + 1), maxUsage: 5, usageCount: 0 }, now),
+    ).toBeNull();
+  });
+
+  it("names expiry over a spent count", () => {
+    expect(
+      installerLinkGoneReason({ expiresAt: new Date(now.getTime() - 1), maxUsage: 1, usageCount: 1 }, now),
+    ).toBe("expired");
+  });
+
+  it("counts a spent cap and never an uncapped link", () => {
+    expect(installerLinkGoneReason({ expiresAt: null, maxUsage: 1, usageCount: 1 }, now)).toBe("usage_limit_reached");
+    expect(installerLinkGoneReason({ expiresAt: null, maxUsage: null, usageCount: 999 }, now)).toBeNull();
   });
 });

@@ -318,6 +318,14 @@ describe('HEAD on invite routes', () => {
     expect(redeemShortCodeMock).not.toHaveBeenCalled();
   });
 
+  it('HEAD /i/:shortCode/download/:os answers 404 when the trust gate refuses distribution', async () => {
+    anonymousInstallerDistributionAllowedMock.mockResolvedValueOnce(false);
+    const res = await buildApp().request('/i/abc1234567/download/win', { method: 'HEAD' });
+    expect(res.status).toBe(404);
+    expect(peekShortCodeMock).toHaveBeenCalledWith('abc1234567');
+    expect(redeemShortCodeMock).not.toHaveBeenCalled();
+  });
+
   it('HEAD /i/:shortCode does not mark the invite clicked', async () => {
     const res = await buildApp().request('/i/abc1234567', { method: 'HEAD' });
     expect(res.status).toBe(200);
