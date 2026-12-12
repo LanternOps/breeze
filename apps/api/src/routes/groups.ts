@@ -797,15 +797,34 @@ groupRoutes.patch(
     const { id } = c.req.valid('param');
 
     const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     if (group.orgId === null && !canManagePartnerWidePolicies(auth))
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
-    if (group.orgId === null && !groupSiteAllowed(group, c.get('permissions') as UserPermissions | undefined))
+    // The site ceiling is refused before the `expectedUpdatedAt` compare below,
+    // so a caller outside the group's site learns nothing from the precondition.
+    if (!groupSiteAllowed(group, perms))
       return c.json({ error: 'Access to this site denied' }, 403);
     const body = await parseGroupRequestBody(c.req);
     if (!body.ok) return c.json({ error: body.error }, 400);
     const parsed = updateGroupSchema.safeParse(body.body);
     if (!parsed.success) return c.json(formatZodError(parsed.error), 400);
     const payload = parsed.data;
+    // Optional precondition (#13450): the group's `updatedAt` as the client
+    // last read it. Parsed apart from the payload, so it is never a stored or
+    // audited field. A mismatch with the group the middleware resolved answers here; the
+    // save repeats the compare in its UPDATE, so a save that commits between
+    // this read and that write still refuses this one.
+    const precondition = z.object({ expectedUpdatedAt: z.string().datetime({ offset: true }).optional() }).safeParse(body.body);
+    if (!precondition.success) return c.json(formatZodError(precondition.error), 400);
+    const expectedUpdatedAt = precondition.data.expectedUpdatedAt === undefined
+      ? undefined
+      : new Date(precondition.data.expectedUpdatedAt).toISOString();
+    if (expectedUpdatedAt !== undefined && group.updatedAt.toISOString() !== expectedUpdatedAt) {
+      return c.json({
+        error: 'This group was changed after you loaded it, so nothing was saved. Reload it and make your change again.',
+        code: ERROR_CODES.GROUP_CHANGED,
+      }, 409);
+    }
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
@@ -813,14 +832,13 @@ groupRoutes.patch(
         name: payload.name,
         description: payload.description,
         filterConditions: payload.filterConditions ?? undefined,
-      }, { scope: auth.scope, partnerId: auth.partnerId });
+      }, { scope: auth.scope, partnerId: auth.partnerId }, expectedUpdatedAt);
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const updated = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.update', resourceType: 'device_group', resourceId: id, resourceName: updated.name, details: { changedFields: Object.keys(payload) } });
       return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false) });
     }
 
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const orgGroup = { ...group, orgId: group.orgId };
 
     // Shared with the assistant's manage_groups update (services/deviceGroupSave.ts):
@@ -838,6 +856,7 @@ groupRoutes.patch(
       parentId: payload.parentId,
     }, {
       request: async () => {
+        // Repeats the handler's site check, so the callback stands on its own.
         if (!groupSiteAllowed(group, perms)) return { status: 403, body: { error: 'Access to this site denied' } };
         if (payload.parentId) {
           if (payload.parentId === id) return { status: 400, body: { error: 'Group cannot be its own parent' } };
@@ -853,6 +872,7 @@ groupRoutes.patch(
         return null;
       },
       groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
+      expectedUpdatedAt,
     });
     if (!saved.ok) return refusalResponse(c, saved.refusal);
     const updated = saved.group;

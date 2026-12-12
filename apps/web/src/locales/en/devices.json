@@ -5603,6 +5603,8 @@
     "loadFailed": "Could not load the saved filters that were not converted.",
     "retry": "Retry",
     "truncated": "More saved filters were not converted than are listed here. Pick an organization to narrow the list.",
+    "loadMore": "Load more",
+    "loadMoreFailed": "Could not load more saved filters.",
     "retryStateUnavailable": "Some saved filters that failed conversion may not be listed right now.",
     "reasons": {
       "invalid_json": "Its stored rule could not be read.",
@@ -5659,6 +5661,8 @@
     "updateConfirmTitle": "Update the rule of \"{{name}}\"?",
     "updateConfirmMessage": "The new rule applies everywhere this group is used. Every policy, automation and target that names the group will act on the devices the new rule matches.",
     "updateConfirmStale": "Someone changed this group's rule after you started editing it. Updating replaces their change with your filter.",
+    "updateConflict": "This group was changed while you were confirming, so nothing was saved. Reload to see it as it is now, then update again.",
+    "reload": "Reload",
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
     "updateFailed": "Could not update the group"

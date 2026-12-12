@@ -5603,6 +5603,8 @@
     "loadFailed": "Não foi possível carregar os filtros salvos que não foram convertidos.",
     "retry": "Tentar novamente",
     "truncated": "Há mais filtros salvos não convertidos do que os listados aqui. Escolha uma organização para restringir a lista.",
+    "loadMore": "Carregar mais",
+    "loadMoreFailed": "Não foi possível carregar mais filtros salvos.",
     "retryStateUnavailable": "Alguns filtros salvos cuja conversão falhou podem não estar listados no momento.",
     "reasons": {
       "invalid_json": "Não foi possível ler a regra armazenada.",
@@ -5659,6 +5661,8 @@
     "updateConfirmTitle": "Atualizar a regra de “{{name}}”?",
     "updateConfirmMessage": "A nova regra se aplica em todos os lugares onde este grupo é usado. Todas as políticas, automações e alvos que fazem referência ao grupo atuarão sobre os dispositivos que correspondem à nova regra.",
     "updateConfirmStale": "Alguém alterou a regra deste grupo depois que você começou a editá-la. Atualizar substitui essa alteração pelo seu filtro.",
+    "updateConflict": "Este grupo foi alterado enquanto você confirmava, então nada foi salvo. Recarregue para vê-lo como está agora e atualize novamente.",
+    "reload": "Recarregar",
     "updateConfirm": "Atualizar grupo",
     "updated": "A regra de “{{name}}” foi atualizada",
     "updateFailed": "Não foi possível atualizar o grupo"

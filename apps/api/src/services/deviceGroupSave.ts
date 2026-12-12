@@ -410,6 +410,36 @@ class ReferenceLimitError extends Error {
   }
 }
 
+/**
+ * The save carried an expected `updatedAt` and the stored group no longer
+ * has it (changed or deleted since): nothing is saved.
+ */
+class GroupChangedError extends Error {
+  constructor() {
+    super('the group changed since the expected updatedAt');
+  }
+}
+
+const groupChangedRefusal = () => refused(409, {
+  error: 'This group was changed after you loaded it, so nothing was saved. Reload it and make your change again.',
+  code: ERROR_CODES.GROUP_CHANGED,
+});
+
+/**
+ * The UPDATE predicate for a save's expected `updatedAt` (`PATCH /groups/:id`,
+ * #13450): the stored time at the millisecond precision the API answers with.
+ * A row the database stamped (`defaultNow()`) holds microseconds; the API's
+ * ISO string truncates them, and so does this comparison. The expected value
+ * is any ISO instant; it is rewritten in UTC (`toISOString`) first, because
+ * the `::timestamp` cast drops an offset and the column holds UTC wall time.
+ * Being the UPDATE's own predicate, the compare and the write are one
+ * statement: a concurrent save that commits first makes this one match no row.
+ */
+export function updatedAtMatches(expectedUpdatedAt: string): SQL {
+  const utc = new Date(expectedUpdatedAt).toISOString();
+  return sql`date_trunc('milliseconds', ${deviceGroups.updatedAt}) = ${utc}::timestamp`;
+}
+
 /** 40P01 deadlock_detected, 40001 serialization_failure. */
 const LOCK_RACE_SQLSTATES: ReadonlySet<string> = new Set(['40P01', '40001']);
 
@@ -439,6 +469,7 @@ async function answerSaveFailure<T>(
       return refused(FILTER_PREVIEW_TIMEOUT_STATUS, { ...FILTER_PREVIEW_TIMEOUT_BODY });
     }
     if (error instanceof ReferenceLimitError) return referenceLimitRefusal();
+    if (error instanceof GroupChangedError) return groupChangedRefusal();
     if (error instanceof ReferencingGroupEvaluationError) {
       console.error('[groups] a referencing group could not be evaluated; the save was refused', {
         groupId: error.group.id, error: error.cause,
@@ -463,6 +494,13 @@ function sameFields(left: readonly string[], right: readonly string[]): boolean 
 export interface OrgGroupApplyOptions {
   /** Whether a referencing group that fails to evaluate may be named in the refusal. */
   groupVisible?: GroupVisible;
+  /**
+   * The group's `updatedAt` as the caller last read it (an ISO instant). When
+   * given, the save writes only if the stored group still has it, and answers
+   * 409 GROUP_CHANGED with nothing written otherwise. Omitted, the save is
+   * unconditional.
+   */
+  expectedUpdatedAt?: string;
 }
 
 /**
@@ -484,7 +522,12 @@ export async function applyOrgGroupUpdate(
 
     let prunedDeviceIds: string[] = [];
     const updated = await db.transaction(async (tx) => {
-      const [row] = await tx.update(deviceGroups).set(plan.updates).where(eq(deviceGroups.id, group.id)).returning();
+      const expected = options.expectedUpdatedAt;
+      const [row] = await tx.update(deviceGroups).set(plan.updates)
+        .where(expected === undefined ? eq(deviceGroups.id, group.id) : and(eq(deviceGroups.id, group.id), updatedAtMatches(expected)))
+        .returning();
+      // Thrown, so the savepoint also undoes the referencing groups' field lists.
+      if (!row && expected !== undefined) throw new GroupChangedError();
       if (plan.siteChanged && row?.siteId && row.orgId !== null) {
         const pruned = await pruneGroupMembershipsOutsideSite(row.id, row.siteId, row.orgId, tx,
           { deferPeripheralReconciliation: true, group: row });
@@ -568,6 +611,8 @@ export interface OrgGroupUpdateChecks {
   request?: Check;
   /** Whether a referencing group that fails to evaluate may be named in the refusal. */
   groupVisible?: GroupVisible;
+  /** See `OrgGroupApplyOptions.expectedUpdatedAt`. */
+  expectedUpdatedAt?: string;
 }
 
 export async function updateOrgDeviceGroup(
@@ -584,7 +629,10 @@ export async function updateOrgDeviceGroup(
 
   const planned = await planOrgGroupUpdate(group, patch, { patchRuleReferencesChecked: true });
   if (!planned.ok) return planned;
-  const applied = await applyOrgGroupUpdate(group, planned.plan, { groupVisible: checks.groupVisible });
+  const applied = await applyOrgGroupUpdate(group, planned.plan, {
+    groupVisible: checks.groupVisible,
+    expectedUpdatedAt: checks.expectedUpdatedAt,
+  });
   if (!applied.ok) return applied;
   return { ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [] };
 }
@@ -797,6 +845,8 @@ export async function updatePartnerDeviceGroup(
   group: DeviceGroupRow,
   patch: { name?: string; description?: string | null; filterConditions?: FilterConditionGroup },
   diagnostics: Record<string, unknown> = {},
+  /** See `OrgGroupApplyOptions.expectedUpdatedAt`. */
+  expectedUpdatedAt?: string,
 ): Promise<GroupSaveResult> {
   const denied = partnerWriteRefusal(auth);
   if (denied) return { ok: false, refusal: denied };
@@ -817,7 +867,11 @@ export async function updatePartnerDeviceGroup(
       .from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('no key update');
     updates.filterFieldsUsed = partnerRuleChangeFieldList(current, rule.filter);
   }
-  const [updated] = await db.update(deviceGroups).set(updates).where(eq(deviceGroups.id, group.id)).returning();
+  const [updated] = await db.update(deviceGroups).set(updates)
+    .where(expectedUpdatedAt === undefined ? eq(deviceGroups.id, group.id) : and(eq(deviceGroups.id, group.id), updatedAtMatches(expectedUpdatedAt)))
+    .returning();
+  // Nothing was written before this UPDATE, so a refusal leaves the group as it was.
+  if (!updated && expectedUpdatedAt !== undefined) return groupChangedRefusal();
   if (!updated) {
     console.error('[groups] partner group update returned no row', { groupId: group.id, ...diagnostics });
     return refused(404, { error: 'Group not found' });

@@ -58,6 +58,10 @@ export const ERROR_CODES = {
   // A device group save ran into a concurrent membership change; nothing was
   // saved, and the same save may be sent again.
   GROUP_SAVE_RETRY: 'GROUP_SAVE_RETRY',
+  // A device group save sent with an expected `updatedAt` (PATCH /groups/:id)
+  // found the group changed since that time; nothing was saved. Reload the
+  // group and make the change again.
+  GROUP_CHANGED: 'GROUP_CHANGED',
   // Refresh of a device group's members (POST /groups/:id/evaluate) is limited
   // to one request per group per minute; the answer carries retryAfterSeconds.
   GROUP_REFRESH_RATE_LIMITED: 'GROUP_REFRESH_RATE_LIMITED',
