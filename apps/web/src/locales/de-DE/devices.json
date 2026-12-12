@@ -5584,6 +5584,7 @@
     "evaluated": "Ausgewertet {{time}}",
     "pending": "Noch nicht ausgewertet · eine Auswertung ist eingeplant",
     "pendingSince": "Auswertung eingeplant · zuletzt ausgewertet: {{time}}",
+    "failed": "Letzte Auswertung fehlgeschlagen ({{time}}). Die Mitglieder sind möglicherweise nicht aktuell.",
     "evaluating": "Wird ausgewertet…",
     "refresh": "Aktualisieren",
     "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",

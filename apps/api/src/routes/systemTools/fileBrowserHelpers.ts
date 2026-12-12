@@ -124,7 +124,7 @@ export const CLOUDFLARE_SWALLOWED_STATUSES = [502, 504] as const;
  * user can fix something they cannot.
  *
  * Every pattern below is anchored to a literal in
- * agent/internal/remote/tools/fileops.go.
+ * agent/internal/remote/tools/fileops.go or services*.go.
  */
 const REFUSAL_PATTERNS: readonly RegExp[] = [
   /^file too large:/i,
@@ -141,6 +141,11 @@ const REFUSAL_PATTERNS: readonly RegExp[] = [
   /^(path|destPath|newPath|oldPath|sourcePath|trashId) is required/i,
   // filesystem_analysis_gate.go (#8509): a second scan refused while one runs.
   /^filesystem analysis already in progress/i,
+  // services*.go (#13646): a service the agent will not start, stop or restart.
+  /^cannot stop the Breeze (agent|watchdog) service/i,
+  /cannot be started, stopped or restarted here$/i,
+  /^cannot stop \S+: launchd keeps it running \(KeepAlive\)/i,
+  /^service name (is required|must not |exceeds maximum length|contains invalid characters)/i,
 ];
 
 /** Refusals that are specifically a state conflict the user can reconcile. */
@@ -196,6 +201,7 @@ const AGENT_ERROR_CODE_KIND: Record<AgentCommandErrorCode, AgentRefusalKind> = {
   unsupported_encoding: ERROR_CODES.AGENT_COMMAND_REJECTED,
   invalid_argument: ERROR_CODES.AGENT_COMMAND_REJECTED,
   scan_in_progress: ERROR_CODES.AGENT_COMMAND_REJECTED,
+  protected_service: ERROR_CODES.AGENT_COMMAND_REJECTED,
   // Network-isolation codes (#10088) only ever ride isolate/release results,
   // never a file-browser command; they are refusals if one ever did.
   isolation_unsupported_platform: ERROR_CODES.AGENT_COMMAND_REJECTED,

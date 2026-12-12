@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 // Tag-free: these cover the systemd and launchd decisions behind Remote
@@ -499,6 +501,9 @@ func TestStopProtectedService(t *testing.T) {
 		}
 		if err != nil && !strings.Contains(err.Error(), "watchdog") {
 			t.Errorf("refusal does not say why: %v", err)
+		}
+		if err != nil && errorCodeOf(err) != wire.ErrCodeProtectedService {
+			t.Errorf("refusal code = %q, want %q (#13646)", errorCodeOf(err), wire.ErrCodeProtectedService)
 		}
 	}
 }

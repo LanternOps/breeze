@@ -51,6 +51,16 @@ describe('parseMenuGroups', () => {
     expect(old!.updatedAt).toBeNull();
   });
 
+  it('keeps when the group\'s last evaluation failed, and null when the API sends none (#13430)', () => {
+    const failedAt = '2026-12-01T11:00:00Z';
+    const [failed, older] = parseMenuGroups({ data: [
+      { ...wireGroup, evaluation: { ...wireGroup.evaluation, failedAt } },
+      wireGroup,
+    ] });
+    expect(failed!.evaluation).toEqual({ state: 'current', evaluatedAt: '2026-12-01T10:00:00Z', failedOrgs: 0, failedAt });
+    expect(older!.evaluation!.failedAt).toBeNull();
+  });
+
   it('keeps the site a group is limited to, and null for a group with no site', () => {
     const [sited, unsited] = parseMenuGroups({ data: [{ ...wireGroup, siteId: 'site-1' }, wireGroup] });
     expect(sited!.siteId).toBe('site-1');

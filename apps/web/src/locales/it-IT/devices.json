@@ -5584,6 +5584,7 @@
     "evaluated": "Valutato {{time}}",
     "pending": "Non ancora valutato · una valutazione è in coda",
     "pendingSince": "Valutazione in coda · ultima valutazione: {{time}}",
+    "failed": "L'ultima valutazione non è riuscita ({{time}}). I membri potrebbero non essere aggiornati.",
     "evaluating": "Valutazione in corso…",
     "refresh": "Aggiorna",
     "refreshFailed": "Impossibile aggiornare il gruppo",

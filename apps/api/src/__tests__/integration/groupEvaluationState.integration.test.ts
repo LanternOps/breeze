@@ -86,7 +86,7 @@ describe('org group evaluation state (C2)', () => {
     const f = await setup();
     const before = Date.now();
     const data = await create(f, { type: 'dynamic', filterConditions: WEB_RULE });
-    expect(data.evaluation).toMatchObject({ state: 'current', failedOrgs: 0 });
+    expect(data.evaluation).toMatchObject({ state: 'current', failedOrgs: 0, failedAt: null });
     expect(Date.parse(data.evaluation.evaluatedAt)).toBeGreaterThanOrEqual(before - 1000);
     const row = await groupRow(data.id);
     expect(row!.evaluatedRevision).toBe(row!.filterRevision);
@@ -175,18 +175,18 @@ describe('org group evaluation state (C2)', () => {
       .set({ evaluatedRevision: 0, evaluatedAt: null }).where(eq(deviceGroups.id, data.id)));
     const res = await call(f, 'GET', `/groups/${data.id}`);
     expect(res.status).toBe(200);
-    expect(res.body.data.evaluation).toEqual({ state: 'pending', evaluatedAt: null, failedOrgs: 0 });
+    expect(res.body.data.evaluation).toEqual({ state: 'pending', evaluatedAt: null, failedOrgs: 0, failedAt: null });
   });
 
   runDb('a group with no rule in effect is current with no evaluated time', async () => {
     const f = await setup();
     const staticGroup = await create(f, { type: 'static' });
-    expect(staticGroup.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+    expect(staticGroup.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0, failedAt: null });
     const ruleLess = await create(f, { type: 'dynamic' });
-    expect(ruleLess.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+    expect(ruleLess.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0, failedAt: null });
     const listed = await call(f, 'GET', '/groups');
     const item = (listed.body.data as Array<Record<string, any>>).find((g) => g.id === staticGroup.id);
-    expect(item!.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+    expect(item!.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0, failedAt: null });
   });
 
   runDb('a dynamic group stored with a value that is not a rule reads current with no evaluated time after its queued evaluation', async () => {
@@ -204,7 +204,7 @@ describe('org group evaluation state (C2)', () => {
     }
     const res = await call(f, 'GET', `/groups/${id}`);
     expect(res.status).toBe(200);
-    expect(res.body.data.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+    expect(res.body.data.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0, failedAt: null });
     const row = await groupRow(id);
     expect(row!.evaluatedRevision).toBe(row!.filterRevision);
     expect(row!.evaluatedAt).toBeNull();

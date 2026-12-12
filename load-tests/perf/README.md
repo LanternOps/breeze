@@ -18,7 +18,7 @@ Rules:
 - The comparator does not look at the simulator's request mix: it checks the three gated KPIs plus hardware, stack and profile name. Since #13617 the simulator polls like a current agent by default (`--cadence-profile current`), which lowers the mix from 5.2 to 2.5 requests per agent-minute. Expect the gated KPIs to read lower than the committed baseline (reported as `improved`, never a regression) until the baseline is re-recorded from a real run. `--cadence-profile legacy` reproduces the older mix.
 - An invalid run exits 2 instead of passing or failing on percentages. Causes: the simulator's acceptance check failed; a gated KPI is missing or not finite; `agentMinutes` is 0; a window edge has no good sample within 30 s, or the window has a gap of more than 30 s without one (the API was not observed); a counter went down inside the window (a restart); the report schema is not `breeze.agentsim.report/v1`; the hardware fingerprint is incomplete; or the hardware fingerprint (`cpuModel`, `cpus`, `memGiB`), `baselineGrade`, stack profile or role, or profile differs from the baseline.
 
-Idle CPU, p50/p99, request mix, event-loop and pool figures are recorded in the record for reading but are not gated.
+Idle CPU, p50/p99, request mix, event-loop and pool figures are recorded in the record for reading but are not gated. Idle CPU leaves out the first 30 s of the idle sample, which still holds boot work.
 
 ### Transactions by context label (informational)
 
