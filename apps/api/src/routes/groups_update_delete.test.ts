@@ -11,6 +11,15 @@ const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const DEVICE_ID_2 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../services', () => ({}));
 
 // These org-only route regressions do not enter the separate OD5 read view.

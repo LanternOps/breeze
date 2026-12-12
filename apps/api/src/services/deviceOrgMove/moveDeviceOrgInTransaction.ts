@@ -34,6 +34,7 @@ import { lockActorAssurance } from '../stepUpActorAssurance';
 import { dissolveLinkGroupIfBelowMinimum } from '../deviceLinkGroups';
 import { detachLinkedDiscoveredAssetsOutsideOrg } from '../deviceAssetLockOrder';
 import { readOrgStampingDefaultsMany } from '../orgCurrencyCore';
+import { auditEndedAdmissions, deleteDeviceAdmissions } from '../deviceGroupAdmissionEnd';
 import {
   assertTicketMoveCurrencyCompatible,
   type MoveCurrencyGuardDetails,
@@ -586,6 +587,16 @@ export async function moveDeviceOrgInTransaction(
   // Cross-partner moves must finish remote PSA work before dropping its ledger.
   // Site-owned alert mappings remain at the source site, like external refs.
   await detachPsaMappingsForDeviceMove(tx, deviceId, targetOrgId);
+
+  // #13824 — a move, also within one partner, ends every group admission of
+  // the device: a person admitted it in its source org, and coming back is a
+  // new proposal. Deleted BEFORE the flip so the end is audited (source org,
+  // system actor). breeze_cascade_device_org_id() deletes the same rows,
+  // without an audit row, for any devices.org_id writer that bypasses this
+  // engine, and finds none left here. Unfenced like the membership detach
+  // below: an org merge never reaches this engine and repoints admissions
+  // instead (services/orgMergeRegistry.ts).
+  auditEndedAdmissions(await deleteDeviceAdmissions(tx, deviceId), 'device_org_move');
 
   // #12491: the database refuses, on purpose, a device-level assignment of a
   // policy that cannot own a device in the target org

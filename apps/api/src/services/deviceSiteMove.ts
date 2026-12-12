@@ -29,6 +29,7 @@ import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 // Same import the org move uses (services/deviceOrgMove): the rewrite list lives beside the other
 // device table lists in core.ts, which the moveOrg.coverage drift detector reads.
 import { rewriteDeviceSiteDenormalizedTables } from '../routes/devices/core';
+import { auditEndedAdmissions, deleteDeviceAdmissionsOutsideSite, type EndedAdmission } from './deviceGroupAdmissionEnd';
 
 /**
  * Per-device outcome of a site move. The service itself produces `moved`, `already_there`,
@@ -251,6 +252,7 @@ export async function executeDeviceSiteMove(args: {
   // before the denormalized loop runs.
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...args.updates, siteId: toSiteId };
   let updated: typeof devices.$inferSelect | undefined;
+  let endedAdmissions: EndedAdmission[] = [];
   try {
     await db.transaction(async (tx) => {
       // Same connection as the savepoint, so a GuardedUpdateConflict below rolls these back too.
@@ -266,6 +268,9 @@ export async function executeDeviceSiteMove(args: {
       updated = row;
 
       await rewriteDeviceSiteDenormalizedTables(tx, deviceId, toSiteId);
+      // A device that leaves a site-bound group's site leaves that group's
+      // admissions (#13824); the move's savepoint takes them with it.
+      endedAdmissions = await deleteDeviceAdmissionsOutsideSite(tx, deviceId, toSiteId);
     });
   } catch (error) {
     if (!(error instanceof GuardedUpdateConflict)) throw error;
@@ -273,6 +278,7 @@ export async function executeDeviceSiteMove(args: {
     return conflict(permissions, current?.siteId);
   }
   const moved = updated!;
+  auditEndedAdmissions(endedAdmissions, 'device_site_move');
 
   // Dynamic groups store membership, so a rule on any field this move wrote is stale until a
   // re-evaluation runs (#8832). Registered after the state change is final (commit-only).

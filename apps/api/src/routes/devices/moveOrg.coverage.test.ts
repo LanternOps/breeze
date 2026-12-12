@@ -1684,6 +1684,17 @@ describe('device_group_admissions device org move coverage (#13824)', () => {
     expect(secondPass, `${name}: no admissions second pass after the generic loop`).toBeGreaterThan(loop);
   });
 
+  it('the move engine deletes the admissions itself, before the org flip that fires the trigger', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../services/deviceOrgMove/moveDeviceOrgInTransaction.ts', import.meta.url)), 'utf8');
+    const detach = src.indexOf('deleteDeviceAdmissions(tx, deviceId)');
+    const flip = src.indexOf('.update(devices)\n    .set({\n      orgId: targetOrgId');
+    const loop = src.indexOf('for (const table of getDeviceOrgDenormalizedTables())');
+    expect(detach, 'moveDeviceOrgInTransaction.ts: no admissions delete found').toBeGreaterThan(-1);
+    expect(flip, 'moveDeviceOrgInTransaction.ts: the org flip was not found').toBeGreaterThan(-1);
+    expect(detach, 'the admissions delete must run before the flip, or the trigger ends them without an audit row').toBeLessThan(flip);
+    expect(detach).toBeLessThan(loop);
+  });
+
   it('keeps device_group_admissions in the denormalized re-stamp list as a backstop', () => {
     expect(deviceOrgDenormalizedTables).toContain('device_group_admissions');
   });

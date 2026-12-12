@@ -79,6 +79,7 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { deviceGroupIdsTakenByAnyOwner, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
+import { auditEndedAdmissions, deleteGroupAdmissionsOutsideSite, type EndedAdmission } from './deviceGroupAdmissionEnd';
 import type { AuthContext } from '../middleware/auth';
 
 export type DeviceGroupRow = typeof deviceGroups.$inferSelect;
@@ -483,23 +484,28 @@ export async function applyOrgGroupUpdate(
     if (plan.referencing.length > 0) await lockSavedAndReferencingGroups(group.id, plan.referencing);
 
     let prunedDeviceIds: string[] = [];
+    let endedAdmissions: EndedAdmission[] = [];
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx.update(deviceGroups).set(plan.updates).where(eq(deviceGroups.id, group.id)).returning();
       if (plan.siteChanged && row?.siteId && row.orgId !== null) {
         const pruned = await pruneGroupMembershipsOutsideSite(row.id, row.siteId, row.orgId, tx,
           { deferPeripheralReconciliation: true, group: row });
         prunedDeviceIds = pruned.deviceIds ?? [];
+        // Admissions of devices outside the group's new site end with it (#13824).
+        endedAdmissions = await deleteGroupAdmissionsOutsideSite(tx, row.id, row.siteId);
       }
       return row;
     });
     if (!updated) return null;
-    if (updated.orgId === null) return { updated, prunedDeviceIds };
+    if (updated.orgId === null) return { updated, prunedDeviceIds, endedAdmissions };
     const evaluated = await reconcileOrgGroupMembership({ ...updated, orgId: updated.orgId }, plan);
     // An evaluation stamped the row: answer with the stamp.
-    return { updated: evaluated ? await readSavedGroup(updated) : updated, prunedDeviceIds };
+    return { updated: evaluated ? await readSavedGroup(updated) : updated, prunedDeviceIds, endedAdmissions };
   }), options.groupVisible);
   if (saved && 'ok' in saved) return saved;
   if (!saved) return refused(500, { error: 'Failed to update group' });
+  // Registered once the save is final, so a refused save audits nothing.
+  auditEndedAdmissions(saved.endedAdmissions, 'group_site_change');
 
   await Promise.all(saved.prunedDeviceIds.map((deviceId) =>
     schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {

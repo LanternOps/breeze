@@ -293,3 +293,81 @@ describe('the reviewed verdict: device-reported fields keep the walk going', () 
     for (const verdict of verdicts.values()) expect(verdict).toMatchObject({ allowed: false, reviewable: false });
   });
 });
+
+describe('allowed is unchanged by the reviewed verdict (randomised graphs against an oracle)', () => {
+  /** Deterministic PRNG, so a failure reproduces. */
+  const prng = (seed: number) => () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+
+  type Spec = { kind: 'ok' | 'hostname' | 'missing' | 'foreign' | 'unexplained' | 'garbage' | 'static'; refs: Array<{ to: number; operator: string }> };
+
+  function build(specs: Spec[]): GatedGroup[] {
+    return specs.flatMap((spec, i): GatedGroup[] => {
+      const n = i + 1;
+      if (spec.kind === 'missing') return [];
+      if (spec.kind === 'static') return [group(n, { type: 'static' })];
+      if (spec.kind === 'garbage') return [group(n, { filterConditions: 'garbage' })];
+      const refs = spec.refs.map(({ to, operator }) => rule('groupId', operator === 'in' || operator === 'notIn' ? [G(to)] : G(to), operator));
+      const own = spec.kind === 'hostname' ? [rule('hostname')] : [rule('osType')];
+      return [group(n, {
+        orgId: spec.kind === 'foreign' ? OTHER_ORG : ORG,
+        hasRuleMembers: spec.kind === 'unexplained',
+        filterConditions: all(...own, ...refs),
+      })];
+    });
+  }
+
+  /** Allowed iff every group reachable from the root is found, same org, readable, explained, free of device-reported fields, and acyclic. */
+  function oracle(root: number, specs: Spec[]): { allowed: boolean; onlyDeviceReported: boolean } {
+    let hard = false;
+    let reported = false;
+    const onPath = new Set<number>();
+    const done = new Set<number>();
+    const visit = (n: number) => {
+      if (onPath.has(n)) { hard = true; return; }
+      if (done.has(n)) return;
+      const spec = specs[n - 1]!;
+      if (spec.kind === 'missing' || spec.kind === 'unexplained' || spec.kind === 'garbage' || (spec.kind === 'foreign' && n !== root)) { hard = true; done.add(n); return; }
+      if (spec.kind === 'hostname') reported = true;
+      onPath.add(n);
+      if (spec.kind !== 'static') for (const ref of spec.refs) visit(ref.to);
+      onPath.delete(n);
+      done.add(n);
+    };
+    visit(root);
+    return { allowed: !hard && !reported, onlyDeviceReported: !hard && reported };
+  }
+
+  it('agrees with the oracle on 2,000 random graphs, and is reviewable exactly when device-reported fields are the only problem', async () => {
+    const random = prng(13829);
+    const kinds: Spec['kind'][] = ['ok', 'ok', 'ok', 'hostname', 'hostname', 'missing', 'foreign', 'unexplained', 'garbage', 'static'];
+    const operators = ['equals', 'notEquals', 'in', 'notIn'];
+    let reviewable = 0;
+    let hardBehindReported = 0;
+    for (let trial = 0; trial < 2000; trial += 1) {
+      const size = 1 + Math.floor(random() * 7);
+      const specs: Spec[] = Array.from({ length: size }, () => ({
+        kind: kinds[Math.floor(random() * kinds.length)]!,
+        refs: Array.from({ length: Math.floor(random() * 3) }, () => ({ to: 1 + Math.floor(random() * size), operator: operators[Math.floor(random() * operators.length)]! })),
+      }));
+      // The root exists and is the caller's org.
+      if (specs[0]!.kind === 'missing' || specs[0]!.kind === 'foreign') specs[0]!.kind = 'ok';
+      const expected = oracle(1, specs);
+      const { verdicts } = await judgeGroupGraph([G(1)], { load: async (ids) => build(specs).filter((g) => ids.includes(g.id)) });
+      const verdict = verdicts.get(G(1))!;
+      const label = JSON.stringify(specs);
+      expect(verdict.allowed, label).toBe(expected.allowed);
+      if (!verdict.allowed) {
+        expect(verdict.reviewable, label).toBe(expected.onlyDeviceReported);
+        expect(verdict.reason === 'refused_fields', label).toBe(expected.onlyDeviceReported);
+        if (expected.onlyDeviceReported) reviewable += 1;
+        else if (specs.some((s) => s.kind === 'hostname')) hardBehindReported += 1;
+      }
+    }
+    // The corpus reaches both outcomes the change is about.
+    expect(reviewable).toBeGreaterThan(50);
+    expect(hardBehindReported).toBeGreaterThan(50);
+  });
+});
