@@ -1,6 +1,7 @@
 package userhelper
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -145,8 +146,13 @@ func TestDetectCapabilities_LinuxDesktopHelperNoBackend(t *testing.T) {
 
 func TestDetectCapabilities_LinuxDesktopHelperWithBackend(t *testing.T) {
 	restore := linuxSessionBackendRegistered
-	t.Cleanup(func() { linuxSessionBackendRegistered = restore })
+	restoreProbe := linuxSessionBackendProbe
+	t.Cleanup(func() {
+		linuxSessionBackendRegistered = restore
+		linuxSessionBackendProbe = restoreProbe
+	})
 	linuxSessionBackendRegistered = func() bool { return true }
+	linuxSessionBackendProbe = func(context.Context) error { return nil }
 
 	caps := detectCapabilitiesForOS("linux", ipc.HelperBinaryDesktopHelper, ipc.DesktopContextUserSession, "wayland:wayland-0")
 	if !caps.CanCapture {
@@ -162,14 +168,33 @@ func TestDetectCapabilities_LinuxDesktopHelperWithBackend(t *testing.T) {
 }
 
 // The helper's capability check reads the desktop package's backend
-// registry (#12117 W3), where only the Linux desktop helper process
-// registers a backend. Nothing registers one in this build.
+// registry. The test process does not register one; the desktop helper
+// does, from linux_desktop_helper.go, before it connects.
 func TestLinuxSessionBackendRegistered_ReadsDesktopRegistry(t *testing.T) {
 	if got, want := reflect.ValueOf(linuxSessionBackendRegistered).Pointer(), reflect.ValueOf(desktop.SessionBackendRegistered).Pointer(); got != want {
 		t.Fatal("linuxSessionBackendRegistered must be desktop.SessionBackendRegistered")
 	}
+	if got, want := reflect.ValueOf(linuxSessionBackendProbe).Pointer(), reflect.ValueOf(desktop.ProbeRegisteredSessionBackend).Pointer(); got != want {
+		t.Fatal("linuxSessionBackendProbe must be desktop.ProbeRegisteredSessionBackend")
+	}
 	if linuxSessionBackendRegistered() {
-		t.Fatal("no session backend is registered in this build")
+		t.Fatal("this test process must not register a session backend")
+	}
+}
+
+func TestDetectCapabilities_LinuxDesktopHelperProbeDenied(t *testing.T) {
+	restore := linuxSessionBackendRegistered
+	restoreProbe := linuxSessionBackendProbe
+	t.Cleanup(func() {
+		linuxSessionBackendRegistered = restore
+		linuxSessionBackendProbe = restoreProbe
+	})
+	linuxSessionBackendRegistered = func() bool { return true }
+	linuxSessionBackendProbe = func(context.Context) error { return errors.New("no portal") }
+
+	caps := detectCapabilitiesForOS("linux", ipc.HelperBinaryDesktopHelper, ipc.DesktopContextUserSession, "wayland:wayland-0")
+	if caps.CanCapture {
+		t.Fatal("a failed probe must not offer capture")
 	}
 }
 
