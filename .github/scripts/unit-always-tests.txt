@@ -160,6 +160,7 @@ apps/api/src/__tests__/integration/roleInheritanceGainReport.integration.test.ts
 apps/api/src/__tests__/integration/securityIntegrationInactiveCredentialCleanup.integration.test.ts
 apps/api/src/__tests__/integration/securityQuarantineAuthority.integration.test.ts
 apps/api/src/__tests__/integration/sensitiveDataPoliciesPartnerRls.integration.test.ts
+apps/api/src/__tests__/integration/site-scope-coverage.integration.test.ts
 apps/api/src/__tests__/integration/siteLocationColumns.integration.test.ts
 apps/api/src/__tests__/integration/sitesSetLocationPermissionMigration.integration.test.ts
 apps/api/src/__tests__/integration/softwareDeploymentDependencyPinning.integration.test.ts
