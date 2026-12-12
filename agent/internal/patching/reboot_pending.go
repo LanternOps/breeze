@@ -59,6 +59,10 @@ const (
 	// pendingRecordVersion is the shape of PendingRebootRecord. A record of
 	// any other version is discarded rather than guessed at.
 	pendingRecordVersion = 1
+	// pendingRecordVersionSuspend is a record that carries a BitLocker
+	// suspension (#12321). Agents that predate it reject the version and drop
+	// the restart, so a downgrade never runs it unsuspended.
+	pendingRecordVersionSuspend = 2
 
 	// minRestoreWarning is the least time a restored restart leaves before
 	// the machine goes down. One rule covers every restore: a restart due
@@ -126,6 +130,10 @@ type PendingRebootRecord struct {
 	PromptButton string `json:"promptButton,omitempty"`
 
 	DeadlineAction string `json:"deadlineAction,omitempty"`
+	// SuspendBitLocker and SuspendOwner are the BitLocker request (#12321).
+	// Only a version 2 record carries them.
+	SuspendBitLocker bool   `json:"suspendBitLocker,omitempty"`
+	SuspendOwner     string `json:"suspendOwner,omitempty"`
 
 	// BootID is the boot the record was written in. A record from any other
 	// boot describes a restart that already happened, or one the machine's
@@ -274,24 +282,26 @@ func (r *RebootManager) persistPendingLocked() error {
 		Deadline: r.state.Deadline,
 		Used:     r.deferralsUsed,
 		Pending: &PendingRebootRecord{
-			Version:         pendingRecordVersion,
-			Campaign:        r.campaign,
-			ScheduledAt:     r.state.ScheduledAt,
-			Reason:          r.state.Reason,
-			Source:          r.state.Source,
-			DeferralAllowed: r.deferral.Allowed,
-			MaxDeferrals:    r.deferral.MaxDeferrals,
-			DeferralMinutes: r.deferral.DeferralMinutes,
-			PromptTitle:     r.promptText.Title,
-			PromptBody:      r.promptText.Body,
-			PromptButton:    r.promptText.Button,
-			DeadlineAction:  string(r.deadlineAction),
-			BootID:          r.currentBootIDLocked(),
-			Enrollment:      enrollmentDigest(r.currentAgentIDLocked()),
-			WriterVersion:   r.agentRun.Version,
-			WriterStart:     r.agentRun.StartToken,
-			FirstDueAt:      r.firstDueLocked(),
-			LastUserAction:  r.lastUserAction,
+			Version:          r.pendingRecordVersionLocked(),
+			Campaign:         r.campaign,
+			ScheduledAt:      r.state.ScheduledAt,
+			Reason:           r.state.Reason,
+			Source:           r.state.Source,
+			DeferralAllowed:  r.deferral.Allowed,
+			MaxDeferrals:     r.deferral.MaxDeferrals,
+			DeferralMinutes:  r.deferral.DeferralMinutes,
+			PromptTitle:      r.promptText.Title,
+			PromptBody:       r.promptText.Body,
+			PromptButton:     r.promptText.Button,
+			DeadlineAction:   string(r.deadlineAction),
+			SuspendBitLocker: r.suspendBitLocker,
+			SuspendOwner:     r.suspendOwner,
+			BootID:           r.currentBootIDLocked(),
+			Enrollment:       enrollmentDigest(r.currentAgentIDLocked()),
+			WriterVersion:    r.agentRun.Version,
+			WriterStart:      r.agentRun.StartToken,
+			FirstDueAt:       r.firstDueLocked(),
+			LastUserAction:   r.lastUserAction,
 		},
 	}
 	// Written anyway (the count still matters), but say now that it cannot
@@ -541,7 +551,7 @@ func (r *RebootManager) otherAgentStartedSinceLocked(rec *PendingRebootRecord) (
 // restoreOptions validates the record against the ledger it sits in and
 // rebuilds the schedule's options. Any error discards the record.
 func (rec *PendingRebootRecord) restoreOptions(ledger DeferralLedger, now time.Time) (RebootOptions, error) {
-	if rec.Version != pendingRecordVersion {
+	if rec.Version != pendingRecordVersion && rec.Version != pendingRecordVersionSuspend {
 		return RebootOptions{}, fmt.Errorf("unknown record version %d", rec.Version)
 	}
 	if rec.Campaign == 0 {
@@ -603,7 +613,18 @@ func (rec *PendingRebootRecord) restoreOptions(ledger DeferralLedger, now time.T
 		log.Warn("pending restart record's prompt text failed validation; using the built-in text for those fields",
 			"fields", dropped)
 	}
-	return RebootOptions{Deferral: policy, Prompt: text, DeadlineAction: action}, nil
+	return RebootOptions{Deferral: policy, Prompt: text, DeadlineAction: action,
+		SuspendBitLocker: rec.Version == pendingRecordVersionSuspend && rec.SuspendBitLocker,
+		SuspendOwner:     rec.SuspendOwner}, nil
+}
+
+// pendingRecordVersionLocked is the record version for the current schedule:
+// 2 only when it carries a BitLocker suspension. Callers hold r.mu.
+func (r *RebootManager) pendingRecordVersionLocked() int {
+	if r.suspendBitLocker {
+		return pendingRecordVersionSuspend
+	}
+	return pendingRecordVersion
 }
 
 // untrustedRecordError is a record refused by the trust check, as opposed to

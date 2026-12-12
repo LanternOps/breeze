@@ -269,6 +269,7 @@ The `reboot` and `shutdown` commands will immediately affect the target device. 
 | Param | Type | Default | Description |
 |---|---|---|---|
 | `delay` | int | `0` | Delay in minutes before executing (0-1440, i.e. max 24 hours) |
+| `suspendBitLocker` | bool | absent | `reboot` only. Suspend BitLocker before restarting; see [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). Cannot be combined with a `delay` |
 
 Platform behavior:
 - **Windows**: Runs `shutdown /r /t <seconds>` (reboot) or `shutdown /s /t <seconds>` (shutdown)
@@ -288,6 +289,7 @@ Reboot a Windows device into Safe Mode with Networking. Uses `bcdedit` to set th
 | Param | Type | Default | Description |
 |---|---|---|---|
 | `delay` | int | `0` | Delay in minutes before rebooting (0-1440) |
+| `suspendBitLocker` | bool | absent | Suspend BitLocker before restarting. Cannot be combined with a `delay`. The agent suspends first, then sets the safe boot flag; if setting the flag or the shutdown fails, it switches protection back on |
 
 <Aside>
   Windows only. Not available on macOS or Linux. The agent automatically clears the BCD safe boot flag if the shutdown command fails, preventing the device from booting into safe mode on the next organic restart.
@@ -297,7 +299,7 @@ Reboot a Windows device into Safe Mode with Networking. Uses `bcdedit` to set th
 
 An immediate reboot that closes running applications instead of waiting for them, so unsaved work in open apps is lost. Use it when an unattended device would otherwise stall on "this app is preventing shutdown". Plain `reboot` is unchanged.
 
-No payload parameters, and no delay: it is always immediate. A delayed Windows reboot already closes apps when its countdown ends.
+No delay: it is always immediate. A delayed Windows reboot already closes apps when its countdown ends. The only payload key it reads is `suspendBitLocker` (see [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart)).
 
 Platform behavior:
 - **Windows**: Runs `shutdown /r /f /t 0`. Windows only implies `/f` when `/t` is greater than 0, so an immediate reboot needs it explicitly.
@@ -310,6 +312,36 @@ The command result reports `force: true` and the exact `argv` that ran.
 
   The device must be online, and its agent must be 0.125.0 or later: an older agent fails `force_reboot` as an unknown command type, so the API refuses it before the grant is used. Like any reboot, it waits behind commands already running on the device. If it is not picked up within 15 minutes it expires, so it never fires hours later.
 </Aside>
+
+### Suspending BitLocker before a restart
+
+For Windows PCs with a BitLocker **startup PIN or startup key**, a restart stops at the PIN prompt until someone is at the keyboard. `reboot`, `reboot_safe_mode`, `force_reboot` and `schedule_reboot` accept `suspendBitLocker: true`, which makes the agent suspend BitLocker on the system drive immediately before the OS restart and switch it back on afterwards ([#12321](https://github.com/LanternOps/breeze/issues/12321)).
+
+<Aside type="caution">
+  Only Breeze's own restart rules may send this key. The API refuses it in any payload a client supplies, and cancels any queued command that carries it unless the server wrote it. The agent reads it at the top level of the payload only, and accepts only the JSON value `true`: any other value fails the command.
+</Aside>
+
+What the agent does, immediately before the OS restart. It calls BitLocker in process through WMI (`Win32_EncryptableVolume`), never through PowerShell:
+
+| System drive | Result | Restart |
+|---|---|---|
+| BitLocker not installed, or protection off | `unavailable` / `not_protected` | goes ahead |
+| No PIN or startup-key protector (for example TPM only) | `not_needed` | goes ahead |
+| Already suspended by anyone (another restart, a vendor firmware update, an administrator) | `already_suspended`; Breeze does not touch it | goes ahead |
+| Protected with a PIN or startup key | suspended for up to **2 restarts**, then verified | goes ahead |
+| BitLocker cannot be read, or the suspend fails or cannot be verified | `failed` | **refused** |
+
+For `schedule_reboot` the suspension happens when the restart fires, not when it is scheduled, and the request survives a postponement, **Restart now** and an agent restart. A refused restart is not counted by the restart circuit breaker.
+
+Afterwards the agent switches protection back on once the PC is up again, has settled for 10 minutes and has no restart pending. If the restart never happens (a cancelled countdown, a failed shutdown), it does so 15 minutes after the countdown would have ended, and 24 hours after the suspension at the latest. While the agent is not running, Windows' own count ends the suspension within two restarts. The agent only ever switches back on a suspension it made and can still prove is its own; anything else it leaves to Windows.
+
+Each outcome is an event sent on the heartbeat (`restartBitLockerEvents`) and kept on the device until the server acknowledges it, so a suspension and its switch-back are both reported even across the restart. `self_uninstall` switches an own suspension back on before it removes the agent.
+
+While protection is suspended, Windows shows its own notification that BitLocker is suspended. Breeze does not hide it. Administrators who want it hidden can manage Windows notifications with their own policy.
+
+Known limits:
+- An uninstall that does not go through `self_uninstall` leaves an open suspension to Windows' count (at most two restarts).
+- A Fast Startup shutdown followed by a start counts as a restart, both for Windows' count and for the agent (seen on Windows 11 24H2). Hibernation and a boot into the recovery environment are not assumed to count; when the agent cannot account for the count, it leaves protection to Windows.
 
 ### `set_auto_update`
 
@@ -712,6 +744,7 @@ Schedule, cancel, and check the status of managed reboots (separate from the imm
 | `allowDeferral` | bool | No | `true` / `false` | **Absent means OFF.** A restart is never postponable unless this key is explicitly `true` |
 | `maxDeferrals` | int | Only when `allowDeferral` is `true` | 1-10 | Ignored when `allowDeferral` is absent or `false`. When `allowDeferral` is `true`, an absent or out-of-range value **fails the command** |
 | `deferralMinutes` | int | Only when `allowDeferral` is `true` | 5-1440 | Same as `maxDeferrals`: ignored unless `allowDeferral` is `true`, and an absent or out-of-range value then **fails the command** |
+| `suspendBitLocker` | bool | No | `true` only | Absent means no suspension. Suspends BitLocker when the restart fires; see [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). `get_reboot_status` reports it as `suspendBitLocker` |
 
 <Aside type="caution">
 `maxDeferrals` and `deferralMinutes` are a hard contract, not a clamp target: a
