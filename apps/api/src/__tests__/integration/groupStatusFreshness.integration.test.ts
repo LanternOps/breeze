@@ -14,7 +14,9 @@
  *   3. ten transitions inside the 5 s delay window coalesce into one job.
  *
  * The job is run exactly as the BullMQ worker runs it
- * (`runDeviceGroupReevaluationJob`), against forced RLS.
+ * (`runDeviceGroupReevaluationJob`), against forced RLS. The online leg here
+ * is the heartbeat's status write alone; `groupStatusWorker.integration.test.ts`
+ * drives the heartbeat route itself with a real re-evaluation worker.
  */
 import './setup';
 
