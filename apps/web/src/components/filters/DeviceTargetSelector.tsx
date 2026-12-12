@@ -147,6 +147,7 @@ export function DeviceTargetSelector({
   const [skippedSavedGroup, setSkippedSavedGroup] = useState<{ name: string; verdict: GroupExecutionVerdict } | null>(null);
   // Bumped whenever the user moves on, so a late verdict for a saved group is dropped.
   const savedGroupRequest = useRef(0);
+  useEffect(() => () => { savedGroupRequest.current += 1; }, [groupOwnerScope, orgId]);
   // Partner group scope: a saved group that is not partner-wide is never a
   // target here. The target stays on the filter and the reason is shown.
   const [notPartnerSavedGroup, setNotPartnerSavedGroup] = useState<string | null>(null);

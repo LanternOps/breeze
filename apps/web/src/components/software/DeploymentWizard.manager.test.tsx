@@ -11,7 +11,11 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
-vi.mock('../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () => null }));
+vi.mock('../filters/DeviceTargetSelector', () => ({
+  DeviceTargetSelector: (props: { executionTarget?: boolean }) => (
+    <span data-testid="target-selector-stub" data-execution-target={String(!!props.executionTarget)} />
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -170,8 +174,18 @@ describe('DeploymentWizard — package-manager deploys', () => {
       expect(showToast).toHaveBeenCalledWith({
         type: 'warning',
         message: 'Saved. Notes from the server: Group note one. Group note two.',
+        duration: 0,
       }),
     );
+  });
+
+  it('tells the advanced target selector that its groups are run on', async () => {
+    mountWizard([WINGET_METHOD], [WIN_DEVICE]);
+    await waitForLoad();
+    await screen.findByRole('radio', { name: /Latest \(recommended\)/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
+    expect(screen.getByTestId('target-selector-stub')).toHaveAttribute('data-execution-target', 'true');
   });
 
   it('posts versionMode exact with the typed requestedVersion', async () => {

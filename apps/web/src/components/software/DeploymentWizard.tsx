@@ -719,6 +719,8 @@ export default function DeploymentWizard({
             notes: result.warnings.join(" "),
           }),
           type: "warning",
+          // The completion view does not repeat these; keep them until dismissed.
+          duration: 0,
         });
       }
     } catch (err) {

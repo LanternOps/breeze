@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { ConfigFeatureType, GroupExecutionVerdict } from '@breeze/shared';
+import { isRestrictOnlyFromSelfReportedGroup, type ConfigFeatureType, type GroupExecutionVerdict } from '@breeze/shared';
 import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { configFeatureLabel } from '../configurationPolicies/configPolicyLabels';
 import { FILTER_FIELDS } from './filterFields';
@@ -33,13 +33,23 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
     const effect = verdict.policyEffect;
     if (!effect || effect.skips.length === 0) return null;
     const names = (types: string[]) => types.map((type) => configFeatureLabel(type as ConfigFeatureType)).join(', ');
+    // The server lists every gated feature as skipping. Some of them still
+    // restrict a device through the group, so those are not said to skip it.
+    const restrictOnly = effect.skips.filter((type) => isRestrictOnlyFromSelfReportedGroup(type as ConfigFeatureType));
+    const notApplied = effect.skips.filter((type) => type !== 'helper' && !restrictOnly.includes(type));
     sentences = [
       reportedFields
         ? (viaReference
           ? t('filters.groupExecution.policy.fieldsReferenced', { fields: labels })
           : t('filters.groupExecution.policy.fields', { fields: labels }))
         : brokenGroupReason(reason, viaReference),
-      t('filters.groupExecution.policy.skips', { count: effect.skips.length, features: names(effect.skips) }),
+      restrictOnly.length > 0
+        ? t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.restrictOnly', { features: names(restrictOnly) })
+        : '',
+      effect.skips.includes('helper') ? t('policies:configurationPolicies.appliesToPanel.selfReportedGroup.helperCeiling') : '',
+      notApplied.length > 0
+        ? t('filters.groupExecution.policy.skips', { count: notApplied.length, features: names(notApplied) })
+        : '',
       effect.applies.length > 0
         ? t('filters.groupExecution.policy.applies', { count: effect.applies.length, features: names(effect.applies) })
         : '',

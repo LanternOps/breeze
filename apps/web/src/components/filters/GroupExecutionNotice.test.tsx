@@ -69,6 +69,22 @@ describe('GroupExecutionNotice', () => {
     expect(text()).not.toContain('Scripts, automations');
   });
 
+  it('says a restrict-only feature only makes a device stricter instead of listing it as skipping', () => {
+    render(
+      <GroupExecutionNotice
+        context="policy"
+        verdict={refused(
+          { reason: 'refused_fields', fields: ['hostname'] },
+          { skips: ['remote_access', 'helper', 'software_policy'], applies: [] },
+        )}
+      />,
+    );
+    expect(text()).toMatch(/Remote Access can only make a device stricter/);
+    expect(text()).toContain('the Helper applies only its permission level');
+    expect(text()).toMatch(/Software[^.]* will skip this group\./);
+    expect(text()).not.toMatch(/Remote Access[^.]* will skip/);
+  });
+
   it('renders nothing for a policy none of whose features skip the group, or with no effect', () => {
     const none = render(
       <GroupExecutionNotice context="policy" verdict={refused({ reason: 'cycle' }, { skips: [], applies: ['patch'] })} />,

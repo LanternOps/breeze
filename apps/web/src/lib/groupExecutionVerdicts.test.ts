@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseGroupVerdicts } from './groupExecutionVerdicts';
+import { parseGroupVerdicts, useGroupExecutionVerdicts } from './groupExecutionVerdicts';
+import { fetchWithAuth } from '../stores/auth';
 
 vi.mock('../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -33,5 +35,49 @@ describe('parseGroupVerdicts', () => {
   it('keeps a refusal whose reason it does not know, without the reason', () => {
     expect(parseGroupVerdicts({ data: [{ groupId: 'g', execution: { source: 'refused', reason: 'new', memberCount: 0 } }] }))
       .toEqual([{ groupId: 'g', execution: { source: 'refused', memberCount: 0 } }]);
+  });
+});
+
+describe('useGroupExecutionVerdicts', () => {
+  const fetchMock = vi.mocked(fetchWithAuth);
+  const answer = (init?: RequestInit) => {
+    const { groupIds } = JSON.parse(String(init?.body)) as { groupIds: string[] };
+    return new Response(JSON.stringify({
+      data: groupIds.map((groupId) => ({ groupId, execution: { source: 'members', memberCount: 1 } })),
+    }));
+  };
+  const down = () => new Response('{}', { status: 500 });
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('asks in requests of at most 20 groups', async () => {
+    fetchMock.mockImplementation(async (_url, init) => answer(init));
+    const ids = Array.from({ length: 45 }, (_, i) => `g-${i}`);
+    const { result } = renderHook(() => useGroupExecutionVerdicts(ids));
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).groupIds.length)).toEqual([20, 20, 5]);
+    expect(result.current.verdictFor('g-44')).toBeDefined();
+  });
+
+  it('logs a failed answer, asks again when the selection changes, and counts that as pending', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockImplementation(async () => down());
+    const { result, rerender } = renderHook(({ ids }) => useGroupExecutionVerdicts(ids), { initialProps: { ids: ['a'] } });
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 500);
+
+    let release = () => {};
+    fetchMock.mockImplementation(
+      (_url, init) => new Promise<Response>((resolve) => { release = () => resolve(answer(init)); }),
+    );
+    rerender({ ids: ['a', 'b'] });
+    expect(result.current.pending).toBe(true);
+    rerender({ ids: ['a'] });
+    expect(result.current.pending).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(result.current.verdictFor('a')).toBeDefined());
+    warn.mockRestore();
   });
 });

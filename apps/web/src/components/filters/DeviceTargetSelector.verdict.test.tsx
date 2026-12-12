@@ -139,3 +139,39 @@ describe('DeviceTargetSelector saving the filter as a group', () => {
     expect(onChangeSpy).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['g-named'] });
   });
 });
+
+describe('DeviceTargetSelector late answer for a saved group', () => {
+  const filter: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] };
+
+  async function saveAndHold(props: { groupOwnerScope?: 'organization' | 'partner'; orgId?: string } = {}) {
+    let release = () => {};
+    fetchMock.mockImplementation((url: string) =>
+      url === '/groups/execution-verdicts'
+        ? new Promise<Response>((resolve) => { release = () => resolve(respond({ data: [verdictFor('g-ok')] })); })
+        : Promise.resolve(respond({ data: [] })));
+    const onChange = vi.fn();
+    const view = (extra: typeof props) => (
+      <DeviceTargetSelector value={{ type: 'filter', filter }} onChange={onChange} groups={[]} executionTarget {...extra} />
+    );
+    const rendered = render(view(props));
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    await act(async () => dialog.onSaved!({ id: 'g-ok', name: 'g-ok' }));
+    return { onChange, release: () => act(async () => release()), rerender: (next: typeof props) => rendered.rerender(view(next)), unmount: rendered.unmount };
+  }
+
+  it('leaves the target alone once the picker is gone', async () => {
+    const held = await saveAndHold();
+    held.unmount();
+    await held.release();
+    await flush();
+    expect(held.onChange).not.toHaveBeenCalled();
+  });
+
+  it('leaves the target alone once the organization changed', async () => {
+    const held = await saveAndHold({ orgId: 'org-1' });
+    held.rerender({ orgId: 'org-2' });
+    await held.release();
+    await flush();
+    expect(held.onChange).not.toHaveBeenCalled();
+  });
+});

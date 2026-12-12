@@ -108,7 +108,10 @@ export function useGroupExecutionVerdicts(
             // The groups name their own owners; the header's organization must not narrow the answer.
             skipOrgIdInjection: true,
           });
-          if (!response.ok) return;
+          if (!response.ok) {
+            console.warn('[groupExecutionVerdicts] the verdicts were not answered:', response.status);
+            return;
+          }
           for (const verdict of parseGroupVerdicts(await response.json())) {
             answers.current.set(keyOf(verdict.groupId), verdict);
           }
@@ -124,6 +127,8 @@ export function useGroupExecutionVerdicts(
       });
       chunk.forEach((id) => inFlight.current.set(keyOf(id), request));
     }
+    // A group asked again after a failure counts as pending from here on.
+    if (missing.length > 0) rerender();
     await Promise.all(ids.map((id) => inFlight.current.get(keyOf(id))));
     const known = new Map<string, GroupExecutionVerdict>();
     for (const id of ids) {
