@@ -11,7 +11,8 @@
  * group id when the caller can see that group, and 404 (as GET) otherwise.
  * Row writes match only unconverted rows (`converted_at IS NULL`), so an edit
  * never lands on a row converted under the old rule. POST and PATCH refuse a
- * rule the engine cannot run. Every CRUD route carries `Deprecation: true`.
+ * rule the engine cannot run. Every CRUD route carries `Deprecation: true`
+ * and `Sunset: SAVED_FILTER_SHIM_SUNSET`.
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -66,10 +67,18 @@ const previewQuerySchema = z.object({
 
 filterRoutes.use('*', authMiddleware);
 
-/** The saved filter CRUD routes are deprecated; a later wave adds `Sunset`. */
+/**
+ * When the saved filter CRUD routes go (RFC 8594 HTTP-date): the release that
+ * drops `saved_filters` (#13184 W6b). Set in W6a (#13194); the owner has not
+ * ruled the date, so it lives here alone.
+ */
+export const SAVED_FILTER_SHIM_SUNSET = 'Sun, 31 Jan 2027 23:59:59 GMT';
+
+/** The saved filter CRUD routes are deprecated and carry their `Sunset` date. */
 const deprecated: MiddlewareHandler = async (c, next) => {
   await next();
   c.res.headers.set('Deprecation', 'true');
+  c.res.headers.set('Sunset', SAVED_FILTER_SHIM_SUNSET);
 };
 
 function convertedResponse(c: { json(body: unknown, status: 410): Response }, id: string): Response {

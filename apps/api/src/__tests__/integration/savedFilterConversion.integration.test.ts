@@ -12,7 +12,7 @@
 import './setup';
 
 import { randomUUID } from 'crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -21,13 +21,14 @@ import { auditLogs, deviceGroupMemberships, deviceGroups, organizationUsers, org
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { executeOrgMerge } from '../../services/orgMerge';
 import {
+  processSavedFilterConversion,
   runSavedFilterConversion,
   type ConversionStateStore,
   type SavedFilterConversionOptions,
   type SavedFilterConversionReport,
 } from '../../jobs/savedFilterConversion';
 import { createOrganization, createPartner, createUser, setupTestEnvironment } from './db-utils';
-import { HAS_DB, WEB_RULE, WINDOWS_RULE, groupRow, memberOf, members, seedDevice, sorted, unique } from './deviceGroupSaveFixtures';
+import { HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, seedDevice, setup, sorted, unique } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
 
@@ -536,5 +537,36 @@ describe('saved filter conversion (report)', () => {
     expect(report).toMatchObject({
       rows: 4, createdBySiteRestrictedUsers: 1, createdByPartnerUsers: 2, partnerUserRowsQualifyingForPartnerWide: 1,
     });
+  });
+});
+
+describe('saved filter conversion on by default (#13194 W6a)', () => {
+  runDb('with SAVED_FILTER_CONVERSION_MODE unset, the scheduled entry point converts a valid row and leaves a refused one unconverted and listed', async () => {
+    vi.stubEnv('SAVED_FILTER_CONVERSION_MODE', undefined);
+    try {
+      expect(process.env.SAVED_FILTER_CONVERSION_MODE).toBeUndefined();
+      const f = await setup();
+      const orgId = f.env.organization.id;
+      const valid = await savedFilter(orgId);
+      const unknownField = { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] };
+      const refused = await savedFilter(orgId, { conditions: unknownField });
+
+      // The worker's job handler: mode from the environment, every organization.
+      const report = await processSavedFilterConversion();
+
+      expect(report).toMatchObject({ mode: 'enforce', converted: 1 });
+      expect(report!.skipped.invalid_filter).toBe(1);
+      expect(await groupRow(valid.id)).toMatchObject({ id: valid.id, orgId, type: 'dynamic', filterConditions: WEB_RULE });
+      expect((await filterRow(valid.id))!.convertedAt).not.toBeNull();
+      expect(await members(valid.id)).toEqual(sorted([f.web1, f.web2]));
+
+      expect(await groupRow(refused.id)).toBeUndefined();
+      expect((await filterRow(refused.id))!.convertedAt).toBeNull();
+      const res = await call(f, 'GET', '/groups/unconverted-saved-filters');
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.data).toEqual([expect.objectContaining({ id: refused.id, orgId, reason: 'invalid_filter' })]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
