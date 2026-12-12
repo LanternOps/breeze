@@ -3513,6 +3513,9 @@ jobs:
       # TestRewritePathsForVSS_DriveRelativePathIsNotRewritten (`C:foo` must
       # not be glued onto a shadow device root), counted here, not in the
       # whole-machine capture path step below.
+      # The three TestRewritePathsForVSS_* tests in vss_volume_case_windows_test.go
+      # (#13803: one VSS add per volume, either spelling reads the shadow copy)
+      # are counted here too.
       - name: Run Windows backup error-classification and VSS path-rewrite tests
         working-directory: agent
         env:
@@ -3524,7 +3527,7 @@ jobs:
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 14) { throw "expected exactly 14 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 17) { throw "expected exactly 17 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Junctions backed up as links and recreated on restore (#7325). These
       # plant real junctions with `mklink /J` and restore one to another
