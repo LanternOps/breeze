@@ -1197,75 +1197,74 @@ softwareRoutes.post(
   })
 );
 
+// #13163: the body and `configuration` are strict too, so a key this route
+// does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
+// than stripped — stripping it turned a request meant for "later" into an
+// immediate deployment. zod 4 applies an object's `error` callback only to
+// issues that object raises itself, and each callback answers only
+// `unrecognized_keys`, so the custom message covers its unknown keys and
+// nothing else.
+const legacyDeploySchema = z.strictObject({
+  softwareId: z.string().guid(),
+  version: z.string().min(1).max(64),
+  // #13152: strict, so a target key this route does not resolve is refused
+  // rather than stripped and silently ignored. There is no siteIds: the
+  // shared software target resolver has no sites target
+  // (resolveSoftwareTargetDeviceIds refuses one as not implemented).
+  targets: z
+    .strictObject(
+      {
+        deviceIds: z.array(z.string().guid()).max(1000).optional(),
+        deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
+      },
+      {
+        error: (issue) =>
+          issue.code === 'unrecognized_keys'
+            ? `${issue.keys.join(', ')} not supported — this endpoint targets deviceIds and deviceGroupIds only`
+            : undefined,
+      },
+    )
+    .optional(),
+  configuration: z
+    .strictObject(
+      {
+        scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
+      },
+      {
+        error: (issue) =>
+          issue.code === 'unrecognized_keys'
+            ? `${issue.keys.join(', ')} not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment`
+            : undefined,
+      },
+    )
+    .optional(),
+}, {
+  error: (issue) =>
+    issue.code === 'unrecognized_keys'
+      ? `${issue.keys.join(', ')} not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options`
+      : undefined,
+}).superRefine((data, ctx) => {
+  // Reject what never runs (#1.4): this legacy route carries no scheduledAt
+  // or maintenanceWindowId field, so a non-immediate deployment created here
+  // can never be picked up by the scheduler — it would sit pending forever.
+  const scheduleType = data.configuration?.scheduleType ?? 'immediate';
+  if (scheduleType !== 'immediate') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['configuration', 'scheduleType'],
+      message:
+        'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+    });
+  }
+});
+
 // POST /deploy - Legacy deployment endpoint (no in-repo caller; kept for API clients)
 softwareRoutes.post(
   '/deploy',
   requireScope('organization', 'partner', 'system'),
   requireSoftwareExecute,
   requireMfa(),
-  zValidator(
-    'json',
-    // #13163: the body and `configuration` are strict too, so a key this route
-    // does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
-    // than stripped — stripping it turned a request meant for "later" into an
-    // immediate deployment. zod 4 applies an object's `error` callback only to
-    // issues that object raises itself, and each callback answers only
-    // `unrecognized_keys`, so the custom message covers its unknown keys and
-    // nothing else.
-    z.strictObject({
-      softwareId: z.string().guid(),
-      version: z.string().min(1).max(64),
-      // #13152: strict, so a target key this route does not resolve is refused
-      // rather than stripped and silently ignored. There is no siteIds: the
-      // shared software target resolver has no sites target
-      // (resolveSoftwareTargetDeviceIds refuses one as not implemented).
-      targets: z
-        .strictObject(
-          {
-            deviceIds: z.array(z.string().guid()).max(1000).optional(),
-            deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
-          },
-          {
-            error: (issue) =>
-              issue.code === 'unrecognized_keys'
-                ? `${issue.keys.join(', ')} not supported — this endpoint targets deviceIds and deviceGroupIds only`
-                : undefined,
-          },
-        )
-        .optional(),
-      configuration: z
-        .strictObject(
-          {
-            scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
-          },
-          {
-            error: (issue) =>
-              issue.code === 'unrecognized_keys'
-                ? `${issue.keys.join(', ')} not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment`
-                : undefined,
-          },
-        )
-        .optional(),
-    }, {
-      error: (issue) =>
-        issue.code === 'unrecognized_keys'
-          ? `${issue.keys.join(', ')} not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options`
-          : undefined,
-    }).superRefine((data, ctx) => {
-      // Reject what never runs (#1.4): this legacy route carries no scheduledAt
-      // or maintenanceWindowId field, so a non-immediate deployment created here
-      // can never be picked up by the scheduler — it would sit pending forever.
-      const scheduleType = data.configuration?.scheduleType ?? 'immediate';
-      if (scheduleType !== 'immediate') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['configuration', 'scheduleType'],
-          message:
-            'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
-        });
-      }
-    })
-  ),
+  zValidator('json', legacyDeploySchema),
   // #7347 — self-managed: every row commits before any push (commitThenDeliver).
   async (c) => commitThenDeliver(c, async (deliveries) => {
     const auth = c.get('auth');

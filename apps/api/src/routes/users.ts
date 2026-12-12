@@ -4,6 +4,7 @@ import { ERROR_CODES, SUPPORTED_LOCALES, resolveTicketPushPrefs, updateTicketPus
 import type { SupportedLocale } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { jsonError } from '../lib/jsonError';
+import { mergedPreferences, preferencesWithinCap } from '../services/userPreferencesSql';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
@@ -845,7 +846,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
     return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
   }
 
-  const updates: { name?: string; email?: string; preferences?: Record<string, unknown>; updatedAt: Date } = {
+  const updates: { name?: string; email?: string; preferences?: SQL; updatedAt: Date } = {
     updatedAt: new Date()
   };
 
@@ -869,7 +870,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
       // Cap serialized size to defend against arbitrarily-large free-form blobs.
       const serialized = JSON.stringify(body.preferences);
       if (serialized.length > 64 * 1024) {
-        return c.json({ error: 'preferences payload too large (64KB max)' }, 400);
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
       }
       const prefs = body.preferences as Record<string, unknown>;
       const validationError =
@@ -899,15 +900,19 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
       if ('characterKeyShortcuts' in prefs && typeof prefs.characterKeyShortcuts !== 'boolean') {
         return c.json({ error: 'Invalid characterKeyShortcuts value. Must be true or false.' }, 400);
       }
-      const mergedPreferences = {
+      // `lists` is written only by PATCH /users/me/preferences/lists/:listId,
+      // so a client that sends back its whole cached object keeps them intact.
+      const { lists: _lists, ...patch } = prefs;
+      const mergedSerialized = JSON.stringify({
         ...(isPreferenceRecord(self.preferences) ? self.preferences : {}),
-        ...prefs
-      };
-      const mergedSerialized = JSON.stringify(mergedPreferences);
+        ...patch
+      });
+      // Refuses most oversize saves before the email step-up below is consumed.
+      // The UPDATE's own check, on the bytes of the row it writes, decides.
       if (mergedSerialized.length > 64 * 1024) {
-        return c.json({ error: 'preferences payload too large (64KB max)' }, 400);
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
       }
-      updates.preferences = mergedPreferences;
+      updates.preferences = mergedPreferences(patch);
     } else if (body.preferences === null) {
       updates.preferences = undefined;
     }
@@ -1020,10 +1025,16 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
   const [updated] = await db
     .update(users)
     .set(updates)
-    .where(eq(users.id, auth.user.id))
+    .where(and(
+      eq(users.id, auth.user.id),
+      updates.preferences ? preferencesWithinCap(updates.preferences) : undefined
+    ))
     .returning(returningColumns);
 
   if (!updated) {
+    if (updates.preferences) {
+      return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+    }
     return c.json({ error: 'Failed to update profile' }, 500);
   }
 

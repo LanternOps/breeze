@@ -79,6 +79,9 @@ export const ERROR_CODES = {
   // carries the groups and reasons. A group refused only for device-reported
   // fields is saved, with a warning.
   GROUP_TARGET_BROKEN: 'GROUP_TARGET_BROKEN',
+  // A preferences write would leave the user's stored preferences over 64 KB;
+  // nothing was saved.
+  PREFERENCES_TOO_LARGE: 'PREFERENCES_TOO_LARGE',
   // The device list query (POST /devices/query) failed validation; the answer
   // names the offending path.
   INVALID_LIST_QUERY: 'INVALID_LIST_QUERY',

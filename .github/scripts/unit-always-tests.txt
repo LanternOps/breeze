@@ -160,6 +160,7 @@ apps/api/src/__tests__/integration/roleInheritanceGainReport.integration.test.ts
 apps/api/src/__tests__/integration/securityIntegrationInactiveCredentialCleanup.integration.test.ts
 apps/api/src/__tests__/integration/securityQuarantineAuthority.integration.test.ts
 apps/api/src/__tests__/integration/sensitiveDataPoliciesPartnerRls.integration.test.ts
+apps/api/src/__tests__/integration/site-scope-coverage.integration.test.ts
 apps/api/src/__tests__/integration/siteLocationColumns.integration.test.ts
 apps/api/src/__tests__/integration/sitesSetLocationPermissionMigration.integration.test.ts
 apps/api/src/__tests__/integration/softwareDeploymentDependencyPinning.integration.test.ts
@@ -457,6 +458,7 @@ apps/api/src/routes/systemTools.test.ts
 apps/api/src/routes/systemTools/liveReadPermission.test.ts
 apps/api/src/routes/trustAccessPublic.test.ts
 apps/api/src/routes/tunnelHttpRewrite.timing.test.ts
+apps/api/src/routes/userListPreferences.test.ts
 apps/api/src/routes/webhookEventOptions.contract.test.ts
 apps/api/src/routes/webhooks/edr.test.ts
 apps/api/src/routes/webhooks/emailProviderMounting.test.ts

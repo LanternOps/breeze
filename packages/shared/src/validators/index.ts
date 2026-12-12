@@ -22,6 +22,7 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 
 // #5289 — moved to a leaf module to break a barrel cycle; see that file's header.
 export * from './automationActions';
+export * from './listPreferences';
 
 export * from './reliability';
 export * from './businessEmail';
