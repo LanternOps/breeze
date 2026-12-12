@@ -28,12 +28,11 @@ import { inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configPolicyFeatureLinks, configurationPolicies, patchPolicies } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
+import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
-const MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-12-31-160000-drop-policy-patch-auto-approve.sql',
-);
+const MIGRATION_NAME = '2026-12-31-160000-drop-policy-patch-auto-approve.sql';
+const MIGRATION_FILE = join(__dirname, '../../../migrations', MIGRATION_NAME);
 const DATA_MARKER = '-- @data-section-start';
 const MIGRATOR = 'breeze_test_drop_policy_auto_approve_migrator';
 const RETIRED_KEYS = ['apps', 'autoApprove', 'autoApproveSeverities', 'autoApproveDeferralDays'];
@@ -74,6 +73,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!process.env.DATABASE_URL) return;
+  // The test runs the DDL half by hand, which puts the export-projection
+  // function back at this file's body. Replaying also re-applies every later
+  // migration that redefines it (#13920).
+  await replayMigration(MIGRATION_NAME);
   const admin = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
   try {
     await admin.unsafe(`

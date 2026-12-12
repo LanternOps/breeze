@@ -9,6 +9,7 @@ import { deviceGroupMemberships, deviceGroups, devices } from '../../db/schema';
 import { partnerDeviceRoutes } from '../../routes/partnerApi/devices';
 import { deviceExportEnvelopeSchema } from '../../routes/partnerApi/schemas';
 import { createOrganization, createPartner, createSite } from './db-utils';
+import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -85,13 +86,19 @@ describe('partner device membership incremental change contract', () => {
     const canonicalMutationMigration = readFileSync(CANONICAL_MUTATION_MIGRATION_FILE, 'utf8');
     const lockHardeningMigration = readFileSync(LOCK_HARDENING_MIGRATION_FILE, 'utf8');
     const lockKeyCollisionMigration = readFileSync(LOCK_KEY_COLLISION_MIGRATION_FILE, 'utf8');
-    for (let pass = 0; pass < 2; pass += 1) {
-      await expect(db.execute(sql.raw(migration))).resolves.toBeDefined();
-      await expect(db.execute(sql.raw(watermarkMigration))).resolves.toBeDefined();
-      await expect(db.execute(sql.raw(completionMigration))).resolves.toBeDefined();
-      await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
-      await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
-      await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
+    try {
+      for (let pass = 0; pass < 2; pass += 1) {
+        await expect(db.execute(sql.raw(migration))).resolves.toBeDefined();
+        await expect(db.execute(sql.raw(watermarkMigration))).resolves.toBeDefined();
+        await expect(db.execute(sql.raw(completionMigration))).resolves.toBeDefined();
+        await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
+        await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
+        await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
+      }
+    } finally {
+      // The files above put functions back at superseded bodies. Replaying the
+      // oldest re-applies every later migration that redefines them (#13920).
+      await replayMigration('2026-07-17-device-group-membership-touch.sql');
     }
     expect(migration.match(/FOR EACH STATEMENT/gu)).toHaveLength(3);
     expect(migration).toMatch(/REFERENCING NEW TABLE AS new_memberships/gu);
