@@ -16,6 +16,8 @@ import {
   type ReportedContextLimit,
 } from './contextWindow';
 import { clearDisprovenContextWindow, recordObservedContextWindow } from '../../contextWindowObservation';
+import { readTokenLimitField, recordTokenLimitField, type TokenLimitFieldKey } from '../../tokenLimitFieldStore';
+import type { AiTokenLimitField } from '../../../../db/schema';
 import type { OaiUsage } from './types';
 import { genMessageId, translateChatResponse } from './translateResponse';
 import { translateChatStream } from './translateStream';
@@ -151,57 +153,93 @@ function observeServedPrompt(grant: GatewayGrantRecord, model: string, windowKey
   }
 }
 
-/** The Chat Completions output-limit field: newer OpenAI models reject `max_tokens` (#13774). */
-type LimitField = 'max_tokens' | 'max_completion_tokens';
-
-/** True when the endpoint refused `max_tokens` itself, as newer OpenAI models do. */
-function rejectsMaxTokens(status: number, text: string): boolean {
+/**
+ * True when the endpoint refused the token-limit field itself, as newer OpenAI
+ * models do with `max_tokens` (#13774).
+ */
+function rejectsLimitField(status: number, text: string, field: AiTokenLimitField): boolean {
   if (status !== 400) return false;
   try {
     const error = (JSON.parse(text) as { error?: { code?: unknown; param?: unknown } } | null)?.error;
-    return error?.code === 'unsupported_parameter' && error.param === 'max_tokens';
+    // `unknown_parameter` counts only for the newer field: it is how a remembered
+    // one is refused by a server that has never heard of it.
+    return error?.param === field && (error.code === 'unsupported_parameter'
+      || (field === 'max_completion_tokens' && error.code === 'unknown_parameter'));
   } catch {
     return false;
   }
 }
 
 /**
- * The limit field each connection version and model was found to need. Once an
- * endpoint has refused `max_tokens`, later requests send the accepted field
- * directly instead of paying a failed round trip each time.
+ * First-level cache over the offering's persisted field (#13800): the limit
+ * field each connection version and model was found to need.
  */
-const limitFieldMemo = new Map<string, LimitField>();
+const limitFieldMemo = new Map<string, { field: AiTokenLimitField; unpersisted?: boolean }>();
 const LIMIT_FIELD_MEMO_MAX_ENTRIES = 1_000;
 
 export function __resetLimitFieldMemoForTests(): void {
   limitFieldMemo.clear();
 }
 
+function rememberLimitField(memoKey: string, field: AiTokenLimitField): void {
+  if (limitFieldMemo.get(memoKey)?.field === field) return;
+  if (!limitFieldMemo.has(memoKey) && limitFieldMemo.size >= LIMIT_FIELD_MEMO_MAX_ENTRIES) {
+    limitFieldMemo.delete(limitFieldMemo.keys().next().value as string);
+  }
+  limitFieldMemo.set(memoKey, { field });
+}
+
+/** Persists a learned field; a failed write is marked so a later successful send writes it again. */
+function persistLimitField(memoKey: string, key: TokenLimitFieldKey, field: AiTokenLimitField): void {
+  const entry = limitFieldMemo.get(memoKey);
+  if (entry) entry.unpersisted = false;
+  recordTokenLimitField(key, field, () => {
+    const current = limitFieldMemo.get(memoKey);
+    if (current?.field === field) current.unpersisted = true;
+  });
+}
+
 /**
- * Sends with `max_tokens`; on that specific rejection, sends once more with
- * `max_completion_tokens` and remembers it for the connection version and model.
- * Endpoints that accept `max_tokens` never see the second request, so their
- * behaviour is unchanged. `detail` is the error text when the body was already
- * read here (the caller must not read it again).
+ * Sends with the field this process or the offering row already knows, else
+ * `max_tokens`. When the endpoint refuses that field, sends once more with the
+ * other one, remembers it and persists it, so a wrong value corrects itself.
+ * Endpoints that accept `max_tokens` never see a second request. `detail` is
+ * the error text when the body was already read here (the caller must not read
+ * it again).
  */
 async function sendWithLimitField(
   grant: GatewayGrantRecord,
   call: UpstreamCallContext,
-  key: string,
+  key: TokenLimitFieldKey,
   maxTokens: number,
-  sendWith: (maxTokens: number, field: LimitField) => Promise<Response>,
+  sendWith: (maxTokens: number, field: AiTokenLimitField) => Promise<Response>,
 ): Promise<{ res: Response; detail: string | null }> {
-  const known = limitFieldMemo.get(key);
-  if (known) return { res: await sendWith(maxTokens, known), detail: null };
-  const first = await sendWith(maxTokens, 'max_tokens');
-  if (first.ok) return { res: first, detail: null };
+  const memoKey = `${key.connectionId}:${key.configVersion}:${key.model}`;
+  const known = limitFieldMemo.get(memoKey)?.field ?? await readTokenLimitField(key);
+  const field = known ?? 'max_tokens';
+  const first = await sendWith(maxTokens, field);
+  if (first.ok) {
+    rememberLimitField(memoKey, field);
+    if (limitFieldMemo.get(memoKey)?.unpersisted) persistLimitField(memoKey, key, field);
+    return { res: first, detail: null };
+  }
   const detail = await readUpstreamErrorText(first, grant, GATEWAY_ERROR_TEXT_MAX);
-  if (!rejectsMaxTokens(first.status, detail)) return { res: first, detail };
-  logUpstreamFailure(grant, call, 'upstream rejected max_tokens as unsupported; retrying once with max_completion_tokens',
-    first, '');
-  if (limitFieldMemo.size >= LIMIT_FIELD_MEMO_MAX_ENTRIES) limitFieldMemo.delete(limitFieldMemo.keys().next().value as string);
-  limitFieldMemo.set(key, 'max_completion_tokens');
-  return { res: await sendWith(maxTokens, 'max_completion_tokens'), detail: null };
+  if (!rejectsLimitField(first.status, detail, field)) {
+    if (known) rememberLimitField(memoKey, known);
+    return { res: first, detail };
+  }
+  const other: AiTokenLimitField = field === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens';
+  logUpstreamFailure(grant, call, `upstream rejected ${field} as unsupported; retrying once with ${other}`, first, '');
+  const res = await sendWith(maxTokens, other);
+  const retryDetail = res.ok ? null : await readUpstreamErrorText(res, grant, GATEWAY_ERROR_TEXT_MAX);
+  if (retryDetail !== null && rejectsLimitField(res.status, retryDetail, other)) {
+    // Both refused: nothing was learned.
+    limitFieldMemo.delete(memoKey);
+  } else {
+    rememberLimitField(memoKey, other);
+    persistLimitField(memoKey, key, other);
+  }
+  return { res, detail: retryDetail };
 }
 
 async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSignal): Promise<GatewayResponse> {
@@ -223,7 +261,7 @@ async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSi
     observeContextWindow(grant, model, reported.contextWindow);
   };
   if (plan.kind === 'too_large') return contextWindowRefusal(grant, call, plan.contextWindow, plan.promptTokens);
-  const sendWith = (maxTokens: number, field: LimitField): Promise<Response> => {
+  const sendWith = (maxTokens: number, field: AiTokenLimitField): Promise<Response> => {
     const { max_tokens: _legacy, ...rest } = translated.body;
     return forwardUpstream(grant, {
       url: joinByoUrl(grant.config.baseUrl, 'chat/completions'),
@@ -233,8 +271,7 @@ async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSi
       stream: translated.stream,
     }, signal);
   };
-  const limitKey = `${windowKey.connectionId}:${windowKey.configVersion}:${model}`;
-  const send = (maxTokens: number) => sendWithLimitField(grant, call, limitKey, maxTokens, sendWith);
+  const send = (maxTokens: number) => sendWithLimitField(grant, call, windowKey, maxTokens, sendWith);
   const firstSent = await send(plan.maxTokens);
   let res = firstSent.res;
   if (!res.ok) {
