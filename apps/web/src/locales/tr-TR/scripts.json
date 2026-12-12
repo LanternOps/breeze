@@ -740,7 +740,6 @@
       "selectedCount": "{{count}} grup seçildi",
       "dynamic": "Dinamik",
       "deviceCount": "{{count}} cihaz",
-      "refusedReason": "Yürütme hedefi olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
       "loading": "Cihaz grupları yükleniyor...",
       "loadFailed": "Cihaz grupları yüklenemedi.",
       "retry": "Yeniden dene",

@@ -12,13 +12,15 @@ type GroupExecutionNoticeProps = {
    * policy's own features.
    */
   context?: 'execution' | 'policy';
+  /** Names the group in the text, where the notice is not beside it. */
+  groupName?: string;
   className?: string;
 };
 
 const fieldLabel = (key: string) => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;
 
 /** What a feature will do with a chosen group, before it is saved. Nothing when the group's members run. */
-export function GroupExecutionNotice({ verdict, context = 'execution', className = '' }: GroupExecutionNoticeProps) {
+export function GroupExecutionNotice({ verdict, context = 'execution', groupName, className = '' }: GroupExecutionNoticeProps) {
   const { t } = useTranslation('common');
   if (!verdict || verdict.execution.source !== 'refused') return null;
   const { reason, fields = [], causeGroupId } = verdict.execution;
@@ -48,6 +50,7 @@ export function GroupExecutionNotice({ verdict, context = 'execution', className
 
   return (
     <p data-testid={`group-execution-notice-${verdict.groupId}`} className={`text-xs text-warning-ink ${className}`}>
+      {groupName ? <span className="font-medium">{`${groupName}: `}</span> : null}
       {sentences.filter(Boolean).join(' ')}
     </p>
   );

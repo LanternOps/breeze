@@ -1556,6 +1556,10 @@
         "helperCeiling": "Through this group, the Helper applies only its permission level, and only where it is lower than what the device otherwise gets.",
         "notApplied": "{{features}} will not apply to devices through this group.",
         "advice": "Match the group on details Breeze controls (site, organization, operating system) for these features to apply in full."
+      },
+      "brokenGroup": {
+        "intro": "The group \"{{group}}\" selects no devices to run on until it is fixed.",
+        "otherFeatures": "The policy's other features still apply through this group."
       }
     },
     "targetPicker": {
@@ -2175,7 +2179,8 @@
       "deployingTo": "Deploying to",
       "customer": "Customer",
       "allTargetsBelongToThisCustomer": "All selected targets belong to this customer.",
-      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment."
+      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment.",
+      "savedWithNotes": "Saved. Notes from the server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",

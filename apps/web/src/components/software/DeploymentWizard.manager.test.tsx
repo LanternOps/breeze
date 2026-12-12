@@ -152,6 +152,28 @@ describe('DeploymentWizard — package-manager deploys', () => {
     });
   });
 
+  it('passes on the notes a saved deployment answers with', async () => {
+    const { showToast } = await import('../shared/Toast');
+    mountWizard([WINGET_METHOD], [WIN_DEVICE]);
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/software/deployments' && init?.method === 'POST') {
+        return Promise.resolve(ok({ data: { id: 'dep-78' }, warnings: ['Group note one.', 7, 'Group note two.'] }));
+      }
+      return Promise.resolve(makeRoute([WINGET_METHOD])(url));
+    });
+    await waitForLoad();
+    await screen.findByRole('radio', { name: /Latest \(recommended\)/ });
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'Saved. Notes from the server: Group note one. Group note two.',
+      }),
+    );
+  });
+
   it('posts versionMode exact with the typed requestedVersion', async () => {
     mountWizard([WINGET_METHOD], [WIN_DEVICE]);
     await waitForLoad();

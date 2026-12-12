@@ -740,7 +740,6 @@
       "selectedCount": "{{count}} grupo(s) selecionado(s)",
       "dynamic": "Dinâmico",
       "deviceCount": "{{count}} dispositivo(s)",
-      "refusedReason": "Indisponível como alvo de execução: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}}).",
       "loading": "Carregando grupos de dispositivos...",
       "loadFailed": "Não foi possível carregar os grupos de dispositivos.",
       "retry": "Tentar novamente",

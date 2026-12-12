@@ -1556,6 +1556,10 @@
         "helperCeiling": "Via ce groupe, seul le niveau d’autorisation du Helper s’applique, et uniquement là où il est inférieur à ce que l’appareil reçoit par ailleurs.",
         "notApplied": "{{features}} ne s’appliquera pas aux appareils via ce groupe.",
         "advice": "Basez le groupe sur des informations gérées par Breeze (site, organisation, OS) pour que ces fonctions s’appliquent pleinement."
+      },
+      "brokenGroup": {
+        "intro": "Le groupe « {{group}} » ne sélectionne aucun appareil pour l'exécution tant qu'il n'est pas corrigé.",
+        "otherFeatures": "Les autres fonctionnalités de la stratégie s'appliquent toujours via ce groupe."
       }
     },
     "targetPicker": {
@@ -2175,7 +2179,8 @@
       "deployingTo": "Déploiement vers",
       "customer": "Client",
       "allTargetsBelongToThisCustomer": "Toutes les cibles sélectionnées appartiennent à ce client.",
-      "allOrgsSelectCustomer": "Vous consultez toutes les organisations. Choisissez un client dans le sélecteur d'organisation pour cibler ce déploiement."
+      "allOrgsSelectCustomer": "Vous consultez toutes les organisations. Choisissez un client dans le sélecteur d'organisation pour cibler ce déploiement.",
+      "savedWithNotes": "Enregistré. Remarques du serveur : {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",
