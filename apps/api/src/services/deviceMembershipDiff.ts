@@ -1,13 +1,12 @@
 /**
  * One device's dynamic group memberships, in phases (#13870).
  *
- * A per-device re-evaluation job used to take its organization's partner-export
- * lock at the first group whose result changed and keep it through every later
- * group's filter query. Jobs of one organization therefore ran one at a time.
- * Here the job computes the desired membership of every candidate group first
- * (the read phase: filter queries and one membership read, no export lock, no
- * write), then takes the export lock, rechecks what the plan was computed from,
- * and applies the whole desired state in a few set-based statements.
+ * A per-device re-evaluation job computes the desired membership of every
+ * candidate group first (the read phase: filter queries and one membership
+ * read, no export lock, no write). It then takes the organization's
+ * partner-export lock, rechecks what the plan was computed from, and applies
+ * the whole desired state in a few set-based statements, so jobs of one
+ * organization overlap their read phases.
  *
  * This module never imports groupMembership.ts; groupMembership.ts re-exports
  * what its other callers use from here.
@@ -107,7 +106,9 @@ export interface DeviceMembershipPlan {
   desired: Map<string, DesiredMembership>;
   /** Groups whose rule references a candidate whose membership changes; in reference order. */
   deferred: string[];
-  /** Some non-deferred group's desired state differs from its current row. */
+  /** Non-deferred groups whose desired state differs from the device's current row. */
+  differing: string[];
+  /** `differing` is not empty. */
   changed: boolean;
   evaluatedGroups: number;
 }
@@ -162,15 +163,19 @@ function evaluationFailure(failures: unknown[], groupCount: number, deviceId: st
  * that membership is written.
  *
  * `collectFailures` (device.created) evaluates every group and then throws one
- * AggregateError; otherwise the first filter error is thrown.
+ * AggregateError; otherwise the first filter error is thrown. `pending` names
+ * groups outside `groups` whose membership is not yet written; a group whose
+ * rule references one of them is deferred too.
  */
 export async function planDeviceMembershipChanges(
   device: EvaluationDevice,
   groups: readonly CandidateGroup[],
-  opts: { collectFailures: boolean },
+  opts: { collectFailures: boolean; pending?: ReadonlySet<string> },
 ): Promise<DeviceMembershipPlan> {
   const ordered = orderByGroupReferences(groups);
-  const plan: DeviceMembershipPlan = { device, groups: ordered, desired: new Map(), deferred: [], changed: false, evaluatedGroups: 0 };
+  const plan: DeviceMembershipPlan = {
+    device, groups: ordered, desired: new Map(), deferred: [], differing: [], changed: false, evaluatedGroups: 0,
+  };
   if (ordered.length === 0) return plan;
   const rows = await db.select({ groupId: deviceGroupMemberships.groupId, isPinned: deviceGroupMemberships.isPinned })
     .from(deviceGroupMemberships)
@@ -180,11 +185,10 @@ export async function planDeviceMembershipChanges(
       inArray(deviceGroupMemberships.groupId, ordered.map((g) => g.id)),
     ));
   const current = new Map(rows.map((row) => [row.groupId, row]));
-  const refs = candidateRefs(ordered);
-  const unsettled = new Set<string>();
+  const unsettled = new Set<string>(opts.pending);
   const failures: unknown[] = [];
   for (const group of ordered) {
-    if ([...refs.get(group.id)!].some((ref) => unsettled.has(ref))) {
+    if ([...collectGroupRefs(group.filterConditions)].some((ref) => ref !== group.id && unsettled.has(ref))) {
       plan.deferred.push(group.id);
       unsettled.add(group.id);
       continue;
@@ -206,6 +210,7 @@ export async function planDeviceMembershipChanges(
     plan.desired.set(group.id, desired);
     plan.evaluatedGroups++;
     if (differsFromRow(desired, current.get(group.id))) {
+      plan.differing.push(group.id);
       plan.changed = true;
       unsettled.add(group.id);
     }
@@ -283,7 +288,7 @@ export type PlanCheck =
   | { status: 'ineligible' }
   /**
    * The device's site or some candidate group changed. `groups` are the fresh
-   * rows of the planned set that still own the device; `changedGroups` is every
+   * rows of the planned set that are still dynamic and still own the device; `changedGroups` is every
    * group when the site changed.
    */
   | { status: 'stale'; device: EvaluationDevice; changedGroups: string[]; groups: CandidateGroup[] };
@@ -340,9 +345,10 @@ function withReferencingGroups(ids: readonly string[], groups: readonly Candidat
 /**
  * The write phase of a plan whose result differs from the device's rows:
  * 1. this device organization's export lock, before any membership row;
- * 2. the recheck: an ineligible device writes nothing; a changed site or group
- *    is evaluated again here, once, over the planned set only (a deleted or
- *    re-owned group drops out, and so does nothing else);
+ * 2. the recheck: an ineligible device writes nothing; for a changed site or
+ *    group, that group and the planned groups that reference it are evaluated
+ *    again here, once, over the planned set only. A deleted or re-owned group
+ *    drops out of the set, and no group is added to it;
  * 3. one DELETE and one INSERT for every non-deferred group;
  * 4. each deferred group, in reference order, evaluated and written after the
  *    groups it references;
@@ -366,8 +372,18 @@ export async function applyDeviceMembershipPlan(
     // Groups that reference a changed group follow it. Deferred groups are
     // evaluated after the writes anyway, from their fresh rows.
     const affected = withReferencingGroups(check.changedGroups, plan.groups);
-    const again = await planDeviceMembershipChanges(device,
-      check.groups.filter((g) => affected.has(g.id) && !deferred.has(g.id)), opts);
+    // Groups outside the re-evaluated set whose rows are still to be written:
+    // a group saved meanwhile to reference one of them waits for that write.
+    const pending = new Set([...plan.differing, ...plan.deferred].filter((id) => !affected.has(id) || deferred.has(id)));
+    let again: DeviceMembershipPlan;
+    try {
+      again = await planDeviceMembershipChanges(device,
+        check.groups.filter((g) => affected.has(g.id) && !deferred.has(g.id)), { ...opts, pending });
+    } catch (error) {
+      // Report against every planned group, not the re-evaluated subset.
+      if (opts.collectFailures && error instanceof AggregateError) throw evaluationFailure(error.errors, plan.groups.length, device.id);
+      throw error;
+    }
     desired = new Map([...desired].filter(([id]) => fresh.has(id) && !affected.has(id)));
     for (const [id, state] of again.desired) desired.set(id, state);
     deferredGroups = orderByGroupReferences(check.groups.filter((g) => deferred.has(g.id) || again.deferred.includes(g.id)));
@@ -377,18 +393,22 @@ export async function applyDeviceMembershipPlan(
   let evaluatedGroups = desired.size;
   const failures: unknown[] = [];
   for (const group of deferredGroups) {
+    // Only filter errors are collected: each filter query runs in its own
+    // savepoint, so the transaction stays usable. A failing read or write is
+    // thrown and rolls the job back.
+    let single: DeviceMembershipPlan;
     try {
-      const single = await planDeviceMembershipChanges(device, [group], { collectFailures: false });
-      evaluatedGroups += single.evaluatedGroups;
-      if (!single.changed) continue;
-      const written = await applyDesiredMemberships(device, single.desired);
-      applied.added.push(...written.added);
-      applied.removed.push(...written.removed);
+      single = await planDeviceMembershipChanges(device, [group], opts);
     } catch (error) {
-      if (!opts.collectFailures) throw error;
-      console.error(`Failed to evaluate membership for group ${group.id}:`, error);
-      failures.push(error);
+      if (!(opts.collectFailures && error instanceof AggregateError)) throw error;
+      failures.push(...error.errors);
+      continue;
     }
+    evaluatedGroups += single.evaluatedGroups;
+    if (!single.changed) continue;
+    const written = await applyDesiredMemberships(device, single.desired);
+    applied.added.push(...written.added);
+    applied.removed.push(...written.removed);
   }
   if (failures.length > 0) throw evaluationFailure(failures, plan.groups.length, device.id);
   await logAndScheduleMembershipChanges(device, applied);

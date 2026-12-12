@@ -6,10 +6,10 @@
  * Seeds one tagged partner with one organization, PROBE_DEVICES devices and
  * PROBE_GROUPS dynamic groups over status, siteId+status, osType, osVersion and
  * tags. For each concurrency in PROBE_C it changes all four fields on every
- * device, queues one re-evaluation job per device and drains the queue through
- * the real worker path (`runDeviceGroupReevaluationJob`). A sampler on its own
- * connection reads pg_stat_activity every 10 ms and averages how many backends
- * sit in each state:
+ * device, queues one re-evaluation job per device and drains the queue with a
+ * BullMQ worker that runs `runDeviceGroupReevaluationJob`, as the real worker
+ * does. A sampler on its own connection reads pg_stat_activity every 10 ms
+ * and averages how many backends sit in each state:
  *   wait_export_org_lock     waiting on the organization's partner-export lock
  *   wait_device_reeval_lock  waiting on the per-device re-evaluation lock
  *   wait_other_lock:<event>  waiting on any other lock
@@ -28,8 +28,8 @@ import { Worker } from 'bullmq';
 import { sql, type SQL } from 'drizzle-orm';
 import { db, closeDb, withSystemDbAccessContext } from '../src/db';
 import {
-  DEVICE_GROUP_REEVALUATION_QUEUE, deviceGroupReevaluationJobId, getDeviceGroupReevaluationQueue,
-  runDeviceGroupReevaluationJob, scheduleDeviceGroupReevaluation, shutdownDeviceGroupJobs,
+  DEVICE_GROUP_REEVALUATION_DELAY_MS, DEVICE_GROUP_REEVALUATION_QUEUE, deviceGroupReevaluationJobId,
+  getDeviceGroupReevaluationQueue, runDeviceGroupReevaluationJob, scheduleDeviceGroupReevaluation, shutdownDeviceGroupJobs,
 } from '../src/jobs/deviceGroupJobs';
 import { processOrgGroupEvaluation } from '../src/jobs/orgGroupEvaluationJobs';
 import { getPeripheralPolicyDistributionQueue, shutdownPeripheralJobs } from '../src/jobs/peripheralJobs';
@@ -63,7 +63,7 @@ function filterFor(siteId: string, i: number): FilterConditionGroup {
   return { operator: 'AND', conditions: rules[i % rules.length] } as FilterConditionGroup;
 }
 
-/** Every device changes all four fields, so every group's result flips for it. */
+/** Every device changes all four fields; the status, osType and tags groups flip every round, the osVersion groups only in the first rounds. */
 async function changeEveryDevice(orgId: string, round: number): Promise<void> {
   await query(sql`UPDATE devices SET
     tags = ${round % 2 ? sql`ARRAY[${TAG}]::text[]` : sql`ARRAY[]::text[]`},
@@ -130,7 +130,7 @@ async function drainAtConcurrency(orgId: string, deviceIds: string[], concurrenc
   worker.on('completed', (job) => { durations.push((job.finishedOn ?? 0) - (job.processedOn ?? 0)); lastDone = performance.now(); });
   worker.on('failed', (_job, error) => { failed++; lastDone = performance.now(); console.error(`[${TAG}] job failed:`, error.message); });
   // Jobs carry the re-evaluation delay; sample from when they become runnable.
-  await sleep(5200);
+  await sleep(DEVICE_GROUP_REEVALUATION_DELAY_MS + 200);
   const stopSampler = startSampler(process.env.DATABASE_URL!);
   void worker.run();
   while (durations.length + failed < deviceIds.length) await sleep(50);

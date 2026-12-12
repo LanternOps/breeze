@@ -1,8 +1,8 @@
 /**
  * Per-device group re-evaluation holds the organization's partner-export lock
- * only for its writes (#13870). Real Postgres: the read phase runs in a
- * transaction that may not write, and jobs of one organization overlap their
- * read phases while another job holds the lock.
+ * only for its writes (#13870). Real Postgres: the read phase, run inside a
+ * READ ONLY transaction, writes nothing and takes no export lock; jobs of one
+ * organization overlap their read phases while another job holds the lock.
  */
 import './setup';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -71,8 +71,10 @@ function pauseFirstExportLock(at: 'before' | 'after') {
   const release = gate();
   let pid = 0;
   let first = true;
+  const orgIds: string[] = [];
   const real = ownership.acquireMembershipExportOrgLock;
   vi.spyOn(ownership, 'acquireMembershipExportOrgLock').mockImplementation(async (orgId, executor) => {
+    orgIds.push(orgId);
     if (!first) return real(orgId, executor);
     first = false;
     if (at === 'after') await real(orgId, executor);
@@ -81,7 +83,7 @@ function pauseFirstExportLock(at: 'before' | 'after') {
     await release.promise;
     if (at === 'before') await real(orgId, executor);
   });
-  return { reached: reached.promise, release: release.release, pid: () => pid };
+  return { reached: reached.promise, release: release.release, pid: () => pid, orgIds };
 }
 
 /** deviceMatchesFilter calls per device, and the backend pid that made the first one. */
@@ -303,6 +305,8 @@ describe('one device', () => {
     await expect(job).resolves.toMatchObject({ evaluated: true });
     expect(await memberGroupIds(f.deviceId)).toEqual([]);
     expect(await logRows(f.deviceId)).toEqual(logsAfterMove);
+    // The job asked only for the organization it planned in, never the new one.
+    expect(paused.orgIds).toEqual([f.orgId]);
   }, 30000);
 
   runDb('filter saved during the wait: the job does not apply the old filter\'s result', async () => {
@@ -319,6 +323,26 @@ describe('one device', () => {
     }
     await expect(job).resolves.toMatchObject({ evaluated: true });
     expect(await memberGroupIds(f.deviceId)).toEqual([other!.id]);
+  }, 30000);
+
+  runDb('a row added by another writer during the wait is neither inserted twice nor logged by the job', async () => {
+    const f = await seedOrgWithDevice();
+    const [group] = await seedOrgGroups(f.orgId, [matching]);
+    const paused = pauseFirstExportLock('before');
+    const job = runJob(f.deviceId, f.orgId);
+    try {
+      await waitForStart(paused.reached, job);
+      await withSystemDbAccessContext(() => db.insert(deviceGroupMemberships).values({
+        groupId: group!.id, deviceId: f.deviceId, orgId: f.orgId, addedBy: 'manual',
+      }));
+    } finally {
+      paused.release();
+    }
+    await expect(job).resolves.toMatchObject({ evaluated: true });
+    const rows = await withSystemDbAccessContext(() => db.select().from(deviceGroupMemberships)
+      .where(eq(deviceGroupMemberships.deviceId, f.deviceId)));
+    expect(rows.map((row) => [row.groupId, row.addedBy])).toEqual([[group!.id, 'manual']]);
+    expect(await logRows(f.deviceId)).toEqual([]);
   }, 30000);
 
   runDb('pin during the wait: the pinned row survives and is not logged as removed', async () => {

@@ -63,7 +63,7 @@ const state = {
   exportLocked: false,
   deviceReadsUnderLock: 0,
 };
-/** Call order across the mocks: deviceLock, match:<key>, exportLock, insert:<ids>, delete, rowLocks, advisory. */
+/** Mock events, appended as they happen: deviceLock, rowLocks, advisory, match:<key>, exportLock, delete, insert:<ids>. */
 let events: string[] = [];
 let membershipWheres: SQL[] = [];
 function routeSelects() {
@@ -392,11 +392,18 @@ describe('evaluateDeviceGroupMemberships (job shape)', () => {
   it('writes nothing when the device was deleted or its partner eligibility changed during the wait', async () => {
     for (const afterLock of [null, { ...device, orgType: 'quick_support' }, { ...device, partnerId: 'partner-2' }]) {
       vi.clearAllMocks();
-      Object.assign(state, { exportLocked: false, deviceAfterLock: afterLock, groups: [group('g1')], membershipRows: [] });
-      matchByGroup({ g1: true });
+      events = [];
+      Object.assign(state, {
+        exportLocked: false, deviceAfterLock: afterLock, groups: [group('g1'), group('g2')],
+        membershipRows: [{ groupId: 'g2', isPinned: false }],
+      });
+      matchByGroup({ g1: true, g2: false });
       captureWrites();
       await run();
+      expect(events).toContain('exportLock');
       expect(mocks.insert).not.toHaveBeenCalled();
+      expect(mocks.delete).not.toHaveBeenCalled();
+      expect(mocks.afterCommit).not.toHaveBeenCalled();
     }
   });
 
@@ -447,6 +454,43 @@ describe('evaluateDeviceGroupMemberships (job shape)', () => {
     const summary = await run();
     expect(events.filter((e) => e !== 'deviceLock')).toEqual(['match:g1', 'exportLock', 'insert:g1', 'match:ref:g1', 'delete']);
     expect(summary).toEqual({ evaluatedGroups: 2, added: 1, removed: 1 });
+  });
+
+  it('a group saved during the wait with a reference to a pending group is evaluated after that group\'s write', async () => {
+    // g2 had no reference at read time; it was saved meanwhile to follow g1, whose row this job adds.
+    state.groups = [group('g1'), group('g2')];
+    state.groupsAfterLock = [group('g1'), { ...referencing('g2', 'g1', 'in'), filterRevision: 2 }];
+    matchByGroup({ g1: true, g2: false, 'ref:g1': true });
+    captureWrites();
+    await run();
+    expect(events.filter((e) => e !== 'deviceLock')).toEqual(['match:g1', 'match:g2', 'exportLock', 'insert:g1', 'match:ref:g1', 'insert:g2']);
+  });
+
+  it('a deferred group whose filter fails: created mode aggregates over every planned group, changed mode throws it', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.groups = [referencing('g0-excludes', 'g1'), group('g1')];
+    matchByGroup({ g1: true, 'ref:g1': new Error('deferred filter failed') });
+    captureWrites();
+    await expect(run({ all: true })).rejects.toMatchObject({
+      message: 'device.created: 1 of 2 dynamic group evaluations failed for device device-1',
+      errors: [expect.objectContaining({ message: 'deferred filter failed' })],
+    });
+    expect(mocks.afterCommit).not.toHaveBeenCalled();
+    Object.assign(state, { exportLocked: false });
+    await expect(run()).rejects.toThrow('deferred filter failed');
+    error.mockRestore();
+  });
+
+  it('a group changed to static or re-owned during the wait drops out', async () => {
+    state.groups = [group('g1'), group('g2'), group('g3')];
+    state.groupsAfterLock = [group('g1'), group('g2', { type: 'static', filterRevision: 2 }),
+      group('g3', { orgId: '00000000-0000-4000-8000-0000000000ff', filterRevision: 2 })];
+    matchByGroup({ g1: true, g2: true, g3: true });
+    const { inserts } = captureWrites();
+    await run();
+    expect(inserts.filter((i) => i.table === deviceGroupMemberships).map((i) => i.values)).toEqual([[
+      { groupId: 'g1', deviceId: device.id, orgId: ORG, addedBy: 'dynamic_rule' },
+    ]]);
   });
 
   it('the work under the lock takes no group or membership lock', async () => {
