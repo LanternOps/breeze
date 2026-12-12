@@ -4,8 +4,8 @@
  *
  * automation_runs
  *   Terminal runs (`running` never ages out; `skipped` is terminal, #9900
- *   A1a) whose `completed_at` is past the window. `automation_run_device_results` and `automation_action_results`
- *   cascade. The automation run list and its total (`routes/automations.ts`)
+ *   A1a) whose `completed_at` is past the window.
+ *   `automation_run_device_results` and `automation_action_results` cascade. The automation run list and its total (`routes/automations.ts`)
  *   shorten to the window once this enforces.
  *   `automation_runs_terminal_completed_at_idx` (2027-02-17-100150, which
  *   replaced the W5 index) serves the scan.

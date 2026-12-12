@@ -13,7 +13,7 @@
  *   in its sites.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import './setup';
 import { getTestDb } from './setup';
@@ -31,11 +31,14 @@ import {
 } from '../../services/automationRuntime';
 import {
   listConfigPolicyAutomationRuns,
+  readableConfigPolicy,
   type ConfigPolicyRunReader,
 } from '../../services/configPolicyAutomationRuns';
 
+let partnerId: string;
 let orgId: string;
 let otherOrgId: string;
+let otherOrgDevice: string;
 let siteA: string;
 let siteB: string;
 let deviceA: string;
@@ -51,6 +54,27 @@ function orgContext(id: string): DbAccessContext {
     accessibleOrgIds: [id],
     accessiblePartnerIds: null,
     userId: null,
+  };
+}
+
+function partnerContext(partner: string, orgIds: string[]): DbAccessContext {
+  return {
+    scope: 'partner',
+    orgId: null,
+    accessibleOrgIds: orgIds,
+    accessiblePartnerIds: [partner],
+    userId: null,
+    currentPartnerId: partner,
+  };
+}
+
+function partnerReader(partner: string, orgIds: string[], access: 'all' | 'selected'): ConfigPolicyRunReader {
+  return {
+    scope: 'partner',
+    partnerId: partner,
+    partnerOrgAccess: access,
+    accessibleOrgIds: orgIds,
+    orgCondition: (col: PgColumn): SQL | undefined => inArray(col, orgIds),
   };
 }
 
@@ -93,6 +117,7 @@ beforeEach(async () => {
   await tdb.delete(automationRuns);
 
   const partner = await createPartner();
+  partnerId = partner.id;
   const org = await createOrganization({ partnerId: partner.id });
   const otherOrg = await createOrganization({ partnerId: partner.id });
   orgId = org.id;
@@ -101,6 +126,8 @@ beforeEach(async () => {
   siteB = (await createSite({ orgId })).id;
   deviceA = (await createDevice({ orgId, siteId: siteA })).id;
   deviceB = (await createDevice({ orgId, siteId: siteB })).id;
+  const otherSite = (await createSite({ orgId: otherOrgId })).id;
+  otherOrgDevice = (await createDevice({ orgId: otherOrgId, siteId: otherSite })).id;
 
   const [policy] = await tdb.insert(configurationPolicies).values({ orgId, name: 'Run list policy' }).returning();
   policyId = policy!.id;
@@ -220,11 +247,78 @@ describe('listConfigPolicyAutomationRuns', () => {
       devicesFailed: 1,
       targetDeviceIds: [deviceA],
     });
-    expect(visible!.logs).toEqual(['[info] Run started', '[info] Ran on A']);
+    // Run-level lines can carry text about any device, so a restricted reader
+    // gets only the lines of devices it can read.
+    expect(visible!.logs).toEqual(['[info] Ran on A']);
 
     const unrestricted = await list(orgReader(orgId), { policyId, itemKey: item.itemKey, limit: 50 });
     if (unrestricted === 'invalid_cursor') throw new Error('cursor refused');
     expect(unrestricted.data[0]!.targetDeviceIds).toEqual([deviceA, deviceB]);
+  });
+
+  it('an empty site grant shows the counts and no device', async () => {
+    await insertRun({
+      startedAt: new Date('2027-02-17T06:15:00Z'),
+      targetDeviceIds: [deviceA, deviceB],
+      devicesTargeted: 2,
+      devicesSucceeded: 2,
+      logs: [{ timestamp: '2027-02-17T06:16:00Z', level: 'info', message: 'Ran on A', deviceId: deviceA }],
+    });
+    const result = await list(orgReader(orgId, []), { policyId, itemKey: item.itemKey, limit: 50 });
+    if (result === 'invalid_cursor') throw new Error('cursor refused');
+    expect(result.data[0]).toMatchObject({ devicesTargeted: 2, devicesSucceeded: 2, targetDeviceIds: [], logs: [] });
+  });
+
+  it('a partner operator limited to some organizations sees only their devices in a partner-owned policy run', async () => {
+    const [partnerPolicy] = await getTestDb()
+      .insert(configurationPolicies)
+      .values({ orgId: null, partnerId, name: 'Partner-wide policy' })
+      .returning();
+    const run = await insertRun({
+      startedAt: new Date('2027-02-17T06:15:00Z'),
+      configPolicyId: partnerPolicy!.id,
+      targetDeviceIds: [deviceA, otherOrgDevice],
+      devicesTargeted: 2,
+      devicesSucceeded: 2,
+      logs: [
+        { timestamp: '2027-02-17T06:16:00Z', level: 'info', message: 'Ran on A', deviceId: deviceA },
+        { timestamp: '2027-02-17T06:16:00Z', level: 'info', message: 'Ran on the other org', deviceId: otherOrgDevice },
+      ],
+    });
+
+    const limited = await withDbAccessContext(partnerContext(partnerId, [orgId]), () =>
+      listConfigPolicyAutomationRuns(partnerReader(partnerId, [orgId], 'selected'), { policyId: partnerPolicy!.id, limit: 50 }));
+    if (limited === 'invalid_cursor') throw new Error('cursor refused');
+    expect(limited.data).toEqual([expect.objectContaining({
+      id: run.id,
+      devicesTargeted: 2,
+      targetDeviceIds: [deviceA],
+      logs: ['[info] Ran on A'],
+    })]);
+
+    const full = await withDbAccessContext(partnerContext(partnerId, [orgId, otherOrgId]), () =>
+      listConfigPolicyAutomationRuns(partnerReader(partnerId, [orgId, otherOrgId], 'all'), { policyId: partnerPolicy!.id, limit: 50 }));
+    if (full === 'invalid_cursor') throw new Error('cursor refused');
+    expect(full.data[0]!.targetDeviceIds).toEqual([deviceA, otherOrgDevice]);
+  });
+
+  it('readableConfigPolicy answers a policy only to its readers', async () => {
+    const [partnerPolicy] = await getTestDb()
+      .insert(configurationPolicies)
+      .values({ orgId: null, partnerId, name: 'Partner-wide policy' })
+      .returning();
+    const otherPartner = (await createPartner()).id;
+
+    const asOrg = (id: string, policy: string) =>
+      withDbAccessContext(orgContext(id), () => readableConfigPolicy(policy, orgReader(id)));
+    expect(await asOrg(orgId, policyId)).toMatchObject({ id: policyId, orgId });
+    expect(await asOrg(otherOrgId, policyId)).toBeNull();
+
+    const asPartner = (partner: string, orgIds: string[]) =>
+      withDbAccessContext(partnerContext(partner, orgIds), () =>
+        readableConfigPolicy(partnerPolicy!.id, partnerReader(partner, orgIds, 'all')));
+    expect(await asPartner(partnerId, [orgId, otherOrgId])).toMatchObject({ id: partnerPolicy!.id, orgId: null, partnerId });
+    expect(await asPartner(otherPartner, [])).toBeNull();
   });
 
   it('a skipped run is listed with its reason to a site-restricted reader', async () => {

@@ -259,9 +259,14 @@ describe('2027-02-17-100200 config-policy automation item key (#13827)', () => {
         const s = state.get(id)!;
         expect(s.mirror).toEqual([{ name: s.rows[0]!.name, itemKey: s.rows[0]!.key }]);
       }
-      // An item that already carries a key keeps it; the other gets its row's.
+      // A mapped link's mirror takes its rows' keys, even over a key the mirror
+      // already carried, so mirror and rows never disagree.
       const keyed = state.get(lAlreadyKeyed)!;
-      expect(keyed.mirror).toEqual([{ name: 'F1', itemKey: kept }, { name: 'F2', itemKey: keyed.rows[1]!.key }]);
+      expect(keyed.mirror).toEqual([
+        { name: 'F1', itemKey: keyed.rows[0]!.key },
+        { name: 'F2', itemKey: keyed.rows[1]!.key },
+      ]);
+      expect(keyed.rows[0]!.key).not.toBe(kept);
 
       // Skipped links are left exactly as they were.
       expect(state.get(lCountMismatch)!.mirror).toEqual([{ name: 'A' }, { name: 'B' }]);

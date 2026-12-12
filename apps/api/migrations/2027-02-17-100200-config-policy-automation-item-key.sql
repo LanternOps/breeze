@@ -19,8 +19,9 @@
 --      as many live rows as mirror items, every item an object whose name and
 --      effective sortOrder equal its row's, and no two live rows sharing a
 --      sort_order and name. Any other link is counted as skipped and left
---      alone; the next save writes its keys. A mirror item that already
---      carries a well-formed uuid itemKey is left as it is.
+--      alone (its ids are raised, the first 50); the next save writes its
+--      keys. In a written link every mirror item takes its row's key, so the
+--      mirror and the rows never disagree.
 --   3. The canonical partner-export projection serializes `itemKey` in the
 --      automation branch. Fix-forward per the never-edit-a-shipped-migration
 --      rule: the whole body of breeze_partner_export_policy_settings_pre_patch
@@ -307,12 +308,7 @@ BEGIN
     FROM (
       SELECT m.link_id,
              jsonb_agg(
-               CASE
-                 WHEN jsonb_typeof(m.item->'itemKey') = 'string'
-                  AND lower(m.item->>'itemKey') ~ uuid_re
-                 THEN m.item
-                 ELSE jsonb_set(m.item, '{itemKey}', to_jsonb(r.item_key::text))
-               END
+               jsonb_set(m.item, '{itemKey}', to_jsonb(r.item_key::text))
                ORDER BY m.pos) AS items
         FROM (
           SELECT ml.id AS link_id, e.item, e.pos
@@ -338,6 +334,13 @@ BEGIN
   RAISE NOTICE 'config_policy_automation_item_key links_mirrored=%', links_mirrored;
   RAISE NOTICE 'config_policy_automation_item_key links_skipped=%',
     cardinality(candidate_links) - cardinality(mirror_links);
+  IF cardinality(candidate_links) > cardinality(mirror_links) THEN
+    RAISE NOTICE 'config_policy_automation_item_key skipped link ids (first 50): %',
+      (SELECT array_agg(id ORDER BY id) FROM (
+        SELECT id FROM unnest(candidate_links) AS c(id)
+         WHERE NOT (id = ANY(mirror_links))
+         ORDER BY id LIMIT 50) AS skipped);
+  END IF;
 END $$;
 -- @data-section-end
 

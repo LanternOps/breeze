@@ -10,8 +10,11 @@
  * `automation_runs_partner_policy_select` (partner operators only).
  *
  * What a reader sees of a run: the run-level fields and counts as recorded,
- * whatever the reader's site grant; the device list and per-device log lines
- * only for devices the reader can read (RLS on `devices`, plus its site grant).
+ * whatever the reader's site grant. A reader limited to some sites or some
+ * organizations sees the device list and log lines only for devices it can
+ * read (RLS on `devices`, plus its site grant); run-level log lines, which can
+ * carry text about any device, are withheld from it, as the standalone run
+ * projection does (automationReadProjection.ts).
  *
  * Must be called inside the request's DB access context.
  */
@@ -149,8 +152,7 @@ export async function projectConfigPolicyRunsForReader(
     const logs = Array.isArray(run.logs) && visible
       ? run.logs.filter((entry) => {
         const deviceId = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).deviceId : undefined;
-        // Run-level entries carry no device; a device's entry needs that device.
-        return deviceId === undefined || (typeof deviceId === 'string' && visible!.has(deviceId));
+        return typeof deviceId === 'string' && visible!.has(deviceId);
       })
       : run.logs;
     return {

@@ -1,7 +1,7 @@
 /**
  * Why an automation run was recorded as `skipped` (#9900 A1a): the value of
- * `automation_runs.skip_reason`, set on a `skipped` run only. Shared by the
- * API run writers and the web run history so the reason copy cannot drift.
+ * `automation_runs.skip_reason`, set on a `skipped` run only. Shared so the
+ * API run writers and the web run history name the same reasons.
  *
  * - `no_target_devices`: the assignments resolve to no devices.
  * - `no_admitted_members`: the target is a reviewed group with no admitted

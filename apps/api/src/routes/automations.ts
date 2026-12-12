@@ -1118,8 +1118,8 @@ automationRoutes.post(
       return c.json({ error: 'Automation run not found' }, 404);
     }
 
-    // OD10-B: stopping a config-policy run is out of scope here; the run has
-    // no automation row to authorize the stop against.
+    // A configuration-policy run has no automation row to authorize a stop
+    // against, so it is not stoppable here (404, as in the GET above).
     if (!run.automationId) {
       return c.json({ error: 'Automation run not found' }, 404);
     }

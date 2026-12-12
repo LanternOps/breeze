@@ -123,6 +123,7 @@ describe('GET /:id/automation-runs', () => {
     listMock.mockResolvedValue('invalid_cursor');
     const res = await makeApp().request(`/${POLICY}/automation-runs?cursor=${RUN_1}`);
     expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'invalid_cursor' });
   });
 
   it('needs the policy read and the automation read permission', async () => {

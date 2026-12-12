@@ -115,8 +115,10 @@ export async function projectAutomationRunsToSites(
       configItemName: run.configItemName,
       configItemKey: run.configItemKey,
       skipReason: run.skipReason,
-      // An org-wide count, like the run counters below; not recomputable from
-      // the visible children, so withheld.
+      // An org-wide count that the visible children cannot recompute, so this
+      // per-device projection of standalone runs withholds it. (Config-policy
+      // runs show their recorded counts to every reader of the policy:
+      // services/configPolicyAutomationRuns.ts.)
       devicesNotAdmitted: null,
       triggeredBy: run.triggeredBy,
       occurrenceKey: run.occurrenceKey,

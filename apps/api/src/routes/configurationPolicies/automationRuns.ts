@@ -52,7 +52,9 @@ automationRunRoutes.get(
       limit: query.limit,
     });
     if (result === 'invalid_cursor') {
-      return c.json({ error: 'The cursor is not a run of this list' }, 400);
+      // Also answered when the cursor's run has aged out of retention: the
+      // client starts again from the first page.
+      return c.json({ error: 'The cursor is not a run of this list', code: 'invalid_cursor' }, 400);
     }
     return c.json({ data: result.data, pagination: { limit: query.limit, nextCursor: result.nextCursor } });
   },

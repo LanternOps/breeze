@@ -3991,7 +3991,7 @@ describe('automations routes — POST /runs/:runId/cancel (#3525 W05)', () => {
     expect(cancelAutomationRunMock).not.toHaveBeenCalled();
   });
 
-  it('404s a config-policy run (OD10-B: out of scope, and its RLS arm hides partner-owned policies)', async () => {
+  it('404s a config-policy run (stop is not offered for runs without an automation row)', async () => {
     mockSelectOnce([{ ...orgRun, automationId: null, configPolicyId: 'policy-1' }]);
     const res = await post();
     expect(res.status).toBe(404);

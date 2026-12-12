@@ -5675,10 +5675,10 @@ export async function executeConfigPolicyAutomationRun(
       .from(devices)
       .where(inArray(devices.id, deniedDeviceIds)))
     : [];
-  // #3525 W05 fence — see the standalone runner. Config-policy runs are out of
-  // scope for the cancel ROUTE (OD10-B: automation_runs' config-policy RLS arm
-  // makes partner-owned policy runs invisible), but the fence is unconditional
-  // so a run cancelled through any future door still stops here.
+  // #3525 W05 fence — see the standalone runner. The cancel ROUTE does not
+  // act on config-policy runs (they have no automation row to authorize a
+  // stop against), but the fence is unconditional so a run cancelled through
+  // any future door still stops here.
   try {
     await assertRunNotCancelledInRuntime(run.id);
   } catch (err) {
