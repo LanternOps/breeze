@@ -333,7 +333,7 @@ export default function CommandPalette() {
   // Hidden features the server previews; a store read like the flags above.
   const previewFeatures = usePreviewFeatures();
   const { wispEnabled, aiForOfficeEnabled } = usePartnerAiFlags(open);
-  const openAiPanel = useAiStore((s) => s.open);
+  const openAiPanel = useAiStore((s) => s.openOnPickedTab);
   // #6396: every own-session /ai/* route requires ai_sessions:use — the same
   // gate as the header's Breeze AI button and the sidebar's AI doors.
   const canUseAi = hasPermission(permissions, 'ai_sessions', 'use');
