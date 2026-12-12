@@ -64,7 +64,7 @@ func ListMonitors() ([]MonitorInfo, error) {
 		return nil, errors.New("CGGetActiveDisplayList failed")
 	}
 	if n == 0 {
-		return defaultMonitors, nil
+		return append([]MonitorInfo(nil), defaultMonitors...), nil
 	}
 	mons := make([]MonitorInfo, n)
 	for i, d := range raw[:n] {
