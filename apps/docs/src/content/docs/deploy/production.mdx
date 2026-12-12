@@ -22,7 +22,7 @@ The core stack (`docker-compose.yml`) includes:
 | **Web** | `ghcr.io/lanternops/breeze/web` | Astro SSR dashboard |
 | **Portal** | `ghcr.io/lanternops/breeze/portal` | Astro SSR customer portal, served under `/portal` (see [Customer Portal](/features/portal/)) |
 | **PostgreSQL** | `pgvector/pgvector:pg16` (17 and 18 supported) | Primary database |
-| **Redis** | `redis` (digest-pinned via `REDIS_IMAGE_REF`; Redis 8.x) | Job queue, caching, rate limiting |
+| **Valkey** | `redis` service (digest-pinned via `REDIS_IMAGE_REF`; Valkey 9.x) | Job queue, caching, rate limiting |
 | **Coturn** | `coturn/coturn:4-alpine` | TURN relay server for WebRTC remote desktop (opt-in via `--profile turn`) |
 
 The `pgvector` extension is required **only if you enable the Workspace built-in** (`BREEZE_WORKSPACE_ENABLED=true`), which uses it for content embeddings. Workspace ships inside the API image but is off by default: with the flag unset, no Workspace migrations run and any image of a [supported Postgres version](#supported-postgresql-versions) works. The bundled `POSTGRES_IMAGE_REF` default is pgvector-capable regardless, so enabling Workspace later needs no database swap — supply your own Postgres image and you must provide `pgvector` yourself before setting the flag, or the API will fail to start with `extension "vector" is not available`.
@@ -57,9 +57,9 @@ The default stays 16. Moving it is a separate, announced decision.
 - Use a `docker-compose.yml` from a release that sets `PGDATA` on the `postgres` service. On older files a Postgres 18 image refuses to start, because its default data directory moved outside the volume mount.
 - The host `pg_dump` that `scripts/backup.sh` uses must be the same major as the server or newer.
 
-**Redis:** Breeze is tested against Redis 8.x. Redis 7 is no longer tested. Set `REDIS_IMAGE_REF` to a reviewed digest of a Redis 8.x image.
+**Valkey:** Breeze runs Valkey 9.x in the `redis` service. Set `REDIS_IMAGE_REF` to a reviewed digest of a Valkey 9.x image; a Redis image refuses to start.
 
-**Upgrading Redis from 7 to 8:** see [Redis 7 to 8](/deploy/upgrades/#redis-7-to-8) in the Upgrade Guide.
+**Upgrading from Redis:** see [Redis to Valkey](/deploy/upgrades/#redis-to-valkey) in the Upgrade Guide.
 
 An optional monitoring stack (Prometheus, Grafana, Alertmanager, Loki, Promtail, exporters) is available as a separate overlay — see [Monitoring](#adding-monitoring).
 

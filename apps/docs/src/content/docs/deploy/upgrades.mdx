@@ -99,16 +99,21 @@ import { Steps, Aside } from '@astrojs/starlight/components';
   The `binaries-init` container uses `pull_policy: always`, so `docker compose up -d` automatically pulls the latest binaries image and refreshes the volume — no manual steps needed.
 </Aside>
 
-## Redis 7 to 8
+## Redis to Valkey
 
-The reference configuration and CI now use Redis 8.x (`redis:8-alpine`) instead of Redis 7. Redis 8 reads Redis 7.x data files, so the upgrade is an image change:
+Breeze runs [Valkey](https://valkey.io) 9 instead of Redis. Valkey speaks the same protocol, so the `REDIS_*` variables, the `redis` service and the `breeze-redis` container keep their names. Valkey cannot read the data files Redis 8 writes, so it starts on a new, empty `valkey_data` volume and leaves `redis_data` untouched. Local `./data` storage mode moves the same way, from `./data/redis` to `./data/valkey`.
 
-1. Back up the Redis volume. This is your rollback path.
-2. Let the job queues drain. Queue state lives in Redis and persists across the restart, but draining avoids interrupting in-flight jobs.
-3. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Redis 8.x image.
-4. Run `docker compose up -d redis`. The API reconnects on its own; restart it if it does not.
+1. Let the job queues drain. Queued one-off jobs and pending retries are not carried over.
+2. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Valkey 9.x image, for example `valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66`. `deploy.sh` refuses a tag without a digest. With a Redis image, the container stops with `REDIS_IMAGE_REF must be a Valkey image`.
+3. Take the target release's Compose file and run `docker compose up -d`. Agents reconnect on their own. If you keep a generated or customized Compose file (external proxy, local `./data` storage), replace only its `redis` service with the target release's and add the top-level `valkey_data` volume; in local `./data` mode, mount `./data/valkey:/data` instead. The old service's command does not run on the Valkey image.
+   Recurring jobs are registered, and remote sessions connect to Valkey, only when the API starts. A release upgrade recreates the API. If yours did not, run `docker compose restart api` (and any worker containers) as well.
+4. Check that Valkey runs as its own user: `docker compose exec redis ps -o user,args` shows `valkey   valkey-server *:6379`.
 
-Redis 7 may not be able to read data files written by Redis 8, so restore the backup if you need to roll back. See [Production Deployment](/deploy/production/) for the supported versions.
+The new volume starts empty, with the effects listed in [The Valkey data volume](/security/backup/#the-valkey_data-volume).
+
+If Valkey logs `Can't handle RDB format version` and exits, it was pointed at Redis data. Mount `valkey_data` at `/data` as the release's Compose file does.
+
+**Rollback**: redeploy the previous release's Compose file (in local `./data` storage mode, its `redis` service with `./data/redis:/data`) and `REDIS_IMAGE_REF`, using that release's `deploy.sh` if you deploy with it. Redis starts on `redis_data` with the state it had before the upgrade, so jobs that were queued then can run a second time. To avoid that, remove the `redis_data` volume (or `./data/redis`) first, and Redis starts empty. If the API was not recreated, restart it and any worker containers. Access tokens revoked while Valkey ran are accepted again until they expire (15 minutes, or 2 hours for remote-desktop and viewer tokens), so sign those users out again. Before upgrading again, remove the `valkey_data` volume (or `./data/valkey`) so Valkey does not replay jobs from the first attempt.
 
 ## PostgreSQL 16 to 18
 
@@ -425,6 +430,12 @@ The v0.132.0 Compose files add optional mappings to both `docker-compose.yml` an
 | Change | Required action |
 |---|---|
 | Commands for devices of an organization or partner that is not active are refused when requested, and no command is created. A device counts as active when its organization is `active` or `trial` and its partner is `active`; `offboarding` is not active. Removal of the agent and requests that stop or cancel something already running are still accepted, so sessions and tasks can be closed on the server; an agent does not receive the stop or cancel while it cannot check in or while it is offboarding. An action on one device answers `409` with code `TENANT_INACTIVE`, except a manual file backup run, which is accepted and whose job then fails because the agent cannot be reached. An action on several devices answers with its usual status; where it lists each failed device with a code, the refused device's code is `TENANT_INACTIVE` (vulnerability remediation: skip reason `tenant_inactive`). Script runs list the device as not run with the reason code `tenant_inactive`; the mobile run-script action answers `422` with that reason code. Automation runs record the refusal as that device's failure, and scheduled jobs either skip the device or record its run as failed. Commands created earlier stay recorded: until the organization and partner are active again, an agent that cannot check in receives none of them and an offboarding agent receives only the agent removal; after that, a command that has not expired can be delivered. An agent keeps its live connection only while its organization is `active` or `trial` and its partner is `active`: when either stops being active, the open connection is closed and a new one is refused, and an offboarding agent can still check in to receive the agent removal. Setting a partner to `pending` closes its agents' connections and keeps their credentials and enrollment keys. Automations run only for an organization that is `active` or `trial` under an `active` partner. Scheduled and event-triggered automations of an organization or partner that is not active do not run, and the missed occurrences are not run later. A partner-wide automation acts only on devices of active organizations. **Run now** answers `409` with code `TENANT_INACTIVE`, and a webhook trigger is refused with `403`. A run already in progress stops acting on the devices of an organization or partner that is not active and records them as failed, without a failure notification. No migration, setting or new environment variable. | Nothing. API clients and scripts that act on devices of suspended or offboarding organizations should expect the refusal and run the command again after reactivation. Webhook senders for automations of those organizations should expect the `403`. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active), [Agent connections of organisations that are not active](/reference/organizations-and-sites/#agent-connections-of-organisations-that-are-not-active) and [Automations of organisations that are not active](/reference/organizations-and-sites/#automations-of-organisations-that-are-not-active). |
+
+### Unreleased — Valkey replaces Redis
+
+| Change | Required action |
+|---|---|
+| The `redis` service runs Valkey 9 on a new `valkey_data` volume, starts it through the image entrypoint as `valkey-server` so it drops root, and health-checks with `valkey-cli`. It refuses to start on a Redis image. `redis_data` is no longer declared, so `docker compose down -v` leaves it in place for a rollback. | Set `REDIS_IMAGE_REF` to a Valkey 9.x digest. See [Redis to Valkey](#redis-to-valkey). |
 
 ### v0.132.0: device groups as execution targets judged on referenced groups
 
@@ -1280,7 +1291,7 @@ No change breaks an install on default settings. If you integrate with the API, 
 - Newly mapped: `ALERT_WORKER_CONCURRENCY`, `ALERT_WORKER_STAGGER_WINDOW_MS` and `AGENT_CONNECTIONS_MAX_PER_DEVICE` (introduced in v0.126.0).
 - Worker split only: `WORKER_NODE_OPTIONS` (`--max-old-space-size=1024`). See [Worker Split](/deploy/worker-split/).
 
-**Redis 8 is the reference version.** `.env.example` now shows `REDIS_IMAGE_REF=redis:8-alpine` and Redis 7 is no longer tested. Your install keeps its current Redis image until you change `REDIS_IMAGE_REF`; the switch is one-way. See [Redis 7 to 8](#redis-7-to-8). Unchanged but worth checking: `REDIS_MAXMEMORY` defaults to `256mb` with `noeviction`. If Redis fills up, queue writes fail and API requests can be refused, so larger installs should raise it, for example to `1gb`.
+**Redis 8 is the reference version.** `.env.example` now shows `REDIS_IMAGE_REF=redis:8-alpine` and Redis 7 is no longer tested. Your install keeps its current Redis image until you change `REDIS_IMAGE_REF`; the switch is one-way. Superseded by [Redis to Valkey](#redis-to-valkey). Unchanged but worth checking: `REDIS_MAXMEMORY` defaults to `256mb` with `noeviction`. If Redis fills up, queue writes fail and API requests can be refused, so larger installs should raise it, for example to `1gb`.
 
 See [Environment Variables](/deploy/environment/).
 

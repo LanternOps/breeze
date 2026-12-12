@@ -43,9 +43,9 @@ services:
       retries: 5
       start_period: 5s
 
-  # Redis for BullMQ job queue
+  # Valkey for BullMQ job queues
   redis:
-    image: redis:8-alpine
+    image: valkey/valkey:9-alpine
     container_name: breeze-redis-dev
     restart: unless-stopped
     # #9382: the base stack refuses to start without a real Redis password, but
@@ -56,7 +56,7 @@ services:
     # List form, not a string: a string command is shell-split, so a password
     # with a space in it would arrive as two arguments.
     command:
-      - redis-server
+      - valkey-server
       - --appendonly
       - "yes"
       - --requirepass
@@ -64,13 +64,13 @@ services:
     ports:
       - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:6379:6379"
     volumes:
-      - redis_dev_data:/data
+      - valkey_dev_data:/data
     networks:
       - breeze-dev-network
     healthcheck:
       # Authenticates, because api waits on `redis: service_healthy` (and web
       # waits on api), and an unauthenticated PING now answers NOAUTH.
-      test: ["CMD", "redis-cli", "-a", "${BREEZE_DEV_REDIS_PASSWORD:-breeze}", "--no-auth-warning", "ping"]
+      test: ["CMD", "valkey-cli", "-a", "${BREEZE_DEV_REDIS_PASSWORD:-breeze}", "--no-auth-warning", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -256,7 +256,7 @@ networks:
 volumes:
   postgres_dev_data:
     name: breeze-postgres-dev-data
-  redis_dev_data:
-    name: breeze-redis-dev-data
+  valkey_dev_data:
+    name: breeze-valkey-dev-data
   rustfs_dev_data:
     name: breeze-rustfs-dev-data

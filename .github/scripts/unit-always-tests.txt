@@ -234,8 +234,8 @@ apps/api/src/config/composeConfigImportMounts.test.ts
 apps/api/src/config/composeLoopbackPorts.test.ts
 apps/api/src/config/composePreviewFeatures.test.ts
 apps/api/src/config/composeRedisMetricsUser.test.ts
-apps/api/src/config/composeRedisPrivilege.test.ts
 apps/api/src/config/composeSecretFileDefaults.test.ts
+apps/api/src/config/composeValkey.test.ts
 apps/api/src/config/composeWorkerService.test.ts
 apps/api/src/config/coturnTlsWiring.test.ts
 apps/api/src/config/devDockerfileAstroLock.test.ts

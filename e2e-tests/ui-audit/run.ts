@@ -118,8 +118,8 @@ function clearLoginRateLimit(project: string | undefined) {
   const base = project
     ? ['compose', '-p', project, '--env-file', '.env', '--env-file', '.env.stack',
        '-f', 'docker-compose.yml', '-f', 'docker-compose.override.yml.dev', '-f', 'docker-compose.override.yml.worktree',
-       'exec', '-T', 'redis', 'redis-cli']
-    : ['exec', 'breeze-redis', 'redis-cli'];
+       'exec', '-T', 'redis', 'valkey-cli']
+    : ['exec', 'breeze-redis', 'valkey-cli'];
   if (process.env.REDIS_PASSWORD) base.push('-a', process.env.REDIS_PASSWORD, '--no-auth-warning');
   try {
     execFileSync(

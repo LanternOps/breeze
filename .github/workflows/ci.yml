@@ -4319,7 +4319,7 @@ jobs:
           done
           docker compose -f docker-compose.test.yml up -d
           timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test; do sleep 1; done'
-          timeout 60 bash -c 'until docker exec breeze-redis-test redis-cli ping | grep -q PONG; do sleep 1; done'
+          timeout 60 bash -c 'until docker exec breeze-redis-test valkey-cli ping | grep -q PONG; do sleep 1; done'
 
       - name: Start second test stack
         env:
@@ -4693,7 +4693,7 @@ jobs:
           # self-hoster who later flips the flag needs no database swap, which
           # is exactly the shape .env.example ships.
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
-          REDIS_IMAGE_REF=redis:8-alpine
+          REDIS_IMAGE_REF=valkey/valkey:9-alpine
           COTURN_IMAGE_REF=coturn/coturn:4-alpine
           # Required in production by config/validate.ts (#625) — without
           # this, agents would accept unsigned release manifests. CI uses
@@ -5098,11 +5098,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:8-alpine
+        image: valkey/valkey:9-alpine
         ports:
           - 6379:6379
         options: >-
-          --health-cmd "redis-cli ping"
+          --health-cmd "valkey-cli ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -5433,7 +5433,7 @@ jobs:
           BREEZE_BINARIES_IMAGE_REF=ghcr.io/lanternops/breeze/binaries:latest
           CADDY_IMAGE_REF=caddy:2-alpine
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
-          REDIS_IMAGE_REF=redis:8-alpine
+          REDIS_IMAGE_REF=valkey/valkey:9-alpine
           COTURN_IMAGE_REF=coturn/coturn:4-alpine
           EOF
 
