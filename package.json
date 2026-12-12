@@ -127,7 +127,6 @@
       "ws@>=7.0.0 <7.5.14": ">=7.5.14 <8.0.0"
     },
     "patchedDependencies": {
-      "postgres@3.4.9": "patches/postgres@3.4.9.patch",
       "@hono/node-ws@1.3.2": "patches/@hono__node-ws@1.3.2.patch"
     },
     "allowUnusedPatches": true

@@ -167,7 +167,8 @@ async function readStateWithinDeadline(
 
   let sql: postgres.Sql;
   try {
-    // postgres() throws synchronously on an unparseable URL (an operator typo).
+    // postgres 4.x defers URL errors to connect time, so this rarely throws; the
+    // catch keeps runUpgradePreflight's never-throws contract if it ever does.
     sql = openConnection(databaseUrl);
   } catch (err) {
     return unreadableState(currentVersion, `could not open a database connection: ${describeError(err)}`);

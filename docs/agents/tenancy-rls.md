@@ -30,6 +30,8 @@ API connects to Postgres as unprivileged `breeze_app`. Every tenant-scoped table
 - **Do not add a savepoint where the rollback is the safety.** If a failed write means the action must not stand (an approval mirror, a PAM audit row, a payload erasure, a credential record), the commit failing is what keeps it fail-closed, even when the catch only logs. A savepoint would let the action commit without the write. These sites carry a "Deliberately no savepoint" comment and `caughtQueryKeptFailClosed.integration.test.ts` pins them. Also read a loop before converting its catch: surviving a failed write can turn a batch that re-selects its unfinished rows into an endless one (`c2cSecrets`).
 - **Mocked-Drizzle unit tests cannot see any of this.** Prove a degraded path or a mapped 4xx through the real router on real Postgres: `caughtQueryRequestTransaction.integration.test.ts`, `caughtQueryAgentPaths.integration.test.ts`, `caughtQueryHeldOrNot.integration.test.ts`, `tunnel-allowlist-duplicate-savepoint.integration.test.ts`. `caughtQueryFaults.ts` forces real statement failures for these.
 
+**Untyped parameters under postgres.js 4.** Parameters are sent untyped, so one in a polymorphic position (`jsonb_build_object`, `to_jsonb`, `coalesce`, `${x} IS NULL`, `date_trunc`) needs an explicit cast such as `::boolean`, `::bigint` or `::timestamptz`. Otherwise Postgres raises 42P18/42804 or picks text.
+
 **Intentionally system-scoped:** `device_commands` (agent WS path). Anything else flagged `INTENTIONAL_UNSCOPED` in a plan doc.
 
 **Workflow for a new tenant-scoped table:**
