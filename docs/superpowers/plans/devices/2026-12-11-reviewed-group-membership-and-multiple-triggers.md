@@ -220,7 +220,13 @@ export interface PolicyAssignmentEffect { skips: string[]; applies: string[] } /
 before `/:id`), `devices:read`. Body `{ groupIds: string[] (1..20, uuids), policyId?: string }`. Response
 `{ data: Array<{ groupId: string; execution: GroupExecutionSummary; policyEffect?: PolicyAssignmentEffect }> }`.
 A group the caller cannot read is answered `{ source: 'refused', reason: 'unavailable' }` with
-`memberCount: 0` (no existence leak). One `judgeGroupGraph` call for all ids. Until A3a, a group whose only
+`memberCount: 0` (no existence leak). The verdict does not depend on the caller, but what it says does:
+when the group that decided (`causeGroupId`) is one the requested group's rules reference and the caller
+cannot read it (`canReadGroup`, `groupSiteAllowed`, or not found), the answer is `{ source: 'refused',
+reason: 'unavailable' }` with no `fields` and no `causeGroupId` (`services/groupRefusalDisclosure.ts`; the
+save rule's 400 body, its warnings and the policy-assignment notice report the same way). The save rule and the
+notice take client-supplied ids, so they check the requested group too: one the caller cannot read is treated as
+not found, as on this endpoint (no refusal, warning or notice for it). One `judgeGroupGraph` call for all ids. Until A3a, a group whose only
 refusal is device-reported fields answers `source: 'refused', reason: 'refused_fields'`. `policyEffect`
 lists, for the policy's linked feature types, which are `execution_gated`
 (`packages/shared/src/constants/configFeatureTypes.ts`) and would skip the group, and which apply.

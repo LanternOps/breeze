@@ -34,7 +34,11 @@ export interface GroupExecutionSummary {
   reason?: GroupExecutionRefusalReason;
   /** Device-reported fields that make the group refused (or reviewed). */
   fields?: string[];
-  /** The group in the reference graph that decided: the group itself or one its rules reference. */
+  /**
+   * The group in the reference graph that decided: the group itself or one its
+   * rules reference. Absent when that is a referenced group the caller cannot
+   * read; `reason` is then `unavailable`.
+   */
   causeGroupId?: string;
   /** Stored members the caller may see. 0 for a group the caller cannot read. */
   memberCount: number;

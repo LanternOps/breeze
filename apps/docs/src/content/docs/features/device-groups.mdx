@@ -503,6 +503,7 @@ A create whose membership evaluation fails writes no group and answers the error
 | `409` | `GROUP_REFERENCE_LIMIT` | More than 50 groups reference the saved group. |
 | `409` | `GROUP_REFERENCE_EVALUATION_FAILED` | A group that references the saved group cannot be evaluated. |
 | `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time. Nothing was saved; send the same save again. |
+| `409` | `GROUP_CHANGED` | `PATCH /groups/:id` only: the request carried `expectedUpdatedAt` and the group was saved since that time. Nothing was saved; read the group again and make the change again. |
 | `422` | `filter_query_timeout` | A filter in the save ran out of time. |
 
 Conditions with `isNull`, `isNotNull`, `isEmpty` or `isNotEmpty` take no `value`.
@@ -678,7 +679,7 @@ All group endpoints require authentication and one of the following scopes: `org
 | `GET` | `/` | List groups. Query params: `ownerScope` (`organization`, `partner`, `all`; default `organization`), `orgId`, `siteId`, `type`, `parentId`, `search` |
 | `POST` | `/` | Create a group. Accepts `ownerScope` (`organization` or `partner`, default `organization`) and an optional `description` (up to 1000 characters). |
 | `GET` | `/:id` | Get a single group |
-| `PATCH` | `/:id` | Update a group. Set `description` to a string of up to 1000 characters or to `null` to clear it. |
+| `PATCH` | `/:id` | Update a group. Set `description` to a string of up to 1000 characters or to `null` to clear it. Optional `expectedUpdatedAt` (the group's `updatedAt` as you last read it): when the group was saved since, the update answers `409` `GROUP_CHANGED` and changes nothing. |
 | `POST` | `/:id/evaluate` | Queue a [Refresh](#evaluation-status-and-refresh) for a dynamic group with a rule. Returns `202`. |
 | `DELETE` | `/:id` | Delete a group (fails if it has child groups) |
 | `GET` | `/:id/devices` | List devices in a group |

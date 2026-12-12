@@ -609,6 +609,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // Leaf table (Fleet Designer W02, #5652): composite FK to devices ON DELETE
   // CASCADE, run FK ON DELETE SET NULL (run_id); no children of its own.
   'device_function_assessments',
+  // #13824: group FK ON DELETE CASCADE; composite device FK (NO ACTION), so
+  // deleted before devices, as memberships are.
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_hardware',

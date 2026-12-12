@@ -10,6 +10,17 @@ const ORG_ID_2 = '22222222-2222-2222-2222-222222222222';
 const PARTNER_ID = '33333333-3333-3333-3333-333333333333';
 
 vi.mock('../services', () => ({}));
+// The execution-target judge's verdicts are covered by its own suites; here the
+// gate's answer is given (allow everything unless a test says otherwise).
+vi.mock('../services/executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] })),
+}));
+import { resolveExecutionSafeGroupIds } from '../services/executionTargetGating';
+vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()),
+  findPartnerOwnedGroupIds: vi.fn(async () => [] as string[]),
+}));
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
@@ -77,6 +88,12 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     hostname: 'hostname',
     displayName: 'displayName'
+  },
+  deviceGroups: {
+    id: 'deviceGroups.id',
+    orgId: 'deviceGroups.orgId',
+    partnerId: 'deviceGroups.partnerId',
+    siteId: 'deviceGroups.siteId'
   }
 }));
 
@@ -434,4 +451,72 @@ describe('deployment routes', () => {
     });
   });
 
+
+  describe('PUT /deployments/:id with a groups target (the save rule)', () => {
+    const TARGET_GROUP_1 = 'a0000000-0000-4000-8000-000000000001';
+    const TARGET_GROUP_2 = 'a0000000-0000-4000-8000-000000000002';
+    const draftRead = () => vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeDeployment()]) }) }),
+    } as any);
+    const groupsBody = { targetType: 'groups', targetConfig: { type: 'groups', groupIds: [TARGET_GROUP_1, TARGET_GROUP_2] } };
+
+    // The disclosure rule's read of the refused groups and their cause groups (groupRefusalDisclosure.ts).
+    const causeRead = (rows: Array<Record<string, unknown>>) => vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }),
+    } as any);
+
+    it('answers 400 GROUP_TARGET_BROKEN for a replaced target with a broken group, writing nothing', async () => {
+      draftRead();
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [TARGET_GROUP_1],
+        refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: TARGET_GROUP_1 }],
+      });
+      causeRead([
+        { id: TARGET_GROUP_1, orgId: ORG_ID, partnerId: null, siteId: null },
+        { id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null },
+      ]);
+      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsBody),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groupIds: [TARGET_GROUP_2] });
+      expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([TARGET_GROUP_1, TARGET_GROUP_2], { members: { scope: 'group' }, orgId: ORG_ID });
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('saves a replaced target whose group is refused only for device-reported fields, with the warning', async () => {
+      draftRead();
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [TARGET_GROUP_1],
+        refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['custom.site_code'], reason: 'refused_fields', causeGroupId: TARGET_GROUP_2 }],
+      });
+      causeRead([{ id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null }]);
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment(groupsBody)]) }) }),
+      } as any);
+      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsBody),
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).warnings).toEqual([expect.stringContaining('custom.site_code')]);
+    });
+
+    it('judges nothing when the update leaves the target alone', async () => {
+      draftRead();
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment({ name: 'Renamed' })]) }) }),
+      } as any);
+      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(200);
+      expect(resolveExecutionSafeGroupIds).not.toHaveBeenCalled();
+    });
+  });
 });

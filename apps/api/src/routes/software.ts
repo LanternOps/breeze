@@ -21,6 +21,7 @@ import {
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
 import { resolveDeploymentTargets } from '../services/deploymentTargetResolver';
+import { checkGroupTargetsForSave } from '../services/groupTargetSaveRule';
 import {
   getOrganizationSoftwareDownloadPolicy,
   setOrganizationSoftwareDownloadPolicy,
@@ -1171,6 +1172,14 @@ softwareRoutes.post(
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const { orgId } = orgResult;
 
+    // The save rule for a groups target (groupTargetSaveRule.ts): a broken
+    // group refuses the deployment; one refused only for device-reported
+    // fields is kept and named in a warning.
+    const groupCheck = payload.targetType === 'groups'
+      ? await checkGroupTargetsForSave(payload.targetIds ?? [], { orgId }, auth)
+      : { ok: true as const, warnings: [] };
+    if (!groupCheck.ok) return c.json(groupCheck.body, 400);
+
     const result = await createSoftwareDeploymentFromRequest({
       auth,
       permissions: c.get('permissions') as UserPermissions | undefined,
@@ -1180,6 +1189,10 @@ softwareRoutes.post(
       deliveries,
       audit: routeAudit(c),
     });
+    const succeeded = result.status >= 200 && result.status < 300;
+    if (succeeded && groupCheck.warnings.length > 0) {
+      return c.json({ ...result.body, warnings: groupCheck.warnings }, result.status);
+    }
     return c.json(result.body, result.status);
   })
 );
@@ -1257,17 +1270,22 @@ softwareRoutes.post(
   async (c) => commitThenDeliver(c, async (deliveries) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const partnerGroupIds = await findPartnerOwnedGroupIds(body.targets?.deviceGroupIds ?? []);
+    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
+    const partnerGroupIds = await findPartnerOwnedGroupIds(deviceGroupIds);
     if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const { orgId } = orgResult;
 
+    // The save rule for the named groups (groupTargetSaveRule.ts), before
+    // anything is read or written.
+    const groupCheck = await checkGroupTargetsForSave(deviceGroupIds, { orgId }, auth);
+    if (!groupCheck.ok) return c.json(groupCheck.body, 400);
+
     const softwareId = body.softwareId;
     const version = body.version;
     const deviceIds = body.targets?.deviceIds ?? [];
-    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
 
     // Look up the catalog item + version. RLS restricts visibility to the caller's
     // org rows + partner-scoped NULL-org rows (built-in EDR packages, and — for
@@ -1374,7 +1392,11 @@ softwareRoutes.post(
     });
 
     // Legacy response shape: full row under `data` plus a top-level `id`.
-    return c.json({ data: result.deployment, id: result.deploymentId }, 201);
+    return c.json({
+      data: result.deployment,
+      id: result.deploymentId,
+      ...(groupCheck.warnings.length > 0 ? { warnings: groupCheck.warnings } : {}),
+    }, 201);
   })
 );
 

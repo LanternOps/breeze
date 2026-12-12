@@ -74,7 +74,7 @@ import {
   automationTargetsOfActiveTenants,
   orgAcceptsAutomationWork,
 } from '../services/tenantWorkEligibility';
-import { occurrenceKey } from '@breeze/shared';
+import { occurrenceKey, type AutomationRunSkipReason } from '@breeze/shared';
 import {
   OccurrenceClaimedError,
   claimOccurrence,
@@ -1585,17 +1585,19 @@ async function processTriggerConfigPolicySchedule(
   // `no_assignment_targets` is unreachable from the scan (it joins assignments).
   // Best effort, like the runtime's own recorder: a failure to record is logged
   // and reported, and the skip itself still returns.
+  // #9900 A1a — a deliberate skip is `skipped` with its reason; a slot that
+  // could not run because a check failed is `failed` with no skip reason.
   const recordSlotNotRun = async (
     reason: string,
-    details: Record<string, unknown> = {},
-    status: 'completed' | 'failed' = 'completed',
+    details: Record<string, unknown>,
+    outcome: { status: 'skipped'; skipReason: AutomationRunSkipReason } | { status: 'failed' },
   ): Promise<void> => {
     try {
       await recordConfigPolicyAutomationRunNotStarted({
         automation: cpAutomation,
         configPolicyId: assignedPolicyId,
         triggeredBy: `schedule:${data.slotKey}`,
-        status,
+        ...outcome,
         reason,
         occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
         details: { slotKey: data.slotKey, ...details },
@@ -1613,7 +1615,11 @@ async function processTriggerConfigPolicySchedule(
     console.warn(
       `[AutomationWorker] Config-policy automation ${cpAutomation.id}: assigned policy ${assignedPolicyId} is ${policyOwner.status}, not active — skipping the run`,
     );
-    await recordSlotNotRun(`Skipped: the configuration policy is ${policyOwner.status}, not active`);
+    await recordSlotNotRun(
+      `Skipped: the configuration policy is ${policyOwner.status}, not active`,
+      {},
+      { status: 'skipped', skipReason: 'policy_inactive' },
+    );
     return { skipped: 'config_policy_inactive' };
   }
 
@@ -1666,9 +1672,11 @@ async function processTriggerConfigPolicySchedule(
   const resolvedDeviceIds = Array.from(allDeviceIdSet);
 
   if (resolvedDeviceIds.length === 0) {
-    await recordSlotNotRun('Skipped: the policy\'s assignments resolve to no devices', {
-      assignmentTargets,
-    });
+    await recordSlotNotRun(
+      'Skipped: the policy\'s assignments resolve to no devices',
+      { assignmentTargets },
+      { status: 'skipped', skipReason: 'no_target_devices' },
+    );
     return { skipped: 'no_target_devices' };
   }
 
@@ -1713,7 +1721,7 @@ async function processTriggerConfigPolicySchedule(
         ? 'Failed: the maintenance status of every target device could not be checked, so none was run'
         : 'Skipped: every target device is in a maintenance window that suppresses automations, or its maintenance status could not be checked',
       { devicesConsidered: allDeviceIds.length, maintenanceCheckErrors },
-      allChecksFailed ? 'failed' : 'completed',
+      allChecksFailed ? { status: 'failed' } : { status: 'skipped', skipReason: 'all_devices_in_maintenance' },
     );
     return { skipped: 'all_devices_in_maintenance' };
   }
@@ -1755,7 +1763,7 @@ async function processTriggerConfigPolicySchedule(
       await recordSlotNotRun(
         'Failed: the policy assignments of the target devices could not be resolved, so none was run',
         { devicesConsidered: eligibleDeviceIds.length },
-        'failed',
+        { status: 'failed' },
       );
     }
     return { skipped: 'no_winning_devices' };

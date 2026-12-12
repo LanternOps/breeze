@@ -192,7 +192,9 @@
         "unnamedChannel": "Canal sans nom",
         "deploySoftware2": "deploy_software",
         "software": "Logiciels",
-        "unnamedSoftware": "Logiciel sans nom"
+        "unnamedSoftware": "Logiciel sans nom",
+        "runHistory": "Historique des exécutions",
+        "allRuns": "Toutes les exécutions"
       },
       "backupTab": {
         "daily": "Quotidien",

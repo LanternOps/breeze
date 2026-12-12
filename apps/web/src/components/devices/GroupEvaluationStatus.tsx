@@ -178,6 +178,12 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
     }, ms));
   };
 
+  const clearTimer = (key: string) => {
+    const existing = timers.current.get(key);
+    if (existing) clearTimeout(existing);
+    timers.current.delete(key);
+  };
+
   const setRefreshing = (groupId: string, on: boolean) => setRefreshingIds((prev) => {
     if (prev.has(groupId) === on) return prev;
     const next = new Set(prev);
@@ -230,6 +236,8 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
 
   const refresh = useCallback(async (group: RefreshableGroup) => {
     const groupId = group.id;
+    // A new Refresh ends any countdown from an earlier one.
+    clearTimer(`retry:${groupId}`);
     setRetry(groupId, null);
     setOutcome(groupId, null);
     setRefreshing(groupId, true);
@@ -250,8 +258,19 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
         const seconds = typeof body?.retryAfterSeconds === "number" && body.retryAfterSeconds > 0
           ? Math.ceil(body.retryAfterSeconds)
           : 60;
-        setRetry(groupId, seconds);
-        setTimer(`retry:${groupId}`, () => setRetry(groupId, null), seconds * 1000);
+        // Counts down once a second against a deadline, so a late tick does not
+        // stretch it, and clears when it runs out.
+        const deadline = Date.now() + seconds * 1000;
+        const tick = () => {
+          const left = Math.ceil((deadline - Date.now()) / 1000);
+          if (left <= 0) {
+            setRetry(groupId, null);
+            return;
+          }
+          setRetry(groupId, left);
+          setTimer(`retry:${groupId}`, tick, Math.min(1000, deadline - Date.now()));
+        };
+        tick();
       }
       // Every other failure was toasted by runAction (a 503 with the server's message).
       return;

@@ -388,6 +388,7 @@
     "selectMonitor": "Selecione um monitor",
     "noMonitorsForPartnerGroup": "Nenhum monitor pode vigiar este grupo. Um grupo de todo o parceiro aceita apenas monitores de todo o parceiro, e não há nenhum.",
     "noMonitorsForOrganizationGroup": "Nenhum monitor pode vigiar este grupo. Um grupo da organização aceita apenas monitores dessa organização e monitores de todo o parceiro, e não há nenhum.",
+    "partnerWideMonitorsHidden": "Os monitores de todo o parceiro não são listados: implantá-los exige acesso total ao parceiro.",
     "existingPolicy": "Anexar a uma política de configuração existente",
     "newPolicy": "Criar uma política para",
     "levels": {

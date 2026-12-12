@@ -36,6 +36,7 @@
   "PARTNER_GROUP_READ_ONLY": "Ce groupe d’appareils à l’échelle du partenaire ne peut pas être modifié ici",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Les groupes d’appareils à l’échelle du partenaire ne peuvent pas être utilisés dans les filtres de groupes, et leurs filtres ne peuvent pas référencer des groupes ou des organisations",
   "FOREIGN_TARGET_DEVICE_IDS": "Certains des appareils ciblés n’appartiennent pas à cette organisation",
+  "GROUP_TARGET_BROKEN": "Un groupe d’appareils de cette cible ne peut pas sélectionner d’appareils : il fait référence à un groupe manquant ou d’une autre organisation, fait référence à des groupes en boucle ou trop profondément, contient des membres que ses règles n’expliquent pas, ou a des règles illisibles. Corrigez le groupe ou choisissez-en un autre.",
   "SCAN_ALREADY_QUEUED": "Une analyse est déjà en file d'attente pour cet appareil.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Ce contact n’existe plus ou ne vous est pas accessible.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Ce contact n’a pas d’adresse courriel. Ajoutez-en une d’abord.",

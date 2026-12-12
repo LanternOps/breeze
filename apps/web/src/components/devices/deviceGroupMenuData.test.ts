@@ -44,6 +44,13 @@ describe('parseMenuGroups', () => {
     });
   });
 
+  it('keeps updatedAt, the precondition an Update group save sends (#13450), and null when it is missing', () => {
+    const { updatedAt: _dropped, ...older } = wireGroup;
+    const [current, old] = parseMenuGroups({ data: [wireGroup, { ...older, id: 'g-2' }] });
+    expect(current!.updatedAt).toBe('2026-11-01T00:00:00Z');
+    expect(old!.updatedAt).toBeNull();
+  });
+
   it('keeps when the group\'s last evaluation failed, and null when the API sends none (#13430)', () => {
     const failedAt = '2026-12-01T11:00:00Z';
     const [failed, older] = parseMenuGroups({ data: [

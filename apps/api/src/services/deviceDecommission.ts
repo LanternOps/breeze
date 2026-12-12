@@ -18,6 +18,7 @@ import { propagateCancelledDeviceCommands } from './commandCancelPropagation';
 import { queueDeviceUninstall } from './deviceUninstallDrain';
 import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
 import { assertNoUnresolvedIsolation } from './networkIsolation/lifecycle';
+import { auditEndedAdmissions, deleteDeviceAdmissions } from './deviceGroupAdmissionEnd';
 
 export type DeviceDecommissionTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -27,6 +28,10 @@ export async function decommissionDeviceInTransaction(
 ): Promise<{ updated: typeof devices.$inferSelect | undefined; uninstallQueued: boolean }> {
   const { deviceId } = input;
   await assertNoUnresolvedIsolation(tx, { deviceId }, 'decommission');
+  // A decommissioned device no longer is what a person admitted (#13824).
+  // Before the status write, whose trigger would otherwise end the rows
+  // without an audit row; audited after this function's last write.
+  const endedAdmissions = await deleteDeviceAdmissions(tx, deviceId);
   const [updated] = await tx
     // own-device-row-allowlisted: decommission-device
     .update(devices)
@@ -125,5 +130,6 @@ export async function decommissionDeviceInTransaction(
     });
   }
 
+  auditEndedAdmissions(endedAdmissions, 'device_decommissioned');
   return { updated, uninstallQueued };
 }

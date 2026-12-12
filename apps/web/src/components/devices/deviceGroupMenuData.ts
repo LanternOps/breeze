@@ -3,7 +3,8 @@
 //
 // The parsers name every field they keep. A field the API adds later is
 // dropped here until it is added on purpose (deviceGroupMenuData.test.ts pins
-// the fields the menu needs: createdByMe, evaluation with failedAt, description).
+// the fields the menu needs: createdByMe, evaluation with failedAt, description,
+// updatedAt).
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import type { GroupEvaluation } from './GroupEvaluationStatus';
 import type { GroupOwnerScope } from './partnerGroups';
@@ -23,6 +24,8 @@ export interface MenuGroup {
   createdByMe: boolean;
   /** A partner group an organization session sees by name only (no rule, no evaluation). */
   redacted: boolean;
+  /** When the group was last saved: the precondition Update group sends (#13450). Null from an API that omits it. */
+  updatedAt: string | null;
 }
 
 /** A saved filter the conversion to device groups left unconverted. */
@@ -75,6 +78,7 @@ export function parseMenuGroup(row: unknown): MenuGroup | null {
     // Same test as the Device Groups page: the API redacts a partner group for
     // an organization session to its name (rule and evaluation null).
     redacted: ownerScope === 'partner' && filterConditions === null && evaluation === null,
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
   };
 }
 

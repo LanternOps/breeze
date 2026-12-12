@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -39,8 +39,9 @@ export interface DeployMonitorDialogProps {
    * Who owns the preselected group. The server refuses an organization-owned
    * monitor on a partner-wide group, and a monitor of one organization on
    * another organization's group (`validateAssignmentTarget`); a partner-wide
-   * monitor is accepted on any group of its partner. The picker offers only
-   * the monitors it accepts.
+   * monitor is accepted on any group of its partner, from a caller with
+   * partner-wide write (deploying it creates a partner-wide policy). The
+   * picker offers only the monitors the server accepts from this caller.
    */
   preselectedGroupOwner?: { ownerScope: 'organization' | 'partner'; orgId: string | null };
   open: boolean;
@@ -61,6 +62,9 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   // Org-owned monitor: deploy to its own org. Partner-wide monitor (orgId
   // null): fall back to whichever org is currently selected in the app chrome.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  // The server's canManagePartnerWidePolicies, as /users/me reports it. Unknown
+  // (not read yet) offers the monitor and leaves the refusal to the server.
+  const canDeployPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const organizationTargetId = monitorOrgId ?? currentOrgId ?? null;
   const [mode, setMode] = useState<'existing' | 'new'>(preselectedGroupId ? 'new' : 'existing');
   const [policies, setPolicies] = useState<ConfigPolicy[]>([]);
@@ -166,12 +170,17 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
 
   if (!open) return null;
 
-  // Opened from a group: only the monitors the server accepts on that group.
-  const offeredMonitors = !preselectedGroupOwner
+  // Opened from a group: only the monitors the server accepts on that group,
+  // from this caller. A partner-wide monitor needs partner-wide write.
+  const acceptedOnGroup = !preselectedGroupOwner
     ? monitors
     : preselectedGroupOwner.ownerScope === 'partner'
       ? monitors.filter((monitor) => monitor.orgId === null)
       : monitors.filter((monitor) => monitor.orgId === null || monitor.orgId === preselectedGroupOwner.orgId);
+  const offeredMonitors = preselectedGroupOwner && !canDeployPartnerWide
+    ? acceptedOnGroup.filter((monitor) => monitor.orgId !== null)
+    : acceptedOnGroup;
+  const partnerWideHidden = offeredMonitors.length < acceptedOnGroup.length;
   const noMonitorsOffered = Boolean(preselectedGroupOwner) && monitorsLoaded && !monitorsError && offeredMonitors.length === 0;
 
   const canSubmit = Boolean(effectiveMonitorId) && (
@@ -202,6 +211,11 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                 <option key={monitor.id} value={monitor.id}>{monitor.name}</option>
               ))}
             </select>
+            {partnerWideHidden && (
+              <p className="text-sm text-muted-foreground" data-testid="deploy-monitor-partner-wide-hidden">
+                {t('deploy.partnerWideMonitorsHidden')}
+              </p>
+            )}
             {noMonitorsOffered && (
               <p className="text-sm text-muted-foreground" data-testid="deploy-monitor-no-monitors">
                 {preselectedGroupOwner?.ownerScope === 'partner'
