@@ -2577,6 +2577,8 @@
     },
     "noOutput": "No output",
     "output": "Output",
+    "queuedExpired": "Expired {{when}}",
+    "queuedExpires": "Expires {{when}}",
     "refreshing": "Refreshing...",
     "runAgain": "Run again",
     "runCount_one": "{{count}} run",

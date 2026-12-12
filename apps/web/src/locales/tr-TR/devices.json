@@ -2577,6 +2577,8 @@
     },
     "noOutput": "Çıkış yok",
     "output": "Çıkış",
+    "queuedExpired": "Süresi doldu: {{when}}",
+    "queuedExpires": "Sona erme: {{when}}",
     "refreshing": "Yenileniyor...",
     "runAgain": "Tekrar çalıştır",
     "runCount_one": "{{count}} çalıştırma",
