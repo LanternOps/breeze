@@ -510,7 +510,6 @@
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
       "dynamic": "Dynamique",
-      "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
       "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
       "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
       "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici."
@@ -575,6 +574,29 @@
       },
       "softwareName": "Nom du logiciel",
       "softwareVersion": "Version du logiciel"
+    },
+    "groupExecution": {
+      "skip": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe.",
+      "skipFields": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : sa règle utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "skipFieldsReferenced": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : un groupe référencé par ses règles utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "reasons": {
+        "unavailable": "Ce groupe n'a pas pu être résolu : il n'existe plus ou n'est pas visible ici.",
+        "unavailableReferenced": "Un groupe référencé par les règles de ce groupe n'a pas pu être résolu : il n'existe plus ou n'appartient pas à la même organisation. Supprimez la référence ou pointez-la vers un groupe de la même organisation.",
+        "cycle": "Les règles de ce groupe référencent des groupes en une chaîne qui revient à l'un d'eux. Supprimez l'une des références.",
+        "limit": "Les règles de ce groupe référencent, directement ou via d'autres groupes, plus de groupes d'appareils qu'une cible ne le permet. Réduisez la profondeur des références.",
+        "unexplainedMembers": "Ce groupe contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unexplainedMembersReferenced": "Un groupe référencé contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unreadableRules": "Les règles de ce groupe sont illisibles. Ouvrez le groupe et enregistrez de nouveau ses règles.",
+        "unreadableRulesReferenced": "Les règles d'un groupe référencé sont illisibles. Ouvrez ce groupe et enregistrez de nouveau ses règles."
+      },
+      "policy": {
+        "fields": "La règle de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "fieldsReferenced": "Un groupe référencé par les règles de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "skips_one": "{{features}} ignorera ce groupe.",
+        "skips_other": "{{features}} ignoreront ce groupe.",
+        "applies_one": "{{features}} s'applique toujours.",
+        "applies_other": "{{features}} s'appliquent toujours."
+      }
     }
   },
   "account": {
@@ -699,8 +721,8 @@
         "switched": "Changé pour {{name}}",
         "linkedOrgUnavailable": "L’organisation liée n’est pas disponible. Votre sélection actuelle est affichée à la place."
       },
-      "fleetView_one": "Vue flotte \u00b7 {{count}} organisation",
-      "fleetView_other": "Vue flotte \u00b7 {{count}} organisations",
+      "fleetView_one": "Vue flotte · {{count}} organisation",
+      "fleetView_other": "Vue flotte · {{count}} organisations",
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",

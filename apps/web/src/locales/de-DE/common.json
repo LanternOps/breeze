@@ -510,7 +510,6 @@
       "noGroups": "Keine Gerätegruppen verfügbar",
       "deviceCount": "{{count}} Geräte",
       "dynamic": "Dynamisch",
-      "refusedGroup": "Als Ziel nicht verfügbar: Die Regeln dieser Gruppe beruhen auf Feldern, die ein Gerät selbst meldet ({{fields}}).",
       "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
       "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
       "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein."
@@ -575,6 +574,29 @@
       },
       "softwareName": "Softwarename",
       "softwareVersion": "Softwareversion"
+    },
+    "groupExecution": {
+      "skip": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe.",
+      "skipFields": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe: Ihre Regel verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+      "skipFieldsReferenced": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe: Eine in ihren Regeln referenzierte Gruppe verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+      "reasons": {
+        "unavailable": "Diese Gruppe konnte nicht aufgelöst werden: Sie existiert nicht mehr oder ist hier nicht sichtbar.",
+        "unavailableReferenced": "Eine in den Regeln dieser Gruppe referenzierte Gruppe konnte nicht aufgelöst werden: Sie existiert nicht mehr oder gehört nicht zur selben Organisation. Entfernen Sie den Verweis oder verweisen Sie auf eine Gruppe derselben Organisation.",
+        "cycle": "Die Regeln dieser Gruppe verweisen auf Gruppen in einer Kette, die wieder zu einer davon zurückführt. Entfernen Sie einen der Verweise.",
+        "limit": "Die Regeln dieser Gruppe verweisen direkt oder über andere Gruppen auf mehr Gerätegruppen, als ein Ziel darf. Verringern Sie die Verschachtelungstiefe.",
+        "unexplainedMembers": "Diese Gruppe enthält Mitglieder, die ihre Definition nicht erklärt: Speichern Sie eine dynamische Gruppe ohne Regeln erneut, oder entfernen Sie die Geräte aus einer statischen Gruppe und fügen Sie sie erneut hinzu.",
+        "unexplainedMembersReferenced": "Eine referenzierte Gruppe enthält Mitglieder, die ihre Definition nicht erklärt: Speichern Sie eine dynamische Gruppe ohne Regeln erneut, oder entfernen Sie die Geräte aus einer statischen Gruppe und fügen Sie sie erneut hinzu.",
+        "unreadableRules": "Die Regeln dieser Gruppe können nicht gelesen werden. Öffnen Sie die Gruppe und speichern Sie ihre Regeln erneut.",
+        "unreadableRulesReferenced": "Die Regeln einer referenzierten Gruppe können nicht gelesen werden. Öffnen Sie diese Gruppe und speichern Sie ihre Regeln erneut."
+      },
+      "policy": {
+        "fields": "Die Regel dieser Gruppe verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+        "fieldsReferenced": "Eine in den Regeln dieser Gruppe referenzierte Gruppe verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+        "skips_one": "{{features}} überspringt diese Gruppe.",
+        "skips_other": "{{features}} überspringen diese Gruppe.",
+        "applies_one": "{{features}} gilt weiterhin.",
+        "applies_other": "{{features}} gelten weiterhin."
+      }
     }
   },
   "account": {
@@ -699,8 +721,8 @@
         "switched": "Zu {{name}} gewechselt",
         "linkedOrgUnavailable": "Die verlinkte Organisation ist nicht verfügbar. Stattdessen wird Ihre aktuelle Auswahl angezeigt."
       },
-      "fleetView_one": "Flottenansicht \u00b7 {{count}} Organisation",
-      "fleetView_other": "Flottenansicht \u00b7 {{count}} Organisationen",
+      "fleetView_one": "Flottenansicht · {{count}} Organisation",
+      "fleetView_other": "Flottenansicht · {{count}} Organisationen",
       "noSelection": "Organisation auswählen",
       "searchOrganizations": "Organisationen durchsuchen…",
       "noMatches": "Keine passenden Organisationen",

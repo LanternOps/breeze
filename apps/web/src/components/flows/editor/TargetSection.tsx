@@ -62,7 +62,7 @@ export function TargetSection({
           onChange={(next) => onChange({ kind: 'target', target: next })}
           modes={partnerWide ? ['all', 'filter'] : ['all', 'manual', 'groups', 'filter']}
           orgId={partnerWide ? undefined : orgId}
-          flagRefusedGroups
+          executionTarget
         />
       )}
     </section>

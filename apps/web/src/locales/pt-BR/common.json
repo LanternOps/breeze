@@ -510,7 +510,6 @@
       "noGroups": "Nenhum grupo de dispositivos disponível",
       "deviceCount": "{{count}} dispositivos",
       "dynamic": "Dinâmico",
-      "refusedGroup": "Indisponível como alvo: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" foi salvo como grupo de dispositivos, mas não foi selecionado: o alvo continua sendo este filtro.",
       "unavailableGroup": "Indisponível como alvo aqui (grupo {{id}}). Desmarque-o para removê-lo.",
       "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos."
@@ -575,6 +574,29 @@
       },
       "softwareName": "Nome do software",
       "softwareVersion": "Versão do software"
+    },
+    "groupExecution": {
+      "skip": "Scripts, automações e implantações de software ignorarão este grupo.",
+      "skipFields": "Scripts, automações e implantações de software ignorarão este grupo: a regra usa {{fields}}, dados que o próprio dispositivo informa.",
+      "skipFieldsReferenced": "Scripts, automações e implantações de software ignorarão este grupo: um grupo referenciado pelas regras usa {{fields}}, dados que o próprio dispositivo informa.",
+      "reasons": {
+        "unavailable": "Não foi possível resolver este grupo: ele não existe mais ou não está visível aqui.",
+        "unavailableReferenced": "Não foi possível resolver um grupo referenciado pelas regras deste grupo: ele não existe mais ou não pertence à mesma organização. Remova a referência ou aponte-a para um grupo da mesma organização.",
+        "cycle": "As regras deste grupo referenciam grupos em uma cadeia que volta a um deles. Remova uma das referências.",
+        "limit": "As regras deste grupo referenciam, diretamente ou por meio de outros grupos, mais grupos de dispositivos do que um destino permite. Reduza a profundidade das referências.",
+        "unexplainedMembers": "Este grupo tem membros que a definição não explica: salve novamente um grupo dinâmico sem regras ou remova os dispositivos de um grupo estático e adicione-os de novo.",
+        "unexplainedMembersReferenced": "Um grupo referenciado tem membros que a definição não explica: salve novamente um grupo dinâmico sem regras ou remova os dispositivos de um grupo estático e adicione-os de novo.",
+        "unreadableRules": "Não é possível ler as regras deste grupo. Abra o grupo e salve as regras novamente.",
+        "unreadableRulesReferenced": "Não é possível ler as regras de um grupo referenciado. Abra esse grupo e salve as regras novamente."
+      },
+      "policy": {
+        "fields": "A regra deste grupo usa {{fields}}, dados que o próprio dispositivo informa.",
+        "fieldsReferenced": "Um grupo referenciado pelas regras deste grupo usa {{fields}}, dados que o próprio dispositivo informa.",
+        "skips_one": "{{features}} ignorará este grupo.",
+        "skips_other": "{{features}} ignorarão este grupo.",
+        "applies_one": "{{features}} continua valendo.",
+        "applies_other": "{{features}} continuam valendo."
+      }
     }
   },
   "account": {
@@ -699,8 +721,8 @@
         "switched": "Alterado para {{name}}",
         "linkedOrgUnavailable": "A organização vinculada não está disponível. Mostrando sua seleção atual."
       },
-      "fleetView_one": "Visão de frota \u00b7 {{count}} organização",
-      "fleetView_other": "Visão de frota \u00b7 {{count}} organizações",
+      "fleetView_one": "Visão de frota · {{count}} organização",
+      "fleetView_other": "Visão de frota · {{count}} organizações",
       "noSelection": "Selecionar organização",
       "searchOrganizations": "Buscar organizações…",
       "noMatches": "Nenhuma organização corresponde",

@@ -510,7 +510,6 @@
       "noGroups": "Nessun gruppo di dispositivi disponibile",
       "deviceCount": "{{count}} dispositivi",
       "dynamic": "Dinamico",
-      "refusedGroup": "Non disponibile come destinazione: le regole di questo gruppo si basano su campi che il dispositivo stesso segnala ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" è stato salvato come gruppo di dispositivi ma non selezionato: la destinazione resta questo filtro.",
       "unavailableGroup": "Non disponibile come destinazione qui (gruppo {{id}}). Deselezionalo per rimuoverlo.",
       "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni."
@@ -575,6 +574,29 @@
       },
       "softwareName": "Nome del software",
       "softwareVersion": "Versione del software"
+    },
+    "groupExecution": {
+      "skip": "Script, automazioni e distribuzioni software salteranno questo gruppo.",
+      "skipFields": "Script, automazioni e distribuzioni software salteranno questo gruppo: la sua regola usa {{fields}}, dati che il dispositivo comunica da sé.",
+      "skipFieldsReferenced": "Script, automazioni e distribuzioni software salteranno questo gruppo: un gruppo a cui fanno riferimento le sue regole usa {{fields}}, dati che il dispositivo comunica da sé.",
+      "reasons": {
+        "unavailable": "Impossibile risolvere questo gruppo: non esiste più o non è visibile qui.",
+        "unavailableReferenced": "Impossibile risolvere un gruppo a cui fanno riferimento le regole di questo gruppo: non esiste più o non appartiene alla stessa organizzazione. Rimuovi il riferimento o indirizzalo a un gruppo della stessa organizzazione.",
+        "cycle": "Le regole di questo gruppo fanno riferimento a gruppi in una catena che torna a uno di essi. Rimuovi uno dei riferimenti.",
+        "limit": "Le regole di questo gruppo fanno riferimento, direttamente o tramite altri gruppi, a più gruppi di dispositivi di quanti ne consenta una destinazione. Riduci la profondità dei riferimenti.",
+        "unexplainedMembers": "Questo gruppo contiene membri che la sua definizione non spiega: salva di nuovo un gruppo dinamico senza regole, oppure rimuovi i dispositivi da un gruppo statico e aggiungili di nuovo.",
+        "unexplainedMembersReferenced": "Un gruppo referenziato contiene membri che la sua definizione non spiega: salva di nuovo un gruppo dinamico senza regole, oppure rimuovi i dispositivi da un gruppo statico e aggiungili di nuovo.",
+        "unreadableRules": "Impossibile leggere le regole di questo gruppo. Apri il gruppo e salva di nuovo le regole.",
+        "unreadableRulesReferenced": "Impossibile leggere le regole di un gruppo referenziato. Apri quel gruppo e salva di nuovo le regole."
+      },
+      "policy": {
+        "fields": "La regola di questo gruppo usa {{fields}}, dati che il dispositivo comunica da sé.",
+        "fieldsReferenced": "Un gruppo a cui fanno riferimento le regole di questo gruppo usa {{fields}}, dati che il dispositivo comunica da sé.",
+        "skips_one": "{{features}} salterà questo gruppo.",
+        "skips_other": "{{features}} salteranno questo gruppo.",
+        "applies_one": "{{features}} si applica comunque.",
+        "applies_other": "{{features}} si applicano comunque."
+      }
     }
   },
   "account": {
@@ -699,8 +721,8 @@
         "switched": "Passato a {{name}}",
         "linkedOrgUnavailable": "L’organizzazione collegata non è disponibile. Viene mostrata la selezione corrente."
       },
-      "fleetView_one": "Visualizzazione flotta \u00b7 {{count}} organizzazione",
-      "fleetView_other": "Visualizzazione flotta \u00b7 {{count}} organizzazioni",
+      "fleetView_one": "Visualizzazione flotta · {{count}} organizzazione",
+      "fleetView_other": "Visualizzazione flotta · {{count}} organizzazioni",
       "noSelection": "Seleziona organizzazione",
       "searchOrganizations": "Cerca organizzazioni…",
       "noMatches": "Nessuna organizzazione corrisponde",

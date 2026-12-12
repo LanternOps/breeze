@@ -1085,6 +1085,7 @@ export default function DeploymentWizard({
               onChange={handleTargetConfigChange}
               modes={["all", "manual", "groups", "filter"]}
               showPreview={true}
+              executionTarget
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />
