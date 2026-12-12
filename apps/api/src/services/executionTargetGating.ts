@@ -48,6 +48,18 @@ export interface ExecutionSafeGroupsResult {
   refusedGroups: RefusedExecutionGroup[];
 }
 
+/** {@link resolveExecutionSafeGroupIds}' answer, with what the shared member reader needs besides. */
+export interface ExecutionGroupJudgement extends ExecutionSafeGroupsResult {
+  /**
+   * The refused requested groups (as requested) a person could review: refused
+   * only because a field the device reports decides who is in them
+   * (`reviewable` in `deviceGroupTargetJudge.ts`).
+   */
+  reviewableGroupIds: string[];
+  /** Each requested group's `filter_revision` as judged, by lower-case id; absent when not read. */
+  revisions: ReadonlyMap<string, number>;
+}
+
 /** No group on its own: an id the judge was not asked about. */
 export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
   return group.reason === 'unavailable' && group.causeGroupId.toLowerCase() === group.id.toLowerCase();
@@ -97,10 +109,15 @@ export interface ExecutionTargetScan {
   readonly notFound: Set<string>;
   /** The read in flight for each key, until it settles. */
   readonly pending: Map<string, Promise<void>>;
+  /**
+   * The admitted devices of each reviewed group the member reader read during
+   * the scan (`executionGroupMembers.ts`), by lower-case group id.
+   */
+  readonly admitted: Map<string, readonly string[]>;
 }
 
 export function createExecutionTargetScan(): ExecutionTargetScan {
-  return { rows: new Map(), notFound: new Set(), pending: new Map() };
+  return { rows: new Map(), notFound: new Set(), pending: new Map(), admitted: new Map() };
 }
 
 /**
@@ -148,6 +165,7 @@ async function loadExecutionTargetGroups(ids: string[], members: ExecutionTarget
       siteId: deviceGroups.siteId,
       filterFieldsUsed: deviceGroups.filterFieldsUsed,
       filterConditions: deviceGroups.filterConditions,
+      filterRevision: deviceGroups.filterRevision,
       hasRuleMembers: unexplainedMembers(members),
     })
     .from(deviceGroups)
@@ -206,12 +224,35 @@ export async function resolveExecutionSafeGroupIds(
   groupIds: string[],
   options: { members: ExecutionTargetMembers; orgId?: string },
 ): Promise<ExecutionSafeGroupsResult> {
+  const { allowedGroupIds, refusedGroups } = await judgeExecutionTargetGroups(groupIds, options);
+  return { allowedGroupIds, refusedGroups };
+}
+
+/**
+ * {@link resolveExecutionSafeGroupIds}, also naming the reviewable refusals and
+ * the revision each requested group was judged at. For the shared member
+ * reader (`executionGroupMembers.ts`), which compares that revision with the
+ * one it reads members at.
+ */
+export async function judgeExecutionTargetGroups(
+  groupIds: string[],
+  options: { members: ExecutionTargetMembers; orgId?: string },
+): Promise<ExecutionGroupJudgement> {
   const requested = new Map<string, string>();
   for (const id of groupIds) if (!requested.has(id.toLowerCase())) requested.set(id.toLowerCase(), id);
-  if (requested.size === 0) return { allowedGroupIds: [], refusedGroups: [] };
+  if (requested.size === 0) return { allowedGroupIds: [], refusedGroups: [], reviewableGroupIds: [], revisions: new Map() };
 
+  const revisions = new Map<string, number>();
+  const load = groupReader(options.members);
   const { verdicts } = await judgeGroupGraph(requested.keys(), {
-    load: groupReader(options.members),
+    load: async (ids) => {
+      const rows = await load(ids);
+      for (const row of rows) {
+        const key = row.id.toLowerCase();
+        if (requested.has(key) && typeof row.filterRevision === 'number') revisions.set(key, row.filterRevision);
+      }
+      return rows;
+    },
     // Behind an exclusion the whole group is read, the same for every device: the scan keeps it.
     loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group', scan: options.members.scan }) : undefined,
     rootOrgId: options.orgId,
@@ -219,18 +260,34 @@ export async function resolveExecutionSafeGroupIds(
   const allowedGroupIds: string[] = [];
   const refusedGroups: RefusedExecutionGroup[] = [];
   const notFound: RefusedExecutionGroup[] = [];
+  const reviewableGroupIds: string[] = [];
   for (const [key, id] of requested) {
-    const verdict = verdicts.get(key) ?? { allowed: false, reason: 'unavailable', fields: [], causeGroupId: id };
+    const verdict = verdicts.get(key) ?? { allowed: false, reason: 'unavailable', fields: [], causeGroupId: id, reviewable: false };
     if (verdict.allowed) {
       allowedGroupIds.push(id);
       continue;
     }
+    if (verdict.reviewable) reviewableGroupIds.push(id);
     const causeGroupId = verdict.causeGroupId === key ? id : verdict.causeGroupId;
     const refusedFields = verdict.reason === 'unavailable' ? [UNRESOLVABLE_EXECUTION_GROUP_FIELD] : verdict.fields;
     const refused = { id, refusedFields, reason: verdict.reason, causeGroupId };
     (isMissingRequestedGroup(refused) ? notFound : refusedGroups).push(refused);
   }
-  return { allowedGroupIds, refusedGroups: [...refusedGroups, ...notFound] };
+  return { allowedGroupIds, refusedGroups: [...refusedGroups, ...notFound], reviewableGroupIds, revisions };
+}
+
+/**
+ * Forget what `scan` read for `groupIds`, so the next judgement with it reads
+ * them again. For the member reader, when a group's rules changed after the
+ * scan read it.
+ */
+export function forgetScannedGroups(scan: ExecutionTargetScan, groupIds: readonly string[]): void {
+  for (const id of groupIds) {
+    const key = id.toLowerCase();
+    scan.rows.delete(key);
+    scan.notFound.delete(key);
+    scan.admitted.delete(key);
+  }
 }
 
 /**

@@ -57,6 +57,8 @@ export interface GatedGroup {
   filterConditions: unknown;
   /** The group holds a member its current definition does not explain, as its caller reads members. */
   hasRuleMembers: boolean;
+  /** `device_groups.filter_revision`, when the loader reads it. The judge does not use it. */
+  filterRevision?: number;
 }
 
 /** The requested group and every group its rules reach, at most. */

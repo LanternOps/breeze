@@ -1,0 +1,361 @@
+/**
+ * The shared member reader for execution paths (#13824, contract C5 in
+ * docs/superpowers/plans/devices/2026-12-11-reviewed-group-membership-and-multiple-triggers.md).
+ *
+ * An execution path that resolves device groups into devices, or a device into
+ * the groups whose assignments apply to it, asks here. The reader judges the
+ * groups as execution targets (`executionTargetGating.ts`) and reads their
+ * members in one call:
+ *  - an ordinary group (one the judge accepts) runs on its stored members,
+ *    `device_group_memberships`, as those paths read them before;
+ *  - a reviewed group (refused only because a field the device reports decides
+ *    who is in it) runs on the devices a person admitted, and only while
+ *    {@link reviewedGroupsExecute} is on. While it is off such a group is
+ *    refused exactly as before: same reason, same fields, same cause.
+ *
+ * A group whose `filter_revision` changed between the judgement and the member
+ * read is judged and read once more; if it changed again it is refused as
+ * `unavailable` for this call.
+ *
+ * Device scope returns two sets. A feature that grants a capability (runs
+ * something, installs something, widens what a device may do) chooses by
+ * `executionGroupIds`. A feature that restricts or protects keeps reading
+ * `storedGroupIds`, so a device stays under a restrictive policy for every
+ * group it is a stored member of, admitted or not.
+ */
+import { UNRESOLVABLE_EXECUTION_GROUP_FIELD, forgetScannedGroups, judgeExecutionTargetGroups } from './executionTargetGating';
+import type { ExecutionGroupJudgement, ExecutionTargetScan, RefusedExecutionGroup } from './executionTargetGating';
+import {
+  countNotAdmitted,
+  readAdmittedDeviceGroupRows,
+  readAdmittedMemberRows,
+  readGroupMemberRows,
+  readGroupRevisions,
+  readStoredDeviceGroupRows,
+  type DeviceGroupRow,
+} from './executionGroupMemberRows';
+import type { DbExecutor } from './monitors/monitorCompiler';
+
+let reviewedGroupsExecuteOverride: boolean | null = null;
+
+/**
+ * Whether a reviewed group runs on its admitted devices. Off until the wave
+ * that lets a person admit a device; tests turn it on with
+ * {@link __setReviewedGroupsExecuteForTest}.
+ */
+export function reviewedGroupsExecute(): boolean {
+  return reviewedGroupsExecuteOverride ?? false;
+}
+
+/** Test hook: turn reviewed groups on or off, `null` for the default. Throws outside a test run. */
+export function __setReviewedGroupsExecuteForTest(value: boolean | null): void {
+  if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+    throw new Error('__setReviewedGroupsExecuteForTest is for tests only');
+  }
+  reviewedGroupsExecuteOverride = value;
+}
+
+export interface ExecutionGroupMembers {
+  groupId: string;
+  /** `members`: stored memberships (an ordinary group). `admissions`: admitted devices (a reviewed group). */
+  source: 'members' | 'admissions';
+  deviceIds: string[];
+  /** For a reviewed group, its stored members with no admitted row (proposals); 0 otherwise. */
+  notAdmitted: number;
+}
+
+export interface ExecutionGroupReadResult {
+  /** The groups that run, in request order. */
+  groups: ExecutionGroupMembers[];
+  /** The groups that do not, as `resolveExecutionSafeGroupIds` names them. */
+  refusedGroups: RefusedExecutionGroup[];
+}
+
+export interface DeviceExecutionGroups {
+  /** Every group the device is a stored member of (within the candidates, when given). For restrictive features. */
+  storedGroupIds: string[];
+  /** The groups whose assignments may grant the device a capability. For capability-granting features. */
+  executionGroupIds: string[];
+  /** The device's groups that do not run for it, as `resolveExecutionSafeGroupIds` names them. */
+  refusedGroups: RefusedExecutionGroup[];
+}
+
+/** How the judge checks a static group's members: the device's own rows, or the whole group (`executionTargetGating.ts`). */
+export type DeviceGroupJudgeScope = 'device' | 'group';
+
+const key = (id: string) => id.toLowerCase();
+
+/** A group whose rules changed while it was being read: refused for this call. */
+function changedWhileRead(id: string): RefusedExecutionGroup {
+  return { id, refusedFields: [UNRESOLVABLE_EXECUTION_GROUP_FIELD], reason: 'unavailable', causeGroupId: id };
+}
+
+/** Groups (lower-case ids) judged at a revision other than the one `seen` read them at. */
+function revisionDrift(judgement: ExecutionGroupJudgement, seen: ReadonlyMap<string, number | null>, ids: readonly string[]): string[] {
+  return ids.filter((id) => {
+    const judged = judgement.revisions.get(key(id));
+    const read = seen.get(key(id));
+    return judged !== undefined && read !== undefined && read !== null && judged !== read;
+  });
+}
+
+/**
+ * Judge `groupIds` for one call, re-judging once the groups `drifted` names.
+ * Returns the final judgement and the groups that drifted twice.
+ */
+async function judgeWithRecheck(
+  groupIds: string[],
+  judge: () => Promise<ExecutionGroupJudgement>,
+  read: (judgement: ExecutionGroupJudgement) => Promise<ReadonlyMap<string, number | null>>,
+  scan: ExecutionTargetScan | undefined,
+): Promise<{ judgement: ExecutionGroupJudgement; unstable: Set<string> }> {
+  let judgement = await judge();
+  const drifted = revisionDrift(judgement, await read(judgement), groupIds);
+  if (drifted.length === 0) return { judgement, unstable: new Set() };
+  if (scan) forgetScannedGroups(scan, drifted);
+  judgement = await judge();
+  return { judgement, unstable: new Set(revisionDrift(judgement, await read(judgement), drifted).map(key)) };
+}
+
+/**
+ * The devices each of `groupIds` runs on, for a caller that acts on whole
+ * groups (group-scope judgement). `orgId` requires every requested group to
+ * belong to that organization; `siteIds` keeps only devices in those sites
+ * (null or absent: every site); `scan` shares group reads, and admitted rows,
+ * across the calls of one pass.
+ */
+export async function readExecutionGroupMembers(
+  groupIds: string[],
+  options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null } = {},
+): Promise<ExecutionGroupReadResult> {
+  const requested = [...new Map(groupIds.map((id) => [key(id), id])).values()];
+  if (requested.length === 0) return { groups: [], refusedGroups: [] };
+  const { scan, siteIds } = options;
+  const reviewedRun = reviewedGroupsExecute();
+
+  let members = new Map<string, string[]>();
+  let admitted = new Map<string, string[]>();
+  const readMembers = async (judgement: ExecutionGroupJudgement) => {
+    const ordinary = judgement.allowedGroupIds;
+    const reviewed = reviewedRun ? judgement.reviewableGroupIds : [];
+    members = groupBy(await readGroupMemberRows(ordinary, { siteIds }));
+    admitted = await readAdmitted(reviewed, siteIds, scan);
+    // Read after the members, so an unchanged revision means the members were read under the judged rules.
+    return readGroupRevisions([...ordinary, ...reviewed]);
+  };
+  const { judgement, unstable } = await judgeWithRecheck(
+    requested,
+    () => judgeExecutionTargetGroups(requested, { members: { scope: 'group', ...(scan ? { scan } : {}) }, ...(options.orgId ? { orgId: options.orgId } : {}) }),
+    readMembers,
+    scan,
+  );
+
+  const notAdmitted = reviewedRun ? await countNotAdmitted(judgement.reviewableGroupIds.filter((id) => !unstable.has(key(id)))) : new Map<string, number>();
+  const allowed = new Set(judgement.allowedGroupIds.map(key));
+  const reviewed = new Set(reviewedRun ? judgement.reviewableGroupIds.map(key) : []);
+  const groups: ExecutionGroupMembers[] = [];
+  const refusedGroups: RefusedExecutionGroup[] = [];
+  for (const id of requested) {
+    const k = key(id);
+    if (unstable.has(k)) refusedGroups.push(changedWhileRead(id));
+    else if (allowed.has(k)) groups.push({ groupId: id, source: 'members', deviceIds: members.get(k) ?? [], notAdmitted: 0 });
+    else if (reviewed.has(k)) groups.push({ groupId: id, source: 'admissions', deviceIds: admitted.get(k) ?? [], notAdmitted: notAdmitted.get(k) ?? 0 });
+  }
+  // The judge's own refusals keep its order (refusals first, groups not found last).
+  for (const group of judgement.refusedGroups) {
+    if (!reviewed.has(key(group.id)) && !unstable.has(key(group.id))) refusedGroups.push(group);
+  }
+  return { groups, refusedGroups };
+}
+
+/** The admitted members of reviewed groups, from the scan when it already read them. */
+async function readAdmitted(
+  groupIds: readonly string[],
+  siteIds: readonly string[] | null | undefined,
+  scan: ExecutionTargetScan | undefined,
+): Promise<Map<string, string[]>> {
+  // Site-filtered reads are not shared: the scan keeps whole groups only.
+  const cache = siteIds ? undefined : scan?.admitted;
+  const out = new Map<string, string[]>();
+  const unread: string[] = [];
+  for (const id of groupIds) {
+    const cached = cache?.get(key(id));
+    if (cached) out.set(key(id), [...cached]);
+    else unread.push(id);
+  }
+  if (unread.length === 0) return out;
+  const read = groupBy(await readAdmittedMemberRows(unread, { siteIds }));
+  for (const id of unread) {
+    const deviceIds = read.get(key(id)) ?? [];
+    out.set(key(id), deviceIds);
+    cache?.set(key(id), deviceIds);
+  }
+  return out;
+}
+
+function groupBy(rows: ReadonlyArray<{ groupId: string; deviceId: string }>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const row of rows) {
+    const list = out.get(key(row.groupId)) ?? [];
+    list.push(row.deviceId);
+    out.set(key(row.groupId), list);
+  }
+  return out;
+}
+
+export interface DeviceGroupsOptions {
+  /** How the judge checks members: this device's rows only (`device`), or each whole group (`group`), as the caller judged before. */
+  scope: DeviceGroupJudgeScope;
+  scan?: ExecutionTargetScan;
+  /** Only these of the device's groups are read and judged (e.g. the groups that hold a candidate assignment). */
+  candidateGroupIds?: readonly string[];
+  /** Runs the row reads, for a caller inside its own transaction. The judgement reads through the ambient context. */
+  executor?: DbExecutor;
+}
+
+/**
+ * The groups that apply to one device: its stored groups, the groups that
+ * may grant it a capability, and the refused ones. Candidate groups come from
+ * the device's memberships and, while reviewed groups run, its admitted rows
+ * (an admitted device the rule no longer matches has no membership row).
+ */
+export async function executionGroupsForDevice(deviceId: string, options: DeviceGroupsOptions): Promise<DeviceExecutionGroups> {
+  return (await executionGroupsForDevices([deviceId], options)).get(deviceId) ?? { storedGroupIds: [], executionGroupIds: [], refusedGroups: [] };
+}
+
+/**
+ * {@link executionGroupsForDevice} for many devices: one read of their rows.
+ * With `scope: 'group'` every group is judged once for all of them; with
+ * `scope: 'device'` each device's groups are judged on its own rows.
+ */
+export async function executionGroupsForDevices(
+  deviceIds: readonly string[],
+  options: DeviceGroupsOptions,
+): Promise<Map<string, DeviceExecutionGroups>> {
+  const ids = [...new Set(deviceIds)];
+  const out = new Map<string, DeviceExecutionGroups>(ids.map((id) => [id, { storedGroupIds: [], executionGroupIds: [], refusedGroups: [] }]));
+  if (ids.length === 0 || options.candidateGroupIds?.length === 0) return out;
+  const reviewedRun = reviewedGroupsExecute();
+  const readRows = async (forDevices: readonly string[], groupIds: readonly string[] | undefined): Promise<DeviceRows> => {
+    const rowOptions = { groupIds, executor: options.executor };
+    return {
+      stored: await readStoredDeviceGroupRows(forDevices, rowOptions),
+      admitted: reviewedRun ? await readAdmittedDeviceGroupRows(forDevices, rowOptions) : [],
+    };
+  };
+  const rows = await readRows(ids, options.candidateGroupIds);
+  const { scan } = options;
+
+  if (options.scope === 'group') {
+    const judged = await judgeDeviceRows(rows, (groupIds) => judgeExecutionTargetGroups(groupIds, {
+      members: { scope: 'group', ...(scan ? { scan } : {}) },
+    }), (groupIds) => readRows(ids, groupIds), scan);
+    for (const id of ids) out.set(id, decideForDevice(id, judged));
+    return out;
+  }
+  for (const id of ids) {
+    const own = { stored: rows.stored.filter((row) => row.deviceId === id), admitted: rows.admitted.filter((row) => row.deviceId === id) };
+    if (own.stored.length === 0 && own.admitted.length === 0) continue;
+    // The device's own rows are read fresh by every judgement; nothing of them is kept in the scan.
+    const judged = await judgeDeviceRows(own, (groupIds) => judgeExecutionTargetGroups(groupIds, {
+      members: { scope: 'device', deviceId: id, ...(scan ? { scan } : {}) },
+    }), (groupIds) => readRows([id], groupIds), undefined);
+    out.set(id, decideForDevice(id, judged));
+  }
+  return out;
+}
+
+interface DeviceRows { stored: DeviceGroupRow[]; admitted: DeviceGroupRow[] }
+interface JudgedDeviceRows extends DeviceRows { judgement: ExecutionGroupJudgement; unstable: ReadonlySet<string> }
+
+/**
+ * Judge the groups of rows read beforehand. A group judged at another
+ * revision than its rows were read at is read and judged once more; one that
+ * moves again is unstable.
+ */
+async function judgeDeviceRows(
+  rows: DeviceRows,
+  judge: (groupIds: string[]) => Promise<ExecutionGroupJudgement>,
+  readAgain: (groupIds: string[]) => Promise<DeviceRows>,
+  scan: ExecutionTargetScan | undefined,
+): Promise<JudgedDeviceRows> {
+  const groupIds = unique([...rows.stored, ...rows.admitted].map((row) => row.groupId));
+  let judgement = await judge(groupIds);
+  const drifted = revisionDrift(judgement, revisionsOf([...rows.stored, ...rows.admitted]), groupIds);
+  if (drifted.length === 0) return { ...rows, judgement, unstable: new Set() };
+
+  if (scan) forgetScannedGroups(scan, drifted);
+  const fresh = await readAgain(drifted);
+  const touched = new Set(drifted.map(key));
+  const keep = (row: DeviceGroupRow) => !touched.has(key(row.groupId));
+  const merged = { stored: [...rows.stored.filter(keep), ...fresh.stored], admitted: [...rows.admitted.filter(keep), ...fresh.admitted] };
+  judgement = await judge(unique([...merged.stored, ...merged.admitted].map((row) => row.groupId)));
+  const unstable = new Set(revisionDrift(judgement, revisionsOf([...fresh.stored, ...fresh.admitted]), drifted).map(key));
+  return { ...merged, judgement, unstable };
+}
+
+function decideForDevice(deviceId: string, { stored, admitted, judgement, unstable }: JudgedDeviceRows): DeviceExecutionGroups {
+  const storedGroupIds = unique(stored.filter((row) => row.deviceId === deviceId).map((row) => row.groupId));
+  const storedKeys = new Set(storedGroupIds.map(key));
+  const admittedKeys = new Set(admitted.filter((row) => row.deviceId === deviceId).map((row) => key(row.groupId)));
+  // While reviewed groups do not run, `admitted` is empty: a reviewable group stays refused.
+  const runsAdmitted = new Set(judgement.reviewableGroupIds.map(key).filter((k) => admittedKeys.has(k)));
+  const mine = (k: string) => storedKeys.has(k) || admittedKeys.has(k);
+  const executionGroupIds = unique([
+    ...judgement.allowedGroupIds.filter((id) => storedKeys.has(key(id))),
+    ...judgement.reviewableGroupIds.filter((id) => runsAdmitted.has(key(id))),
+  ]).filter((id) => !unstable.has(key(id)));
+  const refusedGroups = [
+    ...judgement.refusedGroups.filter((group) => mine(key(group.id)) && !runsAdmitted.has(key(group.id)) && !unstable.has(key(group.id))),
+    ...[...unstable].filter(mine).map((k) => changedWhileRead(storedGroupIds.find((id) => key(id) === k) ?? k)),
+  ];
+  return { storedGroupIds, executionGroupIds, refusedGroups };
+}
+
+function revisionsOf(rows: readonly DeviceGroupRow[]): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  for (const row of rows) out.set(key(row.groupId), row.revision);
+  return out;
+}
+
+function unique(ids: readonly string[]): string[] {
+  return [...new Map(ids.map((id) => [key(id), id])).values()];
+}
+
+/** The device's stored groups, without judging them: for restrictive features and hierarchy loads. */
+export async function storedGroupIdsForDevice(deviceId: string, executor?: DbExecutor): Promise<string[]> {
+  return unique((await readStoredDeviceGroupRows([deviceId], { executor })).map((row) => row.groupId));
+}
+
+/** The device's stored groups, per device, without judging them. */
+export async function storedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>(deviceIds.map((id) => [id, []]));
+  for (const row of await readStoredDeviceGroupRows([...new Set(deviceIds)], { executor })) {
+    const list = out.get(row.deviceId) ?? [];
+    if (!list.some((id) => key(id) === key(row.groupId))) list.push(row.groupId);
+    out.set(row.deviceId, list);
+  }
+  return out;
+}
+
+/**
+ * The groups a person admitted this device to, in effect, while reviewed
+ * groups run (none while they do not, and nothing is read). A caller that
+ * lists candidate assignments for the device adds them to its stored groups,
+ * then lets {@link executionGroupsForDevice} decide which run.
+ */
+export async function admittedGroupIdsForDevice(deviceId: string, executor?: DbExecutor): Promise<string[]> {
+  return (await admittedGroupIdsForDevices([deviceId], executor)).get(deviceId) ?? [];
+}
+
+/** {@link admittedGroupIdsForDevice} per device: one read, none while reviewed groups do not run. */
+export async function admittedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>(deviceIds.map((id) => [id, []]));
+  if (!reviewedGroupsExecute() || deviceIds.length === 0) return out;
+  for (const row of await readAdmittedDeviceGroupRows([...new Set(deviceIds)], { executor })) {
+    const list = out.get(row.deviceId) ?? [];
+    if (!list.some((id) => key(id) === key(row.groupId))) list.push(row.groupId);
+    out.set(row.deviceId, list);
+  }
+  return out;
+}
