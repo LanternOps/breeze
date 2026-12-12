@@ -212,7 +212,7 @@ describe('runSavedFilterConversion (enforce)', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
-  it('writes the success audit row in the conversion\'s own transaction, before the mark', async () => {
+  it('inserts the success audit row through the row transaction\'s connection, before the mark', async () => {
     const row = scanRow(ORG_A);
     state.scanRows = [row];
 
@@ -232,7 +232,7 @@ describe('runSavedFilterConversion (enforce)', () => {
     expect(vi.mocked(writeAuditEvent).mock.calls.filter(([, event]) => event.action === 'device_group.converted_from_saved_filter')).toEqual([]);
   });
 
-  it('a success audit row that cannot be written fails the conversion: not marked, evaluation_failed, backed off', async () => {
+  it('a success audit row that cannot be written fails the conversion: not marked, evaluation_failed, backed off, logged as an audit write', async () => {
     const row = scanRow(ORG_A);
     state.scanRows = [row];
     state.failInsert = true;
@@ -243,8 +243,26 @@ describe('runSavedFilterConversion (enforce)', () => {
     expect(report).toMatchObject({ converted: 0 });
     expect(report.skipped.evaluation_failed).toBe(1);
     expect(db.update).not.toHaveBeenCalled();
-    expect([...store.keys.keys()].some((key) => key.includes(`:backoff:${row.id}:`))).toBe(true);
+    expect(JSON.parse(store.keys.get(`saved-filter-conversion:backoff:${row.id}:${row.updatedAtRaw}`)!))
+      .toMatchObject({ attempts: 1, reason: 'evaluation_failed', details: ['The conversion\'s audit row could not be written'] });
     expect(bucketSum(report)).toBe(report.rows);
+    const errors = logged(error).filter((line) => line.includes(row.id));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('audit row');
+    expect(errors[0]).not.toContain('fin-secret-');
+    expect(logged(warn).filter((line) => line.includes(row.id))).toEqual([expect.stringContaining('cause=audit_write')]);
+  });
+
+  it('a lock conflict on the success audit row is a busy organization: retried next run, no backoff', async () => {
+    const row = scanRow(ORG_A);
+    state.scanRows = [row];
+    const store = memoryStore();
+    vi.mocked(db.insert).mockImplementationOnce((() => ({ values: async () => { throw pgError('55P03'); } })) as never);
+
+    const report = await runSavedFilterConversion('enforce', { store });
+
+    expect(report).toMatchObject({ converted: 0, retryNextRun: 1 });
+    expect([...store.keys.keys()].some((key) => key.includes(`:backoff:${row.id}:`))).toBe(false);
   });
 
   it('a refused row with a lower id takes no per-org place: the valid row converts in the same run', async () => {

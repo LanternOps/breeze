@@ -76,7 +76,7 @@ import { FilterQueryTimeoutError } from '../services/filterEngine';
 import { orgRuleIndex, partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleIndex } from '../services/groupFilterRefs';
 import { AUTOMATION_ELIGIBLE_ORG_STATUSES } from '../services/tenantStatus';
 import { buildAuditLogParams, requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
-import { markRequestAuditWritten } from '../services/auditService';
+import { markRequestAuditWritten } from '../services/auditRequestTracking';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { isPgUniqueViolation, pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
 import { safeErrorMessage } from '../services/aiModels/safeDbError';
@@ -385,7 +385,7 @@ type RowOutcome =
   | { kind: 'org_unavailable' };
 
 /** Where a skip came from, for the per-row log line (the reason alone does not tell a deadline from a refusal). */
-type SkipCause = 'classification' | 'refused' | 'deadline' | 'statement_timeout' | 'unique_violation' | 'error';
+type SkipCause = 'classification' | 'refused' | 'deadline' | 'statement_timeout' | 'unique_violation' | 'audit_write' | 'error';
 
 /** Carries a non-conversion outcome out of the row transaction, rolling it back. */
 class RowOutcomeSignal extends Error {
@@ -411,11 +411,14 @@ async function takenGroupNames(orgId: string): Promise<Set<string>> {
   return new Set(rows.map((row) => row.name));
 }
 
+const CONVERSION_AUDIT_FAILED = 'The conversion\'s audit row could not be written';
+
 /**
  * The success audit row, inserted in the conversion's own transaction: the
  * group, the mark and this row commit together or not at all, so a process
  * that stops right after the commit still leaves the row. If the insert
- * fails, the conversion rolls back and the row is retried with backoff.
+ * fails, the conversion rolls back and the row is retried with backoff
+ * (`evaluation_failed`, cause `audit_write`).
  */
 async function insertConversionAudit(row: SavedFilterRow, name: string, deviceCount: number): Promise<void> {
   const { actorType = 'system', partnerId: _partnerId, trigger: _trigger, ...auditRow } = buildAuditLogParams(requestLikeFromSnapshot({}), {
@@ -464,7 +467,15 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
         throw new RowOutcomeSignal({ kind: 'skipped', reason: 'evaluation_failed', details: ['The conversion ran past its deadline'], cause: 'deadline' });
       }
       await options.beforeMark?.({ id: row.id, orgId: row.orgId });
-      await insertConversionAudit(row, name, created.deviceCount);
+      try {
+        await insertConversionAudit(row, name, created.deviceCount);
+      } catch (error) {
+        // A lock or serialization conflict is a busy organization, as anywhere in the row.
+        const code = pgErrorCode(error);
+        if (code && BUSY_SQLSTATES.has(code)) throw error;
+        console.error(`[SavedFilterConversion] audit row of savedFilterId=${row.id} orgId=${row.orgId} could not be written; conversion rolled back: ${safeErrorMessage(error)}`);
+        throw new RowOutcomeSignal({ kind: 'skipped', reason: 'evaluation_failed', details: [CONVERSION_AUDIT_FAILED], cause: 'audit_write' });
+      }
       const marked = await db.update(savedFilters).set({ convertedAt: new Date() })
         .where(and(
           eq(savedFilters.id, row.id),
