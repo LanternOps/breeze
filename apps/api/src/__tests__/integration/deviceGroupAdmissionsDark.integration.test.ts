@@ -120,10 +120,10 @@ async function resolveEverything(f: Fixture) {
 describe('device group admissions change no execution path (dark)', () => {
   it('every resolver answers the same with admission rows present as with none', async () => {
     const f = await seed();
-    const [{ count }] = await getTestDb().execute<{ count: number }>(sql`
+    const [present] = await getTestDb().execute<{ count: number }>(sql`
       SELECT count(*)::int AS count FROM device_group_admissions WHERE org_id = ${f.orgId}::uuid
-    `) as unknown as Array<{ count: number }>;
-    expect(count, 'the comparison needs admission rows present').toBe(5);
+    `);
+    expect(present?.count, 'the comparison needs admission rows present').toBe(5);
     const withAdmissions = await resolveEverything(f);
     await getTestDb().execute(sql`DELETE FROM device_group_admissions WHERE org_id = ${f.orgId}::uuid`);
     const withoutAdmissions = await resolveEverything(f);
