@@ -125,6 +125,11 @@ impl SessionEndState {
         self.lock().closing.remove(label);
     }
 
+    /// API URL of the session armed in `label`: the server that window talks to.
+    pub fn armed_api_url(&self, label: &str) -> Option<String> {
+        self.lock().armed.get(label).map(|t| t.api_url.clone())
+    }
+
     /// The window is gone; drop everything held for it, including the token.
     pub fn forget(&self, label: &str) {
         let mut inner = self.lock();
@@ -190,8 +195,10 @@ fn http_client() -> Result<reqwest::Client, String> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
+    // No redirects: these requests go only to the API the window registered.
     reqwest::Client::builder()
         .timeout(END_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|err| format!("could not build an HTTP client: {err}"))
 }
@@ -533,6 +540,25 @@ mod tests {
         assert!(
             requests.recv_timeout(Duration::from_millis(300)).is_err(),
             "no End after a refused code"
+        );
+    }
+
+    #[test]
+    fn end_unopened_does_not_follow_a_redirect() {
+        let (elsewhere, followed) = serve(vec![
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ]);
+        let redirect: &'static str = Box::leak(
+            format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {elsewhere}/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .into_boxed_str(),
+        );
+        let (api_url, requests) = serve(vec![redirect]);
+        let outcome = tauri::async_runtime::block_on(end_unopened(&unopened(api_url)));
+        assert_eq!(outcome, EndOutcome::Refused(307));
+        assert!(requests.recv().unwrap().contains("/connect/exchange"));
+        assert!(
+            followed.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the redirect was followed"
         );
     }
 
