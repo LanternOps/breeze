@@ -20,9 +20,6 @@ type linuxCapturer struct {
 
 	mu   sync.Mutex
 	conn *x11.Conn
-	// region is the selected monitor in root coordinates; empty means the
-	// whole root window (single monitor, or DisplayIndex not found).
-	region image.Rectangle
 
 	cursor      *x11.CursorTracker
 	cursorShape atomic.Value // string (CSS cursor)
@@ -41,10 +38,7 @@ func newPlatformCapturer(config CaptureConfig) (ScreenCapturer, error) {
 		return nil, fmt.Errorf("%w: %v", ErrDisplayNotFound, err)
 	}
 	c := &linuxCapturer{config: config, conn: conn}
-	w, h := conn.Bounds()
-	if geoms, merr := x11.Monitors(conn.XConn(), conn.Root(), w, h); merr == nil {
-		c.region = monitorCaptureRect(geoms, config.DisplayIndex, w, h)
-	}
+	conn.SelectMonitor(config.DisplayIndex)
 	// Cursor tracker is best-effort; capture still works without it.
 	if ct, cerr := x11.NewCursorTracker(target); cerr == nil {
 		c.cursor = ct
@@ -62,34 +56,12 @@ func mapResolveErr(err error) error {
 	}
 }
 
-// monitorCaptureRect returns the rectangle to grab for monitor index, or an
-// empty rectangle to grab the whole root: one monitor spanning it, an index
-// ListMonitors would not offer, or a monitor not inside the root.
-func monitorCaptureRect(geoms []x11.MonitorGeom, index, rootW, rootH int) image.Rectangle {
-	if len(geoms) < 2 || index < 0 || index >= len(geoms) {
-		return image.Rectangle{}
-	}
-	g := geoms[index]
-	r := image.Rect(g.X, g.Y, g.X+g.Width, g.Y+g.Height)
-	if r.Empty() || !r.In(image.Rect(0, 0, rootW, rootH)) {
-		return image.Rectangle{}
-	}
-	return r
-}
-
 // Capture returns the selected monitor's frame as image.RGBA whose Pix is BGRX (see IsBGRA).
 func (c *linuxCapturer) Capture() (*image.RGBA, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.conn == nil {
 		return nil, ErrNoActiveSession
-	}
-	if r := c.region; !r.Empty() {
-		pix, err := c.conn.CaptureRegionBGRX(r.Min.X, r.Min.Y, r.Dx(), r.Dy())
-		if err != nil {
-			return nil, err
-		}
-		return &image.RGBA{Pix: pix, Stride: r.Dx() * 4, Rect: image.Rect(0, 0, r.Dx(), r.Dy())}, nil
 	}
 	pix, w, h, err := c.conn.CaptureBGRX()
 	if err != nil {
@@ -126,10 +98,7 @@ func (c *linuxCapturer) GetScreenBounds() (int, int, error) {
 	if c.conn == nil {
 		return 0, 0, ErrNoActiveSession
 	}
-	if r := c.region; !r.Empty() {
-		return r.Dx(), r.Dy(), nil
-	}
-	w, h := c.conn.Bounds()
+	w, h := c.conn.FrameSize()
 	return w, h, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/shm"
 	"github.com/jezek/xgb/xproto"
 	"golang.org/x/sys/unix"
@@ -21,11 +22,12 @@ import (
 
 // Conn is a per-instance X11 connection with an optional MIT-SHM capture path.
 type Conn struct {
-	mu     sync.Mutex
-	x      *xgb.Conn
-	root   xproto.Window
-	width  int
-	height int
+	mu   sync.Mutex
+	x    *xgb.Conn
+	root xproto.Window
+	// geo is the root size and the frame CaptureBGRX grabs, re-read on the
+	// capture path (#11754, #13052).
+	geo captureGeometry
 
 	useShm bool
 	shmID  int
@@ -34,9 +36,6 @@ type Conn struct {
 	// wantShm is set by Open: a resize re-provisions the SHM segment only for
 	// a capture connection, never for an OpenBare one.
 	wantShm bool
-
-	// geometry paces the capture path's root-size re-reads (#11754).
-	geometry rootGeometryPoll
 
 	// ownerUID is the uid of the session/X-server owner (from DisplayTarget).
 	// The agent runs as root but the X server on xrdp/GDM runs as this
@@ -79,10 +78,13 @@ func openShared(target DisplayTarget) (*Conn, error) {
 	setup := xproto.Setup(x)
 	screen := setup.DefaultScreen(x)
 	return &Conn{
-		x:        x,
-		root:     screen.Root,
-		width:    int(screen.WidthInPixels),
-		height:   int(screen.HeightInPixels),
+		x:    x,
+		root: screen.Root,
+		geo: captureGeometry{
+			rootW:   int(screen.WidthInPixels),
+			rootH:   int(screen.HeightInPixels),
+			monitor: -1,
+		},
 		ownerUID: target.OwnerUID,
 	}, nil
 }
@@ -124,7 +126,7 @@ func (c *Conn) initShm() {
 		c.useShm = false
 		return
 	}
-	size := c.width * c.height * 4
+	size := c.geo.rootW * c.geo.rootH * 4
 	id, err := unix.SysvShmGet(unix.IPC_PRIVATE, size, unix.IPC_CREAT|0o600)
 	if err != nil {
 		c.useShm = false
@@ -174,54 +176,81 @@ func (c *Conn) initShm() {
 func (c *Conn) Bounds() (int, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.width, c.height
+	return c.geo.rootW, c.geo.rootH
+}
+
+// FrameSize returns the size CaptureBGRX grabs: the selected monitor, or the
+// root window.
+func (c *Conn) FrameSize() (int, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.geo.frame()
+	return f.Dx(), f.Dy()
+}
+
+// SelectMonitor makes CaptureBGRX grab monitor index (in Monitors order) of a
+// multi-monitor desktop instead of the whole root (#13052). One monitor, an
+// index RandR does not report, or no RandR keeps the whole root.
+func (c *Conn) SelectMonitor(index int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.x == nil || index < 0 || randr.Init(c.x) != nil {
+		return
+	}
+	c.geo.monitor = index
+	c.refreshGeometryLocked(time.Now(), true)
 }
 
 // XConn exposes the underlying connection for input/cursor/monitor helpers.
 func (c *Conn) XConn() *xgb.Conn    { return c.x }
 func (c *Conn) Root() xproto.Window { return c.root }
 
-// CaptureBGRX grabs a full-screen frame. With SHM the pixels land in the shared
-// segment (returned slice is owned by the Conn); the fallback allocates.
+// CaptureBGRX grabs the selected monitor (see SelectMonitor) or the whole
+// root. With SHM the pixels land in the shared segment (returned slice is
+// owned by the Conn); the fallback allocates.
 //
-// It follows root-window resizes (#11754): the root size is re-read at most
-// once per rootGeometryCheckEvery, and at once after a failed grab, which is
-// how a shrink shows up (GetImage at the old, larger size fails). The returned
-// w x h is the size actually grabbed; the session resizes its encoder from it.
+// It follows RandR changes (#11754): the geometry is re-read at most once per
+// rootGeometryCheckEvery, and at once after a failed grab, which is how a
+// shrink or an unplug shows up (GetImage outside the root fails). The
+// returned w x h is the size actually grabbed; the session resizes its
+// encoder from it.
 func (c *Conn) CaptureBGRX() ([]byte, int, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.refreshRootGeometryLocked(time.Now(), false)
+	c.refreshGeometryLocked(time.Now(), false)
 	pix, w, h, err := c.captureLocked()
-	if err != nil && c.refreshRootGeometryLocked(time.Now(), true) {
+	if err != nil && c.refreshGeometryLocked(time.Now(), true) {
 		return c.captureLocked()
 	}
 	return pix, w, h, err
 }
 
-// refreshRootGeometryLocked re-reads the root window size when due and, if it
-// changed, adopts it and re-provisions the SHM segment for the new frame size
-// (the old one is too small for a larger root). It reports whether the size
-// changed. A failed GetGeometry keeps the current size. Caller holds c.mu.
-func (c *Conn) refreshRootGeometryLocked(now time.Time, force bool) bool {
-	if c.x == nil || !c.geometry.due(now, force) {
+// refreshGeometryLocked re-reads the geometry when due. A resized root
+// re-provisions the SHM segment, sized to the root so it holds any monitor
+// in it. It reports whether the grabbed frame changed. Caller holds c.mu.
+func (c *Conn) refreshGeometryLocked(now time.Time, force bool) bool {
+	if c.x == nil {
 		return false
 	}
+	rootChanged, changed := c.geo.refresh(c, now, force)
+	if rootChanged {
+		c.releaseShmLocked()
+		if c.wantShm {
+			c.initShm()
+		}
+	}
+	return changed
+}
+
+func (c *Conn) rootSize() (int, int, error) {
 	geo, err := xproto.GetGeometry(c.x, xproto.Drawable(c.root)).Reply()
 	if err != nil {
-		return false
+		return 0, 0, err
 	}
-	w, h := int(geo.Width), int(geo.Height)
-	if !rootSizeChanged(c.width, c.height, w, h) {
-		return false
-	}
-	c.releaseShmLocked()
-	c.width, c.height = w, h
-	if c.wantShm {
-		c.initShm()
-	}
-	return true
+	return int(geo.Width), int(geo.Height), nil
 }
+
+func (c *Conn) monitors() ([]MonitorGeom, error) { return monitorList(c.x, c.root, false) }
 
 // releaseShmLocked detaches the SHM segment, if any. Caller holds c.mu.
 func (c *Conn) releaseShmLocked() {
@@ -234,11 +263,12 @@ func (c *Conn) releaseShmLocked() {
 	c.shmBuf = nil
 }
 
-// captureLocked grabs the root at the current size. Caller holds c.mu.
+// captureLocked grabs the current frame. Caller holds c.mu.
 func (c *Conn) captureLocked() ([]byte, int, int, error) {
-	w, h := c.width, c.height
-	if c.useShm {
-		_, err := shm.GetImage(c.x, xproto.Drawable(c.root), 0, 0, uint16(w), uint16(h),
+	f := c.geo.frame()
+	x, y, w, h := int16(f.Min.X), int16(f.Min.Y), f.Dx(), f.Dy()
+	if c.useShm && w*h*4 <= len(c.shmBuf) {
+		_, err := shm.GetImage(c.x, xproto.Drawable(c.root), x, y, uint16(w), uint16(h),
 			0xffffffff, byte(xproto.ImageFormatZPixmap), c.shmSeg, 0).Reply()
 		if err != nil {
 			return nil, 0, 0, fmt.Errorf("shm getimage: %w", err)
@@ -246,7 +276,7 @@ func (c *Conn) captureLocked() ([]byte, int, int, error) {
 		return c.shmBuf[:w*h*4], w, h, nil
 	}
 	reply, err := xproto.GetImage(c.x, xproto.ImageFormatZPixmap, xproto.Drawable(c.root),
-		0, 0, uint16(w), uint16(h), 0xffffffff).Reply()
+		x, y, uint16(w), uint16(h), 0xffffffff).Reply()
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("getimage: %w", err)
 	}
