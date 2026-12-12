@@ -28,6 +28,13 @@ export interface IcePathSummary {
   local: CandidateCounts;
   /** Candidates the agent offered, in its answer or trickled after it. */
   remote: CandidateCounts;
+  /**
+   * Whether this viewer's peer was configured with a `turn:`/`turns:` server.
+   * `null` (or absent): the configuration could not be read. The API offers
+   * TURN only when the server has `TURN_HOST` and `TURN_SECRET` set; a failed
+   * ice-servers fetch also leaves the viewer STUN-only.
+   */
+  turnOffered?: boolean | null;
 }
 
 /**
@@ -35,14 +42,26 @@ export interface IcePathSummary {
  *   (host) address: no server-reflexive or relay candidate arrived.
  * - `viewer_network`: the agent sent a non-local candidate, this viewer
  *   gathered none.
- * - `no_path`: both sides had non-local candidates and still no pair worked.
+ * - `no_turn`: both sides had non-local candidates, but this viewer was given
+ *   no TURN relay, so only a direct path could work.
+ * - `no_relay`: both sides had non-local candidates and a TURN relay was
+ *   offered (or the configuration is unknown), but neither side got a relay
+ *   candidate: the relay is likely down or its ports blocked.
+ * - `no_path`: both sides had non-local candidates, at least one a relay
+ *   candidate, and still no pair worked.
  * - `unknown`: no candidates could be read for a side (or the read failed).
  *
  * These are inferences from what arrived, not proof: an agent candidate lost
  * on the trickle path (#9182) looks the same as one never gathered. That is
  * why no cause stops on the first failure.
  */
-export type IceFailureCause = 'device_network' | 'viewer_network' | 'no_path' | 'unknown';
+export type IceFailureCause =
+  | 'device_network'
+  | 'viewer_network'
+  | 'no_turn'
+  | 'no_relay'
+  | 'no_path'
+  | 'unknown';
 
 /**
  * Never-connected failures in a row before the viewer stops re-offering. One
@@ -83,6 +102,23 @@ function maxCounts(a: CandidateCounts, b: CandidateCounts): CandidateCounts {
   };
 }
 
+function hasTurnUrl(server: RTCIceServer): boolean {
+  const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+  return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u));
+}
+
+/** Whether the peer was configured with a TURN server; null when unreadable. */
+function readTurnOffered(pc: RTCPeerConnection): boolean | null {
+  try {
+    if (typeof pc.getConfiguration !== 'function') return null;
+    const servers = pc.getConfiguration().iceServers;
+    if (!Array.isArray(servers)) return null;
+    return servers.some(hasTurnUrl);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Count the candidate types on each side of a peer connection.
  *
@@ -118,6 +154,7 @@ export async function summarizeIcePath(
   return {
     local: maxCounts(local, countSdpCandidates(pc.localDescription?.sdp)),
     remote: maxCounts(remote, countSdpCandidates(pc.remoteDescription?.sdp)),
+    turnOffered: readTurnOffered(pc),
   };
 }
 
@@ -136,6 +173,10 @@ export function classifyIceFailure(summary: IcePathSummary): IceFailureCause {
   if (remote.srflx + remote.relay + remote.prflx === 0) return 'device_network';
   if (total(local) === 0) return 'unknown';
   if (local.srflx + local.relay + local.prflx === 0) return 'viewer_network';
+  // Both sides got out. A direct path failing between them is common (NAT,
+  // firewalls); a TURN relay is what covers that, so say when there was none.
+  if (summary.turnOffered === false) return 'no_turn';
+  if (local.relay + remote.relay === 0) return 'no_relay';
   return 'no_path';
 }
 
@@ -158,6 +199,20 @@ export function iceFailureMessage(cause: IceFailureCause): string {
         'server or the TURN relay. Check that this computer can send outbound UDP, and TCP to ' +
         'the TURN relay, then retry.'
       );
+    case 'no_turn':
+      return (
+        'Remote desktop could not connect. This viewer was given no TURN relay, and a direct ' +
+        'connection between this computer and the device did not work, likely because of NAT or ' +
+        'a firewall on one of the networks. Set up the TURN relay on the Breeze server ' +
+        '(TURN_HOST and TURN_SECRET), then retry.'
+      );
+    case 'no_relay':
+      return (
+        'Remote desktop could not connect. A direct connection did not work, and neither this ' +
+        'computer nor the device got an address from the TURN relay. The relay is likely not ' +
+        'running or not reachable: check that it is running and that TCP and UDP 3478 and its ' +
+        'UDP relay port range are open to it, then retry.'
+      );
     case 'no_path':
       return (
         'Remote desktop could not connect. This viewer received non-local addresses from the ' +
@@ -175,6 +230,19 @@ export function iceFailureMessage(cause: IceFailureCause): string {
   }
 }
 
+const DOCS_ORIGIN = 'https://docs.breezermm.com';
+
+/** The setup or troubleshooting page for a failure cause, shown on the error card. */
+export function iceFailureDocsUrl(cause: IceFailureCause): string {
+  switch (cause) {
+    case 'no_turn':
+    case 'no_relay':
+      return `${DOCS_ORIGIN}/deploy/turn-server/`;
+    default:
+      return `${DOCS_ORIGIN}/features/remote-access/#troubleshooting`;
+  }
+}
+
 /**
  * `failures` counts this one. The cause does not change the budget (see
  * {@link IceFailureCause}); it only picks the message.
@@ -187,6 +255,8 @@ export interface NeverConnectedIceDecision {
   stop: boolean;
   cause: IceFailureCause;
   message: string;
+  /** Docs page for this cause; see {@link iceFailureDocsUrl}. */
+  docsUrl: string;
   summary: IcePathSummary;
 }
 
@@ -212,6 +282,7 @@ export async function decideNeverConnectedIceFailure(
     stop: shouldStopAfterIceFailure(cause, failures),
     cause,
     message: iceFailureMessage(cause),
+    docsUrl: iceFailureDocsUrl(cause),
     summary,
   };
 }
