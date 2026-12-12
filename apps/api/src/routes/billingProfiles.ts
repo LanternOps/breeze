@@ -35,7 +35,11 @@ const readPerm = requirePermission(PERMISSIONS.BILLING_PROFILES_READ.resource, P
 const writePerm = requirePermission(PERMISSIONS.BILLING_PROFILES_WRITE.resource, PERMISSIONS.BILLING_PROFILES_WRITE.action);
 const timeEntryWritePerm = requirePermission(PERMISSIONS.TIME_ENTRIES_WRITE.resource, PERMISSIONS.TIME_ENTRIES_WRITE.action);
 
-/** Runs one permission middleware; true when it admitted, else the denial it raised. */
+/**
+ * Runs one permission middleware; true when it admitted, else the denial it
+ * raised. The real requirePermission throws HTTPException(403); a test mock may
+ * return a 403 Response instead. Anything else (401, a failed lookup) propagates.
+ */
 async function admits(
   gate: (c: Context, next: Next) => Promise<unknown>,
   c: Context,

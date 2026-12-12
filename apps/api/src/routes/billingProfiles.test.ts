@@ -1,7 +1,7 @@
 // apps/api/src/routes/billingProfiles.test.ts
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef, permsRef, permissionCalls, mfaRef } = vi.hoisted(() => ({
+const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef, permsRef, permissionCalls, mfaRef, throwDenials } = vi.hoisted(() => ({
   listWorkTypes: vi.fn(), createWorkType: vi.fn(), updateWorkType: vi.fn(), archiveWorkType: vi.fn(),
   authRef: { current: { scope: 'partner', partnerId: '11111111-1111-4111-8111-111111111111', partnerOrgAccess: 'all' } as { scope: string; partnerId: string | null; partnerOrgAccess?: 'all' | 'selected' | 'none' | null } | null },
   permsRef: { current: { permissions: [{ resource: 'billing_profiles', action: 'read' }, { resource: 'billing_profiles', action: 'write' }] } },
@@ -9,6 +9,9 @@ const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef,
   // factories run when billingProfiles.ts is imported), in registration order.
   permissionCalls: [] as Array<{ resource: string; action: string }>,
   mfaRef: { current: true },
+  // The real requirePermission THROWS HTTPException(403); this mock returns a
+  // 403 Response unless throwDenials is set, so both denial shapes are covered.
+  throwDenials: { current: false as false | 'http403' | 'error' },
 }));
 
 const profileMocks = vi.hoisted(() => ({
@@ -52,7 +55,14 @@ vi.mock('../middleware/auth', async () => ({
       (p: { resource: string; action: string }) =>
         (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*'),
     );
-    if (!granted) return c.json({ error: 'Forbidden', requires: { resource, action } }, 403);
+    if (!granted) {
+      if (throwDenials.current === 'error') throw new Error('permission lookup failed');
+      if (throwDenials.current === 'http403') {
+        const { HTTPException } = await import('hono/http-exception');
+        throw new HTTPException(403, { message: 'Permission denied' });
+      }
+      return c.json({ error: 'Forbidden', requires: { resource, action } }, 403);
+    }
     permissionCalls.push({ resource, action });
     c.set('permissions', permsRef.current);
     await next();
@@ -70,6 +80,7 @@ beforeEach(() => {
   [listWorkTypes, createWorkType, updateWorkType, archiveWorkType].forEach((mock) => mock.mockReset());
   authRef.current = { scope: 'partner', partnerId: '11111111-1111-4111-8111-111111111111', partnerOrgAccess: 'all' };
   mfaRef.current = true;
+  throwDenials.current = false;
   permsRef.current = { permissions: [{ resource: 'billing_profiles', action: 'read' }, { resource: 'billing_profiles', action: 'write' }] };
 });
 
@@ -208,6 +219,30 @@ describe('GET /work-types for a time-logging role (#13584)', () => {
     listWorkTypes.mockResolvedValue([fullRow]);
     const res = await billingProfilesRoutes.request('/work-types');
     expect(res.status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
+  });
+
+  it('handles the real middleware\'s thrown 403: falls through to time_entries:write, and denies with neither', async () => {
+    throwDenials.current = 'http403';
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const ok = await billingProfilesRoutes.request('/work-types');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ workTypes: [{ id: fullRow.id, name: 'Remote' }] });
+
+    listWorkTypes.mockClear();
+    permsRef.current = { permissions: [{ resource: 'tickets', action: 'write' }] };
+    const denied = await billingProfilesRoutes.request('/work-types');
+    expect(denied.status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a failed permission lookup as a denial to fall through', async () => {
+    throwDenials.current = 'error';
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const res = await billingProfilesRoutes.request('/work-types');
+    expect(res.status).toBe(500);
     expect(listWorkTypes).not.toHaveBeenCalled();
   });
 

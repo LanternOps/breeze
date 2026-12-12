@@ -1699,7 +1699,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     // implemented and in the schema enum but unmapped, so it was refused as an
     // unknown action. #13584: it feeds log_time_entry / start_timer, so it needs
     // what logging time needs, as GET /billing-profiles/work-types does for its
-    // id + name read. The full rows stay on manage_billing_profiles.list_work_types.
+    // id + name read (this action returns only that projection, so it is not in
+    // the route-binding contract). Full rows stay on manage_billing_profiles.list_work_types.
     list_work_types: { resource: 'time_entries', action: 'write' },
     create: { resource: 'tickets', action: 'write' },
     comment: { resource: 'tickets', action: 'write' },
