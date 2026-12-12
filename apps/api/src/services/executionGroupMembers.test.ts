@@ -36,7 +36,7 @@ const D = (n: number) => `dddddddd-0000-4000-8000-${String(n).padStart(12, '0')}
 const hostnameRefusal = (id: string): RefusedExecutionGroup => ({ id, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: id });
 const cycleRefusal = (id: string): RefusedExecutionGroup => ({ id, refusedFields: [], reason: 'cycle', causeGroupId: id });
 
-function judgement(over: Partial<ExecutionGroupJudgement> & { revisions?: Record<string, number> } = {}): ExecutionGroupJudgement {
+function judgement(over: Omit<Partial<ExecutionGroupJudgement>, 'revisions'> & { revisions?: Record<string, number> } = {}): ExecutionGroupJudgement {
   return {
     allowedGroupIds: over.allowedGroupIds ?? [],
     refusedGroups: over.refusedGroups ?? [],
