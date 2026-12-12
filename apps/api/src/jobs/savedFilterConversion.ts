@@ -61,7 +61,7 @@ import {
   type ConvertedGroupRefusalReason,
   type ConvertedOrgGroupCheckReads,
 } from '../services/deviceGroupSave';
-import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
+import { MAX_STORED_RULE_DEPTH, parseGroupFilterShape, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership';
 import { FilterQueryTimeoutError } from '../services/filterEngine';
 import { partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleGroup } from '../services/groupFilterRefs';
@@ -241,10 +241,14 @@ export async function classifySavedFilter(
 ): Promise<SavedFilterClassification> {
   const parsed = parseSavedFilterConditions(row.conditions);
   if (!parsed.ok) return { ok: false, reason: 'invalid_json', details: parsed.details };
+  if (storedRuleTooDeep(parsed.value)) return { ok: false, reason: 'invalid_filter', details: [RULE_TOO_DEEP] };
   const checked = await checkConvertedOrgGroup({ id: row.id, orgId: row.orgId, partnerId, filterConditions: parsed.value }, reads);
   if (checked.ok || checked.reason === 'reference_limit') return { ok: true };
   return { ok: false, reason: checked.reason, details: checked.details };
 }
+
+/** The detail of a stored rule nested deeper than `MAX_STORED_RULE_DEPTH` (#13435). */
+const RULE_TOO_DEEP = `The rule is nested more than ${MAX_STORED_RULE_DEPTH} levels deep`;
 
 /**
  * A classification failure that says nothing about the row: a lock conflict,
@@ -398,6 +402,7 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
 
       const parsed = parseSavedFilterConditions(row.conditions);
       if (!parsed.ok) throw new RowOutcomeSignal({ kind: 'skipped', reason: 'invalid_json', details: parsed.details, cause: 'refused' });
+      if (storedRuleTooDeep(parsed.value)) throw new RowOutcomeSignal({ kind: 'skipped', reason: 'invalid_filter', details: [RULE_TOO_DEEP], cause: 'refused' });
 
       const { name, collided } = pickConvertedGroupName(row.name, await takenGroupNames(row.orgId));
       const created = await createConvertedOrgDeviceGroup({
@@ -509,7 +514,7 @@ function emptyReport(mode: 'report' | 'enforce'): SavedFilterConversionReport {
 
 function qualifiesForPartnerWide(conditions: unknown): boolean {
   const parsed = parseSavedFilterConditions(conditions);
-  if (!parsed.ok) return false;
+  if (!parsed.ok || storedRuleTooDeep(parsed.value)) return false;
   const shape = parseGroupFilterShape(parsed.value);
   return shape.ok && partnerGroupFilterRefusal(shape.filter) === null;
 }

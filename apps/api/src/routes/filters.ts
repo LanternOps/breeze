@@ -26,6 +26,7 @@ import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterConditionGroup } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { writeRouteAudit } from '../services/auditEvents';
+import { storedRuleForResponse } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
 import {
   filterConditionGroupSchema,
@@ -137,7 +138,8 @@ function mapFilterRow(filter: typeof savedFilters.$inferSelect): SavedFilterResp
     orgId: filter.orgId,
     name: filter.name,
     description: filter.description ?? null,
-    conditions: filter.conditions,
+    // A stored rule too deep to serialize is returned as null (#13435).
+    conditions: storedRuleForResponse(filter.conditions),
     createdBy: filter.createdBy ?? null,
     createdAt: filter.createdAt.toISOString(),
     updatedAt: filter.updatedAt.toISOString(),
