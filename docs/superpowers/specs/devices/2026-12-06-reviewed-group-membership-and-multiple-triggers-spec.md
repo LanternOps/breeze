@@ -573,6 +573,8 @@ period, run history), `features/configuration-policies.mdx` (assignments to revi
 
 ## 8. Rulings
 
+Plan-stage questions (Q1–Q5) are answered in the plan's "Owner rulings".
+
 The owner approved all nine decisions as recommended on #9900 (2026-12-11). The options and reasons
 that were weighed are in the history of this file (commit `27e257fc8e`).
 

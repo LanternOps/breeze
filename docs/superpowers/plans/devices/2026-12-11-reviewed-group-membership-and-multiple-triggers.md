@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#13824
+---
+
 # Reviewed Group Membership and Multiple Triggers — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended)
@@ -43,8 +47,9 @@ and `docs/agents/settings.md` (web waves).
   except the server-controlled events in §4.A.3 (delete, decommission, org move, leaving a site-bound
   group's site, organization leaving a partner-wide group's partner).
 - **Who admits** (rulings 2, 3): an interactive user session (`requireInteractiveSession()`,
-  `middleware/auth.ts:121`), MFA as Q1 decides (default `requireMfa()`, `:1154`, the gate script runs
-  use), `devices:write` and `devices:execute`, access to the device's organization and site; for a partner-wide group also `canManagePartnerWidePolicies`
+  `middleware/auth.ts:121`), MFA through `requireMfa()` (`:1154`, the check script
+  runs use; Q1), `devices:write` and `devices:execute`, access to the device's organization and site; for a
+  partner-wide group also `canManagePartnerWidePolicies`
   (`services/partnerWideAccess.ts:26`). API keys, MCP OAuth clients, AI agents and flow principals get 403
   with no write, whatever the MFA setting (ruling 5).
 - **No automatic admission** of any kind (ruling 4). **No notification** for proposals beyond in-product
@@ -118,12 +123,16 @@ written in parallel against the contract in this plan; the web PR merges after i
 | B2b | Web: flow editor trigger list | B2a **deployed** | merged |
 | B3 | API: drop the legacy single-trigger columns (release after B1b ships) | B1b released | Integration Tests green |
 
-Branches: `feature/<parent#>-reviewed-membership-triggers/wave-<sub-issue#>`, one PR per row, body
+Sub-issues of #13824: A0a #13825, A0b #13826, A1a #13827, A1b #13828, A2a #13829, A2b #13830,
+A2c #13831, A3a #13832, A3b #13833, A4a #13834, A4b #13835, A5 #13836, B1a #13837, B1b #13838,
+B1c #13839, B2a #13840, B2b #13841, B3 #13842.
+
+Branches: `feature/13824-reviewed-membership-triggers/wave-<sub-issue#>`, one PR per row, body
 `Closes #<sub-issue#>`. GitHub state is the source of truth, not this table.
 
 ## Sequencing and gates
 
-1. **Start in parallel** once the plan is approved: A0a, A1a, A2a (file-disjoint; see each wave's file
+1. **Start in parallel** (Q5): A0a, A1a, A2a (file-disjoint; see each wave's file
    list). A0b and A1b start at the same time against their contracts. B1a starts when A1a and A2b have
    merged: A1a changes the same item settings, decomposition and export projection, and A2b edits
    `featureConfigResolver.ts` and `configurationPolicy.ts`, which B1a also edits.
@@ -156,7 +165,7 @@ Branches: `feature/<parent#>-reviewed-membership-triggers/wave-<sub-issue#>`, on
 | O3 | B1a deployed, per region | operator | Read-only: trigger rows equal `schedule` + `event` automations; zero for `manual` | #9900 (counts only) |
 | O4 | before the release that carries A3a | owner | Read the upgrade note (`deploy/upgrades.mdx`) and the release-note paragraph for reviewed groups | release PR |
 | O5 | before B3 | owner | Confirm B3 goes into the release after B1b's | release planning |
-| O6 | plan approval | owner | Answer Q1–Q5 below | #9900 |
+| O6 | plan approval | owner | done 2026-12-11 (see "Owner rulings") | #9900 |
 
 ## Migration slots
 
@@ -164,6 +173,8 @@ Newest committed migration at `49f8db3f43`: `2027-02-16-210000-webhook-deliverie
 Distinct slots, in expected merge order. Re-check against `origin/main` when the wave starts and again
 before enqueue; if a newer migration merged, rename yours before merging (never after). The pre-push hook
 runs `check-migration-naming.sh --against-ref origin/main`.
+`2027-02-16-220000-device-groups-evaluation-failure-and-fan-out-mark.sql` (PR #13821) is expected on main
+first; the slots listed below already sort after it.
 
 | Wave | File | Writes rows |
 |---|---|---|
@@ -422,7 +433,7 @@ The same save with `confirmReviewChange: Array<{ groupId; direction; revision }>
 proceeds. A change from dynamic to static is a new revision for org groups too (`filter_revision`
 bumped by the save, `:392`), so the confirmation can bind to it. `exit` is accepted only from an
 interactive session (`auth.isInteractive` as `requireInteractiveSession` reads it); otherwise 403
-`REVIEW_EXIT_REQUIRES_PERSON`. On `exit` the save deletes the group's admissions and audits
+`REVIEW_EXIT_REQUIRES_PERSON`. An AI caller may confirm `enter`, never `exit` (Q3). On `exit` the save deletes the group's admissions and audits
 `device_group.admission.cleared`; for a partner group the delete waits until the confirmed revision is
 evaluated in every organization with zero failed organizations (`jobs/partnerGroupEvaluationJobs.ts:162`
 stamp); until then the admissions stay in force. On `enter` from a
@@ -1172,29 +1183,13 @@ trigger; `services/aiToolsFlows.ts` (`draft_flow`); flows quiet period.
     `confirmReviewChange` for both directions (spec §6 said `confirmReviewExit`). A `keep` action and a
     `kept_at` column implement "keeps it" (§4.A.3), which the spec named but did not model.
 
-## Questions for the owner (plan approval)
+## Owner rulings (2026-12-11)
 
-**Q1. Which MFA gate admission uses.** (a) `requireMfa()`, the gate script runs use: MFA when the
-tenant's MFA policy requires it. (b) The operation-bound step-up grant (`services/mfaStepUpGrant.ts`),
-which demands a fresh second factor for every admission request and refuses accounts with no factor.
-**Recommend (a)**: ruling 2 ties admission to "whoever may already run things on these devices", and a
-person admitting 133 PCs in batches would step up for each one. Codex recommends (b): admission decides
-where scripts run, like maintenance entry, which uses step-up. This is the quorum's one disagreement.
-
-**Q2. Partner-wide policy runs.** (a) Partner operators can read runs of partner-owned policies (A1a,
-SELECT-only RLS policy and the run detail route). (b) Leave them unreadable until a later feature.
-**Recommend (a)**: otherwise a skipped run of a partner-wide default policy still shows nowhere.
-
-**Q3. Entering review.** (a) A save that makes any group reviewed (itself or through a referencing
-group) answers 409 and needs a confirmation, as leaving does; an AI caller may confirm entering, never
-leaving. (b) Entering is saved directly and the response carries a warning. **Recommend (a)**: the
-change takes every job on that group to 0 devices.
-
-**Q4. Covered and dropped counts.** (a) Redis counters for a labelled 7-day window. (b) Durable daily
-aggregates in a table (tenancy and cascade work). **Recommend (a)**: an operational signal, not a
-record. Codex agrees if the window is labelled.
-
-**Q5. Start order.** (a) Start A0a, A1a and A2a in parallel at approval; B1a when A1a and A2b merge
-(they share files); B1b after A3a and once B1a is released. (b) All of Part A first, then Part B.
-**Recommend (a)**: Part B's storage work overlaps Part A's reader waves, and the reported case needs
-both parts.
+- **Q1. MFA gate for admission:** `requireMfa()`, the check script runs use.
+- **Q2. Partner-wide policy runs:** partner operators can read runs of partner-owned policies (A1a,
+  SELECT-only RLS policy and the run detail route).
+- **Q3. Entering review:** a save that makes any group reviewed (itself or through a referencing group)
+  answers 409 and needs a confirmation. An AI caller may confirm entering, never leaving.
+- **Q4. Covered and dropped counts:** Redis counters over a labelled 7-day window.
+- **Q5. Start order:** A0a, A1a and A2a start in parallel; B1a when A1a and A2b have merged; B1b after
+  A3a and once B1a is released.
