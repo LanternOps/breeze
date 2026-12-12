@@ -137,6 +137,7 @@ describe('readExecutionGroupMembers', () => {
   });
 
   it('a revision change between judge and read re-judges once', async () => {
+    __setReviewedGroupsExecuteForTest(true);
     judgeMock
       .mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }))
       .mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 4 } }));
@@ -155,6 +156,7 @@ describe('readExecutionGroupMembers', () => {
   });
 
   it('a group whose revision moves again after the re-judgement is refused as unavailable', async () => {
+    __setReviewedGroupsExecuteForTest(true);
     judgeMock
       .mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }))
       .mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 4 } }));
@@ -181,6 +183,34 @@ describe('readExecutionGroupMembers', () => {
     expect(rows.readGroupMemberRows).toHaveBeenCalledWith([G(1)], { siteIds: undefined, deviceIds: [D(1)] });
     expect(rows.readAdmittedMemberRows).toHaveBeenCalledWith([G(2)], { siteIds: undefined, deviceIds: [D(1)] });
     expect(scan.admitted.size).toBe(0);
+  });
+
+  it('a group deleted between the judgement and the read is judged again', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    judgeMock
+      .mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }))
+      .mockResolvedValueOnce(judgement({ refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(1) }] }));
+    rows.readGroupRevisions.mockResolvedValueOnce(new Map()).mockResolvedValueOnce(new Map());
+
+    const result = await readExecutionGroupMembers([G(1)]);
+
+    expect(judgeMock).toHaveBeenCalledTimes(2);
+    expect(result.groups).toEqual([]);
+    expect(result.refusedGroups.map((g) => g.reason)).toEqual(['unavailable']);
+  });
+
+  it('while reviewed groups do not run, a group is judged once and no revision is read, as before', async () => {
+    judgeMock.mockResolvedValue(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }));
+    rows.readGroupMemberRows.mockResolvedValue([{ groupId: G(1), deviceId: D(1) }]);
+    rows.readStoredDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(1), revision: 9 }]);
+
+    const read = await readExecutionGroupMembers([G(1)]);
+    const device = await executionGroupsForDevice(D(1), { scope: 'device' });
+
+    expect(judgeMock).toHaveBeenCalledTimes(2);
+    expect(rows.readGroupRevisions).not.toHaveBeenCalled();
+    expect(read.groups[0]?.deviceIds).toEqual([D(1)]);
+    expect(device.executionGroupIds).toEqual([G(1)]);
   });
 
   it('passes the required organization to the judge', async () => {
@@ -249,6 +279,7 @@ describe('executionGroupsForDevice', () => {
   });
 
   it('a revision change between the device read and the judgement re-reads and re-judges once', async () => {
+    __setReviewedGroupsExecuteForTest(true);
     rows.readStoredDeviceGroupRows
       .mockResolvedValueOnce([stored(G(1), 3)])
       .mockResolvedValueOnce([stored(G(1), 4)]);
@@ -264,6 +295,7 @@ describe('executionGroupsForDevice', () => {
   });
 
   it('a group whose revision moves again is refused as unavailable and does not run', async () => {
+    __setReviewedGroupsExecuteForTest(true);
     rows.readStoredDeviceGroupRows
       .mockResolvedValueOnce([stored(G(1), 3)])
       .mockResolvedValueOnce([stored(G(1), 5)]);

@@ -17,7 +17,8 @@
  *   review list  (5,000 pinned/manual rows): reported only, no pass line.
  */
 // The reviewed-groups switch has no production setter in this wave; its test
-// hook only works when NODE_ENV is 'test'. Set it before anything is imported.
+// hook works only under a test run (VITEST set, or NODE_ENV 'test'). This sets
+// NODE_ENV for the whole process, before anything is imported.
 process.env.NODE_ENV = 'test';
 
 import { randomUUID } from 'node:crypto';

@@ -171,7 +171,8 @@ describe('readExecutionGroupMembers', () => {
     expect(result.groups).toEqual([{ groupId: f.groups.partnerReviewed, source: 'admissions', deviceIds: [f.devices.dOtherOrg], notAdmitted: 1 }]);
   });
 
-  it('a rule change after a scan read the group is judged again within the scan', async () => {
+  it('with reviewed groups on, a rule change after a scan read the group is judged again within the scan', async () => {
+    __setReviewedGroupsExecuteForTest(true);
     const scan = createExecutionTargetScan();
     const first = await inOrg(() => readExecutionGroupMembers([f.groups.ordinary], { scan }));
     expect(first.groups).toHaveLength(1);
@@ -184,8 +185,9 @@ describe('readExecutionGroupMembers', () => {
 
     const second = await inOrg(() => readExecutionGroupMembers([f.groups.ordinary], { scan }));
 
-    expect(second.groups).toEqual([]);
-    expect(second.refusedGroups.map((g) => [g.id, g.reason])).toEqual([[f.groups.ordinary, 'refused_fields']]);
+    // Now a reviewed group with no admissions: it runs on no device.
+    expect(second.groups).toEqual([{ groupId: f.groups.ordinary, source: 'admissions', deviceIds: [], notAdmitted: 2 }]);
+    expect(second.refusedGroups).toEqual([]);
   });
 });
 

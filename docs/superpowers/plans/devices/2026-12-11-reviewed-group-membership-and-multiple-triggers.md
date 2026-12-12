@@ -385,9 +385,12 @@ export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a
   (`executionTargetGating.ts`, the body of `resolveExecutionSafeGroupIds`, which also returns the
   reviewable refusals and the `filter_revision` each requested group was judged at) and the scan memo,
   then reads. Group scope reads members after the judgement and the revisions after the members; device
-  scope reads the device's rows (with their groups' revisions) before the judgement. A group judged at
-  another revision than it was read at is read and judged once more (a scan forgets its rows first); if
-  it moved again it is refused as `unavailable` for that call.
+  scope reads the device's rows (with their groups' revisions) before the judgement. While reviewed
+  groups run, a requested group judged at another revision than it was read at (or deleted meanwhile)
+  is read and judged once more (a scan forgets its rows first); if it moved again it is refused as
+  `unavailable` for that call. While they do not run, each group is judged once and no revision is read,
+  as the callers did before. (A3a: that refusal is worded and classified like a group that was not found;
+  decide whether it needs its own reason before a caller filters "not found" refusals.)
 - `scope` is required for device scope and is the member check the caller used before
   (`'device'`: the device's own rows; `'group'`: the whole group, shared through `scan`).
   `executor` runs the row reads inside a caller's transaction (the effective-configuration preview).

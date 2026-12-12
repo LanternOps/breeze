@@ -54,8 +54,10 @@
  * under each row's OWN policy's owner clamp.
  *
  * COST (bounded). Six fixed reads (policy, features, own rows, the device read
- * over the reach, the competitor rows with the reached devices' groups they
- * are matched on, the group gating), one read of this
+ * over the reach, the competitor rows, the group gating), plus the reached
+ * devices' groups the competitor rows are matched on (one read through the
+ * shared member reader, two while reviewed groups run; not charged to the
+ * budget, as the subquery it replaced was not), one read of this
  * policy's own group names when one of them restricts, then one expansion
  * per distinct (row, owner) key, all charged to one REACH_STATEMENT_BUDGET.
  * Competitor rows are read only where they can touch a reached device (the

@@ -21,7 +21,8 @@ import { resolveExecutionSafeGroupIds } from '../../services/executionTargetGati
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { judgeFleetFilterGroups, GROUP_CHECK_DOCUMENT_BUDGET_MS } from '../../services/flows/fleetFilterGroupGate';
 import { withOwnedDeviceGroupReads } from '../../services/flows/ownedReferences';
-import { createSystemAuthContext, resolveAutomationAssignmentForDevice } from '../../services/featureConfigResolver';
+import { createSystemAuthContext, resolveAutomationAssignmentForDevice, resolveSecurityAgentsLinkForDevice } from '../../services/featureConfigResolver';
+import { computePolicyPrecedence } from '../../services/configPolicyPrecedence';
 import { resolveEffectiveConfig } from '../../services/configurationPolicy';
 import { __resolveTargetDevices } from '../../services/policyEvaluationService';
 import { isDeviceInMaintenance } from '../../services/maintenanceService';
@@ -143,6 +144,10 @@ async function resolveEverything(f: Fixture) {
     out[`maintenance:${deviceId}`] = (await isDeviceInMaintenance(deviceId)).active;
     const effective = await withSystemDbAccessContext(() => resolveEffectiveConfig(deviceId, createSystemAuthContext()));
     out[`effectiveAutomation:${deviceId}`] = effective?.features.automation?.sourcePolicyId ?? null;
+    out[`securityAgents:${deviceId}`] = (await withDbAccessContext(ctx, () => resolveSecurityAgentsLinkForDevice(deviceId)))?.linkId ?? null;
+  }
+  for (const [name, policyId] of Object.entries(f.policies)) {
+    out[`precedence:${name}`] = await withSystemDbAccessContext(() => computePolicyPrecedence(createSystemAuthContext(), policyId));
   }
   // An auto-remediation policy targeting each group (the policy-evaluation groups branch).
   for (const [name, groupId] of Object.entries(f.groups)) {

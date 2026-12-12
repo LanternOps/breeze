@@ -13,9 +13,12 @@
  *    {@link reviewedGroupsExecute} is on. While it is off such a group is
  *    refused exactly as before: same reason, same fields, same cause.
  *
- * A group whose `filter_revision` changed between the judgement and the member
- * read is judged and read once more; if it changed again it is refused as
- * `unavailable` for this call.
+ * While reviewed groups run, a group whose `filter_revision` changed between
+ * the judgement and the member read (or that was deleted meanwhile) is judged
+ * and read once more; if it changed again it is refused as `unavailable` for
+ * this call. Only the requested groups' own revisions are compared, and only
+ * once. While reviewed groups do not run, each group is judged once and read,
+ * as the callers did before.
  *
  * Device scope returns two sets. A feature that grants a capability (runs
  * something, installs something, widens what a device may do) chooses by
@@ -95,8 +98,12 @@ function changedWhileRead(id: string): RefusedExecutionGroup {
 function revisionDrift(judgement: ExecutionGroupJudgement, seen: ReadonlyMap<string, number | null>, ids: readonly string[]): string[] {
   return ids.filter((id) => {
     const judged = judgement.revisions.get(key(id));
+    // Only the groups the read asked about. `null`: a row whose group this context
+    // cannot see (the judge refuses that group itself). `undefined`: the group was
+    // not found at the read (deleted meanwhile).
+    if (!seen.has(key(id))) return false;
     const read = seen.get(key(id));
-    return judged !== undefined && read !== undefined && read !== null && judged !== read;
+    return judged !== undefined && read !== null && judged !== read;
   });
 }
 
@@ -107,15 +114,18 @@ function revisionDrift(judgement: ExecutionGroupJudgement, seen: ReadonlyMap<str
 async function judgeWithRecheck(
   groupIds: string[],
   judge: () => Promise<ExecutionGroupJudgement>,
-  read: (judgement: ExecutionGroupJudgement) => Promise<ReadonlyMap<string, number | null>>,
+  read: (judgement: ExecutionGroupJudgement) => Promise<ReadonlyMap<string, number | null> | null>,
   scan: ExecutionTargetScan | undefined,
 ): Promise<{ judgement: ExecutionGroupJudgement; unstable: Set<string> }> {
   let judgement = await judge();
-  const drifted = revisionDrift(judgement, await read(judgement), groupIds);
+  const seen = await read(judgement);
+  // No revisions read: no recheck (reviewed groups do not run).
+  if (seen === null) return { judgement, unstable: new Set() };
+  const drifted = revisionDrift(judgement, seen, groupIds);
   if (drifted.length === 0) return { judgement, unstable: new Set() };
   if (scan) forgetScannedGroups(scan, drifted);
   judgement = await judge();
-  return { judgement, unstable: new Set(revisionDrift(judgement, await read(judgement), drifted).map(key)) };
+  return { judgement, unstable: new Set(revisionDrift(judgement, (await read(judgement)) ?? new Map(), drifted).map(key)) };
 }
 
 /**
@@ -144,7 +154,11 @@ export async function readExecutionGroupMembers(
     members = groupBy(await readGroupMemberRows(ordinary, { siteIds, deviceIds }));
     admitted = await readAdmitted(reviewed, { siteIds, deviceIds }, scan);
     // Read after the members, so an unchanged revision means the members were read under the judged rules.
-    return readGroupRevisions([...ordinary, ...reviewed]);
+    if (!reviewedRun) return null;
+    const asked = [...ordinary, ...reviewed];
+    const revisions = await readGroupRevisions(asked);
+    // Every group asked about has an entry; a missing revision (deleted) is `undefined`.
+    return new Map(asked.map((id) => [key(id), revisions.get(key(id))] as const)) as Map<string, number | null>;
   };
   const { judgement, unstable } = await judgeWithRecheck(
     requested,
@@ -252,7 +266,7 @@ export async function executionGroupsForDevices(
   if (options.scope === 'group') {
     const judged = await judgeDeviceRows(rows, (groupIds) => judgeExecutionTargetGroups(groupIds, {
       members: { scope: 'group', ...(scan ? { scan } : {}) },
-    }), (groupIds) => readRows(ids, groupIds), scan);
+    }), (groupIds) => readRows(ids, groupIds), scan, reviewedRun);
     for (const id of ids) out.set(id, decideForDevice(id, judged));
     return out;
   }
@@ -263,7 +277,7 @@ export async function executionGroupsForDevices(
     // The device's own rows are read fresh by every judgement; nothing of them is kept in the scan.
     const judged = await judgeDeviceRows(own, (groupIds) => judgeExecutionTargetGroups(groupIds, {
       members: { scope: 'device', deviceId: id, ...(scan ? { scan } : {}) },
-    }), (groupIds) => readRows([id], groupIds), undefined);
+    }), (groupIds) => readRows([id], groupIds), undefined, reviewedRun);
     out.set(id, decideForDevice(id, judged));
   }
   return out;
@@ -273,18 +287,20 @@ interface DeviceRows { stored: DeviceGroupRow[]; admitted: DeviceGroupRow[] }
 interface JudgedDeviceRows extends DeviceRows { judgement: ExecutionGroupJudgement; unstable: ReadonlySet<string> }
 
 /**
- * Judge the groups of rows read beforehand. A group judged at another
- * revision than its rows were read at is read and judged once more; one that
- * moves again is unstable.
+ * Judge the groups of rows read beforehand. With `recheck` (reviewed groups
+ * run), a group judged at another revision than its rows were read at is read
+ * and judged once more; one that moves again is unstable.
  */
 async function judgeDeviceRows(
   rows: DeviceRows,
   judge: (groupIds: string[]) => Promise<ExecutionGroupJudgement>,
   readAgain: (groupIds: string[]) => Promise<DeviceRows>,
   scan: ExecutionTargetScan | undefined,
+  recheck: boolean,
 ): Promise<JudgedDeviceRows> {
   const groupIds = unique([...rows.stored, ...rows.admitted].map((row) => row.groupId));
   let judgement = await judge(groupIds);
+  if (!recheck) return { ...rows, judgement, unstable: new Set() };
   const drifted = revisionDrift(judgement, revisionsOf([...rows.stored, ...rows.admitted]), groupIds);
   if (drifted.length === 0) return { ...rows, judgement, unstable: new Set() };
 
