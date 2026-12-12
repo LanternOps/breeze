@@ -3,11 +3,12 @@
  * until its own `<NAME>_RETENTION_ENFORCE=true`.
  *
  * automation_runs
- *   Terminal runs (`running` never ages out) whose `completed_at` is past the
- *   window. `automation_run_device_results` and `automation_action_results`
+ *   Terminal runs (`running` never ages out; `skipped` is terminal, #9900
+ *   A1a) whose `completed_at` is past the window. `automation_run_device_results` and `automation_action_results`
  *   cascade. The automation run list and its total (`routes/automations.ts`)
  *   shorten to the window once this enforces.
- *   `automation_runs_terminal_completed_idx` (W5 migration) serves the scan.
+ *   `automation_runs_terminal_completed_at_idx` (2027-02-17-100150, which
+ *   replaced the W5 index) serves the scan.
  *
  * report_runs
  *   Finished runs past the window, EXCEPT:
@@ -43,7 +44,9 @@ export const AUTOMATION_RUN_RETENTION_TARGET: RetentionTarget = {
   metricName: 'automation_run_retention',
   table: 'automation_runs',
   action: { kind: 'delete' },
-  where: (cutoffIso) => sql`status IN ('completed', 'failed', 'partial', 'cancelled')
+  // The status list is `automation_runs_terminal_completed_at_idx`'s predicate
+  // verbatim (2027-02-17-100150); change both together.
+  where: (cutoffIso) => sql`status IN ('completed', 'failed', 'partial', 'cancelled', 'skipped')
     AND completed_at < ${utcWallTime(cutoffIso)}`,
 };
 

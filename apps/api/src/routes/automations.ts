@@ -862,7 +862,7 @@ const updateAutomationSchema = z.object({
 const listRunsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  status: z.enum(['running', 'completed', 'failed', 'partial']).optional(),
+  status: z.enum(['running', 'completed', 'failed', 'partial', 'skipped']).optional(),
 });
 
 automationRoutes.use('*', authMiddleware);

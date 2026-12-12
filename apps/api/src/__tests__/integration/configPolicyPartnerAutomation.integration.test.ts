@@ -355,7 +355,8 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     expect(runs).toHaveLength(1);
     expect(runs[0]).toEqual(expect.objectContaining({
       automationId: null,
-      status: 'completed',
+      status: 'skipped',
+      skipReason: 'no_target_devices',
       devicesTargeted: 0,
       // Keyed apart from a real run of the slot (`:not-run`).
       occurrenceKey: `${automation}:schedule:${SLOT_KEY}:not-run`,

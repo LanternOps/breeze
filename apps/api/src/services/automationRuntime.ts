@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
-import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
+import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   automationActionResults,
@@ -91,8 +91,12 @@ import {
 // import graph into partial-mock test suites at module-load time.
 
 const ALERT_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
-/** What a runner reports back to its caller (#3525 W05 added `cancelled`). */
-export type AutomationRunOutcomeStatus = 'running' | 'completed' | 'failed' | 'partial' | 'cancelled';
+/**
+ * What a runner reports back to its caller (#3525 W05 added `cancelled`).
+ * `skipped` (#9900 A1a) is never computed by a runner; it is here because a
+ * run that is already over reports its stored status (`terminalRunOutcome`).
+ */
+export type AutomationRunOutcomeStatus = 'running' | 'completed' | 'failed' | 'partial' | 'cancelled' | 'skipped';
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type AutomationOwnerAxes = { orgId: string | null; partnerId: string | null };
 
@@ -5327,9 +5331,9 @@ async function admitConfigPolicyAutomationRun(
  * row can never be returned as the reused run of a later attempt that does
  * run (a stall replay after a transient refusal), which would otherwise
  * short-circuit it as already finished.
- * There is no `skipped` run status (adding one is a migration), so a
- * deliberate skip is `completed` with zero devices and a warning log; an error
- * is `failed`.
+ * A deliberate skip is `skipped` with its `skip_reason`, no failed devices and
+ * a warning log (#9900 A1a); an error is `failed` with every targeted device
+ * failed, an error log and no skip reason.
  */
 export const CONFIG_POLICY_NOT_RUN_SUFFIX = ':not-run';
 
@@ -5356,7 +5360,9 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
   automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name'>;
   configPolicyId: string;
   triggeredBy: string;
-  status: 'completed' | 'failed';
+  status: 'skipped' | 'failed';
+  /** Stored only on a `skipped` row; a `failed` row's `skip_reason` stays NULL. */
+  skipReason?: AutomationRunSkipReason;
   reason: string;
   targetDeviceIds?: readonly string[];
   occurrenceKey?: string;
@@ -5373,6 +5379,7 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
         configItemName: options.automation.name,
         triggeredBy: options.triggeredBy,
         status: options.status,
+        skipReason: failed ? null : options.skipReason ?? null,
         devicesTargeted,
         devicesSucceeded: 0,
         devicesFailed: failed ? devicesTargeted : 0,

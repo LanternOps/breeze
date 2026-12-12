@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 import { db } from '../db';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
@@ -1148,6 +1149,8 @@ async function decomposeInlineSettings(
             actions: item.actions ?? [],
             onFailure: (VALID_ON_FAILURE.includes(item.onFailure as OnFailure) ? item.onFailure : 'stop') as OnFailure,
             sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
+            // Set by normalizeConfigPolicyAutomationSettings; absent, the column default mints one.
+            ...(typeof item.itemKey === 'string' ? { itemKey: item.itemKey } : {}),
           }))
         );
       }
@@ -1700,6 +1703,7 @@ async function assembleInlineSettings(
           actions: r.actions,
           onFailure: r.onFailure,
           sortOrder: r.sortOrder,
+          itemKey: r.itemKey,
         })),
       };
     }
@@ -1978,7 +1982,22 @@ async function assembleInlineSettings(
 // Feature Links
 // ============================================
 
-async function normalizeConfigPolicyAutomationSettings(settings: unknown): Promise<{
+const AUTOMATION_ITEM_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The single normalizer both save paths run; its output is the JSON mirror and
+ * the decompose input, so mirror and rows carry the same `itemKey`. A save
+ * deletes and re-inserts the live rows, and the key is what identifies an item
+ * across saves (run history, triggers). A well-formed key the caller sent is
+ * kept (lower-cased, as Postgres prints it); a missing or malformed one, and the
+ * second and later use of one key in a save, get a fresh key. `freshKeys` mints
+ * a key for every item: a new link's items (a create, a copy into another
+ * policy, a child's override of its parent) have no history of their own.
+ */
+async function normalizeConfigPolicyAutomationSettings(
+  settings: unknown,
+  options: { freshKeys?: boolean } = {},
+): Promise<{
   settings: Record<string, unknown>;
   actions: AutomationAction[];
 }> {
@@ -1989,16 +2008,23 @@ async function normalizeConfigPolicyAutomationSettings(settings: unknown): Promi
   const source = settings as Record<string, unknown>;
   const sourceItems = Array.isArray(source.items) ? source.items : [];
   const actions: AutomationAction[] = [];
+  const usedKeys = new Set<string>();
   const items = sourceItems.map((item, index) => {
     const row = item && typeof item === 'object' && !Array.isArray(item)
       ? item as Record<string, unknown>
       : {};
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
+    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+    const itemKey = !options.freshKeys && sent && AUTOMATION_ITEM_KEY_PATTERN.test(sent) && !usedKeys.has(sent)
+      ? sent
+      : randomUUID();
+    usedKeys.add(itemKey);
     return {
       ...row,
       name: String(row.name ?? `Automation ${index + 1}`),
       actions: normalizedActions,
+      itemKey,
     };
   });
   return { settings: { ...source, items }, actions };
@@ -2426,8 +2452,9 @@ export async function addFeatureLink(
     });
   }
 
+  // A new link's items get new keys, whatever keys the settings carry.
   const normalizedAutomation = featureType === 'automation'
-    ? await normalizeConfigPolicyAutomationSettings(inlineSettings)
+    ? await normalizeConfigPolicyAutomationSettings(inlineSettings, { freshKeys: true })
     : null;
   if (normalizedAutomation) inlineSettings = normalizedAutomation.settings;
 
