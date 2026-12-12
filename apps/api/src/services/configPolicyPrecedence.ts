@@ -54,7 +54,8 @@
  * under each row's OWN policy's owner clamp.
  *
  * COST (bounded). Six fixed reads (policy, features, own rows, the device read
- * over the reach, the competitor rows, the group gating), one read of this
+ * over the reach, the competitor rows with the reached devices' groups they
+ * are matched on, the group gating), one read of this
  * policy's own group names when one of them restricts, then one expansion
  * per distinct (row, owner) key, all charged to one REACH_STATEMENT_BUDGET.
  * Competitor rows are read only where they can touch a reached device (the
@@ -71,7 +72,6 @@ import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   deviceGroups,
   devices,
   organizations,
@@ -91,6 +91,7 @@ import {
   type ConfigFeatureType,
 } from './configFeatureTypes';
 import { resolveExecutionSafeGroupIds } from './executionTargetGating';
+import { admittedGroupIdsForDevices, storedGroupIdsForDevices } from './executionGroupMembers';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 
 /** Past this many reached devices (inside the caller's ceiling) the answer is `capped`. */
@@ -279,6 +280,19 @@ export async function computePolicyPrecedence(
   const siteIds = [...new Set([...visible.values()].flatMap((d) => (d.siteId ? [d.siteId] : [])))];
   const orgIds = [...new Set([...visible.values()].map((d) => d.orgId))];
 
+  // The reached devices' groups, from the shared execution member reader
+  // (#13824), as the resolver matches them: every group a device is a stored
+  // member of (where a protective row comes from), and every group it was
+  // admitted to (none while reviewed groups do not run, and nothing is read).
+  // Read in place of a subquery of the competitor read, so not charged
+  // separately to the budget.
+  const reachedGroupIds = new Map<string, string>();
+  const storedByDevice = await storedGroupIdsForDevices(deviceIds);
+  const admittedByDevice = await admittedGroupIdsForDevices(deviceIds);
+  for (const byDevice of [storedByDevice, admittedByDevice]) {
+    for (const groupIds of byDevice.values()) for (const id of groupIds) reachedGroupIds.set(id.toLowerCase(), id);
+  }
+
   // Only rows that can touch a reached device. Read under RLS alone (see the
   // header): no policyAccessCondition.
   const touchesReach = or(
@@ -289,10 +303,9 @@ export async function computePolicyPrecedence(
       eq(configPolicyAssignments.level, 'partner'),
       sql`${configPolicyAssignments.targetId} IN (SELECT ${organizations.partnerId} FROM ${organizations} WHERE ${organizations.id} = ANY(${uuidArray(orgIds)}))`,
     ),
-    and(
-      eq(configPolicyAssignments.level, 'device_group'),
-      sql`${configPolicyAssignments.targetId} IN (SELECT ${deviceGroupMemberships.groupId} FROM ${deviceGroupMemberships} WHERE ${deviceGroupMemberships.deviceId} = ANY(${uuidArray(deviceIds)}))`,
-    ),
+    reachedGroupIds.size > 0
+      ? and(eq(configPolicyAssignments.level, 'device_group'), sql`${configPolicyAssignments.targetId} = ANY(${uuidArray(reachedGroupIds.values())})`)
+      : undefined,
   );
   const competitorRead: CompetitorRow[] = await db
     .select({

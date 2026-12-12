@@ -19,19 +19,37 @@ vi.mock('../db', () => ({
 // and only excluded for an EXECUTION_GATED feature type (installs, runs code,
 // grants access) assigned at that same group. See filterEngine.ts's field
 // classification and executionTargetGating.ts.
-const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[]) => ({
-  allowedGroupIds: [] as string[],
+//
+// The device's groups come from the shared execution member reader (#13824):
+// protective rows match the device's STORED groups (restrictive), execution-gated
+// rows apply only from its EXECUTION groups (capability). By default every
+// stored group is refused, as a group keyed on `hostname` is.
+type DeviceGroups = { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: Array<{ id: string; refusedFields: string[] }> };
+const refusedAll = (groupIds: string[]): DeviceGroups => ({
+  storedGroupIds: groupIds,
+  executionGroupIds: [],
   refusedGroups: groupIds.map((id) => ({ id, refusedFields: ['hostname'] })),
+});
+const mockExecutionGroupsForDevice = vi.fn(async (_deviceId: string, _options: unknown): Promise<DeviceGroups> => refusedAll([]));
+vi.mock('./executionGroupMembers', () => ({
+  executionGroupsForDevice: (...args: [string, unknown]) => mockExecutionGroupsForDevice(...args),
 }));
+const mockResolveExecutionSafeGroupIds = vi.fn();
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('./executionTargetGating', () => ({
-  resolveExecutionSafeGroupIds: (...args: [string[]]) => mockResolveExecutionSafeGroupIds(...args),
+  resolveExecutionSafeGroupIds: (...args: unknown[]) => mockResolveExecutionSafeGroupIds(...args),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAuditRefusedExecutionGroups(...args),
 }));
 
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { resolveEffectiveConfig } from './configurationPolicy';
 import { db } from '../db';
+import { deviceGroupMemberships } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
+
+const dialect = new PgDialect();
+const fromArgs: unknown[] = [];
+const whereArgs: unknown[] = [];
 
 function selectChain(rows: unknown[]) {
   const chain: any = {
@@ -39,22 +57,37 @@ function selectChain(rows: unknown[]) {
       resolve(rows);
     },
   };
-  for (const m of ['from', 'where', 'innerJoin', 'leftJoin', 'orderBy', 'limit']) {
+  for (const m of ['innerJoin', 'leftJoin', 'orderBy', 'limit']) {
     chain[m] = () => chain;
   }
+  chain.from = (table: unknown) => {
+    fromArgs.push(table);
+    return chain;
+  };
+  chain.where = (arg: unknown) => {
+    whereArgs.push(arg);
+    return chain;
+  };
   return chain;
 }
 
+/**
+ * The resolver's reads: the device, its org, then (after the member reader
+ * names its groups) the assignments. `groups` is the reader's answer; a plain
+ * `[{ groupId }]` list means stored groups that are all refused.
+ */
 function mockResolverCalls(
   deviceRows: unknown[],
   orgRows: unknown[],
-  groupRows: unknown[],
+  groups: Array<{ groupId: string }> | DeviceGroups,
   assignmentRows: unknown[],
 ) {
+  mockExecutionGroupsForDevice.mockResolvedValueOnce(
+    Array.isArray(groups) ? refusedAll(groups.map((g) => g.groupId)) : groups,
+  );
   vi.mocked(db.select)
     .mockReturnValueOnce(selectChain(deviceRows) as any)
     .mockReturnValueOnce(selectChain(orgRows) as any)
-    .mockReturnValueOnce(selectChain(groupRows) as any)
     .mockReturnValueOnce(selectChain(assignmentRows) as any);
 }
 
@@ -93,10 +126,8 @@ function assignmentRow(over: Record<string, unknown>) {
 describe('resolveEffectiveConfig — refused device_group tiering', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveExecutionSafeGroupIds.mockImplementation(async (groupIds: string[]) => ({
-      allowedGroupIds: [],
-      refusedGroups: groupIds.map((id) => ({ id, refusedFields: ['hostname'] })),
-    }));
+    fromArgs.length = 0;
+    whereArgs.length = 0;
   });
 
   it('still applies a PROTECTIVE feature type assignment from a refused group (hardening must not silently drop)', async () => {
@@ -199,10 +230,8 @@ describe('resolveEffectiveConfig — refused device_group tiering', () => {
 describe('resolveEffectiveConfig — remote_access from a self-reported-field group restricts only', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveExecutionSafeGroupIds.mockImplementation(async (groupIds: string[]) => ({
-      allowedGroupIds: [],
-      refusedGroups: groupIds.map((id) => ({ id, refusedFields: ['hostname'] })),
-    }));
+    fromArgs.length = 0;
+    whereArgs.length = 0;
   });
 
   it('returns the would-be winning remote_access row as a restriction when nothing else applies', async () => {
@@ -323,5 +352,94 @@ describe('resolveEffectiveConfig — remote_access from a self-reported-field gr
       { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'remote_access', outcome: 'applied_as_restriction' },
       { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'automation', outcome: 'not_applied' },
     ]);
+  });
+});
+
+describe('resolveEffectiveConfig — the device\'s groups come from the shared execution member reader', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fromArgs.length = 0;
+    whereArgs.length = 0;
+  });
+
+  it('asks the reader for this device with device-scope judging and the caller\'s executor, and reads no membership row itself', async () => {
+    mockResolverCalls([DEVICE], [ORG], [{ groupId: 'grp-1' }], [assignmentRow({ featureType: 'security', featureLinkId: 'link-security' })]);
+
+    await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(mockExecutionGroupsForDevice).toHaveBeenCalledTimes(1);
+    expect(mockExecutionGroupsForDevice).toHaveBeenCalledWith('dev-1', { scope: 'device', executor: db });
+    expect(mockResolveExecutionSafeGroupIds).not.toHaveBeenCalled();
+    expect(fromArgs).not.toContain(deviceGroupMemberships);
+    expect(db.select).toHaveBeenCalledTimes(3);
+  });
+
+  it('effective config: protective rows match stored groups (restrictive); execution-gated rows need an execution group (capability)', async () => {
+    // grp-stored: the device is a stored member, the group is refused.
+    // grp-admitted: a reviewed group the device was admitted to, with no stored row.
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      {
+        storedGroupIds: ['grp-stored'],
+        executionGroupIds: ['grp-admitted'],
+        refusedGroups: [{ id: 'grp-stored', refusedFields: ['hostname'] }],
+      },
+      [
+        assignmentRow({ assignmentTargetId: 'grp-stored', featureType: 'security', featureLinkId: 'link-security' }),
+        assignmentRow({ assignmentTargetId: 'grp-stored', featureType: 'automation', featureLinkId: 'link-automation' }),
+        assignmentRow({ assignmentId: 'asg-adm', assignmentTargetId: 'grp-admitted', policyId: 'adm-policy', policyName: 'Admitted Policy', linkSourcePolicyId: 'adm-policy', featureType: 'pam', featureLinkId: 'link-pam' }),
+        assignmentRow({ assignmentId: 'asg-adm', assignmentTargetId: 'grp-admitted', policyId: 'adm-policy', policyName: 'Admitted Policy', linkSourcePolicyId: 'adm-policy', featureType: 'patch', featureLinkId: 'link-patch' }),
+      ],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    // Assignments are read for the stored and the execution groups.
+    const { params } = dialect.sqlToQuery(whereArgs[2] as never);
+    expect(params).toEqual(expect.arrayContaining(['grp-stored', 'grp-admitted']));
+    // Protective from a stored (refused) group: applies.
+    expect(r!.features.security).toMatchObject({ sourceTargetId: 'grp-stored' });
+    // Execution-gated from a stored group that is not an execution group: held back.
+    expect(r!.features.automation).toBeUndefined();
+    // Execution-gated from an execution group: applies.
+    expect(r!.features.pam).toMatchObject({ sourceTargetId: 'grp-admitted', sourcePolicyId: 'adm-policy' });
+    // Protective from a group the device is not a stored member of: not matched.
+    expect(r!.features.patch).toBeUndefined();
+    expect(r!.inheritanceChain.map((entry) => entry.targetId).sort()).toEqual(['grp-admitted', 'grp-stored']);
+    expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledTimes(1);
+    const [, , groups, detailsFor] = mockAuditRefusedExecutionGroups.mock.calls[0]!;
+    expect(groups).toEqual([{ id: 'grp-stored', refusedFields: ['hostname'] }]);
+    expect((detailsFor as (g: { id: string }) => Record<string, unknown>)({ id: 'grp-stored' }).features).toEqual([
+      { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'automation', outcome: 'not_applied' },
+    ]);
+  });
+
+  it('a stored group that is also an execution group delivers every feature and audits nothing', async () => {
+    mockResolverCalls(
+      [DEVICE],
+      [ORG],
+      { storedGroupIds: ['grp-1'], executionGroupIds: ['grp-1'], refusedGroups: [] },
+      [
+        assignmentRow({ featureType: 'automation', featureLinkId: 'link-automation' }),
+        assignmentRow({ featureType: 'security', featureLinkId: 'link-security' }),
+      ],
+    );
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.automation).toMatchObject({ sourceTargetId: 'grp-1' });
+    expect(r!.features.security).toMatchObject({ sourceTargetId: 'grp-1' });
+    expect(r!.restrictOnlyFeatures).toBeUndefined();
+    expect(mockAuditRefusedExecutionGroups).not.toHaveBeenCalled();
+  });
+
+  it('a device with no groups matches no device_group assignment', async () => {
+    mockResolverCalls([DEVICE], [ORG], { storedGroupIds: [], executionGroupIds: [], refusedGroups: [] }, []);
+
+    await resolveEffectiveConfig('dev-1', systemAuth);
+
+    const { sql: text } = dialect.sqlToQuery(whereArgs[2] as never);
+    expect(text).not.toContain('device_group');
   });
 });

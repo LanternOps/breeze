@@ -227,7 +227,8 @@ export const vulnerabilityInlineSettingsSchema = z
 // helper test suites from transitively crash-loading this service). Re-exported
 // here so existing importers that read them from configurationPolicy still work.
 import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup } from './configFeatureTypes';
-import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from './executionTargetGating';
+import { auditRefusedExecutionGroups } from './executionTargetGating';
+import { executionGroupsForDevice } from './executionGroupMembers';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 export { CONFIG_FEATURE_TYPES };
 export type { ConfigFeatureType };
@@ -3762,12 +3763,13 @@ async function resolveEffectiveConfigWithExecutor(
     ? { partnerId: null as string | null }
     : orgRow;
 
-  // 3. Load device group memberships
-  const groupRows = await executor
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
-  const rawGroupIds = groupRows.map((r) => r.groupId);
+  // 3. Load the device's groups through the shared execution member reader
+  // (#13824), in this executor (a transaction on the preview path). It returns
+  // the groups the device is a stored member of, the groups whose assignments
+  // may grant it a capability, and the refused ones, judged on this device's
+  // own rows. `device.id` is the stored id: the reader matches its rows to the
+  // device by that exact value.
+  const { storedGroupIds, executionGroupIds, refusedGroups } = await executionGroupsForDevice(device.id, { scope: 'device', executor });
 
   // Field-provenance tiering — a device_group-level
   // config-policy assignment can name a dynamic group whose rules key on an
@@ -3791,12 +3793,22 @@ async function resolveEffectiveConfigWithExecutor(
   // filter after `sorted` is computed).
   // The audit event for these groups is written after the query (step 5b), so
   // it can name each policy and feature the gating held back.
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
-  const refusedGroupFieldsById = new Map(refusedGroups.map((g) => [g.id, g.refusedFields]));
+  //
+  // Which group a row may come from follows the feature (C5): a PROTECTIVE
+  // row restricts, so it matches every group the device is a stored member
+  // of (`storedGroupIds`); an EXECUTION_GATED row grants a capability, so it
+  // applies only from a group in `executionGroupIds`. Every stored group is
+  // either an execution group or refused, so a gated row from a stored group
+  // that is not an execution group is exactly one from a refused group.
+  const groupKey = (id: string) => id.toLowerCase();
+  const storedGroups = new Set(storedGroupIds.map(groupKey));
+  const executionGroups = new Set(executionGroupIds.map(groupKey));
+  const assignmentGroupIds = [...new Map([...storedGroupIds, ...executionGroupIds].map((id) => [groupKey(id), id])).values()];
 
   // 4. Build target match conditions. Every group the device is really a
-  // member of is included here — see the field-provenance tiering note above for why the
-  // protective/execution-gated split cannot be applied at this stage.
+  // member of (and every execution group) is included here — see the
+  // field-provenance tiering note above for why the protective/execution-gated
+  // split cannot be applied at this stage.
   const targetConditions: SQL[] = [];
   targetConditions.push(
     and(
@@ -3804,11 +3816,11 @@ async function resolveEffectiveConfigWithExecutor(
       eq(configPolicyAssignments.targetId, deviceId)
     )!
   );
-  if (rawGroupIds.length > 0) {
+  if (assignmentGroupIds.length > 0) {
     targetConditions.push(
       and(
         eq(configPolicyAssignments.level, 'device_group'),
-        inArray(configPolicyAssignments.targetId, rawGroupIds)
+        inArray(configPolicyAssignments.targetId, assignmentGroupIds)
       )!
     );
   }
@@ -3983,14 +3995,20 @@ async function resolveEffectiveConfigWithExecutor(
     outcome: 'applied_as_restriction' | 'not_applied';
   }>>();
   const seenFeatureTypes = new Set<string>();
-  const sorted = refusedGroupFieldsById.size === 0
-    ? rows
-    : rows.filter((row) => {
+  // A protective row matches the device's stored groups only (restrictive);
+  // one from a group the device is not a stored member of never matched.
+  const matched = rows.filter((row) => row.assignmentLevel !== 'device_group'
+    || isExecutionGatedFeatureType(row.featureType as ConfigFeatureType)
+    || storedGroups.has(groupKey(row.assignmentTargetId)));
+  const sorted = executionGroups.size === assignmentGroupIds.length
+    ? matched
+    : matched.filter((row) => {
         const ft = row.featureType as ConfigFeatureType;
         const wouldWin = !seenFeatureTypes.has(ft);
         seenFeatureTypes.add(ft);
         if (row.assignmentLevel !== 'device_group') return true;
-        if (!refusedGroupFieldsById.has(row.assignmentTargetId)) return true;
+        // An execution-gated row applies only from an execution group (capability).
+        if (executionGroups.has(groupKey(row.assignmentTargetId))) return true;
         if (!isExecutionGatedFeatureType(ft)) return true;
         const restricts = wouldWin && isRestrictOnlyFromSelfReportedGroup(ft);
         if (restricts) {

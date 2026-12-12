@@ -1,9 +1,14 @@
 /**
- * Admissions are dark in #13824 wave A2a: no execution path reads them. Every
- * existing resolver answers the same devices, and the same refusals, with
- * admission rows present as with none, for reviewed groups (a hostname rule,
- * and a group referencing one) and ordinary ones (a site rule, a static
- * group). A reviewed group stays refused: an admitted device runs nothing.
+ * Admissions are dark while reviewed groups do not run (#13824 waves A2a, A2b):
+ * no execution path acts on them. Every resolver answers the same devices, and
+ * the same refusals, with admission rows present as with none, for reviewed
+ * groups (a hostname rule, and a group referencing one) and ordinary ones (a
+ * site rule, a static group). A reviewed group stays refused: an admitted
+ * device runs nothing. That includes the device-scope callers A2b moves onto
+ * the shared member reader (config-policy automation winner, effective
+ * configuration, helper level, standalone maintenance windows) and the
+ * auto-remediation policy targets; with the test switch on the device-scope
+ * ones see the admission, which shows the move reads it.
  */
 import './setup';
 
@@ -16,6 +21,12 @@ import { resolveExecutionSafeGroupIds } from '../../services/executionTargetGati
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { judgeFleetFilterGroups, GROUP_CHECK_DOCUMENT_BUDGET_MS } from '../../services/flows/fleetFilterGroupGate';
 import { withOwnedDeviceGroupReads } from '../../services/flows/ownedReferences';
+import { createSystemAuthContext, resolveAutomationAssignmentForDevice } from '../../services/featureConfigResolver';
+import { resolveEffectiveConfig } from '../../services/configurationPolicy';
+import { __resolveTargetDevices } from '../../services/policyEvaluationService';
+import { isDeviceInMaintenance } from '../../services/maintenanceService';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
+import { configPolicyAssignments, configPolicyAutomations, configPolicyFeatureLinks, configurationPolicies } from '../../db/schema';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -73,7 +84,28 @@ async function seed() {
       VALUES (${groupId}::uuid, ${deviceId}::uuid, ${orgId}::uuid, ${state}, 1)
     `);
   }
-  return { orgId, devices: [d1, d2, d3], groups: { hostname, referencing, bySite, handPicked } };
+  // A config-policy automation on the hostname group and a broader one on the organization.
+  const automationPolicy = async (level: 'organization' | 'device_group', targetId: string) => {
+    const [policy] = await getTestDb().insert(configurationPolicies)
+      .values({ orgId, name: `dark-${Math.random().toString(36).slice(2, 10)}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    const [link] = await getTestDb().insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: policy!.id, featureType: 'automation' })
+      .returning({ id: configPolicyFeatureLinks.id });
+    await getTestDb().insert(configPolicyAutomations).values({
+      featureLinkId: link!.id, name: 'on online', enabled: true, triggerType: 'event', eventType: 'device.online', actions: [], sortOrder: 0,
+    });
+    await getTestDb().insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: 0 });
+    return policy!.id;
+  };
+  const hostnamePolicy = await automationPolicy('device_group', hostname);
+  const orgPolicy = await automationPolicy('organization', orgId);
+  // A standalone maintenance window on the hostname group, open now.
+  await getTestDb().execute(sql`
+    INSERT INTO maintenance_windows (org_id, name, start_time, end_time, target_type, group_ids, suppress_alerts, status)
+    VALUES (${orgId}::uuid, 'dark window', now() - interval '1 hour', now() + interval '1 hour', 'groups', ARRAY[${hostname}]::uuid[], true, 'active')
+  `);
+  return { orgId, devices: [d1, d2, d3], groups: { hostname, referencing, bySite, handPicked }, policies: { hostnamePolicy, orgPolicy } };
 }
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
@@ -107,6 +139,18 @@ async function resolveEverything(f: Fixture) {
     const asDevice = await withDbAccessContext(ctx, () => resolveExecutionSafeGroupIds(groupIds, { members: { scope: 'device', deviceId } }));
     out[`gateDeviceScope:${deviceId}`] = { allowed: sorted(asDevice.allowedGroupIds), refused: asDevice.refusedGroups.map((g) => [g.id, g.reason]).sort() };
     out[`helper:${deviceId}`] = await withSystemDbAccessContext(() => resolveHelperPermissionLevelForDevice(deviceId, 'basic'));
+    out[`automation:${deviceId}`] = (await withDbAccessContext(ctx, () => resolveAutomationAssignmentForDevice(deviceId)))?.configPolicyId ?? null;
+    out[`maintenance:${deviceId}`] = (await isDeviceInMaintenance(deviceId)).active;
+    const effective = await withSystemDbAccessContext(() => resolveEffectiveConfig(deviceId, createSystemAuthContext()));
+    out[`effectiveAutomation:${deviceId}`] = effective?.features.automation?.sourcePolicyId ?? null;
+  }
+  // An auto-remediation policy targeting each group (the policy-evaluation groups branch).
+  for (const [name, groupId] of Object.entries(f.groups)) {
+    const targets = await withSystemDbAccessContext(() => __resolveTargetDevices(
+      { orgId: f.orgId, partnerId: null, targets: { groupIds: [groupId] } } as never,
+      { auditRefusedGroups: false },
+    ));
+    out[`remediation:${name}`] = sorted(targets.map((t) => t.id));
   }
   // The flows gate as a document save runs it (validateBuiltins.ts).
   const flows = await withDbAccessContext(ctx, async () => {
@@ -139,5 +183,33 @@ describe('device group admissions change no execution path (dark)', () => {
     expect(answers['scriptRun:bySite']).toMatchObject({ ok: true, deviceIds: sorted(f.devices) });
     expect(answers['scriptRun:handPicked']).toMatchObject({ ok: true, deviceIds: [f.devices[0]] });
     expect(answers.flows).toEqual(['refused', 'refused', 'ok', 'ok']);
+    // The moved device-scope callers: the hostname group's automation and window reach no one.
+    for (const deviceId of f.devices) {
+      expect(answers[`automation:${deviceId}`]).toBe(f.policies.orgPolicy);
+      expect(answers[`effectiveAutomation:${deviceId}`]).toBe(f.policies.orgPolicy);
+      expect(answers[`maintenance:${deviceId}`]).toBe(false);
+    }
+    expect(answers['remediation:hostname']).toEqual([]);
+    expect(answers['remediation:bySite']).toEqual(sorted(f.devices));
+  }, 60_000);
+
+  it('with reviewed groups on (test switch), the moved device-scope callers act on the admission only', async () => {
+    const f = await seed();
+    __setReviewedGroupsExecuteForTest(true);
+    try {
+      const answers = await resolveEverything(f);
+      const [d1, d2, d3] = f.devices;
+      // d1 is admitted to the hostname group; d2 was dismissed; d3 is not a member.
+      expect(answers[`automation:${d1}`]).toBe(f.policies.hostnamePolicy);
+      expect(answers[`effectiveAutomation:${d1}`]).toBe(f.policies.hostnamePolicy);
+      expect(answers[`effectiveAutomation:${d2}`]).toBe(f.policies.orgPolicy);
+      expect(answers['remediation:hostname']).toEqual([d1]);
+      expect(answers[`automation:${d2}`]).toBe(f.policies.orgPolicy);
+      expect(answers[`automation:${d3}`]).toBe(f.policies.orgPolicy);
+      expect(answers[`maintenance:${d1}`]).toBe(true);
+      expect(answers[`maintenance:${d2}`]).toBe(false);
+    } finally {
+      __setReviewedGroupsExecuteForTest(null);
+    }
   }, 60_000);
 });

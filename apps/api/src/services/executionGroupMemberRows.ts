@@ -113,24 +113,30 @@ function inSites(deviceId: typeof devices.id | typeof deviceGroupMemberships.dev
 /** The stored members of `groupIds`, as `device_group_memberships` holds them. */
 export async function readGroupMemberRows(
   groupIds: readonly string[],
-  options: { siteIds?: readonly string[] | null } = {},
+  options: { siteIds?: readonly string[] | null; deviceIds?: readonly string[] } = {},
 ): Promise<GroupMemberRow[]> {
-  if (groupIds.length === 0) return [];
+  if (groupIds.length === 0 || options.deviceIds?.length === 0) return [];
   return db
     .select({ groupId: deviceGroupMemberships.groupId, deviceId: deviceGroupMemberships.deviceId })
     .from(deviceGroupMemberships)
     .where(and(
       inArray(deviceGroupMemberships.groupId, [...groupIds]),
       inSites(deviceGroupMemberships.deviceId, options.siteIds),
+      options.deviceIds ? sql`${deviceGroupMemberships.deviceId} = ANY(${uuidArray(options.deviceIds)})` : undefined,
     ));
+}
+
+/** One array parameter, however many ids: a filter can name a whole fleet. */
+function uuidArray(ids: readonly string[]): SQL {
+  return sql`${sql.param([...ids])}::uuid[]`;
 }
 
 /** The admitted members of `groupIds` that are in effect. */
 export async function readAdmittedMemberRows(
   groupIds: readonly string[],
-  options: { siteIds?: readonly string[] | null } = {},
+  options: { siteIds?: readonly string[] | null; deviceIds?: readonly string[] } = {},
 ): Promise<GroupMemberRow[]> {
-  if (groupIds.length === 0) return [];
+  if (groupIds.length === 0 || options.deviceIds?.length === 0) return [];
   return db
     .select({ groupId: deviceGroupAdmissions.groupId, deviceId: deviceGroupAdmissions.deviceId })
     .from(deviceGroupAdmissions)
@@ -141,6 +147,7 @@ export async function readAdmittedMemberRows(
       inArray(deviceGroupAdmissions.groupId, [...groupIds]),
       admissionInEffect(),
       options.siteIds ? (options.siteIds.length === 0 ? sql`false` : inArray(devices.siteId, [...options.siteIds])) : undefined,
+      options.deviceIds ? sql`${deviceGroupAdmissions.deviceId} = ANY(${uuidArray(options.deviceIds)})` : undefined,
     ));
 }
 

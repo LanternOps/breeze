@@ -26,10 +26,15 @@ const files = [...productionFiles(apiSrc), ...productionFiles(join(repoRoot, 'ee
 const rel = (path: string) => relative(repoRoot, path);
 const filesMatching = (pattern: RegExp) => files.filter((path) => pattern.test(readFileSync(path, 'utf8'))).map(rel).sort();
 
-/** The member scope named in each call's arguments, in source order. */
+/**
+ * The member scope named in each call's arguments, in source order: calls of
+ * the judge, and of the shared member reader (`executionGroupMembers.ts`),
+ * which judges before it reads. `readExecutionGroupMembers` always judges
+ * whole groups.
+ */
 function judgeCallScopes(source: string): string[] {
   const scopes: string[] = [];
-  const call = /(?<!function )\bresolveExecutionSafeGroupIds\s*\(/g;
+  const call = /(?<!function )\b(resolveExecutionSafeGroupIds|executionGroupsForDevices?|readExecutionGroupMembers)\s*\(/g;
   for (let match = call.exec(source); match; match = call.exec(source)) {
     let depth = 1;
     let end = call.lastIndex;
@@ -39,7 +44,7 @@ function judgeCallScopes(source: string): string[] {
       else if (ch === ')') depth -= 1;
     }
     const args = source.slice(call.lastIndex, end);
-    const scope = /scope:\s*'(device|group)'/.exec(args)?.[1] ?? 'unstated';
+    const scope = /scope:\s*'(device|group)'/.exec(args)?.[1] ?? (match[1] === 'readExecutionGroupMembers' ? 'group' : 'unstated');
     scopes.push(scope !== 'unstated' && /\bscan\b/.test(args) ? `${scope}+scan` : scope);
   }
   return scopes;
@@ -48,10 +53,12 @@ function judgeCallScopes(source: string): string[] {
 describe('device group target judging', () => {
   it('each caller states the member scope it judges with: one device, a whole group, or either with a scan', () => {
     const byFile = Object.fromEntries(files
+      // The reader itself: its single-device form passes its caller's options on.
+      .filter((path) => rel(path) !== 'apps/api/src/services/executionGroupMembers.ts')
       .map((path) => [rel(path), judgeCallScopes(readFileSync(path, 'utf8'))] as const)
       .filter(([, scopes]) => scopes.length > 0));
     expect(byFile).toEqual({
-      // One device: only that device's membership rows are read.
+      // One device: only that device's membership rows are read (through the shared member reader).
       'apps/api/src/services/helperPermissions.ts': ['device'],
       // One device, with the whole-group reads behind an exclusion kept for a caller's scan.
       'apps/api/src/services/maintenanceService.ts': ['device+scan'],
@@ -59,7 +66,7 @@ describe('device group target judging', () => {
       'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
-      'apps/api/src/services/policyEvaluationService.ts': ['group', 'group+scan'],
+      'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
       'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan'],
       // Whole groups, for an action on all their members.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
@@ -77,6 +84,14 @@ describe('device group target judging', () => {
     });
   });
 
+
+  it('only the shared member reader judges through judgeExecutionTargetGroups and reads its member rows', () => {
+    expect(filesMatching(/\bjudgeExecutionTargetGroups\s*\(/)).toEqual([
+      'apps/api/src/services/executionGroupMembers.ts',
+      'apps/api/src/services/executionTargetGating.ts',
+    ]);
+    expect(filesMatching(/from '\.\/executionGroupMemberRows'/)).toEqual(['apps/api/src/services/executionGroupMembers.ts']);
+  });
 
   it('scans the API sources', () => {
     expect(files.map(rel)).toContain('apps/api/src/services/deviceGroupTargetJudge.ts');

@@ -92,7 +92,7 @@ describe('readExecutionGroupMembers', () => {
     const result = await readExecutionGroupMembers([G(1)]);
 
     expect(result.groups).toEqual([{ groupId: G(1), source: 'members', deviceIds: [D(1), D(2)], notAdmitted: 0 }]);
-    expect(rows.readGroupMemberRows).toHaveBeenCalledWith([G(1)], { siteIds: undefined });
+    expect(rows.readGroupMemberRows).toHaveBeenCalledWith([G(1)], { siteIds: undefined, deviceIds: undefined });
     expect(judgeMock).toHaveBeenCalledWith([G(1)], { members: { scope: 'group' } });
   });
 
@@ -120,7 +120,7 @@ describe('readExecutionGroupMembers', () => {
       { groupId: G(2), source: 'admissions', deviceIds: [D(7)], notAdmitted: 4 },
     ]);
     expect(result.refusedGroups).toEqual([cycleRefusal(G(3))]);
-    expect(rows.readAdmittedMemberRows).toHaveBeenCalledWith([G(2)], { siteIds: ['s1'] });
+    expect(rows.readAdmittedMemberRows).toHaveBeenCalledWith([G(2)], { siteIds: ['s1'], deviceIds: undefined });
   });
 
   it('keeps the admitted rows of a reviewed group in the scan', async () => {
@@ -169,6 +169,18 @@ describe('readExecutionGroupMembers', () => {
       groups: [],
       refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(1) }],
     });
+  });
+
+  it('a device filter reads only those devices\' rows and is not kept in the scan', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    judgeMock.mockResolvedValue(mixed());
+    const scan = createExecutionTargetScan();
+
+    await readExecutionGroupMembers([G(1), G(2)], { scan, deviceIds: [D(1)] });
+
+    expect(rows.readGroupMemberRows).toHaveBeenCalledWith([G(1)], { siteIds: undefined, deviceIds: [D(1)] });
+    expect(rows.readAdmittedMemberRows).toHaveBeenCalledWith([G(2)], { siteIds: undefined, deviceIds: [D(1)] });
+    expect(scan.admitted.size).toBe(0);
   });
 
   it('passes the required organization to the judge', async () => {
@@ -279,6 +291,16 @@ describe('executionGroupsForDevice', () => {
 });
 
 describe('executionGroupsForDevices', () => {
+  it('matches rows to the requested device whatever the id\'s letter case', async () => {
+    const upper = D(1).toUpperCase();
+    rows.readStoredDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(1), revision: 3 }]);
+    judgeMock.mockResolvedValue(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }));
+
+    const result = await executionGroupsForDevices([upper], { scope: 'device' });
+
+    expect(result.get(upper)).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1)], refusedGroups: [] });
+  });
+
   it('reads every device\'s rows once and, by whole group, judges each group once for all of them', async () => {
     rows.readStoredDeviceGroupRows.mockResolvedValue([
       { deviceId: D(1), groupId: G(1), revision: 3 },

@@ -122,16 +122,18 @@ async function judgeWithRecheck(
  * The devices each of `groupIds` runs on, for a caller that acts on whole
  * groups (group-scope judgement). `orgId` requires every requested group to
  * belong to that organization; `siteIds` keeps only devices in those sites
- * (null or absent: every site); `scan` shares group reads, and admitted rows,
- * across the calls of one pass.
+ * (null or absent: every site); `deviceIds` keeps only those devices, for a
+ * caller that asks whether some devices are still targeted (the judgement is
+ * still of the whole group); `scan` shares group reads, and whole-group
+ * admitted rows, across the calls of one pass.
  */
 export async function readExecutionGroupMembers(
   groupIds: string[],
-  options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null } = {},
+  options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null; deviceIds?: readonly string[] } = {},
 ): Promise<ExecutionGroupReadResult> {
   const requested = [...new Map(groupIds.map((id) => [key(id), id])).values()];
   if (requested.length === 0) return { groups: [], refusedGroups: [] };
-  const { scan, siteIds } = options;
+  const { scan, siteIds, deviceIds } = options;
   const reviewedRun = reviewedGroupsExecute();
 
   let members = new Map<string, string[]>();
@@ -139,8 +141,8 @@ export async function readExecutionGroupMembers(
   const readMembers = async (judgement: ExecutionGroupJudgement) => {
     const ordinary = judgement.allowedGroupIds;
     const reviewed = reviewedRun ? judgement.reviewableGroupIds : [];
-    members = groupBy(await readGroupMemberRows(ordinary, { siteIds }));
-    admitted = await readAdmitted(reviewed, siteIds, scan);
+    members = groupBy(await readGroupMemberRows(ordinary, { siteIds, deviceIds }));
+    admitted = await readAdmitted(reviewed, { siteIds, deviceIds }, scan);
     // Read after the members, so an unchanged revision means the members were read under the judged rules.
     return readGroupRevisions([...ordinary, ...reviewed]);
   };
@@ -172,11 +174,11 @@ export async function readExecutionGroupMembers(
 /** The admitted members of reviewed groups, from the scan when it already read them. */
 async function readAdmitted(
   groupIds: readonly string[],
-  siteIds: readonly string[] | null | undefined,
+  filter: { siteIds?: readonly string[] | null; deviceIds?: readonly string[] },
   scan: ExecutionTargetScan | undefined,
 ): Promise<Map<string, string[]>> {
-  // Site-filtered reads are not shared: the scan keeps whole groups only.
-  const cache = siteIds ? undefined : scan?.admitted;
+  // Filtered reads are not shared: the scan keeps whole groups only.
+  const cache = filter.siteIds || filter.deviceIds ? undefined : scan?.admitted;
   const out = new Map<string, string[]>();
   const unread: string[] = [];
   for (const id of groupIds) {
@@ -185,7 +187,7 @@ async function readAdmitted(
     else unread.push(id);
   }
   if (unread.length === 0) return out;
-  const read = groupBy(await readAdmittedMemberRows(unread, { siteIds }));
+  const read = groupBy(await readAdmittedMemberRows(unread, filter));
   for (const id of unread) {
     const deviceIds = read.get(key(id)) ?? [];
     out.set(key(id), deviceIds);
@@ -255,7 +257,8 @@ export async function executionGroupsForDevices(
     return out;
   }
   for (const id of ids) {
-    const own = { stored: rows.stored.filter((row) => row.deviceId === id), admitted: rows.admitted.filter((row) => row.deviceId === id) };
+    const isDevice = (row: DeviceGroupRow) => key(row.deviceId) === key(id);
+    const own = { stored: rows.stored.filter(isDevice), admitted: rows.admitted.filter(isDevice) };
     if (own.stored.length === 0 && own.admitted.length === 0) continue;
     // The device's own rows are read fresh by every judgement; nothing of them is kept in the scan.
     const judged = await judgeDeviceRows(own, (groupIds) => judgeExecutionTargetGroups(groupIds, {
@@ -296,9 +299,10 @@ async function judgeDeviceRows(
 }
 
 function decideForDevice(deviceId: string, { stored, admitted, judgement, unstable }: JudgedDeviceRows): DeviceExecutionGroups {
-  const storedGroupIds = unique(stored.filter((row) => row.deviceId === deviceId).map((row) => row.groupId));
+  const isDevice = (row: DeviceGroupRow) => key(row.deviceId) === key(deviceId);
+  const storedGroupIds = unique(stored.filter(isDevice).map((row) => row.groupId));
   const storedKeys = new Set(storedGroupIds.map(key));
-  const admittedKeys = new Set(admitted.filter((row) => row.deviceId === deviceId).map((row) => key(row.groupId)));
+  const admittedKeys = new Set(admitted.filter(isDevice).map((row) => key(row.groupId)));
   // While reviewed groups do not run, `admitted` is empty: a reviewable group stays refused.
   const runsAdmitted = new Set(judgement.reviewableGroupIds.map(key).filter((k) => admittedKeys.has(k)));
   const mine = (k: string) => storedKeys.has(k) || admittedKeys.has(k);
@@ -330,11 +334,18 @@ export async function storedGroupIdsForDevice(deviceId: string, executor?: DbExe
 
 /** The device's stored groups, per device, without judging them. */
 export async function storedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
+  return byRequestedDevice(deviceIds, await readStoredGroupIds([...new Set(deviceIds)], executor));
+}
+
+/** Group ids per requested device id (as the caller spelled it), from rows keyed by device. */
+function byRequestedDevice(deviceIds: readonly string[], rows: ReadonlyArray<{ deviceId: string; groupId: string }>): Map<string, string[]> {
   const out = new Map<string, string[]>(deviceIds.map((id) => [id, []]));
-  for (const row of await readStoredGroupIds([...new Set(deviceIds)], executor)) {
-    const list = out.get(row.deviceId) ?? [];
-    if (!list.some((id) => key(id) === key(row.groupId))) list.push(row.groupId);
-    out.set(row.deviceId, list);
+  const requested = new Map(deviceIds.map((id) => [key(id), id]));
+  for (const row of rows) {
+    const id = requested.get(key(row.deviceId));
+    if (id === undefined) continue;
+    const list = out.get(id)!;
+    if (!list.some((groupId) => key(groupId) === key(row.groupId))) list.push(row.groupId);
   }
   return out;
 }
@@ -351,12 +362,6 @@ export async function admittedGroupIdsForDevice(deviceId: string, executor?: DbE
 
 /** {@link admittedGroupIdsForDevice} per device: one read, none while reviewed groups do not run. */
 export async function admittedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>(deviceIds.map((id) => [id, []]));
-  if (!reviewedGroupsExecute() || deviceIds.length === 0) return out;
-  for (const row of await readAdmittedDeviceGroupRows([...new Set(deviceIds)], { executor })) {
-    const list = out.get(row.deviceId) ?? [];
-    if (!list.some((id) => key(id) === key(row.groupId))) list.push(row.groupId);
-    out.set(row.deviceId, list);
-  }
-  return out;
+  if (!reviewedGroupsExecute() || deviceIds.length === 0) return new Map(deviceIds.map((id) => [id, []]));
+  return byRequestedDevice(deviceIds, await readAdmittedDeviceGroupRows([...new Set(deviceIds)], { executor }));
 }

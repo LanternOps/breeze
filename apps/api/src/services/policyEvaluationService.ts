@@ -7,7 +7,6 @@ import {
   automations,
   configPolicyComplianceRules,
   deviceDisks,
-  deviceGroupMemberships,
   deviceSoftware,
   devices,
   organizations,
@@ -32,7 +31,8 @@ import {
   type CollectedPolicyStateProbes,
 } from './policyStateProbes';
 import { canReadPartnerWideRows, type PartnerWideReadAuth } from './partnerWideAccess';
-import { createExecutionTargetScan, resolveExecutionSafeGroupIds, auditRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
+import { createExecutionTargetScan, auditRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
+import { readExecutionGroupMembers } from './executionGroupMembers';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import { sqlTextArray } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
@@ -1657,21 +1657,30 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
     // remediation, so refused groups are dropped before membership is
     // resolved — same gate as the deployment-target resolver, update-ring
     // expansion, patch scheduling and automation scheduling.
-    const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds(targets.groupIds, { members: { scope: 'group' } });
+    //
+    // The shared execution member reader judges the groups and reads their
+    // members in one call (#13824). Remediation grants a capability, so it
+    // runs on the devices of the groups the reader returns. Those devices are
+    // then selected by id, each once, in one array parameter (a group can
+    // hold tens of thousands of members), under the policy owner's scope.
+    // A membership check (`options.deviceIds`) reads only those devices' rows.
+    const { groups, refusedGroups } = options.deviceIds
+      ? await readExecutionGroupMembers(targets.groupIds, { deviceIds: options.deviceIds })
+      : await readExecutionGroupMembers(targets.groupIds);
     if (refusedGroups.length > 0 && options.auditRefusedGroups !== false) {
       auditRefusedExecutionGroups(policy.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policy.partnerId });
     }
-    if (allowedGroupIds.length === 0) {
+    const memberIds = new Set(groups.flatMap((group) => group.deviceIds));
+    if (memberIds.size === 0) {
       return [];
     }
     return db
       .select(TARGET_DEVICE_COLUMNS)
       .from(devices)
-      .innerJoin(deviceGroupMemberships, eq(deviceGroupMemberships.deviceId, devices.id))
       .where(
         and(
           scopeCondition,
-          inArray(deviceGroupMemberships.groupId, allowedGroupIds)
+          sql`${devices.id} = ANY(${sql.param([...memberIds])}::uuid[])`
         )
       );
   }
@@ -2617,18 +2626,14 @@ async function resolveDevicesForAssignmentTarget(
       // remediation-automation dispatch on a non-compliant match. Gate
       // before resolving membership, same as the auto-remediation policy
       // groupIds branch above and the sibling execution paths elsewhere.
-      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([targetId], { members: { scope: 'group', scan } });
+      // The shared execution member reader judges the group and reads its
+      // members in one call (#13824); remediation grants a capability, so it
+      // runs on the devices the reader returns for the group.
+      const { groups, refusedGroups } = await readExecutionGroupMembers([targetId], { scan });
       if (refusedGroups.length > 0) {
         auditRefusedExecutionGroups(owner.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: owner.partnerId });
       }
-      if (allowedGroupIds.length === 0) {
-        return [];
-      }
-      const rows = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .where(eq(deviceGroupMemberships.groupId, targetId));
-      return rows.map((r) => r.deviceId);
+      return groups.flatMap((group) => group.deviceIds);
     }
     // Every fan-out below excludes ephemeral Quick Support devices — they live in
     // the partner's hidden 'quick_support' org and must never receive assignments.
