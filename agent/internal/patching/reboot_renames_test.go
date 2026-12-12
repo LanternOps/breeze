@@ -1,0 +1,388 @@
+package patching
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Pending file renames that a restart already failed to apply (#13881).
+
+const (
+	spoolSrc  = `\??\C:\Windows\System32\spool\drivers\x64\3\New\MXDWDRV.DLL`
+	spoolDst  = `!\??\C:\Windows\System32\spool\drivers\x64\3\MXDWDRV.DLL`
+	spoolSrc2 = `\??\C:\Windows\System32\spool\drivers\x64\3\New\PJLMON.DLL`
+	spoolDst2 = `!\??\C:\Windows\System32\spool\drivers\x64\3\PJLMON.DLL`
+	newSrc    = `\??\C:\Program Files\Vendor\new.dll`
+	newDst    = `!\??\C:\Program Files\Vendor\app.dll`
+)
+
+var (
+	bootA = renameBoot{ID: "windows:41", Time: 1_000_000}
+	// bootB is the restart after bootA: a new kernel BootId and a later boot time.
+	bootB = renameBoot{ID: "windows:42", Time: 1_090_000}
+	bootC = renameBoot{ID: "windows:43", Time: 1_200_000}
+)
+
+// memRenameStore is an in-memory renameStore.
+type memRenameStore struct {
+	data    []byte
+	loadErr error
+	saveErr error
+	saves   int
+}
+
+func (s *memRenameStore) Load() ([]byte, error) {
+	if s.loadErr != nil {
+		return nil, s.loadErr
+	}
+	if s.data == nil {
+		return nil, os.ErrNotExist
+	}
+	return s.data, nil
+}
+
+func (s *memRenameStore) Save(data []byte) error {
+	if s.saveErr != nil {
+		return s.saveErr
+	}
+	s.saves++
+	s.data = append([]byte(nil), data...)
+	return nil
+}
+
+func newTestTracker(store renameStore, boot *renameBoot) *renameTracker {
+	return newRenameTracker(store, func() (renameBoot, bool) {
+		if boot == nil {
+			return renameBoot{}, false
+		}
+		return *boot, true
+	})
+}
+
+// fakeRebootRegistry is a windowsRebootRegistry with fixed contents.
+type fakeRebootRegistry struct {
+	keys    map[string]bool
+	renames []string
+	readErr error
+}
+
+func (r fakeRebootRegistry) KeyExists(path string) bool { return r.keys[path] }
+
+func (r fakeRebootRegistry) PendingFileRenames() ([]string, error) {
+	return r.renames, r.readErr
+}
+
+func TestRenameTrackerAcrossBoots(t *testing.T) {
+	spool := []string{spoolSrc, spoolDst, spoolSrc2, spoolDst2}
+	spoolPlusNew := append(append([]string(nil), spool...), newSrc, newDst)
+
+	type observation struct {
+		boot    *renameBoot
+		entries []string
+		want    int // renames a restart could still apply
+	}
+	b := func(r renameBoot) *renameBoot { return &r }
+	tests := []struct {
+		name string
+		obs  []observation
+	}{
+		{"no state: every rename counts", []observation{
+			{b(bootA), spool, 2},
+		}},
+		{"same renames across a restart are stale", []observation{
+			{b(bootA), spool, 2},
+			{b(bootB), spool, 0},
+		}},
+		{"stale stays stale for the rest of the boot and later boots", []observation{
+			{b(bootA), spool, 2},
+			{b(bootB), spool, 0},
+			{b(bootB), spool, 0},
+			{b(bootC), spool, 0},
+		}},
+		{"order and case do not make a rename new", []observation{
+			{b(bootA), spool, 2},
+			{b(bootB), []string{strings.ToUpper(spoolSrc2), spoolDst2, spoolSrc, strings.ToLower(spoolDst)}, 0},
+		}},
+		{"no restart yet: an agent restart in the same boot still counts", []observation{
+			{b(bootA), spool, 2},
+			{b(bootA), spool, 2},
+		}},
+		{"a rename added after the restart counts", []observation{
+			{b(bootA), spool, 2},
+			{b(bootB), spool, 0},
+			{b(bootB), spoolPlusNew, 1},
+		}},
+		{"a rename added after the restart that survives the next one is stale", []observation{
+			{b(bootA), spool, 2},
+			{b(bootB), spoolPlusNew, 1},
+			{b(bootC), spoolPlusNew, 0},
+		}},
+		{"a rename first seen in the boot is never stale in that boot", []observation{
+			{b(bootA), spool, 2},
+			{b(bootB), spoolPlusNew, 1},
+			{b(bootB), spoolPlusNew, 1},
+		}},
+		{"renames that cleared and came back after a restart count", []observation{
+			{b(bootA), spool, 2},
+			{b(bootA), nil, 0},
+			{b(bootB), spool, 2},
+		}},
+		{"a new BootId with the same boot time is not a restart (Fast Startup resume)", []observation{
+			{b(bootA), spool, 2},
+			{&renameBoot{ID: "windows:42", Time: bootA.Time + 30}, spool, 2},
+		}},
+		{"a moved boot time with the same BootId is not a restart (clock change)", []observation{
+			{b(bootA), spool, 2},
+			{&renameBoot{ID: bootA.ID, Time: bootA.Time + 3600}, spool, 2},
+		}},
+		{"no boot identity: every rename counts", []observation{
+			{b(bootA), spool, 2},
+			{nil, spool, 2},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &memRenameStore{}
+			var boot *renameBoot
+			tr := newTestTracker(store, nil)
+			tr.boot = func() (renameBoot, bool) {
+				if boot == nil {
+					return renameBoot{}, false
+				}
+				return *boot, true
+			}
+			for i, o := range tt.obs {
+				boot = o.boot
+				if got := tr.applicable(o.entries); got != o.want {
+					t.Fatalf("observation %d: applicable = %d, want %d", i, got, o.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRenameTrackerWithoutBootIdentityLeavesStateAlone(t *testing.T) {
+	store := &memRenameStore{}
+	tr := newTestTracker(store, nil)
+	if got := tr.applicable([]string{spoolSrc, spoolDst}); got != 1 {
+		t.Fatalf("applicable = %d, want 1", got)
+	}
+	if store.saves != 0 {
+		t.Fatalf("saved %d times without a boot identity", store.saves)
+	}
+}
+
+func TestRenameTrackerUnreadableStateCountsEverything(t *testing.T) {
+	store := &memRenameStore{data: []byte(`{}`), loadErr: &untrustedRecordError{errors.New("loose ACL")}}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+	entries := []string{spoolSrc, spoolDst}
+	if got := tr.applicable(entries); got != 1 {
+		t.Fatalf("applicable = %d, want 1", got)
+	}
+	boot = bootB
+	if got := tr.applicable(entries); got != 1 {
+		t.Fatalf("after a restart with an unreadable state file: applicable = %d, want 1", got)
+	}
+	if store.saves != 0 {
+		t.Fatalf("an untrusted state file was rewritten %d times", store.saves)
+	}
+}
+
+func TestRenameTrackerCorruptStateCountsEverythingAndIsReplaced(t *testing.T) {
+	for _, data := range []string{
+		`not json`,
+		`{"version":99,"boot":{"id":"windows:41","time":1000000},"seen":["0123456789abcdef"]}`,
+		`{"version":1,"boot":{"id":"","time":1000000},"seen":["0123456789abcdef"]}`,
+		`{"version":1,"boot":{"id":"windows:41","time":1000000},"seen":["C:\\Windows"]}`,
+	} {
+		store := &memRenameStore{data: []byte(data)}
+		boot := bootB
+		tr := newTestTracker(store, &boot)
+		if got := tr.applicable([]string{spoolSrc, spoolDst}); got != 1 {
+			t.Fatalf("%s: applicable = %d, want 1", data, got)
+		}
+		if store.saves != 1 {
+			t.Fatalf("%s: corrupt state not replaced (saves = %d)", data, store.saves)
+		}
+	}
+}
+
+func TestRenameTrackerWritesOnlyOnChange(t *testing.T) {
+	store := &memRenameStore{}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+	entries := []string{spoolSrc, spoolDst}
+	for range 5 {
+		tr.applicable(entries)
+	}
+	if store.saves != 1 {
+		t.Fatalf("saves = %d across five identical reads, want 1", store.saves)
+	}
+}
+
+func TestRenameTrackerFailedSaveStillAnswersFromMemory(t *testing.T) {
+	store := &memRenameStore{saveErr: errors.New("disk full")}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+	entries := []string{spoolSrc, spoolDst}
+	if got := tr.applicable(entries); got != 1 {
+		t.Fatalf("applicable = %d, want 1", got)
+	}
+	boot = bootB
+	if got := tr.applicable(entries); got != 0 {
+		t.Fatalf("after a restart: applicable = %d, want 0", got)
+	}
+}
+
+func TestRenameTrackerTooManyRenamesCountsEverything(t *testing.T) {
+	var entries []string
+	for i := range maxTrackedRenames + 1 {
+		entries = append(entries, `\??\C:\x\`+strings.Repeat("a", i%50)+string(rune('a'+i%26))+"-"+strconv.Itoa(i), "")
+	}
+	store := &memRenameStore{}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+	if got := tr.applicable(entries); got == 0 {
+		t.Fatal("applicable = 0 for an untracked list")
+	}
+	boot = bootB
+	if got := tr.applicable(entries); got == 0 {
+		t.Fatal("an untracked list went stale across a restart")
+	}
+	if store.saves != 0 {
+		t.Fatalf("saved %d times for a list over the cap", store.saves)
+	}
+}
+
+// The state file holds digests, never the paths themselves.
+func TestRenameStateStoresNoPaths(t *testing.T) {
+	store := &memRenameStore{}
+	boot := bootA
+	newTestTracker(store, &boot).applicable([]string{spoolSrc, spoolDst})
+	if len(store.data) == 0 {
+		t.Fatal("nothing saved")
+	}
+	lower := strings.ToLower(string(store.data))
+	for _, frag := range []string{"spool", "mxdwdrv", "windows\\", `\\??`} {
+		if strings.Contains(lower, frag) {
+			t.Fatalf("state file contains %q: %s", frag, store.data)
+		}
+	}
+}
+
+// An agent restart or upgrade keeps what the previous process saw.
+func TestRenameStateSurvivesAgentRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), pendingRenameStateFile)
+	store := fileRenameStore{path: path, read: os.ReadFile}
+	entries := []string{spoolSrc, spoolDst}
+
+	boot := bootA
+	if got := newTestTracker(store, &boot).applicable(entries); got != 1 {
+		t.Fatalf("first process: applicable = %d, want 1", got)
+	}
+	// A second process in the same boot: nothing has had a restart to apply.
+	if got := newTestTracker(store, &boot).applicable(entries); got != 1 {
+		t.Fatalf("same boot, new process: applicable = %d, want 1", got)
+	}
+	// A third process after the restart.
+	boot = bootB
+	if got := newTestTracker(store, &boot).applicable(entries); got != 0 {
+		t.Fatalf("after a restart, new process: applicable = %d, want 0", got)
+	}
+}
+
+func TestDetectWindowsPendingReboot(t *testing.T) {
+	stale := []string{spoolSrc, spoolDst}
+	staleTracker := func(t *testing.T) *renameTracker {
+		t.Helper()
+		store := &memRenameStore{}
+		boot := bootA
+		tr := newTestTracker(store, &boot)
+		tr.applicable(stale)
+		boot = bootB
+		return tr
+	}
+	tests := []struct {
+		name        string
+		reg         fakeRebootRegistry
+		tracker     func(t *testing.T) *renameTracker
+		want        bool
+		wantReasons []string
+	}{
+		{
+			name:    "only stale renames: not pending",
+			reg:     fakeRebootRegistry{renames: stale},
+			tracker: staleTracker,
+			want:    false,
+		},
+		{
+			name:        "Windows Update key with stale renames: pending",
+			reg:         fakeRebootRegistry{keys: map[string]bool{wuRebootRequiredKey: true}, renames: stale},
+			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Windows Update requires reboot"},
+		},
+		{
+			name:        "Component Based Servicing key with stale renames: pending",
+			reg:         fakeRebootRegistry{keys: map[string]bool{cbsRebootPendingKey: true}, renames: stale},
+			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Component servicing reboot pending"},
+		},
+		{
+			name:        "new rename after the restart: pending",
+			reg:         fakeRebootRegistry{renames: append(append([]string(nil), stale...), newSrc, newDst)},
+			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Pending file rename operations"},
+		},
+		{
+			name: "no state file: renames pending",
+			reg:  fakeRebootRegistry{renames: stale},
+			tracker: func(*testing.T) *renameTracker {
+				boot := bootB
+				return newTestTracker(&memRenameStore{}, &boot)
+			},
+			want:        true,
+			wantReasons: []string{"Pending file rename operations"},
+		},
+		{
+			name: "no tracker: renames pending",
+			reg:  fakeRebootRegistry{renames: stale},
+			tracker: func(*testing.T) *renameTracker {
+				return nil
+			},
+			want:        true,
+			wantReasons: []string{"Pending file rename operations"},
+		},
+		{
+			name:    "rename value unreadable: not pending",
+			reg:     fakeRebootRegistry{readErr: os.ErrNotExist},
+			tracker: staleTracker,
+			want:    false,
+		},
+		{
+			name:        "PendingFileRenameOperations2 key: pending",
+			reg:         fakeRebootRegistry{keys: map[string]bool{pendingFileRenames2Key: true}, renames: stale},
+			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Pending file rename operations (v2)"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, reasons := detectWindowsPendingReboot(tt.reg, tt.tracker(t))
+			if got != tt.want {
+				t.Fatalf("pending = %v, want %v (reasons %v)", got, tt.want, reasons)
+			}
+			if strings.Join(reasons, "|") != strings.Join(tt.wantReasons, "|") {
+				t.Fatalf("reasons = %v, want %v", reasons, tt.wantReasons)
+			}
+		})
+	}
+}
