@@ -173,7 +173,8 @@ export function exportableColumns(columns: readonly DeviceListColumnId[]): Expor
   });
 }
 
-const ID_COLUMN = { agent: devices.id, network: discoveredAssets.id, manual: manualAssets.id } as const;
+/** Read at call time, not import time, so a module that mocks the schema can still import this one. */
+const idColumn = (cls: DeviceRowClass) => ({ agent: devices.id, network: discoveredAssets.id, manual: manualAssets.id })[cls];
 
 /** Each class branch narrowed to its ids in `rowIds`; a class with none matches nothing. */
 export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClass, SQL> {
@@ -183,7 +184,7 @@ export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClas
     if (match) ids[match[1]!.toLowerCase() as DeviceRowClass].add(match[2]!.toLowerCase());
   }
   const condition = (cls: DeviceRowClass): SQL =>
-    ids[cls].size > 0 ? inArray(ID_COLUMN[cls], [...ids[cls]]) : sql`false`;
+    ids[cls].size > 0 ? inArray(idColumn(cls), [...ids[cls]]) : sql`false`;
   return { agent: condition('agent'), network: condition('network'), manual: condition('manual') };
 }
 
