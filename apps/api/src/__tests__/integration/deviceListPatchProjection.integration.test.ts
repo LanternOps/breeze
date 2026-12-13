@@ -72,8 +72,8 @@ async function devicePatch(opts: {
   });
 }
 
-async function approve(partnerId: string, patchId: string, ringId: string | null = null) {
-  await getTestDb().insert(patchApprovals).values({ partnerId, patchId, ringId, status: 'approved', approvedAt: new Date() });
+async function approve(partnerId: string, patchId: string, ringId: string | null = null, status: 'approved' | 'pending' | 'rejected' = 'approved') {
+  await getTestDb().insert(patchApprovals).values({ partnerId, patchId, ringId, status, approvedAt: status === 'approved' ? new Date() : null });
 }
 
 async function ring(partnerId: string, kind: 'ring' | 'legacy' = 'ring'): Promise<string> {
@@ -211,14 +211,16 @@ describe('POST /devices/query: patch projection', () => {
     const emptyRing = await ring(f.p1.id);
     const legacy = await ring(f.p1.id, 'legacy');
     const foreign = await ring(f.p2.id);
-    const [inRing, inRingFailed, blanket, otherRing, unapproved] = await Promise.all(Array.from({ length: 5 }, () => catalogPatch()));
-    for (const patchId of [inRing!, inRingFailed!, blanket!, otherRing!, unapproved!]) {
+    const [inRing, inRingFailed, blanket, otherRing, unapproved, inRingRejected] = await Promise.all(Array.from({ length: 6 }, () => catalogPatch()));
+    for (const patchId of [inRing!, inRingFailed!, blanket!, otherRing!, unapproved!, inRingRejected!]) {
       await devicePatch({ deviceId: device!, orgId: f.p1.orgA, patchId, lastCheckedAt: new Date('2026-12-02T00:00:00Z') });
     }
     await approve(f.p1.id, inRing!, ringId);
     await approve(f.p1.id, inRingFailed!, ringId);
     await approve(f.p1.id, blanket!, null);
     await approve(f.p1.id, otherRing!, await ring(f.p1.id));
+    // An approval row that is not approved neither puts a patch in the ring nor approves it.
+    await approve(f.p1.id, inRingRejected!, ringId, 'rejected');
     await failedJob(f.p1.orgA, device!, inRingFailed!);
     await image(device!, f.p1.orgA, 'nginx', '1.25', 'behind');
     const partner = await partnerCaller(f.p1.id);
@@ -226,7 +228,7 @@ describe('POST /devices/query: patch projection', () => {
     const scoped = (await ok(partner, { include: include({ ringId }) })).patch[device!]!;
     expect(scoped).toMatchObject({ pending: 2, approved: 1, failed: 1, awaitingApproval: 0, staleImages: 0, compliant: false });
     const unscoped = (await ok(partner, { include: include() })).patch[device!]!;
-    expect(unscoped).toMatchObject({ pending: 5, staleImages: 1, awaitingApproval: 1 });
+    expect(unscoped).toMatchObject({ pending: 6, approved: 3, staleImages: 1, awaitingApproval: 2 });
 
     expect((await ok(partner, { include: include({ ringId: emptyRing }) })).patch[device!]).toMatchObject({ pending: 0, compliant: true, lastScannedAt: null });
     for (const id of [foreign, legacy, randomUUID()]) {
@@ -308,8 +310,22 @@ describe('POST /devices/query: patch projection', () => {
     expect(await sorted('patch.lastScannedAt', 'desc')).toEqual([y, x, ...[...blanks].reverse()]);
     expect(await sorted('patch.lastScannedAt', 'asc')).toEqual([x, y, ...blanks]);
     expect(await sorted('patch.lastActivity', 'asc')).toEqual([x, y, ...blanks]);
+    // Every other key orders by the projection's own value of that name: blanks last, then
+    // the id tie-breaker in the sort's direction.
+    const values = (await ok(partner, { include: include() })).patch as unknown as Record<string, Record<string, unknown>>;
     for (const key of ['patch.failed', 'patch.approved', 'patch.awaitingApproval', 'patch.os', 'patch.thirdParty', 'patch.staleImages', 'patch.lastInstalledAt']) {
-      for (const dir of ['asc', 'desc'] as const) expect((await sorted(key, dir)).sort(), `${key} ${dir}`).toEqual([y, x, z, w, v1, v2].sort());
+      const field = key.slice('patch.'.length);
+      for (const dir of ['asc', 'desc'] as const) {
+        const sign = dir === 'asc' ? 1 : -1;
+        const expected = [y!, x!, z!, w!, v1!, v2!].sort((a, b) => {
+          const va = values[a]![field] as number | string | null;
+          const vb = values[b]![field] as number | string | null;
+          if ((va === null) !== (vb === null)) return va === null ? 1 : -1;
+          if (va !== vb) return sign * (va! < vb! ? -1 : 1);
+          return sign * (a < b ? -1 : 1);
+        });
+        expect(await sorted(key, dir), `${key} ${dir}`).toEqual(expected);
+      }
     }
     const refused = await query(partner, { sort: { key: 'patch.attention', dir: 'desc' } });
     expect(refused.status).toBe(400);

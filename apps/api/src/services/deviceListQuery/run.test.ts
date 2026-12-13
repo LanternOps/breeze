@@ -286,6 +286,17 @@ describe('runDeviceListQuery', () => {
       }
     });
 
+    it('is checked for a count-only request too', async () => {
+      const error = await runDeviceListQuery(partnerAuth(1), undefined, withRing, { countOnly: true }).catch((e) => e);
+      expect(error).toMatchObject({ status: 404, errorCode: 'PATCH_RING_NOT_FOUND' });
+      expect(helper.statements).toEqual(['0:jit-off', '0:ring']);
+      helper.statements.length = 0;
+      helper.calls.length = 0;
+      helper.ringRows.push({ partnerId, kind: 'ring' });
+      await runDeviceListQuery(partnerAuth(1), undefined, withRing, { countOnly: true });
+      expect(helper.statements).toEqual(['0:jit-off', '0:ring', '1:jit-off', '1:count']);
+    });
+
     it('a system caller may name any partner\'s ring', async () => {
       helper.ringRows.push({ partnerId: '55555555-5555-4555-8555-555555555555', kind: 'ring' });
       const auth = { ...partnerAuth(1), scope: 'system', partnerId: null } as DeviceListAuth;

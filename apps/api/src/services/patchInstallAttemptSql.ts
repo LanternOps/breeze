@@ -29,8 +29,9 @@
  * which the device Patches tab still uses for its error text.
  *
  * Every argument is a correlated SQL expression (`dp.device_id`, ...): the
- * condition reads only rows of that one device. `device_commands` has no row
- * security, so it must only ever be correlated to a device the caller's
+ * condition reads only rows of that one device. `device_commands` is the
+ * agents' system-scoped command queue, so its tenant scoping here comes from
+ * the device correlation: every device argument is a device the caller's
  * statement already reads under its own row security.
  */
 import { sql, type SQL } from 'drizzle-orm';

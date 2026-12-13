@@ -19,9 +19,10 @@
  * `compliant` (nothing outstanding, no stale image); `lastInstalledAt`,
  * `lastScannedAt` and the later of the two, `lastActivity`.
  *
- * Every value is read from rows of the listed device itself: each
- * `device_patches` and `device_workloads` read is pinned to the device and to
- * its organization (`org_id = devices.org_id`), and an approval is read for the
+ * Every value comes from rows correlated to the listed device: its
+ * `device_patches` and `device_workloads` rows, pinned to the device and to its
+ * organization (`org_id = devices.org_id`), its install attempts, and approvals
+ * of its own partner. An approval is read for the
  * partner of the device's organization, never one from the request. The
  * lateral is one aggregate with no GROUP BY, so it yields exactly one row per
  * listed device, also for a device with no patch rows.
@@ -272,29 +273,35 @@ const compliantField: DeviceListProjectionFilterField = {
   },
 };
 
-const INTERVAL_UNITS: Record<string, string> = {
-  minutes: '1 minute',
-  hours: '1 hour',
-  days: '1 day',
-  weeks: '1 week',
-  months: '1 month',
+/** Each unit's interval and its largest amount (about 100 years, so the cutoff stays a valid timestamp). */
+const INTERVAL_UNITS: Record<string, { interval: string; max: number }> = {
+  minutes: { interval: '1 minute', max: 100_000 },
+  hours: { interval: '1 hour', max: 100_000 },
+  days: { interval: '1 day', max: 36_500 },
+  weeks: { interval: '1 week', max: 5_200 },
+  months: { interval: '1 month', max: 1_200 },
 };
-const INTERVAL_AMOUNT_MAX = 100_000;
+const YEAR_MIN = 1;
+const YEAR_MAX = 9_999;
 
 /** `device_patches` timestamps are UTC without a zone; so is every bound here. */
 function instant(field: string, operator: string, value: unknown): SQL {
   const time = typeof value === 'string' && value.length <= 64 ? Date.parse(value) : Number.NaN;
-  if (!Number.isFinite(time)) throw new FilterValueError(`${field} ${operator} takes a date, for example 2026-12-01`);
+  const year = Number.isFinite(time) ? new Date(time).getUTCFullYear() : Number.NaN;
+  if (!(year >= YEAR_MIN && year <= YEAR_MAX)) {
+    throw new FilterValueError(`${field} ${operator} takes a date between the years 1 and 9999, for example 2026-12-01`);
+  }
   return sql`(${new Date(time).toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
 }
 
 function cutoff(field: string, operator: string, value: unknown): SQL {
   const { amount, unit } = (value && typeof value === 'object' ? value : {}) as { amount?: unknown; unit?: unknown };
-  const interval = typeof unit === 'string' ? INTERVAL_UNITS[unit] : undefined;
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > INTERVAL_AMOUNT_MAX || !interval) {
+  const spec = typeof unit === 'string' && Object.hasOwn(INTERVAL_UNITS, unit) ? INTERVAL_UNITS[unit] : undefined;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || !spec) {
     throw new FilterValueError(`${field} ${operator} takes an amount and a unit (minutes, hours, days, weeks or months)`);
   }
-  return sql`((now() AT TIME ZONE 'UTC') - ${amount}::double precision * INTERVAL ${sql.raw(`'${interval}'`)})`;
+  if (amount > spec.max) throw new FilterValueError(`${field} ${operator} takes at most ${spec.max} ${unit}`);
+  return sql`((now() AT TIME ZONE 'UTC') - ${amount}::double precision * INTERVAL ${sql.raw(`'${spec.interval}'`)})`;
 }
 
 function timeField(name: 'lastInstalledAt' | 'lastScannedAt' | 'lastActivity', deviceReported: boolean): DeviceListProjectionFilterField {
@@ -413,8 +420,9 @@ export const patchProjection: DeviceListProjection & {
   },
   empty: PATCH_PROJECTION_EMPTY,
   sortKeys: {
-    // critical desc, pending desc, non-compliant first: one bigint. Counts
-    // above the packing's bounds (999,999 critical, 999,999,999 pending) tie.
+    // critical desc, pending desc, non-compliant first: one bigint. Each count
+    // is clamped to its bound (999,999 critical, 999,999,999 pending), so counts
+    // above a bound compare equal on that part and the next part decides.
     'patch.attention': column('attention'),
     ...Object.fromEntries(Object.entries(COUNT_SORT_COLUMNS).map(([key, name]) => [key, column(name)])),
     ...Object.fromEntries(Object.entries(TIME_SORT_COLUMNS).map(([key, name]) => [key, column(name)])),

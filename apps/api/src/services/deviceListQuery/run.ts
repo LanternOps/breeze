@@ -173,7 +173,7 @@ export async function runDeviceListQuery(
  * The request's first read: every named device group must be readable
  * ({@link assertReadableGroups}), and so must anything an included
  * projection's args name (a `patch` ring). Skipped when there is nothing to
- * check, so such a request keeps two reads.
+ * check, so such a request keeps only its page and count reads.
  */
 export async function assertCompiledGroupsReadable(
   compiled: CompiledDeviceListQuery,

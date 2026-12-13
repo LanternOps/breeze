@@ -1305,7 +1305,8 @@ never null; timestamps sort blanks last in both directions (C2). If `sort.ts` ca
 value, `patch.attention` is a bigint packing with stated bounds; the PR says which. As built: a
 bigint packing, `least(critical, 999999) * 2000000000 + least(pending, 999999999) * 2 + (NOT
 compliant ? 1 : 0)` (`sort.ts` orders by one expression, and W3a1's union needs a typed NULL per sort
-key, which a row value cannot give); above 999,999 critical or 999,999,999 pending, counts tie.
+key, which a row value cannot give); each count is clamped to its bound (999,999 critical,
+999,999,999 pending), so counts above a bound compare equal on that part.
 
 **Filter fields.** Each is self-contained (it runs in the count statement, which has no lateral) and
 is built from the **same** row-predicate builders as the lateral's `FILTER` clauses, so a filter and a
@@ -1372,7 +1373,7 @@ applies to every table that has it, so a caller never reads another tenant's row
   workloads). Measured on a local test stack only; the operator run on a production-class database
   (O1) decides the targets.
 - C7: W3a1 reads each used projection filter field's `deviceReported`; `compile.ts` today keeps only
-  the leaf compilers (verified `projections/compile.ts:69-71`), so W3a1 adds the flag to what it
+  the leaf compilers (verified: `projections/compile.ts`, the `filterFields` loop), so W3a1 adds the flag to what it
   returns. Not W6a's change.
 
 ### Benchmark (C6 harness)

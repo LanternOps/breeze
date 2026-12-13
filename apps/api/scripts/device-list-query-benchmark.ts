@@ -421,7 +421,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
     `p95 <= ${T.latencyP95MsMax.softwareProjection} ms`));
   const ringId = fleet.ringId;
   if (!ringId) throw new Error('patch fixture not seeded: ringId missing');
-  // A statement over its budget is a miss, not a crash: p95 null, row says timeout.
+  // A case that hits the list query timeout is a miss, not a crash: p95 null, row says timeout.
   const timedCase = async (name: string, budgetMs: number, work: () => Promise<unknown>): Promise<number | null> => {
     try {
       const m = await measure(work);

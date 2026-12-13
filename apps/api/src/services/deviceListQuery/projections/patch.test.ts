@@ -141,7 +141,19 @@ describe('patch projection: filter fields', () => {
       ['patch.lastActivity', 'withinLast', { amount: 3, unit: 'fortnights' }],
       ['patch.lastActivity', 'withinLast', '7d'],
       ['patch.lastScannedAt', 'equals', '2026-12-01'],
+      // Values the database could not represent are refused here, naming the field.
+      ['patch.lastActivity', 'withinLast', { amount: 100_000, unit: 'months' }],
+      ['patch.lastActivity', 'notWithinLast', { amount: 6_000, unit: 'weeks' }],
+      ['patch.lastActivity', 'before', '-005000-01-01T00:00:00Z'],
+      ['patch.lastActivity', 'after', '+100000-01-01T00:00:00Z'],
     ];
+    for (const [field, operator, value] of [
+      ['patch.lastActivity', 'withinLast', { amount: 1_200, unit: 'months' }],
+      ['patch.lastActivity', 'withinLast', { amount: 100_000, unit: 'minutes' }],
+      ['patch.lastActivity', 'before', '1999-01-01'],
+    ] as Array<[string, string, unknown]>) {
+      expect(() => fields[field]!.compile(operator, value, {}), `${field} ${operator} ${JSON.stringify(value)}`).not.toThrow();
+    }
     for (const [field, operator, value] of refused) {
       expect(() => fields[field]!.compile(operator, value, {}), `${field} ${operator} ${JSON.stringify(value)}`).toThrow(FilterValueError);
     }
