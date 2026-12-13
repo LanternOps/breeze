@@ -112,13 +112,22 @@ export const DEVICE_LIST_SORT_KEYS: readonly DeviceListColumnSortKey[] = DEVICE_
   (id): id is DeviceListColumnSortKey => 'key' in DEVICE_LIST_SORT[id],
 );
 
-export type DeviceListSortKey = DeviceListColumnSortKey | `custom.${string}`;
+/**
+ * Sort keys a projection adds when the request includes it
+ * (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
+ * projection is not included. Not column ids: the column belongs to the page
+ * that mounts the projection.
+ */
+export const DEVICE_LIST_PROJECTION_SORT_KEYS = ['software.app.version'] as const;
+export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
+
+export type DeviceListSortKey = DeviceListColumnSortKey | DeviceListProjectionSortKey | `custom.${string}`;
 
 // Same pattern as CUSTOM_FIELD_KEY_PATTERN in
 // apps/api/src/services/filterFieldCatalog.ts; keep the two in step.
 const CUSTOM_FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
 
-const COLUMN_SORT_KEY_SET: ReadonlySet<string> = new Set(DEVICE_LIST_SORT_KEYS);
+const COLUMN_SORT_KEY_SET: ReadonlySet<string> = new Set([...DEVICE_LIST_SORT_KEYS, ...DEVICE_LIST_PROJECTION_SORT_KEYS]);
 
 export function isDeviceListSortKey(key: string): key is DeviceListSortKey {
   if (COLUMN_SORT_KEY_SET.has(key)) return true;

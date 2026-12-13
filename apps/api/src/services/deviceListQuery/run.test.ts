@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray, type SQL } from 'drizzle-orm';
-import type { PgColumn } from 'drizzle-orm/pg-core';
+import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
 import type { DeviceListQueryInput } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
@@ -12,6 +12,8 @@ const helper = vi.hoisted(() => ({
   statements: [] as string[],
   behaviour: [] as Array<'ok' | 'timeout' | 'dataException' | 'fault'>,
   groupRows: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
+  /** The rendered SQL of each page statement. */
+  pageSql: [] as string[],
 }));
 
 vi.mock('../filterEngine', async (importOriginal) => {
@@ -43,6 +45,7 @@ function fakeTx(index: number) {
         helper.statements.push(`${index}:jit-off`);
         return [];
       }
+      helper.pageSql.push(new PgDialect().sqlToQuery(query as SQL).sql);
       return settle('page', []);
     },
     select: (shape: Record<string, unknown>) => ({
@@ -84,6 +87,7 @@ beforeEach(() => {
   helper.statements.length = 0;
   helper.behaviour.length = 0;
   helper.groupRows.length = 0;
+  helper.pageSql.length = 0;
 });
 
 describe('runDeviceListQuery', () => {
@@ -187,9 +191,49 @@ describe('runDeviceListQuery', () => {
   });
 
   it('refuses an unknown projection before any read', async () => {
-    const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, include: [{ name: 'software' }] }).catch((e) => e);
+    const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, include: [{ name: 'nope' }] }).catch((e) => e);
     expect(error).toMatchObject({ status: 400, details: { path: ['include', 0, 'name'] } });
     expect(helper.calls).toHaveLength(0);
+  });
+
+  it('refuses software projection args that do not parse, before any read', async () => {
+    for (const args of [undefined, {}, { name: '' }, { name: 'App', vendor: 7 }, { name: 'App', extra: true }]) {
+      const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, include: [{ name: 'software', args }] }).catch((e) => e);
+      expect(error, JSON.stringify(args)).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['include', 0, 'args'] } });
+    }
+    expect(helper.calls).toHaveLength(0);
+  });
+
+  it('refuses the same projection twice', async () => {
+    const include = [{ name: 'software', args: { name: 'A' } }, { name: 'software', args: { name: 'B' } }];
+    const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, include }).catch((e) => e);
+    expect(error).toMatchObject({ status: 400, details: { path: ['include', 1, 'name'] } });
+    expect(helper.calls).toHaveLength(0);
+  });
+
+  it('refuses a projection sort key or filter field when its projection is not included', async () => {
+    const sorted = await runDeviceListQuery(partnerAuth(1), undefined, {
+      ...baseQuery, sort: { key: 'software.app.version', dir: 'desc' },
+    }).catch((e) => e);
+    expect(sorted).toMatchObject({ status: 400, details: { path: ['sort', 'key'] } });
+    const filtered = await runDeviceListQuery(partnerAuth(1), undefined, {
+      ...baseQuery, filter: { operator: 'AND', conditions: [{ field: 'software.app.version', operator: 'atLeast', value: '1.0' }] },
+    }).catch((e) => e);
+    expect(filtered).toMatchObject({ status: 400, details: { path: ['filter', 'conditions', 0, 'field'] } });
+    expect(helper.calls).toHaveLength(0);
+  });
+
+  it('the software projection adds no read: its join rides the page statement, and the count stays without it', async () => {
+    await runDeviceListQuery(partnerAuth(1), undefined, {
+      ...baseQuery,
+      include: [{ name: 'software', args: { name: 'App' } }],
+      sort: { key: 'software.app.version', dir: 'desc' },
+      filter: { operator: 'AND', conditions: [{ field: 'software.app.version', operator: 'atLeast', value: '2.0' }] },
+    });
+    expect(helper.statements).toEqual(['0:jit-off', '0:page', '1:jit-off', '1:count']);
+    const page = helper.pageSql.join('\n');
+    expect(page).toContain('list_proj_software');
+    expect(page).toContain('"proj_software"');
   });
 
   it('refuses an organization outside the caller\'s access with 403 before any read', async () => {

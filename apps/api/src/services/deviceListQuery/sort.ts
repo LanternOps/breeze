@@ -14,7 +14,12 @@
  * version columns order by their numeric parts.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import { HARDWARE_HEALTH_RANK, type DeviceListSortDir, type DeviceListSortKey } from '@breeze/shared';
+import {
+  DEVICE_LIST_PROJECTION_SORT_KEYS,
+  HARDWARE_HEALTH_RANK,
+  type DeviceListSortDir,
+  type DeviceListSortKey,
+} from '@breeze/shared';
 import {
   deviceCustomFieldValues,
   deviceHardware,
@@ -156,20 +161,33 @@ export interface DeviceListTieBreak {
 
 const direction = (dir: DeviceListSortDir): SQL => sql.raw(dir === 'desc' ? 'DESC NULLS LAST' : 'ASC NULLS LAST');
 
+/** A sort key of a projection the request includes, with the join its value reads. */
+export type DeviceListProjectionSortKeys = Readonly<Record<string, { expr: SQL; lateralJoin: SQL }>>;
+
 /**
  * The ORDER BY terms. With no sort, the natural order (display name, else
  * hostname, ascending). Throws INVALID_LIST_QUERY for a key that agent rows do
- * not have.
+ * not have, and for a projection's key (`software.app.version`) when the
+ * request does not include that projection.
  */
 export function buildDeviceListOrder(
   sort: { key: DeviceListSortKey; dir: DeviceListSortDir } | undefined,
   tieBreak: DeviceListTieBreak = { id: sql`${devices.id}` },
+  projectionKeys: DeviceListProjectionSortKeys = {},
 ): DeviceListOrder {
   const dir = sort?.dir ?? 'asc';
   const ties = [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
     sql`${tieBreak.id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
 
   if (!sort) return { orderBy: [sql`${nameExpr()} ASC NULLS LAST`, ...ties] };
+
+  if (Object.prototype.hasOwnProperty.call(projectionKeys, sort.key)) {
+    const { expr, lateralJoin } = projectionKeys[sort.key]!;
+    return { lateralJoin, orderBy: [sql`${expr} ${direction(sort.dir)}`, ...ties] };
+  }
+  if ((DEVICE_LIST_PROJECTION_SORT_KEYS as readonly string[]).includes(sort.key)) {
+    throw invalidListQuery(`Sort key ${sort.key} needs its projection in include`, ['sort', 'key']);
+  }
 
   const customKey = sort.key.startsWith('custom.') ? getCustomFieldKey(sort.key) : null;
   if (sort.key.startsWith('custom.')) {

@@ -97,4 +97,28 @@ describe('buildDeviceListOrder', () => {
       );
     });
   });
+
+  describe('projection sort keys', () => {
+    const projectionKeys = {
+      'software.app.version': { expr: sql`list_proj_software.version_key`, lateralJoin: sql`LEFT JOIN LATERAL (SELECT 1) list_proj_software ON true` },
+    };
+
+    it('sorts by the included projection\'s key, blanks last, through its join', () => {
+      for (const dir of ['asc', 'desc'] as const) {
+        const order = buildDeviceListOrder({ key: 'software.app.version', dir }, undefined, projectionKeys);
+        const terms = render(order.orderBy);
+        expect(terms[0]).toBe(`list_proj_software.version_key ${dir.toUpperCase()} NULLS LAST`);
+        expect(terms.at(-1)).toBe(`"devices"."id" ${dir.toUpperCase()}`);
+        expect(dialect.sqlToQuery(order.lateralJoin!).sql).toContain('list_proj_software');
+      }
+    });
+
+    it('refuses a projection key when the request does not include its projection', () => {
+      for (const keys of [undefined, {}]) {
+        expect(() => buildDeviceListOrder({ key: 'software.app.version', dir: 'asc' }, undefined, keys)).toThrow(
+          expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }),
+        );
+      }
+    });
+  });
 });
