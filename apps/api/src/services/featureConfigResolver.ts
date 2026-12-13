@@ -3819,9 +3819,17 @@ export async function resolveContainmentPolicy(
 ): Promise<ContainmentPolicy & { revision: string }> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return containmentPlatformDefault();
-  // Permits grant a capability: only execution groups supply the policy. A
-  // stored group that is not one is refused and may only restrict (below).
-  const { executionGroupIds, refusedGroups: refusedMemberships } = await executionGroupsForDevice(deviceId, { scope: 'device' });
+  // Permits grant a capability: only execution groups supply the policy.
+  // Every other group of the device may only restrict (below): a refused one,
+  // and a stored group that is no execution group without being a refusal (a
+  // reviewed group the device waits to be admitted to), so a member stays
+  // under the group's row admitted or not.
+  const { storedGroupIds, executionGroupIds, refusedGroups: refusedMemberships } = await executionGroupsForDevice(deviceId, { scope: 'device' });
+  const executionKeys = new Set(executionGroupIds.map((id) => id.toLowerCase()));
+  const restrictOnlyGroupIds = [...new Map([
+    ...refusedMemberships.map((group) => group.id),
+    ...storedGroupIds.filter((id) => !executionKeys.has(id.toLowerCase())),
+  ].map((id) => [id.toLowerCase(), id])).values()];
   const hierarchy: DeviceHierarchy = { ...loaded, groupIds: executionGroupIds };
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -3859,7 +3867,7 @@ export async function resolveContainmentPolicy(
     );
 
   // A separate query, not a filter on the one above: a refused group must never reach that candidate set.
-  const refusedRows = await refusedGroupContainmentRows(hierarchy, refusedMemberships, roleOsConditions);
+  const refusedRows = await refusedGroupContainmentRows(hierarchy, restrictOnlyGroupIds, roleOsConditions);
   const refusedTargets = new Set(refusedRows.map((r) => r.targetId));
   const refusedGroups = refusedMemberships.filter((group) => refusedTargets.has(group.id));
 
@@ -3933,13 +3941,14 @@ export async function resolveContainmentPolicy(
 }
 
 /**
- * The containment rows of the groups refused for this device: which of them a
- * containment policy is actually assigned to, and the rows themselves, ranked
- * like the main candidate set so the one that would have won can restrict.
+ * The containment rows of the device's restrict-only groups (refused, or
+ * stored without being an execution group): which of them a containment
+ * policy is actually assigned to, and the rows themselves, ranked like the
+ * main candidate set so the one that would have won can restrict.
  */
 async function refusedGroupContainmentRows(
   hierarchy: DeviceHierarchy,
-  refused: RefusedExecutionGroup[],
+  restrictOnlyGroupIds: string[],
   roleOsConditions: SQL[],
 ): Promise<Array<{
   targetId: string;
@@ -3950,7 +3959,7 @@ async function refusedGroupContainmentRows(
   assignmentPriority: number;
   assignmentCreatedAt: Date;
 }>> {
-  if (refused.length === 0) return [];
+  if (restrictOnlyGroupIds.length === 0) return [];
   return db
     .select({
       targetId: configPolicyAssignments.targetId,
@@ -3979,7 +3988,7 @@ async function refusedGroupContainmentRows(
     )
     .where(and(
       eq(configPolicyAssignments.level, 'device_group'),
-      inArray(configPolicyAssignments.targetId, refused.map((group) => group.id)),
+      inArray(configPolicyAssignments.targetId, restrictOnlyGroupIds),
       ...roleOsConditions,
     ));
 }
