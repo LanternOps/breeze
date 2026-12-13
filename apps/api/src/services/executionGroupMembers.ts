@@ -36,6 +36,7 @@ import {
   countStoredMembers,
   readAdmittedDeviceGroupRows,
   readAdmittedMemberRows,
+  readStoredAndAdmittedDeviceGroupRows,
   readGroupMemberRows,
   readGroupRevisions,
   readStoredDeviceGroupRows,
@@ -371,10 +372,9 @@ export async function executionGroupsForDevices(
   const reviewedRun = reviewedGroupsExecute();
   const readRows = async (forDevices: readonly string[], groupIds: readonly string[] | undefined): Promise<DeviceRows> => {
     const rowOptions = { groupIds, executor: options.executor };
-    return {
-      stored: await readStoredDeviceGroupRows(forDevices, rowOptions),
-      admitted: reviewedRun ? await readAdmittedDeviceGroupRows(forDevices, rowOptions) : [],
-    };
+    // While reviewed groups run, both kinds of row come from one statement.
+    if (reviewedRun) return readStoredAndAdmittedDeviceGroupRows(forDevices, rowOptions);
+    return { stored: await readStoredDeviceGroupRows(forDevices, rowOptions), admitted: [] };
   };
   const rows = await readRows(ids, options.candidateGroupIds);
   const { scan } = options;

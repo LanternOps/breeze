@@ -6,6 +6,7 @@ const { judgeMock, rows } = vi.hoisted(() => ({
     readStoredDeviceGroupRows: vi.fn(),
     readStoredGroupIds: vi.fn(),
     readAdmittedDeviceGroupRows: vi.fn(),
+    readStoredAndAdmittedDeviceGroupRows: vi.fn(),
     readGroupMemberRows: vi.fn(),
     readAdmittedMemberRows: vi.fn(),
     countNotAdmitted: vi.fn(),
@@ -60,6 +61,11 @@ const mixed = () => judgement({
 beforeEach(() => {
   judgeMock.mockReset();
   for (const fn of Object.values(rows)) fn.mockReset();
+  // The combined read answers from the two single reads' mocks.
+  rows.readStoredAndAdmittedDeviceGroupRows.mockImplementation(async (ids: readonly string[], options: unknown) => ({
+    stored: await rows.readStoredDeviceGroupRows(ids, options),
+    admitted: await rows.readAdmittedDeviceGroupRows(ids, options),
+  }));
   rows.readStoredDeviceGroupRows.mockResolvedValue([]);
   rows.readAdmittedDeviceGroupRows.mockResolvedValue([]);
   rows.readGroupMemberRows.mockResolvedValue([]);

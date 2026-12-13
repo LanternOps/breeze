@@ -19,6 +19,28 @@ export interface DeviceGroupRow { deviceId: string; groupId: string; revision: n
 /** One member of one group. */
 export interface GroupMemberRow { groupId: string; deviceId: string }
 
+/** Which table a row of {@link readStoredAndAdmittedDeviceGroupRows} came from. */
+type RowSource = 'stored' | 'admitted';
+
+function storedDeviceGroupRowsQuery(executor: DbExecutor, deviceIds: readonly string[], groupIds: readonly string[] | undefined) {
+  return executor
+    .select({
+      deviceId: deviceGroupMemberships.deviceId,
+      groupId: deviceGroupMemberships.groupId,
+      revision: deviceGroups.filterRevision,
+      source: sql<RowSource>`'stored'`.as('source'),
+    })
+    .from(deviceGroupMemberships)
+    .leftJoin(deviceGroups, eq(deviceGroups.id, deviceGroupMemberships.groupId))
+    .where(and(
+      inArray(deviceGroupMemberships.deviceId, [...deviceIds]),
+      groupIds ? inArray(deviceGroupMemberships.groupId, [...groupIds]) : undefined,
+    ));
+}
+
+const withoutSource = (rows: Array<DeviceGroupRow & { source: RowSource }>): DeviceGroupRow[] =>
+  rows.map(({ deviceId, groupId, revision }) => ({ deviceId, groupId, revision }));
+
 /**
  * The stored `device_group_memberships` rows of `deviceIds`, optionally only
  * in `groupIds`. A row whose group this context cannot see is still returned
@@ -29,19 +51,7 @@ export async function readStoredDeviceGroupRows(
   options: { groupIds?: readonly string[]; executor?: DbExecutor } = {},
 ): Promise<DeviceGroupRow[]> {
   if (deviceIds.length === 0 || options.groupIds?.length === 0) return [];
-  const executor = options.executor ?? db;
-  return executor
-    .select({
-      deviceId: deviceGroupMemberships.deviceId,
-      groupId: deviceGroupMemberships.groupId,
-      revision: deviceGroups.filterRevision,
-    })
-    .from(deviceGroupMemberships)
-    .leftJoin(deviceGroups, eq(deviceGroups.id, deviceGroupMemberships.groupId))
-    .where(and(
-      inArray(deviceGroupMemberships.deviceId, [...deviceIds]),
-      options.groupIds ? inArray(deviceGroupMemberships.groupId, [...options.groupIds]) : undefined,
-    ));
+  return withoutSource(await storedDeviceGroupRowsQuery(options.executor ?? db, deviceIds, options.groupIds));
 }
 
 /**
@@ -79,18 +89,13 @@ function admissionInEffect(): SQL {
   )!;
 }
 
-/** The admitted rows of `deviceIds` that are in effect, optionally only in `groupIds`. */
-export async function readAdmittedDeviceGroupRows(
-  deviceIds: readonly string[],
-  options: { groupIds?: readonly string[]; executor?: DbExecutor } = {},
-): Promise<DeviceGroupRow[]> {
-  if (deviceIds.length === 0 || options.groupIds?.length === 0) return [];
-  const executor = options.executor ?? db;
+function admittedDeviceGroupRowsQuery(executor: DbExecutor, deviceIds: readonly string[], groupIds: readonly string[] | undefined) {
   return executor
     .select({
       deviceId: deviceGroupAdmissions.deviceId,
       groupId: deviceGroupAdmissions.groupId,
       revision: deviceGroups.filterRevision,
+      source: sql<RowSource>`'admitted'`.as('source'),
     })
     .from(deviceGroupAdmissions)
     .innerJoin(devices, and(eq(devices.id, deviceGroupAdmissions.deviceId), eq(devices.orgId, deviceGroupAdmissions.orgId)))
@@ -98,9 +103,37 @@ export async function readAdmittedDeviceGroupRows(
     .innerJoin(organizations, eq(organizations.id, devices.orgId))
     .where(and(
       inArray(deviceGroupAdmissions.deviceId, [...deviceIds]),
-      options.groupIds ? inArray(deviceGroupAdmissions.groupId, [...options.groupIds]) : undefined,
+      groupIds ? inArray(deviceGroupAdmissions.groupId, [...groupIds]) : undefined,
       admissionInEffect(),
     ));
+}
+
+/** The admitted rows of `deviceIds` that are in effect, optionally only in `groupIds`. */
+export async function readAdmittedDeviceGroupRows(
+  deviceIds: readonly string[],
+  options: { groupIds?: readonly string[]; executor?: DbExecutor } = {},
+): Promise<DeviceGroupRow[]> {
+  if (deviceIds.length === 0 || options.groupIds?.length === 0) return [];
+  return withoutSource(await admittedDeviceGroupRowsQuery(options.executor ?? db, deviceIds, options.groupIds));
+}
+
+/**
+ * {@link readStoredDeviceGroupRows} and {@link readAdmittedDeviceGroupRows} in
+ * one statement, so both come from one snapshot and a device's read (the
+ * agent heartbeat's policy resolution among them) costs one round trip.
+ */
+export async function readStoredAndAdmittedDeviceGroupRows(
+  deviceIds: readonly string[],
+  options: { groupIds?: readonly string[]; executor?: DbExecutor } = {},
+): Promise<{ stored: DeviceGroupRow[]; admitted: DeviceGroupRow[] }> {
+  if (deviceIds.length === 0 || options.groupIds?.length === 0) return { stored: [], admitted: [] };
+  const executor = options.executor ?? db;
+  const rows = await storedDeviceGroupRowsQuery(executor, deviceIds, options.groupIds)
+    .unionAll(admittedDeviceGroupRowsQuery(executor, deviceIds, options.groupIds));
+  return {
+    stored: withoutSource(rows.filter((row) => row.source === 'stored')),
+    admitted: withoutSource(rows.filter((row) => row.source === 'admitted')),
+  };
 }
 
 /** Devices in `siteIds` only, when given. */

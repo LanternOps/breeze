@@ -24,7 +24,7 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroups } from '../../db/schema';
 import { processOrgGroupEvaluation } from '../../jobs/orgGroupEvaluationJobs';
 import {
-  HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, runTool, setup, unique, type Fixture,
+  HAS_DB, WEB_RULE, WINDOWS_RULE, call, confirmReview, groupRow, memberOf, runTool, setup, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
@@ -97,8 +97,11 @@ describe('org group evaluation state (C2)', () => {
     const f = await setup();
     const data = await create(f, { type: 'dynamic', filterConditions: WEB_RULE });
     const created = await groupRow(data.id);
-    const res = await call(f, 'PATCH', `/groups/${data.id}`, { filterConditions: WINDOWS_RULE });
-    expect(res.status).toBe(200);
+    // A hostname rule is reviewed and an OS rule is not: the save takes the group out of review.
+    const res = await call(f, 'PATCH', `/groups/${data.id}`, {
+      filterConditions: WINDOWS_RULE, confirmReviewChange: await confirmReview([data.id], 'exit'),
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.data.evaluation.state).toBe('current');
     const row = await groupRow(data.id);
     expect(row!.filterRevision).toBe(created!.filterRevision + 1);
@@ -162,7 +165,10 @@ describe('org group evaluation state (C2)', () => {
     const child = await create(f, { type: 'dynamic', filterConditions: WINDOWS_RULE });
     const referencing = await create(f, { type: 'dynamic', filterConditions: memberOf(child.id) });
     const before = await groupRow(referencing.id);
-    expect((await call(f, 'PATCH', `/groups/${child.id}`, { filterConditions: WEB_RULE })).status).toBe(200);
+    const saved = await call(f, 'PATCH', `/groups/${child.id}`, {
+      filterConditions: WEB_RULE, confirmReviewChange: await confirmReview([child.id, referencing.id], 'enter'),
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     const after = await groupRow(referencing.id);
     expect(after!.evaluatedAt!.getTime()).toBeGreaterThan(before!.evaluatedAt!.getTime());
     expect(after!.evaluatedRevision).toBe(after!.filterRevision);
