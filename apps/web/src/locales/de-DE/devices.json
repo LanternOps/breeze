@@ -5667,5 +5667,45 @@
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"
+  },
+  "deviceListV2": {
+    "actions": {
+      "compare": "Vergleichen",
+      "reboot": "Neu starten",
+      "rebootSafeMode": "Im abgesicherten Modus neu starten",
+      "shutdown": "Herunterfahren",
+      "lock": "Sperren",
+      "sendMessage": "Nachricht senden",
+      "runScript": "Skript ausführen",
+      "deploySoftware": "Software bereitstellen",
+      "maintenanceOn": "Wartung aktivieren",
+      "maintenanceOff": "Wartung deaktivieren",
+      "moveSite": "An Standort verschieben",
+      "addToGroup": "Zur Gruppe hinzufügen",
+      "removeFromGroup": "Aus Gruppe entfernen",
+      "wake": "Aufwecken",
+      "linkMultiboot": "Als Multi-Boot verknüpfen",
+      "linkVmHost": "Als VM-Host und Gäste verknüpfen",
+      "decommission": "Entfernen",
+      "deleteManual": "Manuelles Asset löschen",
+      "restore": "Wiederherstellen",
+      "permanentDelete": "Endgültig löschen",
+      "connect": "Verbinden",
+      "view": "Anzeigen",
+      "edit": "Bearbeiten",
+      "reasons": {
+        "manualOnly": "Gilt nur für manuelle Assets",
+        "removedOnly": "Gilt nur für entfernte Geräte"
+      }
+    },
+    "loadError": {
+      "forbidden": "Sie haben keinen Zugriff auf diese Geräte.",
+      "timeout": "Das Laden der Geräteliste hat zu lange gedauert. Grenzen Sie den Filter ein oder versuchen Sie es erneut.",
+      "invalid": "Die Geräteliste konnte diesen Filter oder diese Suche nicht verwenden. Ändern Sie sie und versuchen Sie es erneut.",
+      "network": "Die Geräteliste konnte nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+    },
+    "columns": {
+      "organizationHidden": "Ausgeblendet, weil eine Organisation ausgewählt ist"
+    }
   }
 }

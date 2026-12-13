@@ -5667,5 +5667,45 @@
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
     "updateFailed": "Impossible de mettre à jour le groupe"
+  },
+  "deviceListV2": {
+    "actions": {
+      "compare": "Comparer",
+      "reboot": "Redémarrer",
+      "rebootSafeMode": "Redémarrer en mode sans échec",
+      "shutdown": "Éteindre",
+      "lock": "Verrouiller",
+      "sendMessage": "Envoyer un message",
+      "runScript": "Exécuter un script",
+      "deploySoftware": "Déployer un logiciel",
+      "maintenanceOn": "Activer la maintenance",
+      "maintenanceOff": "Désactiver la maintenance",
+      "moveSite": "Déplacer vers un site",
+      "addToGroup": "Ajouter au groupe",
+      "removeFromGroup": "Retirer du groupe",
+      "wake": "Réveiller",
+      "linkMultiboot": "Lier en multiamorçage",
+      "linkVmHost": "Lier comme hôte de VM et invités",
+      "decommission": "Retirer",
+      "deleteManual": "Supprimer l’actif manuel",
+      "restore": "Restaurer",
+      "permanentDelete": "Supprimer définitivement",
+      "connect": "Se connecter",
+      "view": "Afficher",
+      "edit": "Modifier",
+      "reasons": {
+        "manualOnly": "S’applique uniquement aux actifs manuels",
+        "removedOnly": "S’applique uniquement aux appareils retirés"
+      }
+    },
+    "loadError": {
+      "forbidden": "Vous n’avez pas accès à ces appareils.",
+      "timeout": "La liste des appareils a mis trop de temps à charger. Affinez le filtre ou réessayez.",
+      "invalid": "La liste des appareils n’a pas pu utiliser ce filtre ou cette recherche. Modifiez-le et réessayez.",
+      "network": "Impossible de charger la liste des appareils. Vérifiez votre connexion et réessayez."
+    },
+    "columns": {
+      "organizationHidden": "Masquée, car une seule organisation est sélectionnée"
+    }
   }
 }

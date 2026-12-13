@@ -5667,5 +5667,45 @@
     "updateConfirm": "Atualizar grupo",
     "updated": "A regra de “{{name}}” foi atualizada",
     "updateFailed": "Não foi possível atualizar o grupo"
+  },
+  "deviceListV2": {
+    "actions": {
+      "compare": "Comparar",
+      "reboot": "Reiniciar",
+      "rebootSafeMode": "Reiniciar no modo de segurança",
+      "shutdown": "Desligar",
+      "lock": "Bloquear",
+      "sendMessage": "Enviar mensagem",
+      "runScript": "Executar script",
+      "deploySoftware": "Implantar software",
+      "maintenanceOn": "Ativar manutenção",
+      "maintenanceOff": "Desativar manutenção",
+      "moveSite": "Mover para site",
+      "addToGroup": "Adicionar ao grupo",
+      "removeFromGroup": "Remover do grupo",
+      "wake": "Ativar",
+      "linkMultiboot": "Vincular como multi-boot",
+      "linkVmHost": "Vincular como host de VM e convidados",
+      "decommission": "Remover",
+      "deleteManual": "Excluir ativo manual",
+      "restore": "Restaurar",
+      "permanentDelete": "Excluir permanentemente",
+      "connect": "Conectar",
+      "view": "Ver",
+      "edit": "Editar",
+      "reasons": {
+        "manualOnly": "Aplica-se somente a ativos manuais",
+        "removedOnly": "Aplica-se somente a dispositivos removidos"
+      }
+    },
+    "loadError": {
+      "forbidden": "Você não tem acesso a estes dispositivos.",
+      "timeout": "A lista de dispositivos demorou demais para carregar. Restrinja o filtro ou tente novamente.",
+      "invalid": "A lista de dispositivos não pôde usar este filtro ou pesquisa. Altere-o e tente novamente.",
+      "network": "Não foi possível carregar a lista de dispositivos. Verifique sua conexão e tente novamente."
+    },
+    "columns": {
+      "organizationHidden": "Oculta porque uma organização está selecionada"
+    }
   }
 }
