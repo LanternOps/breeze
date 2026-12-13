@@ -27,7 +27,6 @@ import {
   devices,
   organizations,
   partners,
-  deviceGroupMemberships,
   sites,
   softwarePolicies,
 } from '../db/schema';
@@ -68,6 +67,7 @@ import {
   admittedGroupIdsForDevice,
   executionGroupsForDevice,
   executionGroupsForDevices,
+  storedDeviceIdsForGroups,
   storedGroupIdsForDevice,
   storedGroupIdsForDevices,
 } from './executionGroupMembers';
@@ -913,20 +913,12 @@ async function resolvePatchPolicyWinnerChunk(deviceIds: string[]): Promise<Map<s
     .where(inArray(devices.id, deviceIds));
   if (deviceRows.length === 0) return result;
 
-  const membershipRows = await db
-    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(inArray(deviceGroupMemberships.deviceId, deviceIds));
-  const groupsByDevice = new Map<string, string[]>();
-  for (const m of membershipRows) {
-    const list = groupsByDevice.get(m.deviceId) ?? [];
-    list.push(m.groupId);
-    groupsByDevice.set(m.deviceId, list);
-  }
+  // Every stored group of the chunk's devices, unjudged, from the shared member reader.
+  const groupsByDevice = await storedGroupIdsForDevices(deviceRows.map((d) => d.id));
 
   const orgIds = Array.from(new Set(deviceRows.map((d) => d.orgId)));
   const siteIds = Array.from(new Set(deviceRows.map((d) => d.siteId)));
-  const groupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
+  const groupIds = Array.from(new Set([...groupsByDevice.values()].flat()));
   // Raw partners: a superset. applicableCandidates drops the partner of an
   // unassigned_pool org per device, as the per-device resolver does.
   const partnerIds = Array.from(new Set(deviceRows.flatMap((d) => (d.orgPartnerId ? [d.orgPartnerId] : []))));
@@ -1481,11 +1473,7 @@ export async function resolveAssignmentDeviceIds(level: string, targetId: string
       return [targetId];
     }
     case 'device_group': {
-      const rows = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .where(eq(deviceGroupMemberships.groupId, targetId));
-      return rows.map((r) => r.deviceId);
+      return (await storedDeviceIdsForGroups([targetId])).get(targetId) ?? [];
     }
     case 'site': {
       const rows = await db
@@ -2189,11 +2177,7 @@ export async function resolveAllVulnerabilityEnabledDevices(): Promise<Map<strin
         ids = [assignment.targetId];
         break;
       case 'device_group': {
-        const rows = await db
-          .select({ deviceId: deviceGroupMemberships.deviceId })
-          .from(deviceGroupMemberships)
-          .where(eq(deviceGroupMemberships.groupId, assignment.targetId));
-        ids = rows.map((r) => r.deviceId);
+        ids = (await storedDeviceIdsForGroups([assignment.targetId])).get(assignment.targetId) ?? [];
         break;
       }
       case 'site': {
@@ -2731,17 +2715,21 @@ export async function resolveAllBackupAssignedDevices(
         break;
       }
       case 'device_group': {
-        candidates = await db
-          .select({ id: devices.id, deviceRole: devices.deviceRole, osType: devices.osType })
-          .from(deviceGroupMemberships)
-          .innerJoin(devices, eq(devices.id, deviceGroupMemberships.deviceId))
-          .where(
-            and(
-              eq(deviceGroupMemberships.groupId, row.assignmentTargetId),
-              eq(devices.orgId, orgId),
-              targetableDevice
-            )
-          );
+        // The group's stored members (shared member reader), then re-tenanted
+        // to `orgId` and narrowed to targetable devices like every branch.
+        const memberIds = (await storedDeviceIdsForGroups([row.assignmentTargetId])).get(row.assignmentTargetId) ?? [];
+        candidates = memberIds.length === 0
+          ? []
+          : await db
+            .select({ id: devices.id, deviceRole: devices.deviceRole, osType: devices.osType })
+            .from(devices)
+            .where(
+              and(
+                sql`${devices.id} = ANY(${sql.param(memberIds)}::uuid[])`,
+                eq(devices.orgId, orgId),
+                targetableDevice
+              )
+            );
         break;
       }
       case 'site': {
@@ -3013,22 +3001,17 @@ async function resolveBackupLegalHeldChunk(deviceIds: string[]): Promise<string[
     )
     : inArray(configurationPolicies.orgId, orgIds);
 
-  const membershipRows = await db
-    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(inArray(deviceGroupMemberships.deviceId, deviceRows.map((d) => d.id)));
-  const groupsByDevice = new Map<string, Set<string>>();
-  for (const m of membershipRows) {
-    const set = groupsByDevice.get(m.deviceId) ?? new Set<string>();
-    set.add(m.groupId);
-    groupsByDevice.set(m.deviceId, set);
-  }
+  // Every stored group of the page's devices, unjudged, from the shared member reader.
+  const storedGroups = await storedGroupIdsForDevices(deviceRows.map((d) => d.id));
+  const groupsByDevice = new Map<string, Set<string>>(
+    [...storedGroups].map(([deviceId, groupIds]) => [deviceId, new Set(groupIds)] as const),
+  );
 
   // Only assignments that could hold a device of this batch: the hold set in
   // the stored settings, and a target among the batch's devices, groups,
   // sites, orgs and partners. Ownership and the role/OS filters are judged per
   // device below.
-  const groupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
+  const groupIds = Array.from(new Set([...storedGroups.values()].flat()));
   const siteIds = Array.from(new Set(deviceRows.map((d) => d.siteId)));
   const targetsFor = (level: 'device' | 'device_group' | 'site' | 'organization' | 'partner', ids: string[]) =>
     ids.length > 0

@@ -347,18 +347,32 @@ Compilation (`apps/api/src/services/deviceListQuery/`, create; one file per conc
   :951`) maps to 503 `LIST_QUERY_TIMEOUT`. Offset paging is stable for an unchanged set; a write between
   two page reads may shift rows, which is why the live-update banner (W3a2) exists.
 - `projections/index.ts`: `DEVICE_LIST_PROJECTIONS: Record<string, DeviceListProjection>` (empty in
-  W1a) with
+  W1a; `software` from W4a) with
 
 ```ts
 export interface DeviceListProjection {
   name: string;
-  argsSchema: z.ZodTypeAny;
+  argsSchema: z.ZodTypeAny;                 // parse failure: 400 at include.<i>.args
   lateral(args: unknown): SQL;              // LEFT JOIN LATERAL ... ON true, one row per device
-  select: Record<string, SQL>;              // becomes projections.<name>
-  sortKeys?: Record<string, SQL>;           // join the whitelist for this request
-  filterFields?: Record<string, { deviceReported: boolean; compile(op: string, value: unknown): SQL }>;
+  select: Record<string, SQL>;              // becomes projections.<name>; reads the lateral's alias
+  sortKeys?: Record<string, SQL>;           // join the whitelist for this request; read the lateral's alias,
+                                            // so the ordering statement adds the lateral too
+  filterFields?: Record<string, {
+    deviceReported: boolean;
+    // W4a: takes the parsed args, so a field matches on the same row as the projection
+    // (software: name, vendor and version on one installation). Self-contained: it also
+    // runs in the count statement, which has no projection join.
+    compile(op: string, value: unknown, args: unknown): SQL;
+  }>;
 }
 ```
+
+  `projections/compile.ts` (W4a) checks `include` (unknown name, args, a name twice: 400) and binds
+  each projection's filter fields and sort keys to its args; `run.ts` passes them to `filter.ts` and
+  `sort.ts` and adds the joins and `jsonb_build_object(...) AS proj_<name>` columns to the page
+  statement only. A projection adds no read. Projection sort keys are listed in
+  `DEVICE_LIST_PROJECTION_SORT_KEYS` (`packages/shared/src/constants/deviceListColumns.ts`) so the
+  shared validator accepts them; the API answers 400 when the projection is not included.
 
 ### C3. Per-list preferences (W1b)
 

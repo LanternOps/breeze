@@ -5667,5 +5667,45 @@
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
     "updateFailed": "Grup güncellenemedi"
+  },
+  "deviceListV2": {
+    "actions": {
+      "compare": "Karşılaştır",
+      "reboot": "Yeniden başlat",
+      "rebootSafeMode": "Güvenli modda yeniden başlat",
+      "shutdown": "Kapat",
+      "lock": "Kilitle",
+      "sendMessage": "Mesaj gönder",
+      "runScript": "Betik çalıştır",
+      "deploySoftware": "Yazılım dağıt",
+      "maintenanceOn": "Bakımı etkinleştir",
+      "maintenanceOff": "Bakımı devre dışı bırak",
+      "moveSite": "Konuma taşı",
+      "addToGroup": "Gruba ekle",
+      "removeFromGroup": "Gruptan çıkar",
+      "wake": "Uyandır",
+      "linkMultiboot": "Çoklu önyükleme olarak bağla",
+      "linkVmHost": "VM ana bilgisayarı ve konukları olarak bağla",
+      "decommission": "Kaldır",
+      "deleteManual": "Manuel varlığı sil",
+      "restore": "Geri yükle",
+      "permanentDelete": "Kalıcı olarak sil",
+      "connect": "Bağlan",
+      "view": "Görüntüle",
+      "edit": "Düzenle",
+      "reasons": {
+        "manualOnly": "Yalnızca manuel varlıklar için geçerlidir",
+        "removedOnly": "Yalnızca kaldırılmış cihazlar için geçerlidir"
+      }
+    },
+    "loadError": {
+      "forbidden": "Bu cihazlara erişiminiz yok.",
+      "timeout": "Cihaz listesinin yüklenmesi çok uzun sürdü. Filtreyi daraltın veya yeniden deneyin.",
+      "invalid": "Cihaz listesi bu filtreyi veya aramayı kullanamadı. Değiştirip yeniden deneyin.",
+      "network": "Cihaz listesi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin."
+    },
+    "columns": {
+      "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi"
+    }
   }
 }

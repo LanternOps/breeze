@@ -10,8 +10,8 @@
 import { captureException } from '../services/sentry';
 import { recordAlertDeviceConsumerSkipped } from '../services/alertDeviceConsumerMetrics';
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, isNull, or } from 'drizzle-orm';
-import { groupOwnerMatchesMembershipOrg } from '../services/deviceGroupOwnership';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { groupOwnerMatchesDeviceOrg } from '../services/deviceGroupOwnership';
 import * as dbModule from '../db';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
 import {
@@ -22,7 +22,6 @@ import {
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
   devices,
-  deviceGroupMemberships,
   deviceGroups,
   monitorDeviceState,
   organizations,
@@ -65,7 +64,8 @@ import { loadOpenTriggerAlert } from '../services/automationTriggerAlert';
 import { claimConfigPolicyRunExecution, closeUnexecutedConfigPolicyRun } from '../services/automationRunExecutionClaim';
 import { getUserPermissions, canAccessSite } from '../services/permissions';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
-import { createExecutionTargetScan, resolveExecutionSafeGroupIds, auditRefusedExecutionGroups, type ExecutionTargetScan } from '../services/executionTargetGating';
+import { createExecutionTargetScan, auditRefusedExecutionGroups, type ExecutionTargetScan } from '../services/executionTargetGating';
+import { readExecutionGroupMembers } from '../services/executionGroupMembers';
 import { notHoldingOrgCondition } from '../services/unassignedPool/selectorPredicate';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import {
@@ -1341,75 +1341,50 @@ export async function resolveDeviceIdsForAssignment(
     }
 
     case 'device_group': {
-      // #3182: memberships and devices share an org. Org groups share that
-      // org; partner groups belong to the membership org's partner. Keep this
-      // owner check as well as the policy clamp in both system-context paths.
       // Execution-target field-provenance tiering — a device_group-level assignment
       // resolved here feeds `processTriggerConfigPolicySchedule`, which
       // dispatches an automation run: always execution-bearing, unlike the
-      // config-policy resolver's per-feature-type tiering. Gate before
-      // resolving membership, same as the deployment-target resolver,
-      // update-ring expansion and patch scheduling.
-      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([assignmentTargetId], { members: { scope: 'group', scan } });
+      // config-policy resolver's per-feature-type tiering. The shared execution
+      // member reader (#13824) judges the group and returns the devices it runs
+      // on, the same reader the deployment-target resolver, update-ring
+      // expansion and patch scheduling use. An automation run grants a
+      // capability, so it runs on the reader's execution groups: an accepted
+      // group's stored members, and a reviewed group's admitted devices once
+      // reviewed groups run.
+      const { groups, refusedGroups } = await readExecutionGroupMembers([assignmentTargetId], { scan });
       if (refusedGroups.length > 0) {
         auditRefusedExecutionGroups(policyOrgId, 'automation_schedule.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policyPartnerId });
       }
-      if (allowedGroupIds.length === 0) {
+      const memberIds = [...new Set(groups.flatMap((group) => group.deviceIds))];
+      if (memberIds.length === 0) {
         return [];
       }
 
-      if (needsPartnerClamp) {
-        const members = await db
-          .select({ deviceId: deviceGroupMemberships.deviceId })
-          .from(deviceGroupMemberships)
-          .innerJoin(organizations, eq(deviceGroupMemberships.orgId, organizations.id))
-          .innerJoin(
-            deviceGroups,
-            and(
-              eq(deviceGroupMemberships.groupId, deviceGroups.id),
-              groupOwnerMatchesMembershipOrg(),
-            ),
-          )
-          .innerJoin(
-            devices,
-            and(
-              eq(deviceGroupMemberships.deviceId, devices.id),
-              eq(devices.orgId, deviceGroupMemberships.orgId),
-            ),
-          )
-          .where(
-            and(
-              eq(deviceGroupMemberships.groupId, assignmentTargetId),
-              eq(organizations.partnerId, policyPartnerId!),
-              eq(devices.isEphemeral, false),
-            ),
-          );
-        return members.map((m) => m.deviceId);
-      }
+      // The reader's devices, selected by id in one array parameter (a group
+      // can hold tens of thousands of members). #3182: the group's owner is
+      // checked against the org the device sits in, as well as the policy
+      // clamp, in both system-context paths.
       const conditions = [
-        eq(deviceGroupMemberships.groupId, assignmentTargetId),
+        sql`${devices.id} = ANY(${sql.param(memberIds)}::uuid[])`,
         eq(devices.isEphemeral, false),
       ];
-      if (policyOrgId) conditions.push(eq(deviceGroupMemberships.orgId, policyOrgId));
+      const ownedGroup = and(eq(deviceGroups.id, assignmentTargetId), groupOwnerMatchesDeviceOrg());
+      if (needsPartnerClamp) {
+        const members = await db
+          .select({ id: devices.id })
+          .from(devices)
+          .innerJoin(organizations, eq(devices.orgId, organizations.id))
+          .innerJoin(deviceGroups, ownedGroup)
+          .where(and(...conditions, eq(organizations.partnerId, policyPartnerId!)));
+        return members.map((m) => m.id);
+      }
+      if (policyOrgId) conditions.push(eq(devices.orgId, policyOrgId));
       const members = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .innerJoin(
-          deviceGroups,
-          and(
-            eq(deviceGroupMemberships.groupId, deviceGroups.id),
-            groupOwnerMatchesMembershipOrg(),
-          ),
-        )
-        .innerJoin(
-          devices,
-          and(
-            eq(deviceGroupMemberships.deviceId, devices.id),
-            eq(devices.orgId, deviceGroupMemberships.orgId),
-          ),
-        )
+        .select({ id: devices.id })
+        .from(devices)
+        .innerJoin(deviceGroups, ownedGroup)
         .where(and(...conditions));
-      return members.map((m) => m.deviceId);
+      return members.map((m) => m.id);
     }
 
     case 'site': {

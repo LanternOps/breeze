@@ -34,7 +34,6 @@ import {
   devices,
   deviceGroups,
   organizations,
-  deviceGroupMemberships,
   sites,
   patchPolicies,
   backupConfigs,
@@ -228,7 +227,7 @@ export const vulnerabilityInlineSettingsSchema = z
 // here so existing importers that read them from configurationPolicy still work.
 import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup } from './configFeatureTypes';
 import { auditRefusedExecutionGroups } from './executionTargetGating';
-import { executionGroupsForDevice } from './executionGroupMembers';
+import { executionGroupsForDevice, storedDeviceIdsForGroups } from './executionGroupMembers';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 export { CONFIG_FEATURE_TYPES };
 export type { ConfigFeatureType };
@@ -3491,16 +3490,14 @@ export async function authorizeAssignmentTarget(
       if (allowedDevices) {
         // The group is the assignment target, but the devices BENEATH it are
         // what the policy actually reaches — every member must be in scope.
-        const members = await db
-          .select({ deviceId: deviceGroupMemberships.deviceId })
-          .from(deviceGroupMemberships)
-          .where(eq(deviceGroupMemberships.groupId, targetId));
+        // The group's stored members, unjudged, from the shared member reader.
+        const members = (await storedDeviceIdsForGroups([targetId])).get(targetId) ?? [];
         // An EMPTY group makes `some` vacuously false (#6096 I8) — that is not
         // "every member is in scope", it is "the target's reach is unknown and
         // unbounded": membership is reconciled asynchronously (dynamic groups)
         // and the assignment survives the next device joining. Fail closed.
         if (members.length === 0
-          || members.some((member) => !allowedDevices.has(member.deviceId))) return deviceScopeError;
+          || members.some((deviceId) => !allowedDevices.has(deviceId))) return deviceScopeError;
       }
       return { valid: true };
     }
@@ -3585,20 +3582,14 @@ export async function authorizeAssignmentTargets(
     const siteOk = new Set(groups.filter((g) => canAccessSite(g.siteId)).map((g) => g.id));
     let membersInScope: Set<string> | null = null;
     if (allowedDevices && siteOk.size > 0) {
-      // Every member must be in scope, and an EMPTY group is denied (#6096 I8):
-      // a group with no membership row never appears here, so it stays denied.
-      const allowed = [...allowedDevices];
-      const rows = await db
-        .select({
-          groupId: deviceGroupMemberships.groupId,
-          allInScope: allowed.length > 0
-            ? sql<boolean>`bool_and(${inArray(deviceGroupMemberships.deviceId, allowed)})`
-            : sql<boolean>`false`,
-        })
-        .from(deviceGroupMemberships)
-        .where(inArray(deviceGroupMemberships.groupId, [...siteOk]))
-        .groupBy(deviceGroupMemberships.groupId);
-      membersInScope = new Set(rows.filter((r) => r.allInScope === true).map((r) => r.groupId));
+      // Every member must be in scope, and an EMPTY group is denied (#6096 I8).
+      // The groups' stored members, unjudged, from the shared member reader.
+      const members = await storedDeviceIdsForGroups([...siteOk]);
+      membersInScope = new Set(
+        [...members]
+          .filter(([, deviceIds]) => deviceIds.length > 0 && deviceIds.every((deviceId) => allowedDevices.has(deviceId)))
+          .map(([groupId]) => groupId),
+      );
     }
     for (const id of ids) {
       const ok = siteOk.has(id) && (membersInScope === null || membersInScope.has(id));

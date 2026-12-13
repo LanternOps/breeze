@@ -41,7 +41,7 @@ import { pgErrorCode } from '../../utils/pgErrors';
 import { invalidListQuery, listQueryTimeout } from './errors';
 import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
-import { DEVICE_LIST_PROJECTIONS } from './projections';
+import { compileDeviceListProjections, readProjections, type CompiledDeviceListProjections } from './projections/compile';
 import { deviceListScopeConditions, type DeviceListAuth, type DeviceListPermissions } from './scope';
 import { buildDeviceListOrder, lanIpSql, type DeviceListOrder } from './sort';
 
@@ -61,6 +61,7 @@ interface CompiledDeviceListQuery {
   where: SQL | undefined;
   order: DeviceListOrder;
   groupIds: string[];
+  projections: CompiledDeviceListProjections;
 }
 
 /** Everything checked and compiled before any statement: every 400 and 403 is raised here. */
@@ -72,22 +73,18 @@ export function compileDeviceListQuery(
   if (query.class !== 'agent') {
     throw invalidListQuery(`Class ${query.class} is not available yet; list agent devices`, ['class']);
   }
-  (query.include ?? []).forEach((projection, index) => {
-    if (!Object.prototype.hasOwnProperty.call(DEVICE_LIST_PROJECTIONS, projection.name)) {
-      throw invalidListQuery(`Unknown projection: ${projection.name}`, ['include', index, 'name']);
-    }
-  });
-  if (query.filter) validateDeviceListFilter(query.filter);
-  const order = buildDeviceListOrder(query.sort);
+  const projections = compileDeviceListProjections(query.include);
+  if (query.filter) validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys()));
+  const order = buildDeviceListOrder(query.sort, undefined, projections.sortKeys);
   const scope = deviceListScopeConditions(auth, permissions, query);
   const scopeGroupIds = [...new Set((query.scope.groupIds ?? []).map((id) => id.toLowerCase()))];
   const where = and(
     ...scope,
     groupScopeCondition(scopeGroupIds),
-    query.filter ? compileDeviceListFilter(query.filter) : undefined,
+    query.filter ? compileDeviceListFilter(query.filter, projections.filterFields) : undefined,
     query.search ? deviceSearchCondition(query.search, 'list') : undefined,
   );
-  return { where, order, groupIds: requestedGroupIds(query.scope.groupIds, query.filter) };
+  return { where, order, groupIds: requestedGroupIds(query.scope.groupIds, query.filter), projections };
 }
 
 /**
@@ -153,7 +150,7 @@ export async function runDeviceListQuery(
   if (!options.countOnly) {
     const statement = pageStatement(compiled, query);
     const rows = await boundedRead(deadline, clock, (tx) => tx.execute<PageRow>(statement));
-    data = [...rows].map((row) => toSummary(row, query.fields ?? []));
+    data = [...rows].map((row) => toSummary(row, query.fields ?? [], compiled.projections.names));
   }
 
   let total: number | null = null;
@@ -185,8 +182,9 @@ interface PageRow extends Record<string, unknown> {
 
 /**
  * The page in one statement: the inner select orders and cuts the rows (only
- * the joins a sort key can read), the outer one reads each row's fields for
- * those rows only.
+ * the joins a sort key can read, plus a projection's lateral when the sort is
+ * that projection's key), the outer one reads each row's fields, and each
+ * included projection's value, for those rows only.
  */
 function pageStatement(compiled: CompiledDeviceListQuery, query: DeviceListQueryInput): SQL {
   const fields = new Set(query.fields ?? []);
@@ -229,6 +227,7 @@ function pageStatement(compiled: CompiledDeviceListQuery, query: DeviceListQuery
            ${devices.linkGroupId} AS link_group_id, ${devices.linkGroupRole} AS link_group_role
            ${fields.has('warranty') ? sql`, ${deviceWarranty.warrantyEndDate} AS warranty_end_date, ${deviceWarranty.status}::text AS warranty_status` : sql``}
            ${fields.has('disks') ? sql`, list_disks.disks AS disks` : sql``}
+           ${compiled.projections.columns.length > 0 ? sql`, ${sql.join(compiled.projections.columns, sql`, `)}` : sql``}
       FROM list_page
       JOIN ${devices} ON ${devices.id} = list_page.id
       LEFT JOIN ${organizations} ON ${organizations.id} = ${devices.orgId}
@@ -254,6 +253,7 @@ function pageStatement(compiled: CompiledDeviceListQuery, query: DeviceListQuery
           FROM ${deviceDisks}
          WHERE ${deviceDisks.deviceId} = ${devices.id}
       ) list_disks ON true` : sql``}
+      ${sql.join(compiled.projections.joins, sql` `)}
      ORDER BY list_page.rn`;
 }
 
@@ -285,7 +285,7 @@ function num(value: unknown): number | null {
 
 const str = (value: unknown): string | null => (value == null ? null : String(value));
 
-function toSummary(row: PageRow, fields: readonly string[]): DeviceSummary {
+function toSummary(row: PageRow, fields: readonly string[], projectionNames: readonly string[]): DeviceSummary {
   const summary: DeviceSummary = {
     rowId: `agent:${row.id}`,
     id: row.id,
@@ -340,5 +340,7 @@ function toSummary(row: PageRow, fields: readonly string[]): DeviceSummary {
   if (fields.includes('disks')) {
     summary.disks = Array.isArray(row.disks) ? (row.disks as NonNullable<DeviceSummary['disks']>) : [];
   }
+  const projections = readProjections(row, projectionNames);
+  if (projections) summary.projections = projections;
   return summary;
 }

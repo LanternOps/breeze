@@ -5667,5 +5667,45 @@
     "updateConfirm": "Aggiorna gruppo",
     "updated": "La regola del gruppo «{{name}}» è stata aggiornata",
     "updateFailed": "Impossibile aggiornare il gruppo"
+  },
+  "deviceListV2": {
+    "actions": {
+      "compare": "Confronta",
+      "reboot": "Riavvia",
+      "rebootSafeMode": "Riavvia in modalità provvisoria",
+      "shutdown": "Arresta",
+      "lock": "Blocca",
+      "sendMessage": "Invia messaggio",
+      "runScript": "Esegui script",
+      "deploySoftware": "Distribuisci software",
+      "maintenanceOn": "Attiva manutenzione",
+      "maintenanceOff": "Disattiva manutenzione",
+      "moveSite": "Sposta nella sede",
+      "addToGroup": "Aggiungi al gruppo",
+      "removeFromGroup": "Rimuovi dal gruppo",
+      "wake": "Riattiva",
+      "linkMultiboot": "Collega come multi-boot",
+      "linkVmHost": "Collega come host VM e guest",
+      "decommission": "Rimuovi",
+      "deleteManual": "Elimina asset manuale",
+      "restore": "Ripristina",
+      "permanentDelete": "Elimina definitivamente",
+      "connect": "Connetti",
+      "view": "Visualizza",
+      "edit": "Modifica",
+      "reasons": {
+        "manualOnly": "Si applica solo agli asset manuali",
+        "removedOnly": "Si applica solo ai dispositivi rimossi"
+      }
+    },
+    "loadError": {
+      "forbidden": "Non hai accesso a questi dispositivi.",
+      "timeout": "Il caricamento dell’elenco dei dispositivi ha richiesto troppo tempo. Restringi il filtro o riprova.",
+      "invalid": "L’elenco dei dispositivi non ha potuto usare questo filtro o questa ricerca. Modificali e riprova.",
+      "network": "Impossibile caricare l’elenco dei dispositivi. Controlla la connessione e riprova."
+    },
+    "columns": {
+      "organizationHidden": "Nascosta perché è selezionata una sola organizzazione"
+    }
   }
 }

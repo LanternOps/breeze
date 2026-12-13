@@ -51,8 +51,9 @@ type GroupRow = { id: string; orgId: string; siteId: string | null };
 
 /**
  * Every DB read in the resolver is `db.select(...).from(...).where(...)`; queue
- * one row set per read, in call order: groups, memberships, the groups still
- * present, then (only for a site-restricted caller) the in-site device ids.
+ * one row set per read, in call order: groups, the groups still present, then
+ * (only for a site-restricted caller) the in-site device ids. Members come
+ * from the per-org resolver (`groupMembers`), never from a read of its own.
  */
 function queueSelects(...results: unknown[][]) {
   const mock = vi.mocked(db.select);
@@ -69,17 +70,26 @@ function mockRefused(ids: string[] = []) {
   refusedIds = ids;
 }
 
-function mockResolvePerOrg(byOrg: Record<string, { deviceIds: string[]; warnings?: string[] }>) {
-  vi.mocked(resolveDeploymentTargetsWithWarnings).mockImplementation(async ({ orgId, targetConfig }) => ({
-    deviceIds: byOrg[orgId]?.deviceIds ?? [],
-    warnings: byOrg[orgId]?.warnings ?? [],
-    refusedGroups: (targetConfig.type === 'groups' ? targetConfig.groupIds ?? [] : [])
-      .filter((g) => refusedIds.includes(g))
-      .map((g) => ({ id: g, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: g })),
-  }));
+/**
+ * The per-org resolver: its devices, warnings and refusals, and each accepted
+ * group's members (`members`, by group id; as given, so a test can hand back a
+ * member the device list does not hold).
+ */
+function mockResolvePerOrg(byOrg: Record<string, { deviceIds: string[]; warnings?: string[]; members?: Record<string, string[]> }>) {
+  vi.mocked(resolveDeploymentTargetsWithWarnings).mockImplementation(async ({ orgId, targetConfig }) => {
+    const groupIds = targetConfig.type === 'groups' ? targetConfig.groupIds ?? [] : [];
+    return {
+      deviceIds: byOrg[orgId]?.deviceIds ?? [],
+      warnings: byOrg[orgId]?.warnings ?? [],
+      refusedGroups: groupIds
+        .filter((g) => refusedIds.includes(g))
+        .map((g) => ({ id: g, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: g })),
+      groupMembers: groupIds
+        .filter((g) => !refusedIds.includes(g))
+        .map((g) => ({ groupId: g, deviceIds: byOrg[orgId]?.members?.[g] ?? [] })),
+    };
+  });
 }
-
-const memberships = (groupId: string, deviceIds: string[]) => deviceIds.map((deviceId) => ({ groupId, deviceId }));
 /** The re-read of the requested groups after their members were read (#13520). */
 const present = (...groupIds: string[]) => groupIds.map((groupId) => ({ id: groupId }));
 
@@ -115,8 +125,8 @@ describe('resolveScriptRunTargets', () => {
   });
 
   it('resolves a group to its members and reports per-group counts', async () => {
-    queueSelects([{ id: G1, orgId: O1, siteId: null }] satisfies GroupRow[], memberships(G1, [id(1), id(2)]), present(G1));
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }] satisfies GroupRow[], present(G1));
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)], members: { [G1]: [id(1), id(2)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1) });
 
@@ -133,10 +143,21 @@ describe('resolveScriptRunTargets', () => {
     });
   });
 
+  it('capability path (script runs): counts members from the resolver\'s per-group members, with no membership read of its own', async () => {
+    queueSelects([{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O1, siteId: null }], present(G1, G2));
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)], members: { [G1]: [id(1), id(2)], [G2]: [id(2)] } } });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
+
+    expect(r.ok && r.resolvedGroups.map((g) => g.memberCount)).toEqual([2, 1]);
+    // The group read and the re-read of the groups still present; nothing else.
+    expect(db.select).toHaveBeenCalledTimes(2);
+  });
+
   it('returns TOO_MANY_TARGETS naming the count and per-group counts when over the cap', async () => {
     const many = Array.from({ length: MAX_SCRIPT_RUN_TARGETS + 1 }, (_, i) => id(i));
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, many), present(G1));
-    mockResolvePerOrg({ [O1]: { deviceIds: many } });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], present(G1));
+    mockResolvePerOrg({ [O1]: { deviceIds: many, members: { [G1]: many } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1) });
 
@@ -187,7 +208,7 @@ describe('resolveScriptRunTargets', () => {
   });
 
   it('returns NO_TARGETS for a valid but empty group', async () => {
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], [], present(G1));
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], present(G1));
     mockResolvePerOrg({ [O1]: { deviceIds: [] } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1) });
@@ -198,10 +219,9 @@ describe('resolveScriptRunTargets', () => {
   it('dedupes a device that is in two groups', async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O1, siteId: null }],
-      [...memberships(G1, [id(1), id(2)]), ...memberships(G2, [id(1)])],
       present(G1, G2),
     );
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2), id(1)] } });
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2), id(1)], members: { [G1]: [id(1), id(2)], [G2]: [id(1)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
 
@@ -210,8 +230,8 @@ describe('resolveScriptRunTargets', () => {
   });
 
   it('dedupes repeated group ids in the request', async () => {
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, [id(1)]), present(G1));
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] } });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], present(G1));
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)], members: { [G1]: [id(1)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G1) });
 
@@ -221,11 +241,10 @@ describe('resolveScriptRunTargets', () => {
   it('keeps allowed groups and surfaces the refusal of an execution-refused group', async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O1, siteId: null }],
-      memberships(G1, [id(1)]),
       present(G1, G2),
     );
     mockRefused([G2]);
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)], warnings: [`Device group ${G2} was excluded`] } });
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)], warnings: [`Device group ${G2} was excluded`], members: { [G1]: [id(1)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
 
@@ -253,10 +272,9 @@ describe('resolveScriptRunTargets', () => {
   it('resolves each org separately so the per-org device predicate always applies', async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O2, siteId: null }],
-      [...memberships(G1, [id(1)]), ...memberships(G2, [id(2)])],
       present(G1, G2),
     );
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] }, [O2]: { deviceIds: [id(2)] } });
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)], members: { [G1]: [id(1)] } }, [O2]: { deviceIds: [id(2)], members: { [G2]: [id(2)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
 
@@ -267,10 +285,10 @@ describe('resolveScriptRunTargets', () => {
   });
 
   it('never counts a membership row the per-org resolver did not return', async () => {
-    // A membership row naming a device the org-scoped resolver dropped must not
+    // A member naming a device the org-scoped resolver dropped must not
     // inflate the member count shown to the caller.
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, [id(1), id(9)]), present(G1));
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] } });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], present(G1));
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)], members: { [G1]: [id(1), id(9)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1) });
 
@@ -278,14 +296,16 @@ describe('resolveScriptRunTargets', () => {
   });
 
   it("counts an organization group's members only among devices resolved in that organization", async () => {
-    // A stored row of O1's group names id(2), which O2's group resolved in O2:
+    // A member of O1's group names id(2), which O2's group resolved in O2:
     // O1's member read (devices.org_id = O1) never returns it, so it is not counted.
     queueSelects(
       [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O2, siteId: null }],
-      [...memberships(G1, [id(1), id(2)]), ...memberships(G2, [id(2)])],
       present(G1, G2),
     );
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] }, [O2]: { deviceIds: [id(2)] } });
+    mockResolvePerOrg({
+      [O1]: { deviceIds: [id(1)], members: { [G1]: [id(1), id(2)] } },
+      [O2]: { deviceIds: [id(2)], members: { [G2]: [id(2)] } },
+    });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
 
@@ -298,11 +318,10 @@ describe('resolveScriptRunTargets', () => {
   it('applies the site allowlist to the resolved set and warns about what it dropped', async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: S1 }],
-      memberships(G1, [id(1), id(2)]),
       present(G1),
       [{ id: id(1) }],
     );
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)], members: { [G1]: [id(1), id(2)] } } });
 
     const r = await resolveScriptRunTargets({
       auth: authAll,
@@ -320,11 +339,10 @@ describe('resolveScriptRunTargets', () => {
   it("leaves a device the caller's site allowlist removed out of resolvedDeviceOrgIds", async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: S1 }],
-      memberships(G1, [id(1), id(2)]),
       present(G1),
       [{ id: id(1) }],
     );
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)], members: { [G1]: [id(1), id(2)] } } });
 
     const r = await resolveScriptRunTargets({
       auth: authAll,
@@ -353,10 +371,9 @@ describe('resolveScriptRunTargets', () => {
     // G2 existed at the first read; its members were gone by the member read, and so was G2.
     queueSelects(
       [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O1, siteId: null }],
-      memberships(G1, [id(1)]),
       [{ id: G1 }],
     );
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] } });
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)], members: { [G1]: [id(1)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
 
@@ -364,7 +381,7 @@ describe('resolveScriptRunTargets', () => {
   });
 
   it('answers GROUP_NOT_FOUND, not NO_TARGETS, when every requested group was deleted during the request (#13520)', async () => {
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], [], []);
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], []);
     mockResolvePerOrg({ [O1]: { deviceIds: [] } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1) });
@@ -416,8 +433,13 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
     members?: { groupId: string; deviceId: string; orgId: string }[];
   }) {
     vi.mocked(readOwnPartnerGroupIds).mockResolvedValue(new Set(opts.own));
+    // The judgement carries each accepted group's stored members (the shared member reader's).
+    const allowedGroupIds = opts.allowedGroupIds ?? opts.own.filter((g) => !(opts.refused ?? []).includes(g));
     vi.mocked(judgePartnerGroupTargets).mockResolvedValue({
-      allowedGroupIds: opts.allowedGroupIds ?? opts.own.filter((g) => !(opts.refused ?? []).includes(g)),
+      groups: allowedGroupIds.map((groupId) => ({
+        groupId,
+        deviceIds: (opts.members ?? []).filter((member) => member.groupId === groupId).map((member) => member.deviceId),
+      })),
       refused: (opts.refused ?? []).map((g) => ({ id: g, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: g })),
       missing: (opts.missing ?? []).map((g) => ({ id: g, refusedFields: ['unresolvable'], reason: 'missing' as never, causeGroupId: g })),
     });
@@ -457,7 +479,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
     expect(readOwnPartnerGroupIds).toHaveBeenCalledWith(P1, [PG1]);
     expect(judgePartnerGroupTargets).toHaveBeenCalledWith(P1, [PG1]);
     expect(readPartnerOwnerOrgIds).toHaveBeenCalledWith(P1);
-    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1, O2] });
+    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groups: [{ groupId: PG1, deviceIds: expect.any(Array) }], ownerOrgIds: [O1, O2] });
     // The unpinned classifier is never used for this caller.
     expect(findPartnerOwnedGroupIds).not.toHaveBeenCalled();
     expect(db.select).not.toHaveBeenCalled();
@@ -473,7 +495,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
 
     const r = await resolveScriptRunTargets({ auth: authOnly(O1), permissions: undefined, target: target(PG1), partnerGroups: allowed });
 
-    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1] });
+    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groups: [{ groupId: PG1, deviceIds: [id(1), id(2)] }], ownerOrgIds: [O1] });
     expect(r).toEqual({
       ok: true,
       deviceIds: [id(1)],
@@ -540,7 +562,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(PG1, PG2), partnerGroups: allowed });
 
-    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1, O2] });
+    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groups: [{ groupId: PG1, deviceIds: expect.any(Array) }], ownerOrgIds: [O1, O2] });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.deviceIds).toEqual([id(1)]);
@@ -587,8 +609,8 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
         { groupId: PG1, deviceId: id(3), orgId: O2 },
       ],
     });
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, [id(1), id(2)]), present(G1));
-    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], present(G1));
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)], members: { [G1]: [id(1), id(2)] } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, PG1), partnerGroups: allowed });
 
@@ -620,8 +642,8 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
     const orgDevices = Array.from({ length: 300 }, (_, i) => id(i));
     const partnerDevices = Array.from({ length: 201 }, (_, i) => id(1_000 + i));
     mockPartner({ own: [PG1], members: partnerDevices.map((deviceId) => ({ groupId: PG1, deviceId, orgId: O2 })) });
-    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, orgDevices), present(G1));
-    mockResolvePerOrg({ [O1]: { deviceIds: orgDevices } });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], present(G1));
+    mockResolvePerOrg({ [O1]: { deviceIds: orgDevices, members: { [G1]: orgDevices } } });
 
     const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, PG1), partnerGroups: allowed });
 

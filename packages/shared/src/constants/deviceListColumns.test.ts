@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   DEVICE_LIST_COLUMN_IDS,
   DEVICE_LIST_SORT,
+  DEVICE_LIST_PROJECTION_SORT_KEYS,
   DEVICE_LIST_SORT_KEYS,
   isDeviceListSortKey,
 } from './deviceListColumns';
@@ -19,6 +20,14 @@ describe('DEVICE_LIST_SORT', () => {
   it('DEVICE_LIST_SORT_KEYS equals the keys of non-lostSort entries', () => {
     const keys = Object.values(DEVICE_LIST_SORT).flatMap((v) => ('key' in v ? [v.key] : []));
     expect([...DEVICE_LIST_SORT_KEYS].sort()).toEqual(keys.sort());
+  });
+  it('isDeviceListSortKey accepts a projection sort key, which is never a column key', () => {
+    expect(DEVICE_LIST_PROJECTION_SORT_KEYS).toEqual(['software.app.version']);
+    for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
+      expect(isDeviceListSortKey(key)).toBe(true);
+      expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
+    }
+    expect(isDeviceListSortKey('software.app')).toBe(false);
   });
   it('isDeviceListSortKey accepts column keys and custom.<key> only', () => {
     expect(isDeviceListSortKey('hostname')).toBe(true);

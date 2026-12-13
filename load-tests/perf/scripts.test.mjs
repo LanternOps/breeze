@@ -124,6 +124,7 @@ function makeFixture({ envExample = true } = {}) {
       '  echo "TOKEN=$METRICS_SCRAPE_TOKEN" >> "$STUB_LOG"\n' +
       '  echo "ENROLL_LIMIT=$AGENT_ENROLL_RATE_LIMIT" >> "$STUB_LOG"\n' +
       '  echo "ADMISSION=$BREEZE_ADMISSION_MODE" >> "$STUB_LOG"\n' +
+      '  echo "AUTO_PREPARE=${DB_AUTO_PREPARE:-unset}" >> "$STUB_LOG"\n' +
       '  [ -f .env ] && cp .env "$STUB_ENV_SNAPSHOT"\n' +
       'fi\n' +
       'if [ "$1 $2" = "wt-stack down" ] && [ -n "${STUB_DOWN_FAIL:-}" ]; then exit 1; fi\n' +
@@ -156,6 +157,7 @@ function run(fx, file, args, extraEnv = {}) {
       MAX_SAMPLES: '2',
       IDLE_SECONDS: '0',
       TAIL_SECONDS: '0',
+      PERF_DB_AUTO_PREPARE: '',
       ...extraEnv,
     },
   });
@@ -346,7 +348,57 @@ test('run-perf.sh passes the nightly-200 profile to run.sh', () => {
     role: 'all',
     admissionMode: 'observe',
     e2eMode: true,
+    autoPrepare: 'on',
   });
+});
+
+// run-perf.sh looks for the newest report after storm.sh, so the stub writes one.
+function stubStorm(fx) {
+  script(
+    path.join(fx.repo, 'load-tests', 'agentsim', 'storm.sh'),
+    '#!/usr/bin/env bash\nmkdir -p "$(dirname "$0")/reports"; echo "{}" > "$(dirname "$0")/reports/storm-$1-stub.json"\n',
+  );
+}
+
+test('run-perf.sh starts the KPI and storm stacks with DB_AUTO_PREPARE=on by default (#13937)', () => {
+  const fx = makeFixture();
+  stubStorm(fx);
+  // An ambient DB_AUTO_PREPARE must not decide what the lab measures.
+  const ambient = { DB_AUTO_PREPARE: 'off', PERF_DB_AUTO_PREPARE: '' };
+  for (const args of [
+    ['--profile', 'smoke', '--out-dir', path.join(fx.root, 'kpi')],
+    ['--storm', 'storm-suite', '--out-dir', path.join(fx.root, 'storm')],
+  ]) {
+    const r = run(fx, 'run-perf.sh', args, ambient);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.log, /^AUTO_PREPARE=on$/m, args[0]);
+  }
+});
+
+test('run-perf.sh: PERF_DB_AUTO_PREPARE=off runs the flag-off comparison and records it (#13937)', () => {
+  const fx = makeFixture();
+  stubStorm(fx);
+  const out = path.join(fx.root, 'out');
+  const env = { PERF_DB_AUTO_PREPARE: 'off' };
+  const r = run(fx, 'run-perf.sh', ['--profile', 'smoke', '--out-dir', out], env);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.log, /^AUTO_PREPARE=off$/m);
+  assert.equal(JSON.parse(readFileSync(path.join(out, 'stack.json'), 'utf8')).autoPrepare, 'off');
+
+  const s = run(fx, 'run-perf.sh', ['--storm', 'storm-suite', '--out-dir', path.join(fx.root, 'storm')], env);
+  assert.equal(s.code, 0, s.err);
+  assert.match(s.log, /^AUTO_PREPARE=off$/m);
+});
+
+test('run-perf.sh refuses a PERF_DB_AUTO_PREPARE other than on or off before touching anything (#13937)', () => {
+  for (const value of ['yes', 'ON', 'off ', 'on"}']) {
+    const fx = makeFixture();
+    const r = run(fx, 'run-perf.sh', ['--profile', 'smoke', '--out-dir', path.join(fx.root, 'o')], { PERF_DB_AUTO_PREPARE: value });
+    assert.equal(r.code, 2, `${value}: ${r.err}`);
+    assert.match(r.err, /PERF_DB_AUTO_PREPARE must be on or off/);
+    assert.doesNotMatch(r.log, /wt-stack/);
+    assert.equal(existsSync(path.join(fx.repo, '.env')), false);
+  }
 });
 
 test('run-perf.sh smoke profile derives duration = ceil(agents/ramp)s + warmup + window', () => {
