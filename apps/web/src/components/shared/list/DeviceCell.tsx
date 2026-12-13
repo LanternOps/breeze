@@ -86,16 +86,16 @@ export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, sho
       </div>
       {rowActions && (
         // The menu and its button belong to the device, not the row: a click there never opens the row.
-        <span onClick={(e) => e.stopPropagation()}>
-        <RowActions
-          row={rowActions.row}
-          rowId={device.id}
-          rowLabel={device.name}
-          actions={rowActions.actions}
-          permits={rowActions.permits}
-          getRowFacts={rowActions.getRowFacts}
-          testId="device-cell"
-        />
+        <span role="presentation" onClick={(e) => e.stopPropagation()}>
+          <RowActions
+            row={rowActions.row}
+            rowId={device.id}
+            rowLabel={device.name}
+            actions={rowActions.actions}
+            permits={rowActions.permits}
+            getRowFacts={rowActions.getRowFacts}
+            testId="device-cell"
+          />
         </span>
       )}
     </div>

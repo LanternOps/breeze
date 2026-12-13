@@ -415,7 +415,6 @@ export default function ExecutionHistory({
                       <DeviceCell
                         device={{ id: execution.deviceId, name: execution.deviceHostname, status: execution.deviceStatus }}
                         showOrg={false}
-                        linkTabIndex={-1}
                       />
                     </td>
                     <td className="px-4 py-3">
