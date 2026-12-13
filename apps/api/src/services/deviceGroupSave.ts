@@ -81,6 +81,19 @@ import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
 import { auditEndedAdmissions, deleteGroupAdmissionsOutsideSite, type EndedAdmission } from './deviceGroupAdmissionEnd';
 import type { AuthContext } from '../middleware/auth';
+import {
+  auditAppliedReviewChanges,
+  clearGroupAdmissions,
+  decideReviewChanges,
+  readReviewSnapshot,
+  REVIEW_EXIT_REQUIRES_PERSON_BODY,
+  reviewChangeBody,
+  reviewChangesBetween,
+  reviewRevisionChangedBody,
+  type AppliedReviewChange,
+  type ReviewChangeOptions,
+  type ReviewSnapshot,
+} from './deviceGroupReviewChange';
 
 export type DeviceGroupRow = typeof deviceGroups.$inferSelect;
 export type OrgDeviceGroupRow = DeviceGroupRow & { orgId: string };
@@ -392,7 +405,9 @@ export async function planOrgGroupUpdate(
   // evaluates it in the same transaction, and the evaluation stamps the
   // revision it read (evaluateGroupMembership), so a save that commits leaves
   // the group current and a refused one leaves both counters as they were.
-  if (filterChanged || siteChanged || typeBecameDynamic) updates.filterRevision = sql`${deviceGroups.filterRevision} + 1`;
+  // A change to static is a new revision too: a review change it causes is
+  // confirmed against it (#13824 C7).
+  if (filterChanged || siteChanged || typeBecameDynamic || typeBecameStatic) updates.filterRevision = sql`${deviceGroups.filterRevision} + 1`;
 
   return { ok: true, plan: { updates, siteChanged, filterChanged, typeBecameDynamic, typeBecameStatic, ruleLess, referencing } };
 }
@@ -408,6 +423,17 @@ class ReferencingGroupEvaluationError extends Error {
 class ReferenceLimitError extends Error {
   constructor(readonly count: number) {
     super(`${count} referencing groups exceed the save limit`);
+  }
+}
+
+/**
+ * The save moves a group into or out of review and the caller's
+ * confirmations do not cover it: the savepoint is rolled back, then the
+ * refusal is answered (#13824 C7).
+ */
+class ReviewChangeRefusedError extends Error {
+  constructor(readonly refusal: GroupSaveRefusal) {
+    super('the save changes whether a group is reviewed and was not confirmed');
   }
 }
 
@@ -471,6 +497,7 @@ async function answerSaveFailure<T>(
     }
     if (error instanceof ReferenceLimitError) return referenceLimitRefusal();
     if (error instanceof GroupChangedError) return groupChangedRefusal();
+    if (error instanceof ReviewChangeRefusedError) return { ok: false, refusal: error.refusal };
     if (error instanceof ReferencingGroupEvaluationError) {
       console.error('[groups] a referencing group could not be evaluated; the save was refused', {
         groupId: error.group.id, error: error.cause,
@@ -502,6 +529,59 @@ export interface OrgGroupApplyOptions {
    * unconditional.
    */
   expectedUpdatedAt?: string;
+  /**
+   * The caller's confirmations of review changes and who it is. Omitted: no
+   * confirmation and not interactive, so any save that moves a group into or
+   * out of review is refused.
+   */
+  review?: ReviewChangeOptions;
+}
+
+/** The saved definition can change who is in the group, so whether it is reviewed may change. */
+function membershipMayChange(plan: OrgGroupUpdatePlan): boolean {
+  return plan.filterChanged || plan.siteChanged || plan.typeBecameDynamic || plan.typeBecameStatic || plan.ruleLess;
+}
+
+/**
+ * Compares whether the saved group and its referencing groups are reviewed
+ * before and after the write. A change needs a confirmation bound to the
+ * group's revision before the save; leaving review needs a person. A
+ * confirmed change starts the group's admissions afresh: entering review
+ * starts with none, and leaving it ends them. Throws to refuse, so the
+ * savepoint undoes the write.
+ */
+async function settleReviewChanges(
+  groupIds: readonly string[],
+  owner: { orgId: string | null; partnerId: string | null },
+  before: ReviewSnapshot,
+  review: ReviewChangeOptions | undefined,
+): Promise<AppliedReviewChange[]> {
+  const after = await readReviewSnapshot(groupIds);
+  const changes = reviewChangesBetween(groupIds, before.kinds, after.kinds);
+  const decision = decideReviewChanges(changes, review?.confirm ?? [], before.revisions, review?.interactive ?? false);
+  if (decision.kind === 'confirmation_required') {
+    throw new ReviewChangeRefusedError({ status: 409, body: await reviewChangeBody(changes, before, after) });
+  }
+  if (decision.kind === 'revision_changed') {
+    throw new ReviewChangeRefusedError({ status: 409, body: reviewRevisionChangedBody(decision.groupId, decision.currentRevision) });
+  }
+  if (decision.kind === 'exit_requires_person') {
+    throw new ReviewChangeRefusedError({ status: 403, body: { ...REVIEW_EXIT_REQUIRES_PERSON_BODY } });
+  }
+  const applied: AppliedReviewChange[] = [];
+  for (const change of changes) {
+    // A partner-wide group's members keep coming from its old rule until the
+    // new one is evaluated in every organization, so its admissions are not
+    // ended by the save.
+    const keepAdmissions = change.direction === 'exit' && owner.orgId === null;
+    applied.push({
+      ...change,
+      ...owner,
+      revision: after.revisions.get(change.groupId.toLowerCase()) ?? 0,
+      cleared: keepAdmissions ? new Map() : await clearGroupAdmissions(change.groupId),
+    });
+  }
+  return applied;
 }
 
 /**
@@ -513,13 +593,18 @@ export async function applyOrgGroupUpdate(
   group: OrgDeviceGroupRow,
   plan: OrgGroupUpdatePlan,
   options: OrgGroupApplyOptions = {},
-): Promise<{ ok: true; group: DeviceGroupRow } | { ok: false; refusal: GroupSaveRefusal }> {
+): Promise<{ ok: true; group: DeviceGroupRow; reviewChanges: AppliedReviewChange[] } | { ok: false; refusal: GroupSaveRefusal }> {
   // The write and the membership it implies commit together: inside a held
   // request transaction this runs in a savepoint, so a refusal or failure
   // undoes the write too (an update is idempotent, so it is retryable).
+  const graph = [group.id, ...plan.referencing.map((row) => row.id)];
+  const watchReview = membershipMayChange(plan);
   const saved = await answerSaveFailure(group.orgId, () => withDbTransactionIfHeld(async () => {
-    // With no referencing group, the saved row's own UPDATE is the first lock.
-    if (plan.referencing.length > 0) await lockSavedAndReferencingGroups(group.id, plan.referencing);
+    // With no referencing group and nothing to compare, the saved row's own
+    // UPDATE is the first lock. A save that may change whether a group is
+    // reviewed reads it under the lock first.
+    if (plan.referencing.length > 0 || watchReview) await lockSavedAndReferencingGroups(group.id, plan.referencing);
+    const reviewBefore = watchReview ? await readReviewSnapshot(graph) : null;
 
     let prunedDeviceIds: string[] = [];
     let endedAdmissions: EndedAdmission[] = [];
@@ -540,22 +625,26 @@ export async function applyOrgGroupUpdate(
       return row;
     });
     if (!updated) return null;
-    if (updated.orgId === null) return { updated, prunedDeviceIds, endedAdmissions };
+    if (updated.orgId === null) return { updated, prunedDeviceIds, endedAdmissions, reviewChanges: [] };
     const evaluated = await reconcileOrgGroupMembership({ ...updated, orgId: updated.orgId }, plan);
+    const reviewChanges = reviewBefore
+      ? await settleReviewChanges(graph, { orgId: updated.orgId, partnerId: null }, reviewBefore, options.review)
+      : [];
     // An evaluation stamped the row: answer with the stamp.
-    return { updated: evaluated ? await readSavedGroup(updated) : updated, prunedDeviceIds, endedAdmissions };
+    return { updated: evaluated ? await readSavedGroup(updated) : updated, prunedDeviceIds, endedAdmissions, reviewChanges };
   }), options.groupVisible);
   if (saved && 'ok' in saved) return saved;
   if (!saved) return refused(500, { error: 'Failed to update group' });
   // Registered once the save is final, so a refused save audits nothing.
   auditEndedAdmissions(saved.endedAdmissions, 'group_site_change');
+  auditAppliedReviewChanges(saved.reviewChanges, options.review?.actor);
 
   await Promise.all(saved.prunedDeviceIds.map((deviceId) =>
     schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {
       console.error(`[groups] failed to schedule peripheral reconciliation for ${deviceId}:`, error);
     })
   ));
-  return { ok: true, group: saved.updated };
+  return { ok: true, group: saved.updated, reviewChanges: saved.reviewChanges };
 }
 
 /**
@@ -619,6 +708,8 @@ export interface OrgGroupUpdateChecks {
   groupVisible?: GroupVisible;
   /** See `OrgGroupApplyOptions.expectedUpdatedAt`. */
   expectedUpdatedAt?: string;
+  /** See `OrgGroupApplyOptions.review`. */
+  review?: ReviewChangeOptions;
 }
 
 export async function updateOrgDeviceGroup(
@@ -638,6 +729,7 @@ export async function updateOrgDeviceGroup(
   const applied = await applyOrgGroupUpdate(group, planned.plan, {
     groupVisible: checks.groupVisible,
     expectedUpdatedAt: checks.expectedUpdatedAt,
+    review: checks.review,
   });
   if (!applied.ok) return applied;
   return { ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [] };
@@ -853,6 +945,8 @@ export async function updatePartnerDeviceGroup(
   diagnostics: Record<string, unknown> = {},
   /** See `OrgGroupApplyOptions.expectedUpdatedAt`. */
   expectedUpdatedAt?: string,
+  /** See `OrgGroupApplyOptions.review`. */
+  review?: ReviewChangeOptions,
 ): Promise<GroupSaveResult> {
   const denied = partnerWriteRefusal(auth);
   if (denied) return { ok: false, refusal: denied };
@@ -873,15 +967,32 @@ export async function updatePartnerDeviceGroup(
       .from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('no key update');
     updates.filterFieldsUsed = partnerRuleChangeFieldList(current, rule.filter);
   }
-  const [updated] = await db.update(deviceGroups).set(updates)
-    .where(expectedUpdatedAt === undefined ? eq(deviceGroups.id, group.id) : and(eq(deviceGroups.id, group.id), updatedAtMatches(expectedUpdatedAt)))
-    .returning();
+  // A rule change compares whether the group is reviewed before and after the
+  // write (#13824 C7), in a savepoint, so a refusal undoes the write. The
+  // stored field list keeps the old rule's fields until every organization is
+  // evaluated, so the group cannot leave review in this save.
+  let saved: { updated: DeviceGroupRow | undefined; reviewChanges: AppliedReviewChange[] };
+  try {
+    saved = await withDbTransactionIfHeld(async () => {
+      const reviewBefore = rule.filter ? await readReviewSnapshot([group.id]) : null;
+      const [row] = await db.update(deviceGroups).set(updates)
+        .where(expectedUpdatedAt === undefined ? eq(deviceGroups.id, group.id) : and(eq(deviceGroups.id, group.id), updatedAtMatches(expectedUpdatedAt)))
+        .returning();
+      if (!row || !reviewBefore) return { updated: row, reviewChanges: [] };
+      return { updated: row, reviewChanges: await settleReviewChanges([group.id], { orgId: null, partnerId: row.partnerId }, reviewBefore, review) };
+    });
+  } catch (error) {
+    if (error instanceof ReviewChangeRefusedError) return { ok: false, refusal: error.refusal };
+    throw error;
+  }
+  const updated = saved.updated;
   // Nothing was written before this UPDATE, so a refusal leaves the group as it was.
   if (!updated && expectedUpdatedAt !== undefined) return groupChangedRefusal();
   if (!updated) {
     console.error('[groups] partner group update returned no row', { groupId: group.id, ...diagnostics });
     return refused(404, { error: 'Group not found' });
   }
+  auditAppliedReviewChanges(saved.reviewChanges, review?.actor);
   if (rule.filter) requestPartnerGroupEvaluationAfterCommit(group.id, 'filter_updated');
   return { ok: true, group: updated, deviceCount: 0, addedDeviceIds: [] };
 }

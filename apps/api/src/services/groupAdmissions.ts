@@ -110,14 +110,14 @@ export async function isReviewableGroup(groupId: string): Promise<boolean> {
   return (await reviewableGroupIds([groupId])).has(groupId.toLowerCase());
 }
 
-interface LockedDevice {
+type LockedDevice = {
   id: string;
   org_id: string;
   site_id: string | null;
   status: string;
   is_member: boolean;
   state: 'admitted' | 'dismissed' | null;
-}
+};
 
 function siteAllowed(allowedSiteIds: readonly string[] | null | undefined, siteId: string | null): boolean {
   if (!allowedSiteIds) return true;
@@ -284,7 +284,7 @@ async function writeDecisionAudit(
 // The review list
 // ---------------------------------------------------------------------------
 
-interface ReviewRow {
+type ReviewRow = {
   device_id: string;
   org_id: string;
   site_id: string | null;
@@ -292,7 +292,7 @@ interface ReviewRow {
   by_hand: boolean;
   state: 'admitted' | 'dismissed' | null;
   kept: boolean;
-}
+};
 
 /** Each device's state, from its membership and decision rows and whether the rule matches it. */
 export function admissionStateOf(row: Pick<ReviewRow, 'is_member' | 'state' | 'kept'>, ruleMatches: boolean): GroupAdmissionState | null {
@@ -388,7 +388,7 @@ export async function listGroupAdmissions(
   return { data: await hydrate(group.id, page), nextCursor, counts };
 }
 
-interface HydratedRow {
+type HydratedRow = {
   id: string;
   org_id: string;
   org_name: string | null;
@@ -403,7 +403,7 @@ interface HydratedRow {
   decided_by: string | null;
   decided_by_name: string | null;
   decided_at: Date | string | null;
-}
+};
 
 const iso = (value: Date | string | null): string | null => (value === null ? null : new Date(value).toISOString());
 

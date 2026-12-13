@@ -26,12 +26,14 @@
  * `storedGroupIds`, so a device stays under a restrictive policy for every
  * group it is a stored member of, admitted or not.
  */
-import { UNRESOLVABLE_EXECUTION_GROUP_FIELD, forgetScannedGroups, judgeExecutionTargetGroups } from './executionTargetGating';
+import { CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD, forgetScannedGroups, judgeExecutionTargetGroups } from './executionTargetGating';
 import type { ExecutionGroupJudgement, ExecutionTargetScan, RefusedExecutionGroup } from './executionTargetGating';
 import type { SQL } from 'drizzle-orm';
 import {
   admittedMembersPredicate,
+  countAdmittedInEffect,
   countNotAdmitted,
+  countStoredMembers,
   readAdmittedDeviceGroupRows,
   readAdmittedMemberRows,
   readGroupMemberRows,
@@ -91,9 +93,9 @@ export type DeviceGroupJudgeScope = 'device' | 'group';
 
 const key = (id: string) => id.toLowerCase();
 
-/** A group whose rules changed while it was being read: refused for this call. */
+/** A group whose rules changed while it was being read: refused for this call, and reported (never "not found"). */
 function changedWhileRead(id: string): RefusedExecutionGroup {
-  return { id, refusedFields: [UNRESOLVABLE_EXECUTION_GROUP_FIELD], reason: 'unavailable', causeGroupId: id };
+  return { id, refusedFields: [CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD], reason: 'unavailable', causeGroupId: id };
 }
 
 /** Groups (lower-case ids) judged at a revision other than the one `seen` read them at. */
@@ -188,15 +190,38 @@ export async function readExecutionGroupMembers(
 }
 
 /**
- * The requested groups (lower-case ids) a person reviews: the judge refuses
- * them only because a field the device reports decides who is in them, and
- * nothing in their reference graph is a hard refusal. Whatever the switch: the
- * review list and admission decisions exist before and after it.
+ * Where each requested group (lower-case id) takes its devices from, whatever
+ * the switch: `members` (the judge accepts it), `admissions` (a person
+ * reviews it: the judge refuses it only because a field the device reports
+ * decides who is in it, and nothing in its reference graph is a hard
+ * refusal), or `refused`. The review list, admission decisions and review
+ * changes exist before and after the switch.
  */
-export async function reviewableGroupIds(groupIds: string[], options: { scan?: ExecutionTargetScan } = {}): Promise<Set<string>> {
-  if (groupIds.length === 0) return new Set();
+export type GroupExecutionKind = 'members' | 'admissions' | 'refused';
+
+export async function groupExecutionKinds(groupIds: string[], options: { scan?: ExecutionTargetScan } = {}): Promise<Map<string, GroupExecutionKind>> {
+  const out = new Map<string, GroupExecutionKind>();
+  if (groupIds.length === 0) return out;
   const judgement = await judgeExecutionTargetGroups(groupIds, { members: { scope: 'group', ...(options.scan ? { scan: options.scan } : {}) } });
-  return new Set(judgement.reviewableGroupIds.map(key));
+  for (const id of groupIds) out.set(key(id), 'refused');
+  for (const id of judgement.allowedGroupIds) out.set(key(id), 'members');
+  for (const id of judgement.reviewableGroupIds) out.set(key(id), 'admissions');
+  return out;
+}
+
+/** The requested groups (lower-case ids) a person reviews ({@link groupExecutionKinds} `admissions`). */
+export async function reviewableGroupIds(groupIds: string[], options: { scan?: ExecutionTargetScan } = {}): Promise<Set<string>> {
+  const kinds = await groupExecutionKinds(groupIds, options);
+  return new Set([...kinds].filter(([, kind]) => kind === 'admissions').map(([id]) => id));
+}
+
+/**
+ * Per group (lower-case id), its stored members and its admitted rows in
+ * effect (managed, in the group's site and owner), as the caller's context
+ * sees them. Counts only: what a group runs on also depends on its verdict.
+ */
+export async function groupRunCounts(groupIds: readonly string[]): Promise<{ members: Map<string, number>; admitted: Map<string, number> }> {
+  return { members: await countStoredMembers(groupIds), admitted: await countAdmittedInEffect(groupIds) };
 }
 
 export interface ProtectiveGroupMembers {

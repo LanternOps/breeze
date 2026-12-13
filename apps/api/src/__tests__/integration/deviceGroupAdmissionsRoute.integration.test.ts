@@ -184,7 +184,7 @@ describe('POST /groups/:id/admissions decisions', () => {
   });
 
   it('remove deletes the admitted row; dismiss and undismiss toggle dismissed; keep stops offering an unmatched admitted device for removal', async () => {
-    const decide = (action: 'remove' | 'dismiss' | 'undismiss' | 'keep', deviceIds: string[]) =>
+    const decide = (action: 'admit' | 'remove' | 'dismiss' | 'undismiss' | 'keep', deviceIds: string[]) =>
       inOrg(() => decideGroupAdmissions(f.reviewedGroup, { action, deviceIds, groupRevision: f.reviewed.revision }, caller()));
     const state = async (deviceId: string) => (await rows(f.reviewed.id)).find((r) => r.device_id === deviceId);
 

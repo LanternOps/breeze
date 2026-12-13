@@ -205,3 +205,28 @@ export async function readGroupRevisions(groupIds: readonly string[]): Promise<M
     .where(inArray(deviceGroups.id, [...groupIds]));
   return new Map(rows.map((row) => [row.id.toLowerCase(), row.revision]));
 }
+
+/** Per group (lower-case id), how many stored members it has, as the caller's context sees them. */
+export async function countStoredMembers(groupIds: readonly string[]): Promise<Map<string, number>> {
+  if (groupIds.length === 0) return new Map();
+  const rows = await db
+    .select({ groupId: deviceGroupMemberships.groupId, n: sql<number>`count(*)::int` })
+    .from(deviceGroupMemberships)
+    .where(inArray(deviceGroupMemberships.groupId, [...groupIds]))
+    .groupBy(deviceGroupMemberships.groupId);
+  return new Map(rows.map((row) => [row.groupId.toLowerCase(), Number(row.n)]));
+}
+
+/** Per group (lower-case id), how many admitted rows are in effect. */
+export async function countAdmittedInEffect(groupIds: readonly string[]): Promise<Map<string, number>> {
+  if (groupIds.length === 0) return new Map();
+  const rows = await db
+    .select({ groupId: deviceGroupAdmissions.groupId, n: sql<number>`count(*)::int` })
+    .from(deviceGroupAdmissions)
+    .innerJoin(devices, and(eq(devices.id, deviceGroupAdmissions.deviceId), eq(devices.orgId, deviceGroupAdmissions.orgId)))
+    .innerJoin(deviceGroups, eq(deviceGroups.id, deviceGroupAdmissions.groupId))
+    .innerJoin(organizations, eq(organizations.id, devices.orgId))
+    .where(and(inArray(deviceGroupAdmissions.groupId, [...groupIds]), admissionInEffect()))
+    .groupBy(deviceGroupAdmissions.groupId);
+  return new Map(rows.map((row) => [row.groupId.toLowerCase(), Number(row.n)]));
+}

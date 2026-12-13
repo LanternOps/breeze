@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, isNull, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { confirmReviewChangeSchema, type ReviewChangeOptions } from '../services/deviceGroupReviewChange';
 import { evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import {
@@ -814,6 +815,14 @@ groupRoutes.patch(
         code: ERROR_CODES.GROUP_CHANGED,
       }, 409);
     }
+    // Review changes the save causes are confirmed per group (#13824 C7).
+    const confirmation = confirmReviewChangeSchema.safeParse(body.body);
+    if (!confirmation.success) return c.json(formatZodError(confirmation.error), 400);
+    const review: ReviewChangeOptions = {
+      confirm: confirmation.data.confirmReviewChange ?? [],
+      interactive: isInteractiveUserSession(auth),
+      actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+    };
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
@@ -821,7 +830,7 @@ groupRoutes.patch(
         name: payload.name,
         description: payload.description,
         filterConditions: payload.filterConditions ?? undefined,
-      }, { scope: auth.scope, partnerId: auth.partnerId }, expectedUpdatedAt);
+      }, { scope: auth.scope, partnerId: auth.partnerId }, expectedUpdatedAt, review);
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const updated = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.update', resourceType: 'device_group', resourceId: id, resourceName: updated.name, details: { changedFields: Object.keys(payload) } });
@@ -862,6 +871,7 @@ groupRoutes.patch(
       },
       groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
       expectedUpdatedAt,
+      review,
     });
     if (!saved.ok) return refusalResponse(c, saved.refusal);
     const updated = saved.group;

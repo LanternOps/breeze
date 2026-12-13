@@ -121,6 +121,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => next()),
   requireScope: vi.fn((...scopes: string[]) => (c: any, next: any) => {
     const auth = c.get('auth');
