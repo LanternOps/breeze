@@ -66,9 +66,9 @@ function cleanup(): void {
   `);
 }
 
-/** Rows carry `devices-list-v2-row-<deviceId>`; the id is data, so match the stable prefix. */
+/** Rows carry `devices-list-v2-table-row-<deviceId>`; the id is data, so match the stable prefix. */
 function firstRow(page: Page) {
-  return page.locator(`[data-testid^="${LIST}-row-"]`).first();
+  return page.locator(`[data-testid^="${LIST}-table-row-"]`).first();
 }
 
 function hashParams(page: Page): URLSearchParams {
@@ -120,12 +120,12 @@ test.describe('Devices list v2 (preview device_list_v2)', () => {
     await expect.poll(() => hashParams(page).get('filters')).toBeTruthy();
 
     // Size 10, so 25 rows span three pages.
-    await page.getByTestId(`${LIST}-size`).selectOption('10');
+    await page.getByTestId(`${LIST}-pager-size`).selectOption('10');
     await expect.poll(() => hashParams(page).get('size')).toBe('10');
-    await expect(page.getByTestId(`${LIST}-pager`)).toBeVisible();
+    await expect(page.getByTestId(`${LIST}-pager-range`)).toBeVisible();
 
     // Sort by hostname ascending, then descending (first click asc, second desc).
-    const sortHostname = page.getByTestId(`${LIST}-sort-hostname`);
+    const sortHostname = page.getByTestId(`${LIST}-table-sort-hostname`);
     await sortHostname.click();
     await expect.poll(() => hashParams(page).get('sort')).toBe('hostname.asc');
     await expect(firstRow(page)).toContainText(`${SEED_PREFIX}01`);
@@ -134,7 +134,7 @@ test.describe('Devices list v2 (preview device_list_v2)', () => {
     await expect(firstRow(page)).toContainText(`${SEED_PREFIX}${SEED_COUNT}`);
 
     // Page 2: ten rows further down the descending order (25 → 15).
-    await page.getByTestId(`${LIST}-next`).click();
+    await page.getByTestId(`${LIST}-pager-next`).click();
     await expect.poll(() => hashParams(page).get('page')).toBe('2');
     await expect(firstRow(page)).toContainText(`${SEED_PREFIX}${SEED_COUNT - 10}`);
 
@@ -149,7 +149,7 @@ test.describe('Devices list v2 (preview device_list_v2)', () => {
     expect(after.get('size')).toBe('10');
     await expect(page.getByTestId('device-filter-search')).toHaveValue(SEED_PREFIX);
     await expect(page.getByTestId('quick-add-offline')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId(`${LIST}-size`)).toHaveValue('10');
+    await expect(page.getByTestId(`${LIST}-pager-size`)).toHaveValue('10');
     await expect(firstRow(page)).toContainText(`${SEED_PREFIX}${SEED_COUNT - 10}`);
     await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
   });
