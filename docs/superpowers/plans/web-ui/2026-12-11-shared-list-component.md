@@ -50,7 +50,8 @@ carries one of these.
   `services/maintenanceStepUpLimits.ts:24` reported). No task edits `EXECUTION_REFUSED_AGENT_FIELDS`
   or `isExecutionRefusedFilterField` (`services/filterEngine.ts:130-151, :172-175`, verified).
 - **A fixed number of reads per request.** `POST /devices/query` issues at most three data reads: one
-  batched group-readability read (only when groups are named), the page, and the count (W3a1 folds the
+  batched reference read (only when groups are named or an included projection declares `verifyArgs`,
+  W6a: the patch ring), the page, and the count (W3a1 folds the
   class counts into the count). Each data read runs under `withFilterStatementTimeout`
   (`services/filterEngine.ts:883`, verified), which adds its own setup and restore statements; reads run
   **in sequence**, never in a `Promise.all` (the helper opens a savepoint; `docs/agents/tenancy-rls.md`,
@@ -129,8 +130,8 @@ another. "Merges after" is a merge-order gate, not a base branch.
 | W4a | `software` projection | API | M | W1a | merged |
 | W4b | Software Inventory application drawer becomes `DeviceListView` (#13115) | web | M | W3a4, W4a | merged; S3 passes in a browser |
 | W5 | Group A device lists, one PR per page | web | M | W3a4 | each page merged |
-| W6a | `patch` and `policyCompliance` projections | API | M | W1a | merged |
-| W6b | Group B pages, one PR per page | web | L | W3a4, W6a (pages that need it) | each page merged |
+| W6a | `patch` projection (`policyCompliance` out, owner question 1) | API | M | W1a, W4a | merged; projection integration suites green; three `patch` benchmark cases recorded |
+| W6b | Group B pages, one PR per page; a page needing another projection gets its API PR first | web (+ API per page) | L | W3a4; W6a for `PatchComplianceView` | each page merged, or closed as deferred group B |
 | W7 | `DeviceCell` in group C tables | web | M | W2a, W2b | merged |
 
 Plan wave names map to the feature's sub-issues in table order (W1a → #13853 … W7 → #13869); O1 and O1b are operator steps without sub-issues.
@@ -154,7 +155,9 @@ Branches: one per row, `feature/13852-shared-list-component/wave-<sub-issue#>`. 
 2. **O1 gates W2c.** W2-0, W2a and W2b may build and merge before O1, because nothing user-visible
    mounts them. W2c, which puts the list in front of a partner, merges only after O1 records every
    §3.14 target met, or after the owner decides on each miss in the W1a PR thread.
-3. **W3a1, W4a and W6a** are API-only and may start any time after W1a merges, in parallel with W2.
+3. **W3a1 and W4a** are API-only and may start any time after W1a merges, in parallel with W2.
+   **W6a** starts after W4a merges (it registers against W4a's `projections/compile.ts` and the C2
+   interface as W4a amended it); W4a merged on 2026-12-12 (#13936), so W6a may start now.
 4. **W3a2 and W3a3** start after W2c and W3a1 merge, in parallel with each other, both behind the
    flag. **W3a4** (the default flip) starts after both merge and O1b has recorded the targets
    measurement, so the deploy hand-off and the record-page registry ship with the cutover. W3a3 owns
@@ -374,6 +377,11 @@ export interface DeviceListProjection {
   `DEVICE_LIST_PROJECTION_SORT_KEYS` (`packages/shared/src/constants/deviceListColumns.ts`) so the
   shared validator accepts them; the API answers 400 when the projection is not included.
 
+  W6a adds an optional `verifyArgs?(tx, auth, args): Promise<void>` to `DeviceListProjection`. It runs
+  inside the reference read (the group check's bounded read) for each included projection that
+  declares it, and throws a typed 404 for an argument naming something the caller cannot read
+  (`patch`: `PATCH_RING_NOT_FOUND` for the ring). Compilation stays free of reads.
+
 ### C3. Per-list preferences (W1b)
 
 `PATCH /users/me/preferences/lists/:listId` in `apps/api/src/routes/userListPreferences.ts` (create),
@@ -487,6 +495,10 @@ recording p50, p95, max, statement count and response bytes:
 | each sort key in `DEVICE_LIST_SORT` | p95 ≤ 300 ms, else index slot or `lostSort` |
 | O1b: class `all`, page 1 and last page | p95 ≤ 300 ms |
 | O1b: targets resolution for run-script, 3,000 matching | p95 ≤ 500 ms |
+| W4a: `software` projection, three-condition filter, sorted by `software.app.version` | p95 ≤ 600 ms |
+| W6a: `patch` projection sorted by `patch.attention`, page 1, all orgs | p95 ≤ 600 ms, each statement under 500 ms |
+| W6a: filter `patch.failed greaterThan 0` with the count | p95 ≤ 600 ms |
+| W6a: site-restricted organization user, `ringId`, `patch.compliant equals false` | p95 ≤ 600 ms |
 
 `evaluateDeviceListBenchmark(results): { pass: boolean; misses: string[] }` pins these thresholds; the
 `.lib.test.ts` asserts each threshold fails one millisecond above.
@@ -522,7 +534,10 @@ verified `filterEngine.ts:141-145`). A partner group whose rule the caller may n
 redacted for non-partner callers, verified `routes/groups.ts:360-365`) contributes `'group:hidden'`
 instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose
 rule may use values devices report about themselves." (owner answer 1). Exact field labels still appear
-for filters and groups the user can read.
+for filters and groups the user can read. Projection filter fields count when their
+`deviceReported` is true (`software.app.*`; every `patch.*` field except `patch.lastScannedAt`, W6a).
+`projections/compile.ts` returns only the leaf compilers today, so W3a1 makes it also return the flag
+of each projection field the filter uses.
 
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
@@ -550,7 +565,7 @@ change with W3a4: `components/dashboard/dashboardLinks.ts:68-75` and its callers
 |---|---|
 | Check Migrations | W1a slots only: naming, replay on Postgres 16 and 18, drift |
 | Test API | route tests; `parkedFanout.contract.test.ts` (a new `services/` file that reads `devices` must be classified, reported :98-121, :620); `bulkLifecycle.mountorder.test.ts` (mount order); `errorCodes` users; full-suite registry contracts |
-| Integration Tests | `deviceListQuery.rls.integration.test.ts`, `deviceListQuery.groups.integration.test.ts`, `deviceListTargets.integration.test.ts`, `userListPreferences.integration.test.ts`, projection suites. These never fail in Test API. |
+| Integration Tests | `deviceListQuery.rls.integration.test.ts`, `deviceListQuery.groups.integration.test.ts`, `deviceListTargets.integration.test.ts`, `userListPreferences.integration.test.ts`, projection suites (`deviceListSoftwareProjection`, `deviceListPatchProjection`), `patchInstallAttemptSql.integration.test.ts`. These never fail in Test API. |
 | Test Shared | `deviceList.test.ts` validator caps; `featureMaturity.test.ts` (pins key count, reported :86-95) |
 | Test Web | component tests; guard tests (`no-*.test.ts`); `localeParity.test.ts`; `translationCoverage.test.ts`; `no-silent-mutations.test.ts` (literal file list, reported :37, :189) |
 | Lint | `.github/scripts/unit-always-tests.txt` for tests that read files (guards, parity) |
@@ -1147,31 +1162,356 @@ Every page is file-disjoint: all five in parallel, one agent each. **Sonnet** fo
 `DeviceLinkedProfilesTab`, `RemoteDeviceLauncherPage`, `QuarantinedDevices`; **Opus** for
 `PartnerGroupDetails` (partner-wide scope) and `UnassignedDevicesPage` (authorization flow).
 
-## W6a — `patch` and `policyCompliance` projections (API)
+## W6a — `patch` projection (API)
 
-- [ ] Before writing either, confirm the source tables and that each target page is one row per device
-  (not checked). Each is a `DeviceListProjection` (C2) in its own file.
-- [ ] Two agents in parallel (`projections/patch.ts`, `projections/policyCompliance.ts`); the
-  `projections/index.ts` registry entries are added by one of them in a final commit. **Opus.**
-- [ ] Red, per projection (integration): `scope and site allowlist apply`; `Quick Support, parked and
-  decommissioned devices are absent`; `one row per device when the source has several rows`; each
-  declared sort key orders with blanks last; each declared filter field compiles and is 400 when the
-  projection is not requested. A benchmark case per projection (C6 harness, 10,000 devices, p95 ≤
-  600 ms) recorded in the PR.
+**Amended 2026-12-12** (#13867). Written against `origin/main` at `46c8fe9a37`, after W4a (#13936)
+merged the projection plumbing (`projections/compile.ts`, the C2 interface as amended, projection
+sort keys in `sort.ts`, projection filter fields in `filter.ts`). Evidence labels as in the header.
+
+**Depends on:** W1a and **W4a** (merged). W6a registers against W4a's `compile.ts` and C2 interface;
+without them a projection is accepted and ignored. Not on W3a1: C7 reads the `deviceReported` flags
+this wave declares, but W6a does not need C7 to build or test.
+
+**Scope:** one projection, `patch`. `policyCompliance` is **not** in this wave and, pending owner
+question 1, not in this feature (see "Group B pages" below and Spec deviation 5).
+
+### Group B pages and the projection each needs
+
+Every group B page (spec Appendix B) was read for its row, its columns, sorts and filters, and the
+endpoint behind it (read-only survey at `46c8fe9a37`; **reported** unless marked). No page reads
+`automation_policy_compliance` (grep of each page and its handler: **verified** for the patch,
+security, OneDrive and posture paths; the monitor resolver body not read).
+
+| Page | Row | Projection | Today's columns → list fields | Sorts today | Filters today → list filter |
+|---|---|---|---|---|---|
+| `patches/PatchComplianceView` | one device (`key={device.id}`, :759) | **`patch`** (this wave) | Device → summary; Status → `patch.compliant`, `patch.critical`, `patch.pending`; Approved → `patch.approved`; Pending approval → `patch.awaitingApproval`; Failed → `patch.failed`; OS patches → `patch.os`; Third party → `patch.thirdParty`; Critical → `patch.critical`; Last activity → `patch.lastActivity`; Reboot → summary `pendingReboot` | none; fixed server order critical desc, pending desc, non-compliant first, id (`complianceDevices.ts`, compareRows) | status select: compliant → `patch.compliant equals true`; needs-patches → `patch.compliant equals false`; failed → `patch.failed greaterThan 0`; critical → `patch.critical greaterThan 0`; reboot → catalog `system.rebootRequired equals true`; third-party → `patch.thirdParty greaterThan 0`; search → list search; ring (parent prop) → `include: [{ name: 'patch', args: { ringId } }]` |
+| `patches/VendorUpdatesView` | one device (`key={device.deviceId}`) | its own `oemUpdate` projection, specified in its W6b API PR: `device_oem_update_status` and the trusted `device_oem_policy_side` row, both unique per device, through `oemDisplayStateSql` with the request's evaluation time (`routes/oemUpdates/fleet.ts:77-179`) | Vendor (lane), State, Last run, Last success; organization and site from the summary | none (hostname, id) | state tiles, lane select |
+| `security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page` | one device (`key={d.deviceId}`) | one `securityStatus` projection, specified in the first of these four W6b PRs: `security_status` (unique `device_id`), plus active recovery-key escrow from `device_recovery_keys` for Encryption (`routes/security/compliance.ts:162-178`) | per page: method, status, escrow; firewall enabled; compliant and account counts; provider, status, real-time protection | none | status, OS, escrow or compliance selects; search |
+| `onedrive/OneDriveFleetPage` | one device (`onedrive_device_state` keyed by `device_id`) | its own `onedrive` projection in its W6b API PR, with a preset that requires a reported state row (today an inner join, `routes/onedrive.ts:131`) | signed in, files on demand, KFM, mounted, entitled, drift, last reported | none | four tiles (client-side today) |
+| `devices/FleetPostureReport` drill-down | one device (lateral `LIMIT 1`) | a `managementPosture` projection over `devices.management_posture` (args category, product, status), in its W6b API PR | detected version, scanned at | none | parent's category, product, status, staleness |
+| `fleet/FindingDrawer` members | one device per finding | a `fleetFinding` projection (args `findingId`) in its W6b API PR; membership also checks the finding's organization and the caller's site and device restrictions (`services/fleetFindings/query.ts:510-545`) | source, last seen | none | none |
+| `monitoring/MonitorDevicesTable` | one device per monitor | **deferred group B**: membership comes from the monitor resolver in application code (`routes/monitorDefinitions.ts:583-670`); the page stays on its table until that rule has a SQL form | — | — | — |
+| `configurationPolicies/featureTabs/WakeStatusPanel` | one device | **deferred group B**: membership is the `wake_on_lan` policy winner resolved in application code (`services/wakeStatusPanel.ts:107-163`) | — | — | — |
+| `devices/time/DomainGroupView` | one device | **deferred group B**: health and findings are evaluated per device in application code (`services/timeSync/fleet.ts:187-192`), and the domain view pins the PDC row | — | — | — |
+| `endpointMessages/EndpointMessageDetailView` | one **delivery** | none: **group C** (rows are deliveries; the device cell becomes `DeviceCell`, W7) | — | — | — |
+
+"Deferred group B" means the rows are devices, so the page is not group C, but it cannot move onto
+`DeviceListView` until its membership or status rule compiles to SQL; its W6b PR states that and
+closes without moving it.
+
+### `patch` — specification
+
+**Source.** `device_patches` (`dp`, unique `(device_id, patch_id)`, `device_patches_device_patch_unique`,
+verified `migrations/0001-baseline.sql:9337`) joined to `patches` (`p`) on `p.id = dp.patch_id`.
+Outstanding means `dp.status = 'pending'` (`OUTSTANDING_DEVICE_PATCH_STATUSES`, reported
+`db/schema/patches.ts:68`); `missing` is a tombstone and never counts.
+
+**Args** `{ ringId?: string /* uuid */ }`, strict.
+
+- Absent: every patch the device reports is counted.
+- Present: only patches with an **exact** approved approval for that ring by the device's own partner
+  are counted (`pa.ring_id = ringId`, as today's ring scope, verified `routes/patches/compliance.ts:180-198`).
+  Container images are left out (as `imageTermAppliesToView`, verified
+  `services/workloads/imageCompliance.ts:110-116`). With a ring, every counted patch is approved, so
+  `awaitingApproval` is 0 and `approved + failed = pending`.
+- The ring is checked before the page is read: it must be visible to the caller under its RLS context
+  (`patch_policies` own-partner SELECT branch, verified
+  `migrations/2026-11-13-140000-patch-partner-axis-own-partner-select.sql:35-38`), be a ring
+  (`kind = 'ring'`, not checked), and belong to the caller's partner unless the caller is system scope
+  (as `compliance.ts:84-97`, verified). Otherwise **404 `PATCH_RING_NOT_FOUND`**, for unknown and
+  foreign rings alike. A visible ring with no approvals is valid and counts nothing (today's answer,
+  verified `compliance.ts:236-259`). Without this check a stale ring id would make
+  `patch.compliant equals true` match every device in scope. The check runs inside the existing first
+  read (C2 `verifyArgs`, below), so the request still has at most three reads.
+
+**One row per device.** The lateral is one aggregate `SELECT` with no `GROUP BY`, correlated on the
+outer `devices.id`, so it yields exactly one row for every listed device, including a device with no
+`device_patches` rows (counts 0, timestamps null). The unique index means the `patches` join cannot
+double-count. Approval and failure are `EXISTS` tests inside `FILTER`, never joins. The image term is
+a scalar subquery inside the same lateral (one row per device, counted per distinct `(repository,
+tag)`). Every row predicate also carries `dp.org_id = devices.org_id`, so rows stamped with another
+organization never count (the invariant is maintained on an org move, reported
+`services/patchOutstandingDevices.ts:51-58`; the predicate makes it explicit).
+
+**Approval** of a row: `EXISTS (SELECT 1 FROM patch_approvals pa WHERE pa.partner_id = <partner of
+devices.org_id> AND pa.patch_id = dp.patch_id AND pa.status = 'approved' [AND (pa.ring_id = ringId OR
+pa.ring_id IS NULL)])`, the same rule today's correlated path uses (verified `compliance.ts:274-295`).
+The partner comes from `organizations` for the outer device's organization, never from the request.
+
+**Failed** of a row: outstanding, and the **latest** install attempt at that `(device, patch)` failed,
+the rule `loadFailedInstallPairs` applies today (verified `services/patchInstallFailures.ts:79-145`).
+Attempts are `patch_job_results` rows (any age) whose job's organization is the device's current
+organization, and standalone `install_patches` commands (no `patchJobId`, status in `pending, sent,
+completed, failed, timeout`, created in the last 90 days) whose `submitted_org_id` is the device's
+current organization, or is null with `deliver_by` null (a legacy row; null with `deliver_by` set
+means the originating organization was erased, reported `services/commandClaimEligibility.ts:796-812`).
+Each source's newest attempt by `(created_at, id)` is taken first; the later of the two by
+`completed_at ?? created_at` wins, a job winning a tie. Only the winning command's result is decoded:
+`timeout` fails; `completed`/`failed` read the per-patch entry (first entry whose `id` or `patchId`
+is the patch) from `result->'stdout'` (an object, or a string cast to `jsonb` only when
+`pg_input_is_valid(text, 'jsonb')`; precedent reported `services/wisp/serviceProof.ts:205`);
+`status = 'failed'` or `success = false` fails; no entry falls back to the command status.
+
+This rule is one SQL builder, `latestInstallAttemptFailedSql(deviceSql, patchSql, orgSql)` in
+`services/patchInstallAttemptSql.ts`, and `loadFailedInstallPairs` is rewritten to use it, so the
+Patches compliance page and the projection cannot disagree. The TypeScript decoder stays for the
+device Patches tab's error text. Two edges change for the compliance page and are stated in the PR:
+a job from the device's previous organization no longer counts, and a result whose text JSON parses
+in JavaScript but not as `jsonb` (an escaped NUL) falls back to the command-level outcome.
+
+**Severity** of a row: `effectivePatchSeverityFor` applied to `p.source`, `p.severity` and
+`dp.reported_severity` (the alias-aware builder, verified `services/patchSeverityOverlay.ts:49-52`),
+never a plain `COALESCE` (the shared value counts only for third-party sources).
+
+**Fields** (`projections.patch`, all present on every row):
+
+| Field | Type | Value |
+|---|---|---|
+| `pending` | integer | outstanding rows |
+| `approved` | integer | outstanding, not failed, approved |
+| `awaitingApproval` | integer | outstanding, not failed, not approved |
+| `failed` | integer | outstanding, latest attempt failed (`approved + awaitingApproval + failed = pending`) |
+| `critical` | integer | outstanding, effective severity `critical` |
+| `important` | integer | outstanding, effective severity `important` |
+| `os` | integer | outstanding, `p.source in ('microsoft','apple','linux')` |
+| `thirdParty` | integer | outstanding, `p.source in ('third_party','custom')` |
+| `staleImages` | integer | distinct container `(repository, tag)` with any replica `behind` (as `containerImageComplianceTerms`, including `dw.org_id = devices.org_id`); 0 with a ring |
+| `compliant` | boolean | `pending = 0 and staleImages = 0` |
+| `lastInstalledAt` | ISO string \| null | `max(installed_at)` over installed rows |
+| `lastScannedAt` | ISO string \| null | `max(last_checked_at)` over all the device's rows |
+| `lastActivity` | ISO string \| null | `greatest(lastInstalledAt, lastScannedAt)`, the page's "Last activity" |
+
+Change from today, stated in the W6b PR: a compliant device now shows its last scan and install
+(today both are blank because only devices with outstanding patches get an aggregate row, verified
+`compliance.ts:398, :436-449`).
+
+**Sort keys** (added to `DEVICE_LIST_PROJECTION_SORT_KEYS`): `patch.attention` (the page's default:
+`ROW(critical, pending, NOT compliant)` descending, so ties keep today's order except the final id
+tie-breaker, which follows the direction as C2 says), `patch.pending`, `patch.critical`,
+`patch.failed`, `patch.approved`, `patch.awaitingApproval`, `patch.os`, `patch.thirdParty`,
+`patch.staleImages`, `patch.lastActivity`, `patch.lastInstalledAt`, `patch.lastScannedAt`. Counts are
+never null; timestamps sort blanks last in both directions (C2). If `sort.ts` cannot order by a row
+value, `patch.attention` is a bigint packing with stated bounds; the PR says which.
+
+**Filter fields.** Each is self-contained (it runs in the count statement, which has no lateral) and
+is built from the **same** row-predicate builders as the lateral's `FILTER` clauses, so a filter and a
+column cannot disagree. `ringId` binds into every leaf.
+
+| Field | Operators | Compiles to | `deviceReported` |
+|---|---|---|---|
+| `patch.pending`, `patch.approved`, `patch.awaitingApproval`, `patch.failed`, `patch.critical`, `patch.important`, `patch.os`, `patch.thirdParty` | `equals`, `notEquals`, `greaterThan`, `greaterThanOrEquals`, `lessThan`, `lessThanOrEquals` (a non-negative integer) | `(SELECT count(*) … WHERE dp.device_id = devices.id AND <bucket>) <op> $n`; `greaterThan 0` and `equals 0` compile to `EXISTS` / `NOT EXISTS` | true |
+| `patch.staleImages` | as above | the image subquery | true |
+| `patch.compliant` | `equals`, `notEquals` (boolean) | `NOT EXISTS (outstanding) AND <no stale image>` | true |
+| `patch.lastInstalledAt`, `patch.lastActivity` | `before`, `after`, `withinLast`, `notWithinLast`, `isNull`, `isNotNull` | the max expression | true |
+| `patch.lastScannedAt` | as above | the max expression | **false** |
+
+Anything else is a 400 (`FilterValueError`), and every field is a 400 when the request does not
+include `patch` (W4a's rule).
+
+**Device-reported (C7).** The agent's scan chooses which patches it reports and their source, its own
+severity and `installed_at` (reported `routes/agents/patches.ts:425, :654`,
+`routes/agents/schemas.ts:1354`), and the images it runs; so every count, `compliant` and the install
+time are device-reported. `last_checked_at` is stamped by the server when the scan arrives, so
+`lastScannedAt` is not. This marks more than the catalog does: the catalog's `patches.pending` (a
+yes/no existence test) is tier "allowed" (verified `services/filterEngine.ts:106, :355-361`). No wave
+changes the catalog; owner question 2 asks whether to keep this split. A `deviceReported` field only
+adds the C7 confirmation note; it never blocks an action.
+
+**Exclusions and scope inherited.** The lateral and every filter leaf are correlated on the outer
+`devices` row, which the list's `WHERE` already limits to the caller's organizations and sites, and
+which excludes Quick Support, parked and (unless requested) decommissioned devices. That is the same
+population as today's page (`techFacingDeviceConditions`, reported `services/deviceStats.ts:42-48`).
+Agent class only (W3a1 owns classes; W4a's rule).
+
+### Tenancy: what the projection reads
+
+| Table | RLS shape | How the projection reaches it |
+|---|---|---|
+| `devices` | org axis (forced) | the base statement; the projection adds no `devices` row |
+| `device_patches` | org axis, `breeze_has_org_access(org_id)`, forced (verified `migrations/2026-04-11-bucket-c-phase-2-security-patch-rls.sql:42-52`) | `dp.device_id = devices.id AND dp.org_id = devices.org_id` |
+| `patches` | global reference, no RLS (verified `rls-coverage.integration.test.ts:1553`) | only through `dp.patch_id`; returns source and severity |
+| `patch_approvals` | partner axis plus own-partner SELECT branch (verified, migration above :40-43) | pinned to the outer device's partner; RLS also limits it to the caller's partner(s) |
+| `patch_policies` | partner axis plus own-partner SELECT branch | the ring check (first read) only |
+| `organizations` | org-scoped read (reported `migrations/2026-04-11-organizations-rls.sql:31`) | the outer device's own row, for its partner id |
+| `patch_jobs`, `patch_job_results` | `patch_job_results`: device-join RLS (reported `…-phase-5-admin-cold-rls.sql:148`); `patch_jobs`: org axis (not checked) | correlated on the outer device; job org = device org |
+| `device_commands` | **no RLS** (reported `services/patchInstallFailures.ts:329`) | correlated `dc.device_id = devices.id` and the provenance rule above; never read uncorrelated |
+| `device_workloads` | org axis, forced (verified migration policy `breeze_has_org_access(org_id)`) | `dw.device_id = devices.id AND dw.org_id = devices.org_id` |
+
+**Why it cannot widen the list.** Every read is correlated on a `devices` row the base `WHERE`
+already chose; the lateral is an aggregate, so it adds exactly one row per listed device and never a
+device; filter leaves are `AND`ed onto the same row. A partner-wide approval or ring is configuration
+of the device's own partner: it can only change the counts of a device already in scope, the partner
+id comes from the device's organization (never the request), and `ringId` only narrows. RLS still
+applies to every table that has it, so a caller never reads another tenant's rows even through
+`device_commands`, which the correlation alone scopes. No new table, column, policy or registration
+(Global Constraints).
+
+### Contract changes (recorded in C2, C6, C7 in this PR)
+
+- C2: `DeviceListProjection` gains optional `verifyArgs?(tx, auth, args): Promise<void>`, run inside
+  the first read (with the group check) when the projection is included; `run.ts` runs that read when
+  groups are named **or** an included projection declares `verifyArgs`. `patch` uses it for the ring.
+  New error `PATCH_RING_NOT_FOUND` (404) with `errors.json` in all 8 locales.
+- C6: three `patch` cases (below).
+- C7: W3a1 reads each used projection filter field's `deviceReported`; `compile.ts` today keeps only
+  the leaf compilers (verified `projections/compile.ts:69-71`), so W3a1 adds the flag to what it
+  returns. Not W6a's change.
+
+### Benchmark (C6 harness)
+
+Fixture additions in `device-list-query-benchmark.ts` (`seedDeviceListFixture`): a 2,000-row
+`patches` catalog across all five sources and severities; 80 `device_patches` rows per device (about
+10% `pending`, a mix of `installed`, `skipped`, `missing`, with `reported_severity` on half the OS
+rows); partner approvals for 30% of patches, one ring approving 200; failed job results and
+competing retries for 1% of pending pairs and `install_patches` commands (object, string and plain
+text `stdout`) for another 1%; three container workloads on 10% of devices with mixed upstream status.
+
+| Case | Target |
+|---|---|
+| `patch` included, sort `patch.attention desc`, all organizations, page 1, size 50 | p95 ≤ 600 ms, and each statement under its 500 ms timeout (a timeout is a miss) |
+| filter `patch.failed greaterThan 0`, with the count | p95 ≤ 600 ms |
+| site-restricted organization user, `ringId` set, filter `patch.compliant equals false` | p95 ≤ 600 ms |
+
+The sorted case computes the sort value for every device in scope before `LIMIT` (verified `run.ts:188-205`).
+Capture `EXPLAIN (ANALYZE, BUFFERS)` as `breeze_app` for it and record whether Postgres drops the
+lateral's unused aggregates in the inner statement. If it does not, and the case misses, a sort key
+gets its own narrow lateral (a C2 change recorded in the PR). W6a has **no migration slot**: an index
+need is a recorded miss with an owner decision, as O1.
+
+### Files
+
+Create `apps/api/src/services/patchInstallAttemptSql.ts` (+ `.integration.test.ts`),
+`services/deviceListQuery/projections/patch.ts` (+ `patch.test.ts`),
+`__tests__/integration/deviceListPatchProjection.integration.test.ts`. Modify
+`services/patchInstallFailures.ts` (`loadFailedInstallPairs` only), `projections/index.ts`
+(interface and registry), `projections/compile.ts`, `run.ts` (first read), `errors.ts`,
+`packages/shared/src/constants/deviceListColumns.ts` (+ test), `packages/shared/src/types/deviceList.ts`,
+`packages/shared/src/constants/errorCodes.ts`, `apps/web/src/locales/*/errors.json`,
+`apps/api/scripts/device-list-query-benchmark{,.lib,.lib.test}.ts`, and this plan (C2, C6, C7).
+
+### Task 1: Latest install attempt in SQL
+
+- [ ] Red, `services/patchInstallAttemptSql.integration.test.ts` (test stack): for one fixture, the
+  pairs where `latestInstallAttemptFailedSql` is true equal `loadFailedInstallPairs`'s pairs today
+  for: a job failure superseded by a newer command success; a command failure superseded by a newer
+  job retry that is still running; a tie on `completed_at ?? created_at` (job wins); per-patch
+  `failed` and `success: false` entries; an entry matched by `patchId`; object and string `stdout`;
+  plain-text `stdout` (command-level fallback); `timeout`; `cancelled` ignored; a command 91 days
+  old ignored; a patch no longer outstanding ignored. And, as the two stated changes: a job from the
+  device's previous organization does not count; a command with null `submitted_org_id` and a set
+  `deliver_by` does not count. Mutation check: drop the latest-wins ordering and watch the
+  supersede cases go red.
+- [ ] Implement the builder; rewrite `loadFailedInstallPairs` on it; `routes/patches/compliance`
+  tests stay green. **Opus.**
+
+### Task 2: Shared contract
+
+- [ ] Red, `packages/shared`: `deviceListColumns.test.ts` accepts each `patch.*` sort key and still
+  rejects an unknown one; types `DeviceListPatchProjectionArgs` and `DeviceListPatchProjection`
+  exported; `PATCH_RING_NOT_FOUND` in `errorCodes.ts` (`translationCoverage.test.ts` red until all 8
+  `errors.json` have it).
+- [ ] Implement. **Sonnet.**
+
+### Task 3: Ring check in the first read (C2 `verifyArgs`)
+
+- [ ] Red, `run.test.ts` and `compile.test.ts`: a request with `include: [{ name: 'patch', args: {
+  ringId } }]` and no groups runs `jit-off, reference, jit-off, page, jit-off, count` (W4a's statement
+  sequence plus one read); without `ringId` there is no reference read; `verifyArgs` throwing maps to
+  404 `PATCH_RING_NOT_FOUND`; a spent deadline before the reference read is 503.
+- [ ] Implement in `projections/index.ts`, `compile.ts`, `run.ts`, `errors.ts`. **Opus.**
+
+### Task 4: The projection
+
+- [ ] Red, `projections/patch.test.ts` (unit, SQL shape): the lateral has no `GROUP BY` and every
+  row predicate carries `dp.org_id = devices.org_id`; each filter leaf is self-contained (no
+  reference to the lateral alias); `greaterThan 0` compiles to `EXISTS`; an unknown operator,
+  a negative or non-integer count, and a non-boolean `compliant` value are `FilterValueError`;
+  `ringId` appears in every leaf when set; args reject unknown keys and a non-uuid ring.
+- [ ] Red, `deviceListPatchProjection.integration.test.ts` (test stack, real RLS as `breeze_app`):
+  - `one row per device`: a device with 30 patch rows and a device with none each appear once; the
+    second has zero counts and `compliant: true`.
+  - buckets partition: `approved + awaitingApproval + failed = pending` on every row, with a failed
+    approved patch counted only as failed.
+  - severity uses the overlay: an OS patch with catalog severity `critical` and reported `low` counts
+    as `low`; a third-party patch with catalog `critical` counts as critical.
+  - `ringId`: only exact-ring patches count, `awaitingApproval` is 0, images are 0; another
+    partner's ring and an unknown id are 404; a visible ring with no approvals is 200 with zeros.
+  - `compliant equals true` with a stale-image-only device: it is not compliant.
+  - a moved device: rows, job results and commands stamped with its previous organization do not
+    count in the projection, the filter or the count.
+  - each sort key orders with blanks last both ways; `patch.attention` reproduces today's order on
+    the fixture (critical desc, pending desc, non-compliant first).
+  - each filter field compiles, matches the projection's value on the same device, and is 400 when
+    `patch` is not included; the count equals the number of filtered rows across pages.
+  - `scope and site allowlist apply`; an empty allowlist is zero rows; another partner's devices,
+    approvals and rings are invisible; `Quick Support, parked and decommissioned devices are absent`.
+  - `/patches/compliance` and the projection agree on every count for the same organization and
+    ring (the page's numbers do not move when W6b switches it).
+- [ ] Implement `projections/patch.ts`, register it. **Opus.**
+
+### Task 5: Benchmark
+
+- [ ] Red, `device-list-query-benchmark.lib.test.ts`: the three `patch` thresholds pinned and each
+  fails one millisecond above.
+- [ ] Fixture and cases in the script; run on the test stack; record p50, p95, max and the
+  `EXPLAIN` finding in the PR (numbers only). **Sonnet** for the fixture, **Opus** to read the plans.
+
+### Task 6: Close
+
+- [ ] `pnpm test-stack up`; the two new integration files plus `deviceListQuery.rls`,
+  `deviceListQuery.groups` and `deviceListSoftwareProjection` integration files, one at a time;
+  `pnpm test-stack down`. Whole API unit suite (`cd apps/api && npx vitest run`); shared tests; API
+  typecheck. Commit.
+
+### Execution split and parallelism (W6a)
+
+- **PARALLEL GROUP 1:** Task 1 (Opus; `patchInstallAttemptSql.ts`, `patchInstallFailures.ts`),
+  Task 2 (Sonnet; `packages/shared`, locales), Task 5's lib thresholds (Sonnet; benchmark `.lib` files).
+  File-disjoint.
+- **Then, sequential:** Task 3 (Opus; `deviceListQuery/{projections/index,compile,run,errors}.ts`),
+  then Task 4 (Opus; `projections/patch.ts`, registry line in `projections/index.ts`), then Task 5's
+  fixture and run, then Task 6. Tasks 3 and 4 share `projections/index.ts`, so one agent does both.
+- **One PR.** With `policyCompliance` out there is one projection. If owner question 1 keeps
+  `policyCompliance`, it is a second, independent PR (its own file and test), and it must name its
+  consuming page first.
+
+**Exit criterion:** merged; the new integration files green on the test stack; whole API unit suite
+green; the three benchmark cases recorded in the PR, each met or with an owner decision per miss.
 
 ## W6b — Group B pages (one PR per page)
 
-Order: `patches/PatchComplianceView`, `patches/VendorUpdatesView`, `onedrive/OneDriveFleetPage`,
-`security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page`, `monitoring/MonitorDevicesTable`,
-`configurationPolicies/featureTabs/WakeStatusPanel`, `devices/FleetPostureReport` drill-down,
-`devices/time/DomainGroupView`, `fleet/FindingDrawer`, `endpointMessages/EndpointMessageDetailView`
-(delivery rows; may stay group C, spec Appendix B). Each PR
-first states that the page is one row per device; a page that is not moves to group C (W7) instead. A
-page that needs a projection the API lacks gets an API PR first (W6a shape), never a browser loader for
-a filtered or sorted column (OD-5; a display-only column may use a loader).
+Each page's projection, its current columns, sorts and filters are mapped in W6a's "Group B pages"
+table. Order and treatment (amended 2026-12-12, #13867):
 
-Per page: as W5. Parallel: every page its own agent; **Sonnet** for the mount, **Opus** for any
-projection PR.
+1. `patches/PatchComplianceView`: `patch` (W6a). `listId 'patches.compliance'`; default sort
+   `patch.attention desc`; the ring prop becomes the projection's `ringId`; Status, Approved, Pending
+   approval, Failed, OS, Third party, Critical and Last activity columns are sortable and filterable;
+   the status select becomes preset filters (W6a table); "Reboot" uses the summary's `pendingReboot`
+   and the catalog's `system.rebootRequired`. The bulk Scan and Install move onto the page actions;
+   "select all matching" with Install resolves through C7. The PR states two visible changes: compliant
+   devices now show last scan and install times, and the final tie-breaker follows the sort direction.
+2. `patches/VendorUpdatesView`: API PR first for an `oemUpdate` projection (evaluation time and the
+   trusted OEM policy side; today's population includes parked devices, the list does not; the PR
+   states it).
+3. `security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page`: one `securityStatus` API PR first
+   (with recovery-key escrow for Encryption), then one PR per page. Today these pages filter and page
+   in memory; on the list they filter and sort in SQL.
+4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
+5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
+6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
+   organization and the caller's site and device limits).
+7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to
+   SQL: `monitoring/MonitorDevicesTable`, `configurationPolicies/featureTabs/WakeStatusPanel`,
+   `devices/time/DomainGroupView`.
+8. **Group C** (W7): `endpointMessages/EndpointMessageDetailView` (delivery rows).
+
+No group B page consumes `policyCompliance` (W6a). Each PR first states that the page is one row per
+device. A page that needs a projection the API lacks gets an API PR first (W6a shape, with its own
+tenancy table, `deviceReported` per field and a C6 case), never a browser loader for a filtered or
+sorted column (OD-5; a display-only column may use a loader).
+
+Per page: as W5. Parallel: every page its own agent once its API PR is merged; **Sonnet** for the
+mount, **Opus** for any projection PR.
 
 ## W7 — `DeviceCell`
 
@@ -1199,13 +1539,26 @@ projection PR.
 4. **`PATCH /users/me` changes** (W1b): it stops writing `lists` and merges atomically. The spec
    placed the atomic write on the new route only; the advisor showed the general PATCH can still
    overwrite it.
+5. **`policyCompliance` is not built in this feature** (spec §3.6 names it as one of the first three
+   projections). No group B page reads `automation_policy_compliance`; the one page that lists its
+   rows (`configurationPolicies/ComplianceStatusTab`) is one row per device per check, group C in the
+   spec. Pending owner question 1, it moves to whichever feature adds a one-row-per-device compliance
+   view. W6a ships `patch` only; W6b loses no page.
+6. **Projections may validate their arguments with one read** (`verifyArgs`, C2), folded into the
+   existing first read, so a `patch` ring the caller cannot read is a 404 instead of an all-zero list.
+   The request keeps at most three reads.
 
 ## Not verified by this plan
 
 - The benchmark has not been run; every §3.14 number is a target (O1).
 - The old `#sort` hash format, the LAN IP source table, the live-update subscription, the CSV
-  injection handling in `deviceCsvExport.ts`, `routes/preAssignment.ts`, the W6 source tables and
-  one-row-per-device for each group B page: **not checked**; each task names where to read first.
+  injection handling in `deviceCsvExport.ts`, `routes/preAssignment.ts`: **not checked**; each task
+  names where to read first.
+- W6a (amended 2026-12-12): the group B row, column, sort and filter facts come from a read-only
+  survey (**reported**); the patch compliance route, failure overlay, severity overlay, image term
+  and RLS migrations were re-read (**verified** where marked). Not checked: `patch_policies.kind`
+  for rings, `patch_jobs` RLS, the monitor resolver body, and whether Postgres drops unused
+  aggregates of a lateral in the inner page statement (W6a Task 5 measures it).
 - Facts marked **reported** came from a read-only exploration pass and were not re-read by the author.
 
 ## Advisor quorum
@@ -1238,6 +1591,49 @@ write, as the spec says; the web typecheck command; comment-stripped guard match
 assertions for W5 and W6a.
 
 **Where the advisor and the plan differ:** nowhere on substance after folding.
+
+**W6a round (2026-12-12, #13867).** One independent `codex exec` review (`gpt-6.2-astra`, `xhigh`,
+read-only) of the W6a design: eight decisions put to it, one agreed (W6a depends on W4a, one PR),
+seven changed, each checked against the code before folding. Folded: Monitor, Wake and Domain Group
+are deferred group B, not group C (their rows are devices; the missing piece is a SQL form of their
+membership rule), and Endpoint Message Detail is group C; the per-page notes for Vendor Updates
+(evaluation time, trusted policy side), Encryption (escrow), Finding Drawer (membership checks) and
+OneDrive (reported-state preset); ring membership by an **exact** approved ring row, with
+`awaitingApproval` 0 under a ring, and the ring checked for visibility before the page (404) instead
+of silently counting nothing; `dp.org_id = devices.org_id`, job organization and command provenance
+(null `submitted_org_id` with `deliver_by` set is an erased organization) so a moved device's
+history from another organization never counts; distinct `(repository, tag)` image counting;
+`effectivePatchSeverityFor` with aliases; both timestamps nullable; a `patch.attention` key that keeps
+today's triage order and a `patch.lastActivity` key for the visible column; "Needs patches" as
+`compliant equals false`; C7 needs `compile.ts` to keep each field's flag; the 500 ms statement
+timeout and an `EXPLAIN` of the sorted case in the benchmark, with competing retries seeded.
+
+**Where W6a's advisor and the plan differ:**
+
+- **C7 classification of `patch.*` fields.** My first position followed the catalog tiers (counts
+  derived from the pending status not device-reported, like `patches.pending`; severity counts and
+  stale images device-reported). The advisor's: every field device-reported except `lastScannedAt`,
+  because the device chooses which patches and severities it reports, so it can choose a count.
+  Resolved on the merits toward the advisor (the cost is a confirmation note, never a block), with
+  the catalog mismatch put to the owner as question 2.
+- **Failed-install parity.** The advisor prefers, if exact parity on strings `jsonb` rejects is
+  required, persisting typed per-patch outcomes when a command result is stored. The plan keeps one
+  SQL builder that both the compliance page and the projection use (so they agree by construction)
+  and states the one edge where it differs from the JavaScript decoder; persisting outcomes is a
+  later change if that edge matters.
+
+## Open owner questions (W6a, 2026-12-12)
+
+1. **Remove `policyCompliance` from feature #13852?** No group B page reads it; its only device-row
+   page is device × check (group C). **Recommend yes:** W6a ships `patch` only; a one-row-per-device
+   compliance view, if wanted, is specified with its page in the configuration-policy compliance work.
+   No: it becomes a second W6a PR that must first name a consuming page and its args (policy, or
+   configuration policy plus item).
+2. **C7: mark every `patch.*` filter field device-reported except `patch.lastScannedAt`?** That is
+   stricter than the catalog's `patches.pending`, which stays "allowed". **Recommend yes:** the
+   device picks which patches and severities it reports, and the flag only adds the confirmation
+   note on "select all matching". Alternative: follow the catalog (pending-derived counts not
+   flagged), which shows the note less often on the Patches page's main workflow.
 
 ## Owner answers
 
