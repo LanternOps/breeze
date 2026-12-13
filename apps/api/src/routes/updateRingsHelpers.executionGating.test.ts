@@ -50,6 +50,8 @@ const mockWarningsForRefusedExecutionGroups = vi.fn();
 vi.mock('../services/executionTargetGating', () => ({
   createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
   resolveExecutionSafeGroupIds: (...args: any[]) => mockResolveExecutionSafeGroupIds(...args),
+  // The shared execution member reader (#13824) judges through this; same verdicts.
+  judgeExecutionTargetGroups: (...args: any[]) => mockResolveExecutionSafeGroupIds(...args),
   auditRefusedExecutionGroups: (...args: any[]) => mockAuditRefusedExecutionGroups(...args),
   warningsForRefusedExecutionGroups: (...args: any[]) => mockWarningsForRefusedExecutionGroups(...args),
 }));
@@ -88,6 +90,8 @@ describe('resolveRingDeviceIdsWithWarnings — device_group assignment gating', 
   it('includes an execution-safe group\'s members and reports no warnings', async () => {
     selectQueue.push(
       [{ level: 'device_group', targetId: GROUP_ID, policyOrgId: null, ringPartnerId: PARTNER_ID }],
+      // The reader's member read, then the device read over its ids.
+      [{ groupId: GROUP_ID, deviceId: DEVICE_ID }],
       [{ id: DEVICE_ID, deviceRole: 'workstation', osType: 'windows' }],
     );
     mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({
