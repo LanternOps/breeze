@@ -379,6 +379,11 @@ export function executionGroupsForDevices(deviceIds: readonly string[], options:
 export function storedGroupIdsForDevice(s)(...);   // unjudged stored groups (hierarchy loads, restrictive reads)
 export function admittedGroupIdsForDevice(s)(...); // admitted groups in effect; none, and no read, while the switch is off
 export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a; tests override with __setReviewedGroupsExecuteForTest
+// A2c:
+export function readProtectiveGroupMembers(groupIds: string[], options: { judge: boolean; scan?: ExecutionTargetScan }):
+  Promise<{ members: Map<string, string[]>; refusedGroups: RefusedExecutionGroup[] }>; // every stored member, + a reviewed group's admitted devices while on
+export function storedDeviceIdsForGroups(groupIds: readonly string[]): Promise<Map<string, string[]>>; // unjudged stored members, never admissions
+export function reviewedGroupMembersPredicate(groupId: string, orgId: string): SQL; // flows: admitted-row predicate on `devices`; throws while off
 ```
 
 - Verdict and read in one call: the reader judges through `judgeExecutionTargetGroups`
@@ -417,8 +422,11 @@ export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a
   conditions that reference one (including "is not in") stay refused.
 - **Flows:** for an ordinary group the reader keeps the live rule predicate the flows gate compiles
   today (`services/flows/fleetFilterGroupGate.ts:102`, with the run-org snapshot, pins and nested
-  exclusions); for a reviewed root it reads admissions. A general switch of flows to stored membership
-  is not part of this feature.
+  exclusions); for a reviewed root it reads admissions (A2c: `reviewedGroupMembersPredicate`, a verdict
+  `{ verdict: 'ok', reviewed: true }` that only `fleetFilter.groupId` may use; a legacy `group`
+  condition naming a reviewed group stays refused at save and at run). A general switch of flows to
+  stored membership is not part of this feature. The gate's own compiled predicate is named in the
+  `executionMemberReads.contract.test.ts` allowlist with that reason.
 - The scan memo (`ExecutionTargetScan`, `services/executionTargetGating.ts`) has an admitted-rows cache
   keyed by group id (`admitted`), filled by whole-group reads only.
 - Moved in A2b, and each one's choice (named in its tests): automation winner, security agents,
@@ -429,6 +437,20 @@ export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a
   stored and admitted groups, and keeps its per-group verdict. Precedence's per-device answer with the
   switch on also depends on `expandAssignmentsToDevices` (`configPolicyAssignmentDevices.ts`, G1g),
   which A2c moves.
+- Moved in A2c: the schedule's group expansion (`resolveDeviceIdsForAssignment`) and
+  `resolveAssignmentDevices` mode `exclude` (update-ring counts): capability (`readExecutionGroupMembers`);
+  mode `resolve` (patch scheduling, policy reach and precedence): protective
+  (`readProtectiveGroupMembers`: every stored member whatever the verdict, plus a reviewed group's
+  admitted devices while on); deployment, script-run and partner-wide automation group targets:
+  capability (the partner member read rechecks the groups' owner); flows as above. Stored-member reads
+  of protective features in `featureConfigResolver.ts` (patch winners, backup assignment and legal
+  hold, vulnerability scanning, software-policy candidates) and the assignment-target scope checks in
+  `configurationPolicy.ts` read through `storedGroupIdsForDevices` / `storedDeviceIdsForGroups`,
+  unchanged in result. The caller selects the reader's ids from `devices` with its own filters and
+  `groupOwnerMatchesDeviceOrg()` (`deviceGroupOwnership.ts`). Open for A3a: with the switch on, the
+  patch scheduler's expansion reaches an admitted device the rule no longer matches, while the
+  per-device patch winner reads stored groups only; decide one rule before switch-on. Policy reach
+  charges a device group 2 statements, which undercounts once the switch is on.
 
 ### C6. Admissions API and audit (A3a)
 
