@@ -193,6 +193,13 @@ const SOFTWARE_FILTER = { operator: 'AND', conditions: [
   { field: 'osType', operator: 'equals', value: 'linux' },
   { field: 'status', operator: 'equals', value: 'online' },
 ] } as unknown as Input['filter'];
+/** The Software Inventory drawer's list (W4a): one application's devices, its version column sorted. */
+const SOFTWARE_PROJECTION_INCLUDE = [{ name: 'software', args: { name: 'Benchmark App 7' } }];
+const SOFTWARE_PROJECTION_FILTER = { operator: 'AND', conditions: [
+  { field: 'software.app.installed', operator: 'equals', value: true },
+  { field: 'osType', operator: 'equals', value: 'linux' },
+  { field: 'status', operator: 'equals', value: 'online' },
+] } as unknown as Input['filter'];
 const CUSTOM_FILTER = { operator: 'AND', conditions: [
   { field: 'custom.benchmark_tier', operator: 'equals', value: 'tier-2' },
 ] } as unknown as Input['filter'];
@@ -278,6 +285,11 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
   rows.push(row('search "web"', search, `p95 <= ${T.latencyP95MsMax.search} ms`));
   const concurrent = await measure(() => run(partner, base({ filter: SOFTWARE_FILTER })), CONCURRENCY);
   rows.push(row(`${CONCURRENCY} concurrent filter requests`, concurrent, `p95 <= ${T.latencyP95MsMax.concurrentFilter} ms`));
+  const projection = await measure(() => run(partner, base({
+    include: SOFTWARE_PROJECTION_INCLUDE, filter: SOFTWARE_PROJECTION_FILTER, sort: { key: 'software.app.version', dir: 'desc' },
+  })));
+  rows.push(row('software projection, three-condition filter, version sort', projection,
+    `p95 <= ${T.latencyP95MsMax.softwareProjection} ms`));
   rows.push({ name: 'response size, page of 50', p50: 0, p95: 0, max: 0, statements: null, bytes: firstPage.bytes,
     target: `bytes <= ${T.responseBytesMax}` });
 
@@ -298,7 +310,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
       latencyP95Ms: {
         allOrgsFirstPage: p95(firstPage), allOrgsLastPage: p95(last), filterSoftware: p95(software),
         filterSiteRestricted: p95(restricted), filterCustom: p95(custom), countOnly: p95(countOnly),
-        search: p95(search), concurrentFilter: p95(concurrent),
+        search: p95(search), concurrentFilter: p95(concurrent), softwareProjection: p95(projection),
       },
       sortP95Ms,
       responseBytes: firstPage.bytes,

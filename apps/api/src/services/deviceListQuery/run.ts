@@ -182,8 +182,9 @@ interface PageRow extends Record<string, unknown> {
 
 /**
  * The page in one statement: the inner select orders and cuts the rows (only
- * the joins a sort key can read), the outer one reads each row's fields for
- * those rows only.
+ * the joins a sort key can read, plus a projection's lateral when the sort is
+ * that projection's key), the outer one reads each row's fields, and each
+ * included projection's value, for those rows only.
  */
 function pageStatement(compiled: CompiledDeviceListQuery, query: DeviceListQueryInput): SQL {
   const fields = new Set(query.fields ?? []);

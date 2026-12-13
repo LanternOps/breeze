@@ -21,6 +21,7 @@ function atThreshold(): DeviceListBenchmarkResults {
       countOnly: T.latencyP95MsMax.countOnly,
       search: T.latencyP95MsMax.search,
       concurrentFilter: T.latencyP95MsMax.concurrentFilter,
+      softwareProjection: T.latencyP95MsMax.softwareProjection,
     },
     sortP95Ms: { hostname: T.sortP95MsMax, status: T.sortP95MsMax },
     responseBytes: T.responseBytesMax,
@@ -28,6 +29,12 @@ function atThreshold(): DeviceListBenchmarkResults {
     statementsAllOrgs: 6,
   };
 }
+
+describe('DEVICE_LIST_BENCHMARK_TARGETS', () => {
+  it('pins the software projection case (three-condition filter, version sort) at 600 ms', () => {
+    expect(T.latencyP95MsMax.softwareProjection).toBe(600);
+  });
+});
 
 describe('deviceListFixtureDistribution', () => {
   const counts = deviceListFixtureDistribution();
