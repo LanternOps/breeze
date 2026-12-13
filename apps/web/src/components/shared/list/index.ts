@@ -3,6 +3,7 @@ export { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectL
 export { ColumnChooser, type ColumnChooserItem, type ColumnChooserProps } from './ColumnChooser';
 export { BulkBar, gateBulkAction, type BulkBarProps, type BulkGate, type BulkGateInput } from './BulkBar';
 export { ListPager, type ListPagerProps } from './ListPager';
+export { DeviceCell, type DeviceCellDevice, type DeviceCellProps, type DeviceCellRowActions } from './DeviceCell';
 export { ListStates, type ListStateOverrides, type ListStatesProps, type ListViewState } from './ListStates';
 export {
   EMPTY_LIST_HASH_STATE,
