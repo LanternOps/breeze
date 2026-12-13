@@ -4,8 +4,9 @@
  * and sorted in the database.
  *
  * Reads, in sequence, never concurrently:
- *   1. the named device groups, one batched read (only when the request names
- *      a group in `scope.groupIds` or a `groupId` condition);
+ *   1. the references the request names, one read (only when it names a
+ *      group in `scope.groupIds` or a `groupId` condition, or includes a
+ *      projection whose args need a check, such as a `patch` ring);
  *   2. the page, one statement (per-row fields come from one-to-one joins and
  *      laterals evaluated for the page's rows only);
  *   3. the exact total, one `count(*)` with the same conditions (skipped with
@@ -142,9 +143,7 @@ export async function runDeviceListQuery(
   const deadline = clock() + DEVICE_LIST_REQUEST_DEADLINE_MS;
   const compiled = compileDeviceListQuery(auth, permissions, query);
 
-  if (compiled.groupIds.length > 0) {
-    await boundedRead(deadline, clock, (tx) => assertReadableGroups(tx, auth, permissions, compiled.groupIds));
-  }
+  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
 
   let data: DeviceSummary[] = [];
   if (!options.countOnly) {
@@ -168,6 +167,27 @@ export async function runDeviceListQuery(
     appliedSort: query.sort ? { key: query.sort.key, dir: query.sort.dir } : null,
     evaluatedAt: new Date(clock()).toISOString(),
   };
+}
+
+/**
+ * The request's first read: every named device group must be readable
+ * ({@link assertReadableGroups}), and so must anything an included
+ * projection's args name (a `patch` ring). Skipped when there is nothing to
+ * check, so such a request keeps two reads.
+ */
+export async function assertCompiledGroupsReadable(
+  compiled: CompiledDeviceListQuery,
+  auth: DeviceListAuth,
+  permissions: DeviceListPermissions,
+  deadline: number,
+  clock: () => number,
+): Promise<void> {
+  const { argChecks } = compiled.projections;
+  if (compiled.groupIds.length === 0 && argChecks.length === 0) return;
+  await boundedRead(deadline, clock, async (tx) => {
+    await assertReadableGroups(tx, auth, permissions, compiled.groupIds);
+    for (const check of argChecks) await check(tx, auth);
+  });
 }
 
 interface PageRow extends Record<string, unknown> {
