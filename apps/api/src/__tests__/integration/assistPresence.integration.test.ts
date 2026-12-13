@@ -41,9 +41,20 @@ async function openRequest(partnerId: string, orgId: string, siteId: string) {
   return { ...await send(), device, inHelper, send };
 }
 
-function presence(token: string, ticketId: string, method: 'PUT' | 'DELETE', renew = false) {
-  return app.request(`/api/v1/tickets/${ticketId}/assist-presence${renew ? '?renew=1' : ''}`, {
+function presence(token: string, ticketId: string, method: 'PUT' | 'DELETE', query = '') {
+  return app.request(`/api/v1/tickets/${ticketId}/assist-presence${query}`, {
     method, headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+async function secondTechnicianToken(env: Awaited<ReturnType<typeof setupTestEnvironment>>) {
+  const orgId = env.organization.id;
+  const partnerId = env.partner.id;
+  const second = await createUser({ orgId, partnerId, name: 'Lee' });
+  await assignUserToOrganization(second.id, orgId, env.role.id);
+  return createAccessToken({
+    sub: second.id, email: second.email, roleId: env.role.id, orgId, partnerId, scope: 'organization',
+    mfa: false, aep: 1, mep: 1, sid: randomUUID(),
   });
 }
 
@@ -96,12 +107,7 @@ describe('technician presence on an Assist ticket', () => {
     const env = await setupTestEnvironment({ userOptions: { name: 'Pat' } });
     const orgId = env.organization.id;
     const partnerId = env.partner.id;
-    const second = await createUser({ orgId, partnerId, name: 'Lee' });
-    await assignUserToOrganization(second.id, orgId, env.role.id);
-    const secondToken = await createAccessToken({
-      sub: second.id, email: second.email, roleId: env.role.id, orgId, partnerId, scope: 'organization',
-      mfa: false, aep: 1, mep: 1, sid: randomUUID(),
-    });
+    const secondToken = await secondTechnicianToken(env);
     const { ticketId } = await openRequest(partnerId, orgId, env.site.id);
     const key = `assist:presence:${ticketId}`;
     const redis = getTestRedis();
@@ -120,7 +126,7 @@ describe('technician presence on an Assist ticket', () => {
     await redis.pexpire(key, 15000);
     const valueBefore = await redis.get(key);
     const ttlBefore = await redis.pttl(key);
-    const lateHeartbeat = await presence(env.token, ticketId, 'PUT', true);
+    const lateHeartbeat = await presence(env.token, ticketId, 'PUT', '?renew=1');
     expect(lateHeartbeat.status).toBe(409);
     expect(await lateHeartbeat.json()).toEqual({
       code: 'presence_taken', live: { name: 'Lee' },
@@ -131,7 +137,7 @@ describe('technician presence on an Assist ticket', () => {
     expect(await redis.get(key)).toBe(valueBefore);
     expect((await presence(env.token, ticketId, 'DELETE')).status).toBe(204);
     expect(await readAssistPresence(ticketId)).toEqual({ name: 'Lee' });
-    const renewal = await presence(secondToken, ticketId, 'PUT', true);
+    const renewal = await presence(secondToken, ticketId, 'PUT', '?renew=1');
     expect(renewal.status).toBe(200);
     expect(await renewal.json()).toEqual({ claimId: null, live: { name: 'Lee' }, previous: null, expiresInMs: 45000 });
     expect(await redis.pttl(key)).toBeGreaterThan(ttlBefore);
@@ -147,7 +153,7 @@ describe('technician presence on an Assist ticket', () => {
     const other = randomUUID();
     const redis = getTestRedis();
     expect(await redis.exists(key)).toBe(0);
-    const renewal = await presence(env.token, ticketId, 'PUT', true);
+    const renewal = await presence(env.token, ticketId, 'PUT', '?renew=1');
     expect(renewal.status).toBe(200);
     await expectPresenceExpiry(key);
     expect(await renewal.json()).toEqual({
@@ -538,5 +544,75 @@ describe('live claims', () => {
         await clearAssistPresence(ticket, user, null);
       }
     });
+  });
+});
+
+describe('live claims through the route', () => {
+  async function joinWeb(token: string, ticketId: string) {
+    const response = await presence(token, ticketId, 'PUT', '?client=web');
+    expect(response.status).toBe(200);
+    const body = await response.json() as { claimId: string };
+    expect(body).toEqual({
+      claimId: expect.any(String), live: { name: 'Pat' }, previous: null, expiresInMs: 45000,
+    });
+    return body.claimId;
+  }
+
+  it('requires takeover and tells the original technician who took over on renewal', async () => {
+    const env = await setupTestEnvironment({ userOptions: { name: 'Pat' } });
+    const secondToken = await secondTechnicianToken(env);
+    const { ticketId } = await openRequest(env.partner.id, env.organization.id, env.site.id);
+    const claimId = await joinWeb(env.token, ticketId);
+    const held = await presence(secondToken, ticketId, 'PUT', '?client=web');
+    expect(held.status).toBe(409);
+    expect(await held.json()).toEqual({ code: 'presence_held', live: { name: 'Pat' } });
+
+    const takeover = await presence(secondToken, ticketId, 'PUT', '?client=web&takeover=1');
+    expect(takeover.status).toBe(200);
+    expect(await takeover.json()).toEqual({
+      claimId: expect.any(String), live: { name: 'Lee' }, previous: { name: 'Pat' }, expiresInMs: 45000,
+    });
+    const taken = await presence(env.token, ticketId, 'PUT', `?renew=1&claim=${claimId}`);
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toEqual({ code: 'presence_taken', live: { name: 'Lee' } });
+  });
+
+  it('identifies the visible ticket where the caller is already live', async () => {
+    const env = await setupTestEnvironment({ userOptions: { name: 'Pat' } });
+    const first = await openRequest(env.partner.id, env.organization.id, env.site.id);
+    const second = await first.send();
+    const [ticket] = await getTestDb().select({ id: tickets.id, number: tickets.ticketNumber })
+      .from(tickets).where(eq(tickets.id, first.ticketId));
+    expect(ticket).toBeDefined();
+    await joinWeb(env.token, first.ticketId);
+    const response = await presence(env.token, second.ticketId, 'PUT', '?client=web');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: 'live_elsewhere', ticket });
+  });
+
+  it('hides the other ticket when the caller cannot access its organization', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const partnerId = env.partner.id;
+    const org = await createOrganization({ partnerId });
+    const first = await openRequest(partnerId, org.id, (await createSite({ orgId: org.id })).id);
+    const second = await openRequest(partnerId, env.organization.id, env.site.id);
+    expect(await setAssistPresence(first.ticketId, env.user.id, 'Pat', {
+      mode: 'join', client: 'web', takeover: false, switchTicket: false,
+    })).toMatchObject({ claimId: expect.any(String) });
+    const response = await presence(env.token, second.ticketId, 'PUT', '?client=web');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: 'live_elsewhere', ticket: null });
+  });
+
+  it('keeps the holder on stale DELETE and clears it on current DELETE', async () => {
+    const env = await setupTestEnvironment({ userOptions: { name: 'Pat' } });
+    const { ticketId } = await openRequest(env.partner.id, env.organization.id, env.site.id);
+    const stale = await joinWeb(env.token, ticketId);
+    const current = await joinWeb(env.token, ticketId);
+    expect(current).not.toBe(stale);
+    expect((await presence(env.token, ticketId, 'DELETE', `?claim=${stale}`)).status).toBe(204);
+    expect(await readAssistPresenceHolder(ticketId)).toEqual({ userId: env.user.id, name: 'Pat' });
+    expect((await presence(env.token, ticketId, 'DELETE', `?claim=${current}`)).status).toBe(204);
+    expect(await readAssistPresenceHolder(ticketId)).toBeNull();
   });
 });
