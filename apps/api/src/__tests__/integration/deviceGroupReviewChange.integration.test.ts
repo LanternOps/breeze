@@ -241,7 +241,7 @@ describe('a save that moves a group into or out of review', () => {
     expect((await save(g, { name: 'renamed' }, automation())).ok).toBe(true);
   });
 
-  it('a partner group\'s rule change keeps its admissions until every organization is evaluated', async () => {
+  it('a partner group\'s rule change out of review is confirmed in the save and ends its admissions; the union stays until evaluated', async () => {
     const [row] = await getTestDb().execute<{ id: string }>(sql`
       INSERT INTO device_groups (partner_id, name, type, filter_conditions, filter_fields_used)
       VALUES (${f.partnerId}::uuid, ${`pg-${randomUUID().slice(0, 8)}`}, 'dynamic', ${JSON.stringify(all(hostKiosk))}::jsonb, '{hostname}'::text[])
@@ -251,11 +251,15 @@ describe('a save that moves a group into or out of review', () => {
     await admit(g, f.devices[0]!, f.orgId);
     const partnerCtx = { scope: 'partner', orgId: null, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [f.partnerId], userId: f.user.id } as DbAccessContext;
     const auth = { scope: 'partner' as const, partnerOrgAccess: 'all' as const, partnerId: f.partnerId };
-    const result = await withDbAccessContext(partnerCtx, async () =>
-      updatePartnerDeviceGroup(auth as never, await groupRow(g), { filterConditions: all(osLinux) }, {}, undefined, person()));
-    expect(result.ok).toBe(true);
+    const run = (review: ReviewChangeOptions) => withDbAccessContext(partnerCtx, async () =>
+      updatePartnerDeviceGroup(auth as never, await groupRow(g), { filterConditions: all(osLinux) }, {}, undefined, review));
+    expect(await run(person())).toMatchObject({ ok: false, refusal: { status: 409, body: { code: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED' } } });
     expect(await admissionCount(g)).toBe(1);
+    const revision = await revisionOf(g);
+    expect((await run(person([{ groupId: g, direction: 'exit', revision }]))).ok).toBe(true);
+    expect(await admissionCount(g)).toBe(0);
     expect((await groupRow(g)).filterFieldsUsed).toEqual(expect.arrayContaining(['hostname', 'osType']));
+    expect(await auditActions(g, ['device_group.review.left'])).toContain('device_group.review.left');
   });
 
   it('a partner group entering review needs the confirmation', async () => {

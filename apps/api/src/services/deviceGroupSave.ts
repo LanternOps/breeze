@@ -44,7 +44,10 @@
  * A partner-owned group is evaluated after commit, per organization; its
  * stored field list keeps the fields of every rule its members may still come
  * from until a complete evaluation of the current rule narrows it
- * (`jobs/partnerGroupEvaluationJobs.ts`).
+ * (`jobs/partnerGroupEvaluationJobs.ts`). Its save decides a move into or out
+ * of review against the state the narrowing will leave (the new rule's alone)
+ * and records the revision it settled, so the narrowing never moves the group
+ * on its own.
  */
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
@@ -79,6 +82,7 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { deviceGroupIdsTakenByAnyOwner, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
+import { storedFieldListChangesReview } from './deviceGroupTargetJudge';
 import { auditEndedAdmissions, deleteGroupAdmissionsOutsideSite, type EndedAdmission } from './deviceGroupAdmissionEnd';
 import type { AuthContext } from '../middleware/auth';
 import {
@@ -586,8 +590,10 @@ async function settleReviewChanges(
   before: ReviewSnapshot,
   review: ReviewChangeOptions | undefined,
   mayChange: (groupId: string) => boolean,
+  /** Judge the state after the write by each group's rules alone (a partner-wide group: see updatePartnerDeviceGroup). */
+  options: { afterByRuleAlone?: boolean } = {},
 ): Promise<AppliedReviewChange[]> {
-  const after = await readReviewSnapshot(groupIds);
+  const after = await readReviewSnapshot(groupIds, { byRuleAlone: options.afterByRuleAlone });
   const changes = reviewChangesBetween(groupIds, before.kinds, after.kinds);
   if (changes.some((change) => !mayChange(change.groupId))) {
     throw new ReviewChangeRefusedError({ status: 403, body: { ...REVIEW_CHANGE_OUTSIDE_ACCESS_BODY } });
@@ -604,15 +610,14 @@ async function settleReviewChanges(
   }
   const applied: AppliedReviewChange[] = [];
   for (const change of changes) {
-    // A partner-wide group's members keep coming from its old rule until the
-    // new one is evaluated in every organization, so its admissions are not
-    // ended by the save.
-    const keepAdmissions = change.direction === 'exit' && owner.orgId === null;
+    // A partner-wide group that leaves review ends its admissions here too:
+    // it still reads as reviewed until its evaluation narrows the stored
+    // field list, and with no admitted device it runs on nobody until then.
     applied.push({
       ...change,
       ...owner,
       revision: after.revisions.get(change.groupId.toLowerCase()) ?? 0,
-      cleared: keepAdmissions ? new Map() : await clearGroupAdmissions(change.groupId),
+      cleared: await clearGroupAdmissions(change.groupId),
     });
   }
   return applied;
@@ -729,7 +734,11 @@ async function lockSavedAndReferencingGroups(savedId: string, referencing: reado
   for (const row of locked) {
     if (row.id === savedId || !row.filterConditions) continue;
     const fields = [...new Set(extractFieldsFromFilter(row.filterConditions as FilterConditionGroup))];
-    if (fields.length > 0 && !sameFields(fields, row.filterFieldsUsed ?? [])) {
+    // Never the write that moves a group out of review: a stale list that
+    // still names a device-reported field its rule no longer uses stays, and
+    // only a save of that group (with its confirmation) narrows it (#13824 C7).
+    if (fields.length > 0 && !sameFields(fields, row.filterFieldsUsed ?? [])
+      && !storedFieldListChangesReview(row.filterConditions, row.filterFieldsUsed, fields)) {
       await db.update(deviceGroups).set({ filterFieldsUsed: fields }).where(eq(deviceGroups.id, row.id));
     }
   }
@@ -1003,6 +1012,8 @@ export async function createPartnerDeviceGroup(
     orgId: null, partnerId, siteId: null, parentId: null, name: input.name, type: 'dynamic',
     description: input.description ?? null, createdBy: input.createdBy,
     filterConditions: filter, filterFieldsUsed: extractFieldsFromFilter(filter),
+    // A new group starts at revision 1 in the state its rule gives it.
+    reviewSettledRevision: 1,
   }).returning();
   if (!group) return refused(500, { error: 'Failed to create group' });
   requestPartnerGroupEvaluationAfterCommit(group.id, 'created');
@@ -1023,9 +1034,11 @@ export async function updatePartnerDeviceGroup(
   if (denied) return { ok: false, refusal: denied };
   const rule = readRule(patch.filterConditions);
   if (!rule.ok) return rule;
-  const updates: Omit<Partial<typeof deviceGroups.$inferInsert>, 'filterRevision'> & { filterRevision?: SQL } = { updatedAt: new Date() };
+  const updates: Omit<Partial<typeof deviceGroups.$inferInsert>, 'filterRevision' | 'reviewSettledRevision'>
+    & { filterRevision?: SQL; reviewSettledRevision?: SQL } = { updatedAt: new Date() };
   if (patch.name !== undefined) updates.name = patch.name;
   if (patch.description !== undefined) updates.description = patch.description;
+  let headingSettled = false;
   if (rule.filter) {
     const refusal = partnerRuleRefusal(rule.filter);
     if (refusal) return { ok: false, refusal };
@@ -1034,19 +1047,33 @@ export async function updatePartnerDeviceGroup(
     // Members keep coming from the old rule until the queued evaluation
     // reaches their organization, so the stored list keeps the old rule's
     // fields as well; a finalize of a complete evaluation narrows it.
-    const [current] = await db.select({ filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
-      .from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('no key update');
+    const [current] = await db.select({
+      filterConditions: deviceGroups.filterConditions,
+      filterFieldsUsed: deviceGroups.filterFieldsUsed,
+      filterRevision: deviceGroups.filterRevision,
+      reviewSettledRevision: deviceGroups.reviewSettledRevision,
+    }).from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('no key update');
     updates.filterFieldsUsed = partnerRuleChangeFieldList(current, rule.filter);
+    // This save settles the new revision's review state below; the finalize
+    // narrows the stored list only for a revision a save settled.
+    updates.reviewSettledRevision = sql`${deviceGroups.filterRevision} + 1`;
+    // The save that stored the current rule settled its review state, so the
+    // group heads to its current rule's state whatever the union still says.
+    headingSettled = current !== undefined && current.reviewSettledRevision === current.filterRevision;
   }
   // A rule change compares whether the group is reviewed before and after the
   // write (#13824 C7), in a savepoint, so a refusal undoes the write. The
-  // stored field list keeps the old rule's fields until every organization is
-  // evaluated, so the group cannot leave review in this save. The snapshot is
-  // read only on a rule change, after the row lock taken above.
+  // stored union reads as the old rule's state until the evaluation narrows
+  // it, so both sides are the states the group heads to: after, the new
+  // rule's alone; before, the current rule's alone when a save settled it,
+  // and otherwise what the group reads as now. An exit therefore takes the
+  // confirmation, the person and the audit here, and ends the admissions; the
+  // group then runs on nobody until the finalize narrows the list. The
+  // snapshot is read only on a rule change, after the row lock taken above.
   let saved: { updated: DeviceGroupRow | undefined; reviewChanges: AppliedReviewChange[] };
   try {
     saved = await withDbTransactionIfHeld(async () => {
-      const reviewBefore = rule.filter ? await readReviewSnapshot([group.id]) : null;
+      const reviewBefore = rule.filter ? await readReviewSnapshot([group.id], { byRuleAlone: headingSettled }) : null;
       const [row] = await db.update(deviceGroups).set(updates)
         .where(expectedUpdatedAt === undefined ? eq(deviceGroups.id, group.id) : and(eq(deviceGroups.id, group.id), updatedAtMatches(expectedUpdatedAt)))
         .returning();
@@ -1055,7 +1082,8 @@ export async function updatePartnerDeviceGroup(
       // group), and the caller passed partnerWriteRefusal for it.
       return {
         updated: row,
-        reviewChanges: await settleReviewChanges([group.id], { orgId: null, partnerId: row.partnerId }, reviewBefore, review, () => true),
+        reviewChanges: await settleReviewChanges([group.id], { orgId: null, partnerId: row.partnerId }, reviewBefore, review, () => true,
+          { afterByRuleAlone: true }),
       };
     });
   } catch (error) {

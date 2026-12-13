@@ -8,6 +8,7 @@ import { deviceGroups } from '../db/schema';
 import { isReusableState } from '../services/bullmqUtils';
 import { extractFieldsFromFilter } from '../services/filterEngine';
 import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
+import { storedFieldListChangesReview } from '../services/deviceGroupTargetJudge';
 import {
   PARTNER_GROUP_ORG_PAGE_SIZE, evaluatePartnerGroupForOrg, listPartnerGroupEvaluationOrgIds,
   type PartnerGroupOrgResult,
@@ -164,13 +165,37 @@ export async function processPartnerGroupEvaluation(
   // that rule. Otherwise it keeps the union the rule change stored. The
   // revision predicate below makes this the current rule.
   const currentRule = failedOrgs === 0 && group.filterConditions ? parseGroupFilterShape(group.filterConditions) : null;
-  const narrowedFields = currentRule?.ok ? [...new Set(extractFieldsFromFilter(currentRule.filter))].filter(Boolean) : null;
-  const finalized = await withSystemDbAccessContext(() => db.update(deviceGroups).set({
-    evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${revision})`,
-    evaluatedAt: now(), evaluationFailedOrgs: failedOrgs,
-    ...(narrowedFields ? { filterFieldsUsed: narrowedFields } : {}),
-  }).where(and(eq(deviceGroups.id, data.groupId), eq(deviceGroups.filterRevision, revision)))
-    .returning({ id: deviceGroups.id }), 'partnerGroupEvaluation.finalize');
+  const ruleFields = currentRule?.ok ? [...new Set(extractFieldsFromFilter(currentRule.filter))].filter(Boolean) : null;
+  const finalized = await withSystemDbAccessContext(async () => {
+    // Under the group's row lock, the lock a save takes before it writes.
+    const [locked] = await db.select({
+      filterConditions: deviceGroups.filterConditions,
+      filterFieldsUsed: deviceGroups.filterFieldsUsed,
+      reviewSettledRevision: deviceGroups.reviewSettledRevision,
+    }).from(deviceGroups)
+      .where(and(eq(deviceGroups.id, data.groupId), eq(deviceGroups.filterRevision, revision)))
+      .for('no key update');
+    // The narrowing is never what moves the group into or out of review
+    // (#13824 C7): a narrowing that would is made only for a revision whose
+    // save settled that move (its confirmation, person and audit). Otherwise
+    // the union stays, so the group stays as it reads now.
+    let narrowedFields = ruleFields;
+    if (narrowedFields && locked && locked.reviewSettledRevision !== revision
+      && storedFieldListChangesReview(locked.filterConditions, locked.filterFieldsUsed, narrowedFields)) {
+      console.warn(`[PartnerGroupEvaluation] group ${data.groupId} revision ${revision}: kept its stored field list; `
+        + 'narrowing it would move the group out of review, which no save of this revision settled', {
+        reviewSettledRevision: locked.reviewSettledRevision,
+      });
+      narrowedFields = null;
+    }
+    // Matches no row once the revision moved on (no row locked above): superseded.
+    return db.update(deviceGroups).set({
+      evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${revision})`,
+      evaluatedAt: now(), evaluationFailedOrgs: failedOrgs,
+      ...(narrowedFields ? { filterFieldsUsed: narrowedFields } : {}),
+    }).where(and(eq(deviceGroups.id, data.groupId), eq(deviceGroups.filterRevision, revision)))
+      .returning({ id: deviceGroups.id });
+  }, 'partnerGroupEvaluation.finalize');
   if (finalized.length === 0) return superseded();
   return outcome('finalized');
 }

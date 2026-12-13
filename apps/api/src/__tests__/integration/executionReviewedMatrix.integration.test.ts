@@ -502,6 +502,36 @@ describe('reviewed groups once they run: every capability path acts on the admit
   }
 });
 
+describe('a partner group between a confirmed exit from review and its evaluation runs on nobody (#13824 C7)', () => {
+  // The state a confirmed save leaves until the queued evaluation finalizes:
+  // the new rule (no device-reported field) is stored, the stored field list
+  // is the union with the old rule's fields, the save settled the revision,
+  // and the admissions ended. The group reads as reviewed with no admitted
+  // device. If the evaluation never completes, it stays so.
+  beforeEach(async () => {
+    await getTestDb().execute(sql`
+      UPDATE device_groups SET filter_conditions = ${JSON.stringify(all(cond('osType', 'equals', 'linux')))}::jsonb,
+        filter_fields_used = '{hostname,osType}'::text[], filter_revision = 2, review_settled_revision = 2
+      WHERE id = ${f.pgReviewed}::uuid
+    `);
+    await getTestDb().execute(sql`DELETE FROM device_group_admissions WHERE group_id = ${f.pgReviewed}::uuid`);
+  });
+
+  for (const caller of CAPABILITY_CALLERS.filter((c) => c.partner)) {
+    it(`${caller.name}: no device`, async () => {
+      expect(await caller.run(f)).toEqual([]);
+    });
+  }
+  it('the protective expansion keeps its stored members under it', async () => {
+    const expanded = await asSystem(() => resolveAssignmentDevices(
+      { level: 'device_group', targetId: f.pgReviewed, roleFilter: null, osFilter: null },
+      orgScopes(f).partnerPolicy,
+      { refusedGroups: 'resolve', auditAction: 'matrix.resolve' },
+    ));
+    expect(symbols(f.pd, expanded.deviceIds)).toEqual(['A', 'P', 'X']);
+  });
+});
+
 describe('reviewed groups once they run: restrictive and protective paths keep stored membership (#13824 A2c)', () => {
   const expandResolve = (groupId: string, owner: 'orgPolicy' | 'partnerPolicy') => asSystem(() => resolveAssignmentDevices(
     { level: 'device_group', targetId: groupId, roleFilter: null, osFilter: null },

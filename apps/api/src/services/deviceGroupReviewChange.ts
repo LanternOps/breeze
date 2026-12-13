@@ -21,6 +21,7 @@ import { createAuditLogAsync } from './auditService';
 import { buildAuditLogParams, ANONYMOUS_ACTOR_ID, requestLikeFromSnapshot, type RequestLike } from './auditEvents';
 import { runOutsideAuditRequestTracking } from './auditRequestTracking';
 import { groupExecutionKinds, groupRunCounts, type GroupExecutionKind } from './executionGroupMembers';
+import { createRuleAloneScan } from './executionTargetGating';
 import { listGroupExecutionConsumers, type ConsumerReader } from './groupConsumers';
 
 export { confirmReviewChangeSchema } from './deviceGroupReviewChangeSchema';
@@ -109,10 +110,15 @@ export interface ReviewSnapshot {
   admitted: Map<string, number>;
 }
 
-/** The saved group and the groups whose rules reference it, read in the save's transaction. */
-export async function readReviewSnapshot(groupIds: readonly string[]): Promise<ReviewSnapshot> {
+/**
+ * The saved group and the groups whose rules reference it, read in the save's
+ * transaction. `byRuleAlone`: each group is judged by its current rules alone,
+ * its stored field list left out: the state a partner-wide group heads to
+ * once its queued evaluation narrows that list (`createRuleAloneScan`).
+ */
+export async function readReviewSnapshot(groupIds: readonly string[], options: { byRuleAlone?: boolean } = {}): Promise<ReviewSnapshot> {
   const ids = [...new Map(groupIds.map((id) => [key(id), id])).values()];
-  const kinds = await groupExecutionKinds(ids);
+  const kinds = await groupExecutionKinds(ids, options.byRuleAlone ? { scan: await createRuleAloneScan(ids) } : {});
   const revisionRows = ids.length === 0 ? [] : Array.from(await db.execute<{ id: string; filter_revision: number }>(sql`
     SELECT id, filter_revision FROM device_groups WHERE id = ANY(${sql.param(ids)}::uuid[])
   `));

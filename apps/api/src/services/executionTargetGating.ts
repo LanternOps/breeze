@@ -181,6 +181,23 @@ async function loadExecutionTargetGroups(ids: string[], members: ExecutionTarget
 }
 
 /**
+ * A scan holding `groupIds` as the judge reads them, each with its stored
+ * field list left out, so a judgement with it decides each group by its
+ * current rules alone (the judge reads the stored list together with the
+ * rules' fields). For a partner-wide group's save, which stores the union of
+ * its old and new rules' fields until the queued evaluation narrows it: the
+ * state the group heads to is its rule's alone (#13824 C7). Groups those rows
+ * reference are read as stored.
+ */
+export async function createRuleAloneScan(groupIds: readonly string[]): Promise<ExecutionTargetScan> {
+  const scan = createExecutionTargetScan();
+  for (const row of await loadExecutionTargetGroups([...groupIds], { scope: 'group' })) {
+    scan.rows.set(row.id.toLowerCase(), { ...row, filterFieldsUsed: [] });
+  }
+  return scan;
+}
+
+/**
  * `load` for the judge: the scan's rows first, then the reads in flight, then
  * one statement for the rest. The keys a call reads are marked in flight
  * before its first `await`, so a concurrent call waits for them.
