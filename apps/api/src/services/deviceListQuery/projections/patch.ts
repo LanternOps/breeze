@@ -64,6 +64,15 @@ const parsed = (args: unknown): DeviceListPatchProjectionArgs => args as DeviceL
 /** The partner of the listed device's organization. */
 const devicePartner = (): SQL => sql`(SELECT o.partner_id FROM ${organizations} o WHERE o.id = ${devices.orgId})`;
 
+/**
+ * A row's organization is the listed device's. Written as `IS NOT DISTINCT
+ * FROM` (the same test: both columns are NOT NULL) so it stays a filter on the
+ * rows the `device_id` index finds: as `=`, the planner ANDs in the
+ * `(org_id, status)` index, which reads the index entries of the device's whole
+ * organization once per listed device.
+ */
+const orgPin = (column: SQL): SQL => sql`${column} IS NOT DISTINCT FROM ${devices.orgId}`;
+
 /** The device's own rows (and, with a ring, only patches that ring approves exactly). */
 function rowScope(args: DeviceListPatchProjectionArgs): SQL {
   const ring = args.ringId
@@ -71,11 +80,12 @@ function rowScope(args: DeviceListPatchProjectionArgs): SQL {
          WHERE pa.partner_id = ${devicePartner()} AND pa.patch_id = dp.patch_id
            AND pa.status = 'approved' AND pa.ring_id = ${args.ringId}::uuid)`
     : sql``;
-  return sql`dp.device_id = ${devices.id} AND dp.org_id = ${devices.orgId}${ring}`;
+  return sql`dp.device_id = ${devices.id} AND ${orgPin(sql`dp.org_id`)}${ring}`;
 }
 
-const OUTSTANDING_LITERALS = sql.raw(OUTSTANDING_DEVICE_PATCH_STATUSES.map((status) => `'${status}'`).join(', '));
-const outstanding = (): SQL => sql`dp.status IN (${OUTSTANDING_LITERALS})`;
+// Built per call, not at import: route tests mock the schema module partially (as `sort.ts`).
+const outstanding = (): SQL =>
+  sql`dp.status IN (${sql.raw(OUTSTANDING_DEVICE_PATCH_STATUSES.map((status) => `'${status}'`).join(', '))})`;
 
 /** The latest install attempt at this row's (device, patch) failed. */
 const attemptFailed = (): SQL => latestInstallAttemptFailedSql(sql`dp.device_id`, sql`dp.patch_id`, sql`${devices.orgId}`);
@@ -116,7 +126,7 @@ const patchRows = (args: DeviceListPatchProjectionArgs): SQL =>
 
 /** The device's container images with a replica behind upstream (`containerImageComplianceTerms`' stale rule). */
 const staleImageRows = (): SQL => sql`FROM ${deviceWorkloads} dw
-  WHERE dw.device_id = ${devices.id} AND dw.org_id = ${devices.orgId}
+  WHERE dw.device_id = ${devices.id} AND ${orgPin(sql`dw.org_id`)}
     AND dw.kind = 'container' AND dw.image_repository IS NOT NULL AND dw.image_tag IS NOT NULL
     AND dw.upstream_status = 'behind'`;
 const staleImageCount = (): SQL =>

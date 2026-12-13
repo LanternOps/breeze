@@ -377,10 +377,13 @@ export interface DeviceListProjection {
   `DEVICE_LIST_PROJECTION_SORT_KEYS` (`packages/shared/src/constants/deviceListColumns.ts`) so the
   shared validator accepts them; the API answers 400 when the projection is not included.
 
-  W6a adds an optional `verifyArgs?(tx, auth, args): Promise<void>` to `DeviceListProjection`. It runs
-  inside the reference read (the group check's bounded read) for each included projection that
-  declares it, and throws a typed 404 for an argument naming something the caller cannot read
-  (`patch`: `PATCH_RING_NOT_FOUND` for the ring). Compilation stays free of reads.
+  W6a adds an optional `verifyArgs?(args): DeviceListArgsCheck | undefined` to `DeviceListProjection`,
+  with `DeviceListArgsCheck = (tx, auth) => Promise<void>` (as built: a binder, so a projection whose
+  args name nothing to check adds no read; `patch` without `ringId` returns `undefined`).
+  `compile.ts` collects the checks as `argChecks`; `run.ts`'s `assertCompiledGroupsReadable` runs
+  them inside the reference read (the group check's bounded read), and each throws a typed 404 for an
+  argument naming something the caller cannot read (`patch`: `PATCH_RING_NOT_FOUND` for the ring).
+  Compilation stays free of reads.
 
 ### C3. Per-list preferences (W1b)
 
@@ -1299,7 +1302,10 @@ tie-breaker, which follows the direction as C2 says), `patch.pending`, `patch.cr
 `patch.failed`, `patch.approved`, `patch.awaitingApproval`, `patch.os`, `patch.thirdParty`,
 `patch.staleImages`, `patch.lastActivity`, `patch.lastInstalledAt`, `patch.lastScannedAt`. Counts are
 never null; timestamps sort blanks last in both directions (C2). If `sort.ts` cannot order by a row
-value, `patch.attention` is a bigint packing with stated bounds; the PR says which.
+value, `patch.attention` is a bigint packing with stated bounds; the PR says which. As built: a
+bigint packing, `least(critical, 999999) * 2000000000 + least(pending, 999999999) * 2 + (NOT
+compliant ? 1 : 0)` (`sort.ts` orders by one expression, and W3a1's union needs a typed NULL per sort
+key, which a row value cannot give); above 999,999 critical or 999,999,999 pending, counts tie.
 
 **Filter fields.** Each is self-contained (it runs in the count statement, which has no lateral) and
 is built from the **same** row-predicate builders as the lateral's `FILTER` clauses, so a filter and a
@@ -1356,11 +1362,15 @@ applies to every table that has it, so a caller never reads another tenant's row
 
 ### Contract changes (recorded in C2, C6, C7 in this PR)
 
-- C2: `DeviceListProjection` gains optional `verifyArgs?(tx, auth, args): Promise<void>`, run inside
-  the first read (with the group check) when the projection is included; `run.ts` runs that read when
-  groups are named **or** an included projection declares `verifyArgs`. `patch` uses it for the ring.
+- C2: `DeviceListProjection` gains optional `verifyArgs?(args): DeviceListArgsCheck | undefined`
+  (as built; the first draft here was `verifyArgs?(tx, auth, args)`), whose check runs inside the
+  first read (with the group check); `run.ts` runs that read when groups are named **or** an included
+  projection's args returned a check. `patch` uses it for the ring.
   New error `PATCH_RING_NOT_FOUND` (404) with `errors.json` in all 8 locales.
-- C6: three `patch` cases (below).
+- C6: three `patch` cases (below), with a patch fixture in the benchmark script (2,000-patch
+  catalog, 80 `device_patches` rows a device, approvals and a ring, install attempts, container
+  workloads). Measured on a local test stack only; the operator run on a production-class database
+  (O1) decides the targets.
 - C7: W3a1 reads each used projection filter field's `deviceReported`; `compile.ts` today keeps only
   the leaf compilers (verified `projections/compile.ts:69-71`), so W3a1 adds the flag to what it
   returns. Not W6a's change.

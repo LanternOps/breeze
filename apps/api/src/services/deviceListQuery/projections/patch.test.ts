@@ -49,11 +49,11 @@ describe('patch projection: the lateral', () => {
       expect(sql).toMatch(new RegExp(`\\) ${PATCH_PROJECTION_ALIAS} ON true$`));
       expect(sql).not.toMatch(/GROUP BY/i);
       const reads = sql.match(/"device_patches" dp\b/g) ?? [];
-      const pinned = sql.match(/dp\.device_id = "devices"\."id" AND dp\.org_id = "devices"\."org_id"/g) ?? [];
+      const pinned = sql.match(/dp\.device_id = "devices"\."id" AND dp\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? [];
       expect(reads.length).toBeGreaterThan(0);
       expect(pinned.length).toBe(reads.length);
       const workloads = sql.match(/"device_workloads" dw\b/g) ?? [];
-      expect((sql.match(/dw\.device_id = "devices"\."id" AND dw\.org_id = "devices"\."org_id"/g) ?? []).length).toBe(workloads.length);
+      expect((sql.match(/dw\.device_id = "devices"\."id" AND dw\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? []).length).toBe(workloads.length);
     }
   });
 
@@ -119,7 +119,7 @@ describe('patch projection: filter fields', () => {
     for (const [name, leaf] of everyLeaf({})) {
       const { sql } = render(leaf);
       const reads = sql.match(/"device_patches" dp\b/g) ?? [];
-      const pinned = sql.match(/dp\.device_id = "devices"\."id" AND dp\.org_id = "devices"\."org_id"/g) ?? [];
+      const pinned = sql.match(/dp\.device_id = "devices"\."id" AND dp\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? [];
       expect(pinned.length, name).toBe(reads.length);
     }
   });
