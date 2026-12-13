@@ -301,6 +301,8 @@ To target these devices, build the group on fields Breeze accepts for targeting,
 
 A device group whose rules use a field the device reports about itself (hostname, tags, device role, custom fields, installed software and the others [listed above](#dynamic-groups-as-execution-targets)), or that references such a group, is a **reviewed group**. Its rule proposes devices; a person admits them. Jobs on a reviewed group (scripts, automations, software policies, update rings, the execution-gated policy features and flows) run only on admitted devices. Nothing is admitted automatically, and the AI assistant cannot admit.
 
+A device that matches the rule but is not admitted yet is still restricted by the group, as [above](#dynamic-groups-as-execution-targets): a containment, remote-access or Assist policy assigned through the group can narrow what it gets, but grants it nothing until it is admitted.
+
 ### The review list
 
 Each reviewed group has a review list with four states:
@@ -333,7 +335,10 @@ A redacted partner-wide group shows `null`. The AI assistant's `manage_groups` `
 
 ### Saving a group into or out of review
 
-A save whose rule change moves a group into review, or out of it, needs a confirmation. `PATCH /api/v1/groups/:id` (and the legacy devices groups route) answers `409` with code `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` and, for each affected group, the direction (`enter` or `exit`), the group's `revision`, how many devices it runs on before and after (entering a review leaves 0 until devices are admitted), and the policies, automations and flows that use it. Send the save again with `confirmReviewChange: [{ groupId, direction, revision }]`.
+A save whose rule change moves a group into review, or out of it, needs a confirmation. `PATCH /api/v1/groups/:id` (and the legacy devices groups route) answers `409` with code `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` and, for each affected group, the direction (`enter` or `exit`), the group's `revision`, how many devices it runs on before and after (entering a review leaves 0 until devices are admitted), and what uses it. Send the save again with `confirmReviewChange: [{ groupId, direction, revision }]`.
+
+- The affected groups are the saved group and every group whose rule references it through a Device Group condition (`equals`, `notEquals`, `in` or `notIn`, at any depth and through other groups). A group id in a rule matches in any letter case, as it does when the rule is evaluated.
+- `effect.consumers` names the configuration policies, automations and flows that use the group, as far as the caller could read each one through its own API: policies need `devices:read` and the policy read rules; automations and flows need `automations:read`. A caller limited to some sites is not shown automations here. `effect.consumersTotal` counts every consumer, and `effect.consumersHidden` counts, by kind (`policy_assignment`, `automation`, `flow`), the ones the caller cannot read. It is absent when the caller can read them all.
 
 - Leaving review must be confirmed by a signed-in person. An API key or automation gets `403` `REVIEW_EXIT_REQUIRES_PERSON`. A confirmation with a stale `revision` answers `409` `GROUP_REVISION_CHANGED`.
 - A save may change the review state only of groups the caller can edit. When a group in a site the caller has no access to (or an organization-wide group, for a caller limited to some sites) references the saved group and would move into or out of review, the save answers `403` `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS`, names no group, and changes nothing. Someone with access to every affected group makes the change.

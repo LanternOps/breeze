@@ -511,7 +511,7 @@ In `services/deviceGroupSave.ts`, `planOrgGroupUpdate` (`:304`) and `updatePartn
 judge the planned rule for the saved group **and every group in its locked reference graph** (the
 groups the save already re-evaluates, `:530`), before and after. Any group whose reviewability changes,
 in either direction, without a matching confirmation returns
-`{ ok: false, refusal: { status: 409, body: { code: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED', changes: Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number; effect: { runsOnBefore: number; runsOnAfter: number; consumers: GroupConsumer[]; consumersTotal: number; removalProposed?: number } }> } } }`.
+`{ ok: false, refusal: { status: 409, body: { code: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED', changes: Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number; effect: { runsOnBefore: number; runsOnAfter: number; consumers: GroupConsumer[]; consumersTotal: number; consumersHidden?: Partial<Record<GroupConsumer['kind'], number>>; removalProposed?: number } }> } } }`.
 The same save with `confirmReviewChange: Array<{ groupId; direction; revision }>` matching every change
 proceeds. A change from dynamic to static is a new revision for org groups too (`filter_revision`
 bumped by the save, `:392`), so the confirmation can bind to it. `exit` is accepted only from an
@@ -523,8 +523,8 @@ stamp); until then the admissions stay in force. On `enter` from a
 previously reviewed state the save deletes any stale admissions (fresh set on every entry).
 **Shipped in A3a, with two deferrals:** (1) a partner group's `exit` keeps its admissions; the zero-failure
 completion hook that deletes them is A4a's. A partner save can only detect `enter` (the stored field union
-persists until the zero-failure finalize). (2) The assistant's `manage_groups update` passes no review
-options, so any review change from it is refused with 409 `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED`;
+persists until the zero-failure finalize). (2) The assistant's `manage_groups update` sends no confirmation
+(it passes only a consumer reader), so any review change from it is refused with 409 `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED`;
 confirming `enter` from the assistant is A5's (its schema lives in a B1a-owned file). `exit` from a
 non-interactive caller answers 403 `REVIEW_EXIT_REQUIRES_PERSON`; a stale confirmation revision answers
 409 `GROUP_REVISION_CHANGED`. Audit: `device_group.review.entered` / `.left`, and
@@ -535,12 +535,22 @@ an org-wide group, for a site-restricted caller) would change, the whole save an
 `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS` before any change is listed or confirmed: no group id, revision, count or
 consumer, and no admission of that group ends. A partner save's graph is the saved group alone (partner-wide rules
 reference no group, and org rules cannot reference a partner-wide group).
+**Reference graph = the judge's reading (shipped in A3a):** the save's graph is built with `collectGroupRefs`
+(`groupFilterRefCollect.ts`), the same function the judge takes a reference node's ids from: every `groupId`
+operator at any depth, ids read in lower case (Postgres and the judge compare a uuid case-insensitively), and a
+node carrying both `field` and `conditions` collected both ways. `groupReferenceParity.test.ts` feeds one fixture
+set to both walks.
 
 `services/groupConsumers.ts` (new):
-`export function listGroupExecutionConsumers(groupId: string, limit = 50): Promise<{ consumers: GroupConsumer[]; total: number }>`,
+`export function listGroupExecutionConsumers(groupId: string, reader: ConsumerReader | undefined, limit = 50): Promise<{ consumers: GroupConsumer[]; total: number; hidden: Partial<Record<GroupConsumer['kind'], number>> }>`,
 `GroupConsumer = { kind: 'policy_assignment' | 'automation' | 'flow'; id: string; name: string; orgId: string | null }`:
 config-policy assignments at level `device_group`, standalone automations whose stored target references
-the group, published flow versions whose document references the group id.
+the group, published flow versions whose document references the group id. **Read grants (shipped in A3a):** a
+consumer is named only when the caller could read it through its own API: a policy with `devices:read` and
+`policyReadCondition`; an automation with `automations:read` and `canAccessAutomation`, and never to a
+site-restricted caller (the automations API resolves targets against the caller's sites; the save does not); a
+flow with `automations:read` while flows are on. The rest are counted by kind (`consumersHidden` in the 409); no
+reader names none. The routes pass the request's permissions; the assistant resolves the user's.
 
 ### C8. Shared trigger shape (B1a)
 
