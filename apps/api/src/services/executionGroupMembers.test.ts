@@ -30,6 +30,7 @@ import {
   reviewedGroupMembersPredicate,
   reviewedGroupsExecute,
   storedGroupIdsForDevice,
+  storedDeviceIdsForGroups,
 } from './executionGroupMembers';
 import { createExecutionTargetScan, type ExecutionGroupJudgement, type RefusedExecutionGroup } from './executionTargetGating';
 
@@ -465,5 +466,22 @@ describe('reviewedGroupMembersPredicate', () => {
   it('throws while reviewed groups do not run: a reviewed group is a refusal then', () => {
     expect(() => reviewedGroupMembersPredicate(G(2), 'org-1')).toThrow(/reviewed groups do not run/);
     expect(rows.admittedMembersPredicate).not.toHaveBeenCalled();
+  });
+});
+
+describe('storedDeviceIdsForGroups', () => {
+  it('returns each requested group\'s stored members without judging and never reads admissions, whatever the switch', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    rows.readGroupMemberRows.mockResolvedValue([{ groupId: G(2).toUpperCase(), deviceId: D(1) }, { groupId: G(2), deviceId: D(2) }]);
+    const result = await storedDeviceIdsForGroups([G(1), G(2)]);
+    expect([...result]).toEqual([[G(1), []], [G(2), [D(1), D(2)]]]);
+    expect(rows.readGroupMemberRows).toHaveBeenCalledWith([G(1), G(2)]);
+    expect(judgeMock).not.toHaveBeenCalled();
+    expect(rows.readAdmittedMemberRows).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing for no groups', async () => {
+    expect((await storedDeviceIdsForGroups([])).size).toBe(0);
+    expect(rows.readGroupMemberRows).not.toHaveBeenCalled();
   });
 });

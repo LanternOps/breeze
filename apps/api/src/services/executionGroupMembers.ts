@@ -405,6 +405,23 @@ export async function storedGroupIdsForDevice(deviceId: string, executor?: DbExe
   return unique((await readStoredGroupIds([deviceId], executor)).map((row) => row.groupId));
 }
 
+/**
+ * Each requested group's stored members (keyed as requested), without judging
+ * and without admissions, whatever the switch: for a feature that restricts or
+ * protects, and for an authorization check on the devices a group holds.
+ */
+export async function storedDeviceIdsForGroups(groupIds: readonly string[]): Promise<Map<string, string[]>> {
+  const requested = [...new Map(groupIds.map((id) => [key(id), id])).values()];
+  const out = new Map<string, string[]>(requested.map((id) => [id, []]));
+  if (requested.length === 0) return out;
+  const byKey = new Map(requested.map((id) => [key(id), id]));
+  for (const row of await readGroupMemberRows(requested)) {
+    const id = byKey.get(key(row.groupId));
+    if (id !== undefined) out.get(id)!.push(row.deviceId);
+  }
+  return out;
+}
+
 /** The device's stored groups, per device, without judging them. */
 export async function storedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
   return byRequestedDevice(deviceIds, await readStoredGroupIds([...new Set(deviceIds)], executor));

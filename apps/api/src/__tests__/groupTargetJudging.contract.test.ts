@@ -29,12 +29,12 @@ const filesMatching = (pattern: RegExp) => files.filter((path) => pattern.test(r
 /**
  * The member scope named in each call's arguments, in source order: calls of
  * the judge, and of the shared member reader (`executionGroupMembers.ts`),
- * which judges before it reads. `readExecutionGroupMembers` always judges
- * whole groups.
+ * which judges before it reads. `readExecutionGroupMembers` and
+ * `readProtectiveGroupMembers` always judge whole groups.
  */
 function judgeCallScopes(source: string): string[] {
   const scopes: string[] = [];
-  const call = /(?<!function )\b(resolveExecutionSafeGroupIds|executionGroupsForDevices?|readExecutionGroupMembers)\s*\(/g;
+  const call = /(?<!function )\b(resolveExecutionSafeGroupIds|executionGroupsForDevices?|readExecutionGroupMembers|readProtectiveGroupMembers)\s*\(/g;
   for (let match = call.exec(source); match; match = call.exec(source)) {
     let depth = 1;
     let end = call.lastIndex;
@@ -44,7 +44,7 @@ function judgeCallScopes(source: string): string[] {
       else if (ch === ')') depth -= 1;
     }
     const args = source.slice(call.lastIndex, end);
-    const scope = /scope:\s*'(device|group)'/.exec(args)?.[1] ?? (match[1] === 'readExecutionGroupMembers' ? 'group' : 'unstated');
+    const scope = /scope:\s*'(device|group)'/.exec(args)?.[1] ?? (match[1] === 'readExecutionGroupMembers' || match[1] === 'readProtectiveGroupMembers' ? 'group' : 'unstated');
     scopes.push(scope !== 'unstated' && /\bscan\b/.test(args) ? `${scope}+scan` : scope);
   }
   return scopes;
@@ -67,7 +67,8 @@ describe('device group target judging', () => {
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
-      'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan'],
+      // Capability ('exclude') and protective ('resolve') expansion of one assignment.
+      'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan', 'group+scan'],
       // Whole groups, for an action on all their members.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
