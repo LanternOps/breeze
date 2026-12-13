@@ -14,6 +14,7 @@ import type { FlowCatalog, FlowCatalogEntry } from './catalog';
 import { FilterQueryTimeoutError } from '../filterEngine';
 import { GROUP_CHECK_DOCUMENT_BUDGET_MS, GroupCheckBudget, type GatedGroup } from './fleetFilterGroupGate';
 import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedNotificationChannel, findOwnedScriptIds, withOwnedDeviceGroupReads } from './ownedReferences';
+import { __setReviewedGroupsExecuteForTest } from '../executionGroupMembers';
 import { builtinStepTier, checkFleetFilterGroups, fleetBuiltinReferences, validateBuiltinStep, validateNoticesChannel, type FleetGroupChecks } from './validateBuiltins';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -356,6 +357,33 @@ describe('validateBuiltinStep', () => {
           expect(issues).toEqual([expect.objectContaining({ code: 'input_invalid', pointer: '/steps/0/input/conditions/1/value' })]);
           expect(issues[0]!.message).toBe('This device group is defined by field(s) a device reports about itself, or by rules or members that cannot be checked; a script cannot be targeted by it.');
           expect(load).toHaveBeenCalledExactlyOnceWith(ORG, [GROUP]);
+        });
+
+        it('while reviewed groups run, save still refuses a condition on a reviewed group (inline conditions that reference one stay refused)', async () => {
+          group(['hostname'], { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'pos' }] });
+          __setReviewedGroupsExecuteForTest(true);
+          try {
+            expect(await conditionIssues(conditionStep('run_script_on_targets', 'is'))).toEqual([['input_invalid', '/steps/0/input/conditions/1/value']]);
+            expect(await conditionIssues(conditionStep('resolve_targets', 'not_contains'))).toEqual([['input_invalid', '/steps/0/input/conditions/1/value']]);
+          } finally {
+            __setReviewedGroupsExecuteForTest(null);
+          }
+        });
+
+        it('while reviewed groups run, the same reviewed group is accepted as a fleetFilter group in the same document', async () => {
+          group(['hostname'], { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'pos' }] });
+          __setReviewedGroupsExecuteForTest(true);
+          try {
+            const both = [
+              step('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: GROUP } }),
+              conditionStep('run_script_on_targets', 'is'),
+            ];
+            const checks = await checkFleetFilterGroups(ORG, both);
+            expect(await conditionIssues(both[0] as ReturnType<typeof conditionStep>, checks)).toEqual([]);
+            expect(await conditionIssues(both[1]!, checks)).toEqual([['input_invalid', '/steps/0/input/conditions/1/value']]);
+          } finally {
+            __setReviewedGroupsExecuteForTest(null);
+          }
         });
 
         it('save accepts a condition on a group the check allows', async () => {
