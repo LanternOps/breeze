@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { ZipArchive } from 'archiver';
 import type { Readable } from 'node:stream';
+import { createReadStream, type Stats } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import {
@@ -17,10 +18,13 @@ import {
 } from './binarySource';
 import {
   fetchVerifiedGithubReleaseArtifact,
+  isSameVerifiedReleaseArtifact,
   peekVerifiedGithubReleaseArtifact,
   probeSafeReleaseArtifact,
-  verifyReleaseArtifactBuffer,
+  readHashedArtifactBytes,
+  verifyHashedReleaseArtifact,
   verifyReleaseArtifactManifestAsset,
+  type HashedArtifactBytes,
   type VerifiedReleaseArtifact,
 } from './releaseArtifactManifest';
 import { assertGithubFetchableEdition } from './releaseAssetTrust';
@@ -354,7 +358,7 @@ const MACOS_PLATFORM_TRUST = 'macos-developer-id-notarization-required';
 const VERIFIED_MACOS_PKG_CACHE_MS = 5 * 60 * 1000;
 const verifiedMacosPkgCache = new Map<
   'amd64' | 'arm64',
-  { expiresAt: number; value: Promise<VerifiedMacosPackage> }
+  { expiresAt: number; value: Promise<VerifiedCopy> }
 >();
 
 export function __resetVerifiedMacosPkgCache(): void {
@@ -368,17 +372,24 @@ export function __resetVerifiedMacosPkgCache(): void {
  * full installer per refresh. Only a release whose signed digest changed
  * brings a new buffer.
  */
-async function keepCachedBufferIfUnchanged(
+async function keepCachedBufferIfUnchanged<T extends VerifiedMacosPackage>(
   previous: Promise<VerifiedMacosPackage> | undefined,
-  fresh: VerifiedMacosPackage,
-): Promise<VerifiedMacosPackage> {
+  fresh: T,
+): Promise<T> {
   const prior = previous ? await previous.catch(() => null) : null;
+  return reuseBufferIfSameDigest(prior, fresh);
+}
+
+function reuseBufferIfSameDigest<T extends VerifiedMacosPackage>(
+  prior: VerifiedMacosPackage | null,
+  fresh: T,
+): T {
   if (
     prior &&
     prior.artifact.sha256 === fresh.artifact.sha256 &&
     prior.buffer.length === fresh.buffer.length
   ) {
-    return { buffer: prior.buffer, artifact: fresh.artifact };
+    return { ...fresh, buffer: prior.buffer };
   }
   return fresh;
 }
@@ -386,6 +397,105 @@ async function keepCachedBufferIfUnchanged(
 export interface VerifiedMacosPackage {
   buffer: Buffer;
   artifact: VerifiedReleaseArtifact;
+}
+
+/**
+ * What a locally staged asset looked like on disk just before it was read.
+ * Lets a background refresh skip re-reading (and re-hashing) a file nobody
+ * touched: any write, rename or restage changes at least one of these.
+ */
+interface DiskFileIdentity {
+  dev: number;
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+}
+
+function diskFileIdentity(st: Stats): DiskFileIdentity {
+  return { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs };
+}
+
+function sameDiskFile(a: DiskFileIdentity, b: DiskFileIdentity): boolean {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.mtimeMs === b.mtimeMs &&
+    a.ctimeMs === b.ctimeMs
+  );
+}
+
+/**
+ * A verified copy of one installer asset plus where its bytes came from, so a
+ * background refresh can tell whether the release identity it was verified
+ * against is still the current one (#13938).
+ */
+interface VerifiedCopy extends VerifiedMacosPackage {
+  origin:
+    | { source: 'github'; assetUrl: string }
+    // disk is null when the bytes came from S3: there is no cheap identity
+    // for those, so such a copy is always re-fetched.
+    | { source: 'local'; diskPath: string; disk: DiskFileIdentity | null };
+}
+
+type GithubArtifactArgs = Parameters<typeof fetchVerifiedGithubReleaseArtifact>[0];
+
+/** How to fetch one installer asset from the configured binary source. */
+type InstallerAssetSpec =
+  | { source: 'github'; github: GithubArtifactArgs }
+  | { source: 'local'; local: LocalArtifactArgs };
+
+async function fetchVerifiedCopy(spec: InstallerAssetSpec): Promise<VerifiedCopy> {
+  if (spec.source === 'github') {
+    const result = await fetchVerifiedGithubReleaseArtifact(spec.github);
+    assertGithubFetchableEdition({ assetName: spec.github.assetName, edition: result.verified.edition });
+    return {
+      buffer: result.buffer,
+      artifact: result.verified,
+      origin: { source: 'github', assetUrl: spec.github.assetUrl },
+    };
+  }
+  const result = await fetchVerifiedLocalArtifact(spec.local);
+  return {
+    buffer: result.buffer,
+    artifact: result.verified,
+    origin: { source: 'local', diskPath: spec.local.diskPath, disk: result.disk },
+  };
+}
+
+/**
+ * Whether `copy` is still what a fresh fetch of `spec` would verify and serve,
+ * decided WITHOUT touching the asset's bytes (#13938). The signed manifest
+ * pair (a few KB) is fetched or read again and passes the same signature,
+ * entry, edition, platform-trust and publisher checks as a full fetch; the
+ * copy stays current only when the resulting verified record is identical in
+ * every field to the one the copy's bytes were verified against, and the
+ * bytes would come from the same place (same URL, or the same unchanged file
+ * on disk). Throws when the check itself cannot be completed; the throw
+ * propagates out of the caller's tick, so the copy is neither extended nor
+ * replaced on it. A copy read from S3 has no cheap identity and is never
+ * current: on that source every refresh pays a full download.
+ */
+async function isVerifiedCopyCurrent(copy: VerifiedCopy, spec: InstallerAssetSpec): Promise<boolean> {
+  if (spec.source === 'github') {
+    if (copy.origin.source !== 'github' || copy.origin.assetUrl !== spec.github.assetUrl) return false;
+    const { assetUrl: _assetUrl, maxAssetBytes: _maxAssetBytes, ...peekArgs } = spec.github;
+    const peeked = await peekVerifiedGithubReleaseArtifact(peekArgs);
+    assertGithubFetchableEdition({ assetName: spec.github.assetName, edition: peeked.edition });
+    return isSameVerifiedReleaseArtifact(peeked, copy.artifact);
+  }
+  if (
+    copy.origin.source !== 'local' ||
+    copy.origin.disk === null ||
+    copy.origin.diskPath !== spec.local.diskPath ||
+    usesS3(spec.local)
+  ) {
+    return false;
+  }
+  const { selected } = await resolveLocalArtifact(spec.local);
+  if (!isSameVerifiedReleaseArtifact(selected, copy.artifact)) return false;
+  return sameDiskFile(diskFileIdentity(await stat(spec.local.diskPath)), copy.origin.disk);
 }
 
 interface LocalManifestPairPaths {
@@ -425,30 +535,6 @@ function helperInstallerManifestCandidates(helperBinaryDir: string): LocalManife
   const own = manifestPairPathsIn(resolve(helperBinaryDir));
   if (getBinaryEdition() === 'hosted') return [own];
   return [own, localReleaseManifestPaths(helperBinaryDir)];
-}
-
-async function readBoundedStream(
-  stream: Readable,
-  expectedSize: number,
-  assetName: string,
-): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of stream as AsyncIterable<Buffer | Uint8Array | string>) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += bytes.length;
-    if (size > expectedSize) {
-      stream.destroy();
-      throw new Error(`Release artifact ${assetName} exceeded its signed size`);
-    }
-    chunks.push(bytes);
-  }
-  if (size !== expectedSize) {
-    throw new Error(
-      `Release artifact ${assetName} size mismatch: expected ${expectedSize}, got ${size}`,
-    );
-  }
-  return Buffer.concat(chunks, size);
 }
 
 function isEnoent(err: unknown): boolean {
@@ -493,7 +579,7 @@ async function loadLocalManifestPair(candidates: LocalManifestPairPaths[]): Prom
   );
 }
 
-async function fetchVerifiedLocalArtifact(args: {
+interface LocalArtifactArgs {
   assetName: string;
   diskPath: string;
   s3Key?: string;
@@ -506,7 +592,22 @@ async function fetchVerifiedLocalArtifact(args: {
   manifestPairCandidates?: LocalManifestPairPaths[];
   /** Required manifest edition. Defaults to BINARY_EDITION. */
   expectedEdition?: string;
-}): Promise<{ buffer: Buffer; verified: VerifiedReleaseArtifact }> {
+}
+
+function usesS3(args: LocalArtifactArgs): boolean {
+  return Boolean(args.s3Key) && isS3Configured();
+}
+
+/**
+ * Loads and verifies the signed manifest pair for a locally staged asset and
+ * returns its verified entry, without reading the asset's bytes.
+ */
+async function resolveLocalArtifact(args: LocalArtifactArgs): Promise<{
+  manifestBytes: Buffer;
+  signatureBytes: Buffer;
+  expectedEdition: string;
+  selected: VerifiedReleaseArtifact;
+}> {
   // The signed manifest pair is staged next to the asset it verifies — derive
   // the lookup directory from the caller's own resolved `diskPath` rather
   // than re-reading AGENT_BINARY_DIR here. Every caller already builds
@@ -537,8 +638,21 @@ async function fetchVerifiedLocalArtifact(args: {
   if (selected.size <= 0 || selected.size > MAX_MACOS_INSTALLER_BYTES) {
     throw new Error(`Release artifact ${args.assetName} is outside the allowed size range`);
   }
+  return { manifestBytes, signatureBytes, expectedEdition, selected };
+}
 
-  let buffer: Buffer | null = null;
+async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
+  buffer: Buffer;
+  verified: VerifiedReleaseArtifact;
+  /** The file's identity just before it was read; null when read from S3. */
+  disk: DiskFileIdentity | null;
+}> {
+  const { manifestBytes, signatureBytes, expectedEdition, selected } = await resolveLocalArtifact(args);
+
+  // Both sources are streamed through the digest chunk by chunk (#13938):
+  // no synchronous step is the size of the installer.
+  let asset: HashedArtifactBytes | null = null;
+  let disk: DiskFileIdentity | null = null;
   if (args.s3Key && isS3Configured()) {
     const remote = await getObjectStream(args.s3Key);
     if (remote.body) {
@@ -548,76 +662,77 @@ async function fetchVerifiedLocalArtifact(args: {
           `Release artifact ${args.assetName} content length does not match its signed size`,
         );
       }
-      buffer = await readBoundedStream(remote.body, selected.size, args.assetName);
+      asset = await readHashedArtifactBytes(remote.body, selected.size, args.assetName);
     }
   }
-  if (!buffer) {
+  if (!asset) {
     const diskStat = await stat(args.diskPath);
     if (diskStat.size !== selected.size || diskStat.size > MAX_MACOS_INSTALLER_BYTES) {
       throw new Error(`Release artifact ${args.assetName} disk size does not match its signed size`);
     }
-    buffer = await readFile(args.diskPath);
+    disk = diskFileIdentity(diskStat);
+    asset = await readHashedArtifactBytes(createReadStream(args.diskPath), selected.size, args.assetName);
   }
 
-  const verified = await verifyReleaseArtifactBuffer({
+  const verified = await verifyHashedReleaseArtifact({
     assetName: args.assetName,
-    assetBuffer: buffer,
+    asset,
     manifestBytes,
     signatureBytes,
     expectedPlatformTrust: args.expectedPlatformTrust,
     expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
-  return { buffer, verified };
+  return { buffer: asset.buffer, verified, disk };
 }
 
 /**
- * Background refresh of one arch's verified pkg (#8333). On the GitHub source
- * it first fetches only the signed manifest pair (a few KB) and, when the
- * signed sha256/release match the entry already cached, just extends that
- * entry's expiry instead of re-downloading the (up to 128 MiB) pkg. Only a
- * changed digest, or no usable cached entry, pays for the body. A failed
- * refresh never evicts a still-good entry. Never called by a request.
+ * Background refresh of one arch's verified pkg (#8333). It first re-checks
+ * only the signed release identity (isVerifiedCopyCurrent: the manifest pair,
+ * a few KB, plus the file's on-disk identity on the local source) and, when
+ * that is unchanged, just extends the cached entry's expiry instead of
+ * re-reading the (up to 128 MiB) pkg. Only a changed identity, or no usable
+ * cached entry, pays for the body. A failed refresh never evicts a still-good
+ * entry. Never called by a request.
  */
 async function refreshVerifiedMacosPkg(arch: 'amd64' | 'arm64'): Promise<void> {
   const cached = verifiedMacosPkgCache.get(arch);
-  if (cached && getBinarySource() === 'github') {
+  // Every write below re-checks that the entry is still the one this refresh
+  // started from: a request may have replaced a lapsed entry with a newer
+  // release while this refresh awaited the network, and must not be undone.
+  const unchanged = () => verifiedMacosPkgCache.get(arch) === cached;
+  if (cached) {
     const current = await cached.value.catch(() => null);
-    if (current) {
-      const assetName = `breeze-agent-darwin-${arch}.pkg`;
-      const peeked = await peekVerifiedGithubReleaseArtifact({
-        assetName,
-        manifestUrl: getGithubReleaseArtifactManifestUrl(),
-        signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
-        expectedRepository: getGithubReleaseRepository(),
-        expectedRelease: getGithubExpectedReleaseTag(),
-        expectedPlatformTrust: MACOS_PLATFORM_TRUST,
-        expectedEdition: 'self-host',
-        requireMacosPublisher: true,
-      });
-      if (
-        peeked.sha256 === current.artifact.sha256 &&
-        peeked.release === current.artifact.release
-      ) {
+    if (current && (await isVerifiedCopyCurrent(current, macosPkgSpec(arch)))) {
+      if (unchanged()) {
         verifiedMacosPkgCache.set(arch, {
           expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
           value: cached.value,
         });
-        return;
       }
+      return;
     }
   }
   const value = await keepCachedBufferIfUnchanged(cached?.value, await fetchVerifiedMacosPkgUncached(arch));
-  verifiedMacosPkgCache.set(arch, {
-    expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
-    value: Promise.resolve(value),
-  });
+  if (unchanged() || !verifiedMacosPkgCache.has(arch)) {
+    verifiedMacosPkgCache.set(arch, {
+      expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
+      value: Promise.resolve(value),
+    });
+  }
 }
 
 // Lazy warmer: armed by the first macOS installer-link pre-flight on this
 // replica, so deployments with no Mac fleet never pay for it. The first
 // request still fetches on its own; every later one is a cache hit.
 const MACOS_PKG_WARM_SAFETY_MARGIN_MS = 30_000;
+
+/** A background warm failure's message plus its cause (e.g. the socket error). */
+function describeWarmFailure(err: unknown): unknown {
+  if (!(err instanceof Error)) return err;
+  const cause = err.cause instanceof Error ? err.cause.message : err.cause;
+  return cause === undefined ? err.message : `${err.message} (cause: ${String(cause)})`;
+}
 let macosPkgWarmTimer: ReturnType<typeof setInterval> | null = null;
 
 function warmMacosPkgCache(): void {
@@ -625,7 +740,7 @@ function warmMacosPkgCache(): void {
     refreshVerifiedMacosPkg(arch).catch((err) => {
       console.warn(
         `[installer-builder] background macOS ${arch} pkg cache warm failed (next request falls back to its own fetch):`,
-        err instanceof Error ? err.message : err,
+        describeWarmFailure(err),
       );
     });
   }
@@ -643,7 +758,7 @@ export async function fetchVerifiedMacosPkg(
 ): Promise<VerifiedMacosPackage> {
   const cached = verifiedMacosPkgCache.get(arch);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const value: Promise<VerifiedMacosPackage> = fetchVerifiedMacosPkgUncached(arch)
+  const value: Promise<VerifiedCopy> = fetchVerifiedMacosPkgUncached(arch)
     .then((fresh) => keepCachedBufferIfUnchanged(cached?.value, fresh))
     .catch((err) => {
       // Only evict our own entry: the background warmer may have swapped in a
@@ -658,36 +773,40 @@ export async function fetchVerifiedMacosPkg(
   return value;
 }
 
-async function fetchVerifiedMacosPkgUncached(
-  arch: 'amd64' | 'arm64',
-): Promise<VerifiedMacosPackage> {
+function macosPkgSpec(arch: 'amd64' | 'arm64'): InstallerAssetSpec {
   const assetName = `breeze-agent-darwin-${arch}.pkg`;
   if (getBinarySource() === 'github') {
-    const result = await fetchVerifiedGithubReleaseArtifact({
-      assetName,
-      assetUrl: getGithubAgentPkgUrl('darwin', arch),
-      manifestUrl: getGithubReleaseArtifactManifestUrl(),
-      signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
-      expectedRepository: getGithubReleaseRepository(),
-      expectedRelease: getGithubExpectedReleaseTag(),
-      expectedPlatformTrust: MACOS_PLATFORM_TRUST,
-      expectedEdition: 'self-host',
-      requireMacosPublisher: true,
-      maxAssetBytes: MAX_MACOS_INSTALLER_BYTES,
-    });
-    assertGithubFetchableEdition({ assetName, edition: result.verified.edition });
-    return { buffer: result.buffer, artifact: result.verified };
+    return {
+      source: 'github',
+      github: {
+        assetName,
+        assetUrl: getGithubAgentPkgUrl('darwin', arch),
+        manifestUrl: getGithubReleaseArtifactManifestUrl(),
+        signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
+        expectedRepository: getGithubReleaseRepository(),
+        expectedRelease: getGithubExpectedReleaseTag(),
+        expectedPlatformTrust: MACOS_PLATFORM_TRUST,
+        expectedEdition: 'self-host',
+        requireMacosPublisher: true,
+        maxAssetBytes: MAX_MACOS_INSTALLER_BYTES,
+      },
+    };
   }
-
   const binaryDir = binaryStoreDir('agent');
-  const result = await fetchVerifiedLocalArtifact({
-    assetName,
-    diskPath: join(binaryDir, assetName),
-    s3Key: binaryS3Key('agent', assetName),
-    expectedPlatformTrust: MACOS_PLATFORM_TRUST,
-    requireMacosPublisher: true,
-  });
-  return { buffer: result.buffer, artifact: result.verified };
+  return {
+    source: 'local',
+    local: {
+      assetName,
+      diskPath: join(binaryDir, assetName),
+      s3Key: binaryS3Key('agent', assetName),
+      expectedPlatformTrust: MACOS_PLATFORM_TRUST,
+      requireMacosPublisher: true,
+    },
+  };
+}
+
+function fetchVerifiedMacosPkgUncached(arch: 'amd64' | 'arm64'): Promise<VerifiedCopy> {
+  return fetchVerifiedCopy(macosPkgSpec(arch));
 }
 
 // Helper (Tauri desktop app) installer — mirrors fetchVerifiedMacosPkg's
@@ -768,20 +887,19 @@ async function fetchVerifiedHelperInstallerUncached(os: string): Promise<Verifie
 // caps the exposure on a cold cache or a trickling/hung origin.
 const REGULAR_MSI_FETCH_TIMEOUT_MS = 20_000;
 const REGULAR_MSI_CACHE_MS = 5 * 60 * 1000;
-let regularMsiCache: { expiresAt: number; value: Promise<Buffer> } | null = null;
+let regularMsiCache: { expiresAt: number; value: Promise<VerifiedCopy> } | null = null;
 
 export function __resetRegularMsiCache(): void {
   regularMsiCache = null;
 }
 
-// Unconditionally issues a fresh fetch and (re)anchors the cache's expiry to
-// now + REGULAR_MSI_CACHE_MS — used both by fetchRegularMsi() on a genuine
-// cache miss and by the background warmer below, which must force a fresh
-// fetch on every tick (not just when the existing entry has actually
-// expired) so the cache's expiry keeps rolling forward and never lapses
-// between ticks.
-function refreshRegularMsiCache(): Promise<Buffer> {
-  const value: Promise<Buffer> = fetchRegularMsiUncached().catch((err) => {
+// Unconditionally issues a fresh fetch, publishes it as the cache entry (so
+// concurrent requests share the one in-flight fetch) and anchors the entry's
+// expiry to now + REGULAR_MSI_CACHE_MS. Used by fetchRegularMsi() on a genuine
+// cache miss, and by the background warmer when it has no verified copy to
+// keep (cold start, or the last fetch failed).
+function refreshRegularMsiCache(): Promise<VerifiedCopy> {
+  const value: Promise<VerifiedCopy> = fetchRegularMsiUncached().catch((err) => {
     // Only clear our own entry: a slow failing refresh must not wipe a newer
     // entry a later refresh (e.g. the next warmer tick) has already stored.
     if (regularMsiCache?.value === value) regularMsiCache = null;
@@ -792,10 +910,9 @@ function refreshRegularMsiCache(): Promise<Buffer> {
 }
 
 export async function fetchRegularMsi(): Promise<Buffer> {
-  if (regularMsiCache && regularMsiCache.expiresAt > Date.now()) {
-    return regularMsiCache.value;
-  }
-  return refreshRegularMsiCache();
+  const entry = regularMsiCache && regularMsiCache.expiresAt > Date.now() ? regularMsiCache : null;
+  const copy = await (entry ? entry.value : refreshRegularMsiCache());
+  return copy.buffer;
 }
 
 // Every caller of fetchRegularMsi() (the authenticated /:id/installer/:platform
@@ -817,24 +934,85 @@ export async function fetchRegularMsi(): Promise<Buffer> {
 // operation, from "every REGULAR_MSI_CACHE_MS window, whichever request
 // lands first pays the cost" to "essentially never, unless the warmer
 // itself is failing."
+//
+// A tick that finds the signed release identity unchanged does not touch the
+// MSI's bytes (#13938): the bytes of a verified release asset cannot change
+// while its signed manifest entry does not, so re-downloading and re-hashing
+// them on every tick bought nothing. Bytes are fetched only on a cold cache,
+// after a failed fetch, or when the identity changed.
 const REGULAR_MSI_WARM_SAFETY_MARGIN_MS = 30_000;
 let regularMsiWarmTimer: ReturnType<typeof setInterval> | null = null;
+let regularMsiWarmInFlight: Promise<void> | null = null;
 
 function warmRegularMsiCache(): void {
-  // Forces a fresh fetch every tick (refreshRegularMsiCache, not
-  // fetchRegularMsi) — a still-valid cache entry would otherwise short-
-  // circuit this to a no-op, leaving the entry's expiry anchored to its
-  // ORIGINAL fetch time. Since setInterval ticks at a fixed cadence from
-  // start rather than from the cache's own last write, that would let the
-  // entry actually expire between two ticks that each believed the other
-  // had it covered.
-  refreshRegularMsiCache().catch((err) => {
-    console.error(
-      '[installer-builder] background MSI cache warm failed (next request falls back to its own fetch):',
-      err instanceof Error ? err.message : err,
-    );
-  });
+  // A tick still running is not stacked on; the next tick after it finishes
+  // picks up. On the GitHub source a tick is bounded by the fetch timeout;
+  // a local disk read is not (nor was it before), and a request reading the
+  // same stalled disk would hang the same way.
+  if (regularMsiWarmInFlight) return;
+  regularMsiWarmInFlight = refreshRegularMsiInBackground()
+    .catch((err) => {
+      console.error(
+        '[installer-builder] background MSI cache warm failed (next request falls back to its own fetch):',
+        describeWarmFailure(err),
+      );
+    })
+    .finally(() => {
+      regularMsiWarmInFlight = null;
+    });
+}
 
+/**
+ * One warmer tick. Never called by a request.
+ *
+ * - No verified copy held (cold start, or the last fetch failed): fetch one,
+ *   published as the shared in-flight entry so a request arriving meanwhile
+ *   waits on this fetch instead of starting its own.
+ * - A verified copy whose release identity is unchanged: extend its expiry,
+ *   touching no bytes. The expiry must roll forward on every tick even though
+ *   the entry has not expired yet: the 270 s interval is shorter than the
+ *   5 min TTL only relative to the last re-anchoring, so an entry left at its
+ *   original fetch time would otherwise lapse between two ticks.
+ * - A changed identity: fetch and verify the new copy in the background and
+ *   swap it in only once it has passed verification. The previous verified
+ *   copy keeps serving meanwhile, and on failure it is left alone, neither
+ *   evicted nor extended, so it lapses at its own TTL and requests fall back
+ *   to their own fetch, exactly as after any failed refresh.
+ *
+ * A re-check that cannot complete (origin down, manifest refused) throws out
+ * of the tick before anything is extended or fetched; the entry lapses at its
+ * TTL unless the next tick's re-check succeeds.
+ */
+async function refreshRegularMsiInBackground(): Promise<void> {
+  const entry = regularMsiCache;
+  if (!entry) {
+    // No await before this call: startRegularMsiCacheWarmer must publish the
+    // in-flight fetch synchronously so a request arriving right after boot
+    // shares it.
+    await refreshRegularMsiCache();
+    return;
+  }
+  const current = await entry.value.catch(() => null);
+  if (regularMsiCache !== entry && regularMsiCache !== null) return; // superseded by a newer fetch
+  if (!current) {
+    await refreshRegularMsiCache();
+    return;
+  }
+  if (await isVerifiedCopyCurrent(current, regularMsiSpec())) {
+    if (regularMsiCache === entry) {
+      regularMsiCache = { expiresAt: Date.now() + REGULAR_MSI_CACHE_MS, value: entry.value };
+    }
+    return;
+  }
+  const fresh = reuseBufferIfSameDigest(current, await fetchRegularMsiUncached());
+  if (regularMsiCache === entry || regularMsiCache === null) {
+    regularMsiCache = { expiresAt: Date.now() + REGULAR_MSI_CACHE_MS, value: Promise.resolve(fresh) };
+  }
+}
+
+/** Test hook: resolves once the warmer tick in flight (if any) has finished. */
+export async function __settleRegularMsiWarm(): Promise<void> {
+  await regularMsiWarmInFlight;
 }
 
 /**
@@ -842,8 +1020,8 @@ function warmRegularMsiCache(): void {
  * than once (e.g. from a boot sequence that could theoretically run twice);
  * only the first call schedules a timer. Fires an immediate warm on start
  * so the cache is populated before the first request arrives, then
- * refreshes on an interval shorter than the cache TTL so a live entry is
- * (re)fetched before it would go stale.
+ * re-checks on an interval shorter than the cache TTL so a live entry is
+ * confirmed (and its expiry extended) before it would go stale.
  */
 export function startRegularMsiCacheWarmer(): void {
   if (regularMsiWarmTimer) return;
@@ -872,46 +1050,50 @@ const MAX_REGULAR_MSI_BYTES = 128 * 1024 * 1024;
 // (#7976). The MSI is embedded into every Windows installer zip and served by
 // the public /s/:code and /i/:shortCode routes, so a replaced file on the
 // binaries volume, or an unverified GitHub download, must never be handed out.
-async function fetchRegularMsiUncached(): Promise<Buffer> {
-  // No expectedPlatformTrust on either source: the public self-host release
-  // ships this MSI unsigned (platformTrust "none") by default, while a hosted
-  // build or a BYO-re-signed repo ships it Authenticode-signed. Both are
-  // legitimate for their edition; the edition-aware accept/reject decision
-  // lives in assertDistributableReleaseAsset (releaseAssetTrust.ts), which
-  // runs on every manifest-verified asset.
+//
+// No expectedPlatformTrust on either source: the public self-host release
+// ships this MSI unsigned (platformTrust "none") by default, while a hosted
+// build or a BYO-re-signed repo ships it Authenticode-signed. Both are
+// legitimate for their edition; the edition-aware accept/reject decision
+// lives in assertDistributableReleaseAsset (releaseAssetTrust.ts), which
+// runs on every manifest-verified asset.
+function regularMsiSpec(): InstallerAssetSpec {
   if (getBinarySource() === 'github') {
     // fetchVerifiedGithubReleaseArtifact throws when no manifest key is
     // configured; verifyGithubReleaseArtifactBuffer (used here before #7976)
     // soft-passed outside production and served the MSI unverified.
-    const result = await fetchVerifiedGithubReleaseArtifact({
-      assetName: REGULAR_MSI_ASSET_NAME,
-      assetUrl: getGithubRegularMsiUrl(),
-      manifestUrl: getGithubReleaseArtifactManifestUrl(),
-      signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
-      expectedRepository: getGithubReleaseRepository(),
-      expectedRelease: getGithubExpectedReleaseTag(),
-      maxAssetBytes: MAX_REGULAR_MSI_BYTES,
-      // One bound across the manifest, signature and MSI fetches: callers run
-      // this under a held DB transaction (see the cache comment above).
-      signal: AbortSignal.timeout(REGULAR_MSI_FETCH_TIMEOUT_MS),
-    });
-    assertGithubFetchableEdition({
-      assetName: REGULAR_MSI_ASSET_NAME,
-      edition: result.verified.edition,
-    });
-    return result.buffer;
+    return {
+      source: 'github',
+      github: {
+        assetName: REGULAR_MSI_ASSET_NAME,
+        assetUrl: getGithubRegularMsiUrl(),
+        manifestUrl: getGithubReleaseArtifactManifestUrl(),
+        signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
+        expectedRepository: getGithubReleaseRepository(),
+        expectedRelease: getGithubExpectedReleaseTag(),
+        maxAssetBytes: MAX_REGULAR_MSI_BYTES,
+        // One bound across the manifest, signature and MSI fetches: callers run
+        // this under a held DB transaction (see the cache comment above).
+        signal: AbortSignal.timeout(REGULAR_MSI_FETCH_TIMEOUT_MS),
+      },
+    };
   }
-
   // Local source: the signed manifest pair staged at the binaries volume root
   // is the trust anchor, with edition pinned to BINARY_EDITION — the same
   // contract as the locally staged macOS pkg. Read from disk only, as before.
-  const result = await fetchVerifiedLocalArtifact({
-    assetName: REGULAR_MSI_ASSET_NAME,
-    diskPath: join(binaryStoreDir('agent'), REGULAR_MSI_ASSET_NAME),
-    expectedPlatformTrust: '',
-    requireMacosPublisher: false,
-  });
-  return result.buffer;
+  return {
+    source: 'local',
+    local: {
+      assetName: REGULAR_MSI_ASSET_NAME,
+      diskPath: join(binaryStoreDir('agent'), REGULAR_MSI_ASSET_NAME),
+      expectedPlatformTrust: '',
+      requireMacosPublisher: false,
+    },
+  };
+}
+
+function fetchRegularMsiUncached(): Promise<VerifiedCopy> {
+  return fetchVerifiedCopy(regularMsiSpec());
 }
 
 /**
