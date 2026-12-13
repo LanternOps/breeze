@@ -1,0 +1,349 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceListQuery, DeviceSummary, FilterConditionGroup } from '@breeze/shared';
+
+import { i18n } from '../../../lib/i18n';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
+import { encodeListFilter } from '../../shared/list/useListHashState';
+import { showToast } from '../../shared/Toast';
+import type { ObjectAction } from '../../shared/list/types';
+import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { encodeFilterToHash } from '../filterUrl';
+
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('../../../lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
+  useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
+}));
+vi.mock('../../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
+// The real toolbar is covered by its own suites; this stand-in exposes the
+// filter and search the list hands it.
+vi.mock('../DeviceFilterToolbar', () => ({
+  DeviceFilterToolbar: ({
+    value,
+    onChange,
+    listFilters,
+    onListFiltersChange,
+  }: {
+    value: FilterConditionGroup | null;
+    onChange: (next: FilterConditionGroup | null) => void;
+    listFilters: { search: string };
+    onListFiltersChange: (next: { search: string }) => void;
+  }) => (
+    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)} data-search={listFilters.search}>
+      <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
+        online
+      </button>
+      <button type="button" data-testid="toolbar-search" onClick={() => onListFiltersChange({ search: 'web' })}>
+        search
+      </button>
+    </div>
+  ),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+
+const ONLINE: FilterConditionGroup = {
+  operator: 'AND',
+  conditions: [{ field: 'status', operator: 'equals', value: 'online' }],
+};
+const WINDOWS: FilterConditionGroup = {
+  operator: 'AND',
+  conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }],
+};
+
+function uuid(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+function summary(n: number, overrides: Partial<DeviceSummary> = {}): DeviceSummary {
+  const id = uuid(n);
+  return {
+    rowId: `agent:${id}`,
+    id,
+    class: 'agent',
+    orgId: 'org-1',
+    orgName: 'Org One',
+    siteId: 'site-1',
+    siteName: 'Main',
+    agentId: `agent-${n}`,
+    hostname: `host-${n}`,
+    displayName: null,
+    status: 'online',
+    os: 'windows',
+    osVersion: '11',
+    osBuild: null,
+    architecture: null,
+    deviceRole: 'workstation',
+    isHeadless: null,
+    pendingReboot: null,
+    cpuPercent: null,
+    ramPercent: null,
+    batteryStatus: null,
+    cpuModel: null,
+    cpuCores: null,
+    ramTotalMb: null,
+    diskTotalGb: null,
+    serialNumber: null,
+    productSku: null,
+    hardwareModel: null,
+    lastSeenAt: null,
+    enrolledAt: null,
+    agentVersion: null,
+    watchdogVersion: null,
+    helperVersion: null,
+    agentServerUrl: null,
+    wanIp: null,
+    lanIp: null,
+    tags: [],
+    lastUser: null,
+    uptimeSeconds: null,
+    desktopAccess: null,
+    activeVpns: null,
+    reliabilityScore: null,
+    hardwareHealth: null,
+    linkGroupId: null,
+    linkGroupRole: null,
+    ...overrides,
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+/** Answers `/devices/query` with `pageFor(query)`; anything else is a 404. */
+function serve(pageFor: (q: DeviceListQuery) => { rows: DeviceSummary[]; total: number }) {
+  const queries: DeviceListQuery[] = [];
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/devices/query') {
+      const query = JSON.parse(String(init?.body)) as DeviceListQuery;
+      queries.push(query);
+      const { rows, total } = pageFor(query);
+      return json({
+        data: rows,
+        pagination: { page: query.page, pageSize: query.pageSize, total },
+        appliedSort: query.sort ?? null,
+        evaluatedAt: new Date(0).toISOString(),
+      });
+    }
+    return json({ error: 'not found' }, 404);
+  });
+  return queries;
+}
+
+function renderView(overrides: Partial<DeviceListViewProps> = {}) {
+  const props: DeviceListViewProps = {
+    context: { scope: 'all' },
+    handlers: {},
+    messagingEnabled: false,
+    ...overrides,
+  };
+  return { ...render(<DeviceListView {...props} />), props };
+}
+
+const LIST = 'devices-list-v2';
+const table = () => screen.getByTestId(`${LIST}-table`);
+/** The table and the phone cards both render in jsdom: look in the table. */
+const findRow = async (hostname: string) => {
+  await screen.findByTestId(`${LIST}-table`);
+  return within(table()).findByText(hostname);
+};
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.mocked(showToast).mockReset();
+  window.history.replaceState(null, '', '/devices');
+  window.localStorage.clear();
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+  } as never);
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('DeviceListView: the shared list with the device preset', () => {
+  it('reads POST /devices/query for the context and draws the rows with the device columns', async () => {
+    const queries = serve(() => ({ rows: [summary(1), summary(2)], total: 2 }));
+    renderView({ context: { scope: 'org', orgId: 'org-1' } });
+    expect(await findRow('host-1')).toBeInTheDocument();
+    expect(within(table()).getByText('host-2')).toBeInTheDocument();
+    expect(queries[0]).toMatchObject({ scope: { orgIds: ['org-1'] }, class: 'agent', page: 1 });
+    expect(screen.getByTestId(LIST)).toBeInTheDocument();
+  });
+
+  it('a preset is a locked chip ANDed with the toolbar filter, preset first', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
+    expect(queries[0]!.filter).toEqual(WINDOWS);
+
+    fireEvent.click(screen.getByTestId('toolbar-online'));
+    await waitFor(() => expect(queries.length).toBeGreaterThan(1));
+    expect(queries[queries.length - 1]!.filter).toEqual({
+      operator: 'AND',
+      conditions: [...WINDOWS.conditions, ...ONLINE.conditions],
+    });
+  });
+
+  it('with a preset, "Open in Devices" links to /devices with the preset and the user filter in the hash', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.history.replaceState(null, '', `/elsewhere#filters=${encodeListFilter(ONLINE)}`);
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
+    await findRow('host-1');
+    const link = screen.getByTestId(`${LIST}-open-in-devices`);
+    const combined = { operator: 'AND', conditions: [...WINDOWS.conditions, ...ONLINE.conditions] } as FilterConditionGroup;
+    const href = link.getAttribute('href') ?? '';
+    expect(href.startsWith('/devices#')).toBe(true);
+    expect(href).toContain(`filters=${encodeListFilter(combined)}`);
+    // The old list reads `filtersV2`; the link carries both.
+    expect(href).toContain(encodeFilterToHash(combined));
+  });
+
+  it('without a preset there is no "Open in Devices" link', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+  });
+
+  it('ignores a device class in the URL: this list reads agents only', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.history.replaceState(null, '', '/devices#class=network');
+    renderView();
+    await findRow('host-1');
+    expect(queries.every((q) => q.class === 'agent')).toBe(true);
+  });
+
+  it('shows the page empty state when nothing is listed and no filter is set', async () => {
+    serve(() => ({ rows: [], total: 0 }));
+    renderView({ emptyState: <p data-testid="devices-empty-next-step">Add a device</p> });
+    expect(await screen.findByTestId('devices-empty-next-step')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceListView: actions', () => {
+  it('a bulk action on ticked rows calls the page handler with those rows', async () => {
+    serve(() => ({ rows: [summary(1), summary(2), summary(3)], total: 3 }));
+    const reboot = vi.fn();
+    renderView({ handlers: { reboot } });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(3)}`));
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-reboot`));
+    await waitFor(() => expect(reboot).toHaveBeenCalledTimes(1));
+    expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(3)]);
+  });
+
+  it('page actions are added after the standard ones and cannot replace one', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const reboot = vi.fn();
+    const impostor = vi.fn();
+    const uninstall = vi.fn();
+    const pageAction = (id: string, run: () => void): ObjectAction<DeviceSummary, DeviceListQuery> => ({
+      id,
+      label: `page ${id}`,
+      appliesTo: () => true,
+      run: async () => run(),
+      surfaces: ['bulk'],
+    });
+    renderView({
+      handlers: { reboot },
+      pageActions: [pageAction('reboot', impostor), pageAction('uninstall-app', uninstall)],
+    });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    const bar = screen.getByTestId(`${LIST}-bulk`);
+    const ids = within(bar)
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('data-testid'))
+      .filter((id): id is string => !!id && id.startsWith(`${LIST}-bulk-action-`));
+    expect(ids[0]).toBe(`${LIST}-bulk-action-reboot`);
+    expect(ids).toContain(`${LIST}-bulk-action-uninstall-app`);
+    expect(ids.filter((id) => id === `${LIST}-bulk-action-reboot`)).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-reboot`));
+    await waitFor(() => expect(reboot).toHaveBeenCalledTimes(1));
+    expect(impostor).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-uninstall-app`));
+    await waitFor(() => expect(uninstall).toHaveBeenCalledTimes(1));
+  });
+
+  it('an action on an "all matching" selection does not reach the page handler and says why', async () => {
+    serve((q) => ({ rows: Array.from({ length: q.pageSize }, (_, i) => summary(i + 1)), total: 120 }));
+    const reboot = vi.fn();
+    renderView({ handlers: { reboot } });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(screen.getByTestId(`${LIST}-select-all-matching`));
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-reboot`));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: i18n.t('devices:deviceListV2.matchingNotAvailable'),
+    });
+    expect(reboot).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceListView: links and settings from the current Devices page', () => {
+  it('adopts the old #filtersV2 key before the first request, then writes both the new and the old key', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.history.replaceState(null, '', `/devices#${encodeFilterToHash(ONLINE)}`);
+    renderView();
+    await findRow('host-1');
+    expect(queries[0]!.filter).toEqual(ONLINE);
+    expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
+    expect(window.location.hash).toContain(encodeFilterToHash(ONLINE));
+
+  });
+
+  it('a filter set in the new list is mirrored into #filtersV2 for the old list', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId('toolbar-online'));
+    await waitFor(() => expect(window.location.hash).toContain(encodeFilterToHash(ONLINE)));
+    expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
+  });
+
+  it('starts from the old page size when this account has no list settings yet', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.localStorage.setItem('breeze.devices.pageSize', '25');
+    renderView();
+    await findRow('host-1');
+    expect(queries[0]!.pageSize).toBe(25);
+  });
+
+  it('server list settings win over the old local ones', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.localStorage.setItem('breeze.devices.pageSize', '25');
+    useAuthStore.setState({
+      user: {
+        id: 'u1',
+        email: 'u@example.test',
+        name: 'U',
+        permissions: [{ resource: '*', action: '*' }],
+        preferences: { lists: { devices: { v: 1, columns: [{ id: 'hostname', visible: true }], pageSize: 100 } } },
+      },
+    } as never);
+    renderView();
+    await findRow('host-1');
+    expect(queries[0]!.pageSize).toBe(100);
+  });
+});

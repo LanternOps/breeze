@@ -5669,6 +5669,9 @@
     "updateFailed": "Impossibile aggiornare il gruppo"
   },
   "deviceListV2": {
+    "label": "Dispositivi",
+    "openInDevices": "Apri in Dispositivi",
+    "matchingNotAvailable": "In questo elenco non è ancora possibile agire su tutti i dispositivi corrispondenti. Seleziona invece i dispositivi della pagina.",
     "actions": {
       "compare": "Confronta",
       "reboot": "Riavvia",
