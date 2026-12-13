@@ -205,6 +205,15 @@ test('6. compare refuses runs that did not measure what the baseline measured', 
   assert.equal(r.verdict, 'pass');
 });
 
+test('6a. stack.autoPrepare is informational: it never makes two records incomparable (#13937)', () => {
+  // The committed baseline has no such field and must stay comparable.
+  const base = baseline();
+  assert.equal(base.stack.autoPrepare, undefined);
+  for (const autoPrepare of ['on', 'off']) {
+    assert.equal(compare(base, candidate({}, { stack: { ...STACK, autoPrepare } })).verdict, 'pass');
+  }
+});
+
 test('6b. baselineGrade: false never compares against a baseline-grade record', () => {
   const nonGrade = (extra = {}) => candidate({}, { hardware: { ...HARDWARE, baselineGrade: false, ...extra } });
   assert.throws(() => compare(baseline(), nonGrade()), (e) => e instanceof InvalidRunError && /baselineGrade/.test(e.message));
