@@ -408,6 +408,7 @@ apps/api/src/middleware/sameOriginFrame.test.ts
 apps/api/src/middleware/trustCrossOrigin.test.ts
 apps/api/src/middleware/userRateBudget.test.ts
 apps/api/src/oauth/revocationCallsites.test.ts
+apps/api/src/policyPredicatePassWiring.test.ts
 apps/api/src/routes/admin/sendingDomains.test.ts
 apps/api/src/routes/agentWs.enqueueContract.test.ts
 apps/api/src/routes/agentWs.rejectionFrame.test.ts

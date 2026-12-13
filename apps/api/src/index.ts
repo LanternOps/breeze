@@ -297,6 +297,7 @@ import {
   stopDbPoolHealthMonitor,
 } from './db/dbPoolHealthMonitor';
 import { getWedgedBackendMinAgeMs } from './db/wedgedBackends';
+import { startPolicyPredicatePass, type PolicyPredicatePassHandle } from './db/policyPredicatePass';
 import { startAutoPrepareCounting, withoutAutoPrepareCounting } from './db/autoPrepare';
 import {
   startReadOnlySessionRecovery,
@@ -1329,6 +1330,7 @@ const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
+let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
 async function initializeWorkers(): Promise<void> {
   const redisAvailable = startupChecks.redisOk && isRedisAvailable();
@@ -1530,6 +1532,9 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   shutdownInProgress = true;
   console.log(`[shutdown] Received ${signal}, shutting down gracefully...`);
+  // The start-up policy pass holds one database connection: cancel it now and
+  // wait for it (bounded) in the drain phase, before the database goes away.
+  const policyPassStopped = policyPredicatePass?.stop() ?? Promise.resolve();
 
   // The sampler is already unref'd, so this is tidiness rather than a
   // requirement — it just stops starvation warnings from being emitted about a
@@ -1624,7 +1629,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   const report = await runShutdownPhases([
     // 1. Final local drains that need DB/Redis still up.
-    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask] },
+    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask, () => policyPassStopped] },
     // 2. Every worker/consumer close — concurrent, as today, but now
     //    guaranteed to fully settle before shared infrastructure goes away.
     workersShutdownPhase(workerShutdownTasks),
@@ -2433,6 +2438,14 @@ async function bootstrap(): Promise<void> {
   auditRetryInterval.unref?.();
 
   installSignalHandlers();
+
+  // Rewrites the org-access policies of a fixed list of tables so they
+  // evaluate the caller's tenant context once per statement. Detached and
+  // last: the API is already serving, and the pass can leave tables
+  // unconverted but never fails or delays the boot (its promise never
+  // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off.
+  policyPredicatePass = startPolicyPredicatePass();
+  void policyPredicatePass.done.catch(() => {});
 }
 
 if (!process.env.VITEST) {

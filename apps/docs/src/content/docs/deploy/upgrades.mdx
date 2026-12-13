@@ -409,6 +409,23 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
+### Unreleased: row-security policies evaluate the tenant context once per statement
+
+| Change | Required action |
+|---|---|
+| New `api` mapping `DB_POLICY_STATEMENT_CONTEXT_DISABLED` (`${VAR:-}`, unset = pass on) in both Compose files. At each start, after the API is serving, a short pass rewrites the row-security policies of the device, device metric, audit log, device event log, SNMP metric, software inventory and metric rollup tables so they evaluate the caller's tenant context once per statement. It takes a brief exclusive lock on one table at a time and skips a table that is in use; a skipped table is retried at the next start. Only one API replica runs it at a time. | Nothing. Add the mapping to a hand-maintained `api` service if you want to be able to turn the pass off. |
+| What the log shows: one `[policy-predicates] summary` line per start, with the tables converted, skipped and remaining, and one `[policy-predicates] table` line for each skipped table (`"sqlstate":"55P03"` means the table was in use). Other replicas log `[policy-predicates] locked_elsewhere`. | Nothing. A summary with tables remaining is normal on a busy install; they are converted at a later start. |
+| Turning it off: set `DB_POLICY_STATEMENT_CONTEXT_DISABLED=true`. Tables already converted stay converted. | Only if you need to. |
+| With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the command below once, as the role that runs migrations. |
+
+With `AUTO_MIGRATE=false`, run this after migrating, as the role that runs migrations:
+
+```bash
+psql -v ON_ERROR_STOP=1 -c "CALL public.breeze_policy_predicates_converge(public.breeze_policy_predicate_canary_tables());"
+```
+
+Run it as a single standalone command. Do not run it with `psql -1`, inside `BEGIN … COMMIT`, or in a script that wraps statements in one transaction: it commits after each table and fails inside a transaction block. It prints a summary notice; run it again later if it reports tables remaining. Safe to repeat.
+
 ### v0.132.0: new optional settings mapped
 
 The v0.132.0 Compose files add optional mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed. What each setting does is listed in [New optional settings in v0.132.0](#new-optional-settings-in-v01320).
