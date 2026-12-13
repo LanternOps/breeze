@@ -14,6 +14,7 @@ import {
   fetchMacosInstallerAppZip,
   fetchVerifiedHelperInstaller,
   __resetVerifiedMacosPkgCache,
+  __settleMacosPkgWarm,
   __resetVerifiedHelperInstallerCache,
   __resetRegularMsiCache,
   startRegularMsiCacheWarmer,
@@ -726,6 +727,63 @@ describe('fetchVerifiedMacosPkg', () => {
       await expect(outcome).resolves.toMatch(/deadline/);
       expect(stalled.destroyed).toBe(true);
     } finally {
+      vi.useRealTimers();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('S3 mode: an unchanged signed record keeps the copy warm without re-reading the object (#13938)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'breeze-s3-warm-'));
+    const binaryDir = join(root, 'agent');
+    const pkgs: Record<string, Buffer> = {
+      'breeze-agent-darwin-amd64.pkg': Buffer.from('synthetic-s3-amd64'),
+      'breeze-agent-darwin-arm64.pkg': Buffer.from('synthetic-s3-arm64'),
+    };
+    const signed = signedReleaseManifestEntries(Object.entries(pkgs).map(([name, bytes]) => ({
+      name,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      size: bytes.length,
+      platformTrust: 'macos-developer-id-notarization-required',
+      edition: 'self-host',
+      signingIdentity: identity,
+      signingTeamId: 'D8W6N2JYMA',
+    })));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      mkdirSync(binaryDir);
+      writeFileSync(join(root, 'release-artifact-manifest.json'), signed.manifest);
+      writeFileSync(join(root, 'release-artifact-manifest.json.ed25519'), signed.signature);
+      process.env = {
+        ...originalEnv,
+        BINARY_SOURCE: 'local', BINARY_VERSION: '1.2.3', BINARY_EDITION: 'self-host',
+        AGENT_BINARY_DIR: binaryDir,
+        RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: signed.publicKey,
+        S3_BUCKET: 'synthetic', S3_ACCESS_KEY: 'synthetic', S3_SECRET_KEY: 'synthetic',
+      };
+      let hold = false;
+      const heldReads: (() => void)[] = [];
+      const getObject = vi.spyOn(s3Storage, 'getObjectStream').mockImplementation(async (key: string) => {
+        const bytes = pkgs[key.split('/').pop()!]!;
+        const result = { body: Readable.from([bytes]), contentLength: bytes.length };
+        if (!hold) return result;
+        return new Promise((resolve) => heldReads.push(() => resolve(result)));
+      });
+      getObject.mockClear();
+      await assertMacosInstallerPkgsReachable(); // caches both, arms the warmer
+      expect(getObject).toHaveBeenCalledTimes(2);
+
+      hold = true; // a re-read would stall, and the request below would hang on it
+      for (let tick = 0; tick < 3; tick++) {
+        await vi.advanceTimersByTimeAsync(270_000);
+        await __settleMacosPkgWarm();
+      }
+      await expect(fetchVerifiedMacosPkg('arm64')).resolves.toMatchObject({
+        buffer: pkgs['breeze-agent-darwin-arm64.pkg'],
+      });
+      expect(getObject).toHaveBeenCalledTimes(2); // the object was never read again
+      heldReads.splice(0).forEach((deliver) => deliver());
+    } finally {
+      __stopRegularMsiCacheWarmer();
       vi.useRealTimers();
       rmSync(root, { recursive: true, force: true });
     }

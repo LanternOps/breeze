@@ -432,9 +432,8 @@ function sameDiskFile(a: DiskFileIdentity, b: DiskFileIdentity): boolean {
 interface VerifiedCopy extends VerifiedMacosPackage {
   origin:
     | { source: 'github'; assetUrl: string }
-    // disk is null when the bytes came from S3: there is no cheap identity
-    // for those, so such a copy is always re-fetched.
-    | { source: 'local'; diskPath: string; disk: DiskFileIdentity | null };
+    | { source: 'local'; diskPath: string; disk: DiskFileIdentity }
+    | { source: 's3'; s3Key: string };
 }
 
 type GithubArtifactArgs = Parameters<typeof fetchVerifiedGithubReleaseArtifact>[0];
@@ -458,7 +457,9 @@ async function fetchVerifiedCopy(spec: InstallerAssetSpec): Promise<VerifiedCopy
   return {
     buffer: result.buffer,
     artifact: result.verified,
-    origin: { source: 'local', diskPath: spec.local.diskPath, disk: result.disk },
+    origin: result.from.kind === 's3'
+      ? { source: 's3', s3Key: result.from.s3Key }
+      : { source: 'local', diskPath: spec.local.diskPath, disk: result.from.disk },
   };
 }
 
@@ -483,17 +484,21 @@ async function isVerifiedCopyCurrent(copy: VerifiedCopy, spec: InstallerAssetSpe
     assertGithubFetchableEdition({ assetName: spec.github.assetName, edition: peeked.edition });
     return isSameVerifiedReleaseArtifact(peeked, copy.artifact);
   }
-  if (
-    copy.origin.source !== 'local' ||
-    copy.origin.disk === null ||
-    copy.origin.diskPath !== spec.local.diskPath ||
-    usesS3(spec.local)
-  ) {
+  const origin = copy.origin;
+  if (origin.source === 'github') return false;
+  if (origin.source === 's3') {
+    // As on GitHub, the object itself is not re-read: bytes verified against
+    // a signed record that is unchanged are still exactly the signed bytes.
+    if (!usesS3(spec.local) || origin.s3Key !== spec.local.s3Key) return false;
+  } else if (origin.diskPath !== spec.local.diskPath) {
     return false;
   }
   const { selected } = await resolveLocalArtifact(spec.local);
   if (!isSameVerifiedReleaseArtifact(selected, copy.artifact)) return false;
-  return sameDiskFile(diskFileIdentity(await stat(spec.local.diskPath)), copy.origin.disk);
+  if (origin.source === 's3') return true;
+  // A disk file is cheap to identify, so a changed file is re-read and
+  // re-verified at once even under an unchanged manifest.
+  return sameDiskFile(diskFileIdentity(await stat(spec.local.diskPath)), origin.disk);
 }
 
 /**
@@ -762,15 +767,15 @@ async function resolveLocalArtifact(args: LocalArtifactArgs): Promise<{
 async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
   buffer: Buffer;
   verified: VerifiedReleaseArtifact;
-  /** The file's identity just before it was read; null when read from S3. */
-  disk: DiskFileIdentity | null;
+  /** Where the bytes were read from; for a disk file, its identity just before the read. */
+  from: { kind: 's3'; s3Key: string } | { kind: 'disk'; disk: DiskFileIdentity };
 }> {
   const { manifestBytes, signatureBytes, expectedEdition, selected } = await resolveLocalArtifact(args);
 
   // Both sources are streamed through the digest chunk by chunk (#13938):
   // no synchronous step is the size of the installer.
   let asset: HashedArtifactBytes | null = null;
-  let disk: DiskFileIdentity | null = null;
+  let from: { kind: 's3'; s3Key: string } | { kind: 'disk'; disk: DiskFileIdentity } | null = null;
   if (args.s3Key && isS3Configured()) {
     // One total deadline over the request and the body, sized from the signed
     // size exactly as the GitHub download's is, so a stalled object read
@@ -802,6 +807,7 @@ async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
         deadline.signal.addEventListener('abort', onDeadline, { once: true });
         try {
           asset = await readHashedArtifactBytes(body, selected.size, args.assetName);
+          from = { kind: 's3', s3Key: args.s3Key };
         } finally {
           deadline.signal.removeEventListener('abort', onDeadline);
         }
@@ -815,7 +821,7 @@ async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
     if (diskStat.size !== selected.size || diskStat.size > MAX_MACOS_INSTALLER_BYTES) {
       throw new Error(`Release artifact ${args.assetName} disk size does not match its signed size`);
     }
-    disk = diskFileIdentity(diskStat);
+    from = { kind: 'disk', disk: diskFileIdentity(diskStat) };
     asset = await readHashedArtifactBytes(createReadStream(args.diskPath), selected.size, args.assetName);
   }
 
@@ -828,7 +834,7 @@ async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
     expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
-  return { buffer: asset.buffer, verified, disk };
+  return { buffer: asset.buffer, verified, from: from! };
 }
 
 // The macOS pkg cache (#8333, #13938): VerifiedCopyCache per architecture.
@@ -872,6 +878,11 @@ function armMacosPkgWarmer(): void {
   const intervalMs = Math.max(1_000, VERIFIED_MACOS_PKG_CACHE_MS - MACOS_PKG_WARM_SAFETY_MARGIN_MS);
   macosPkgWarmTimer = setInterval(warmMacosPkgCache, intervalMs);
   macosPkgWarmTimer.unref?.();
+}
+
+/** Test hook: resolves once both architectures' warmer ticks in flight (if any) have finished. */
+export async function __settleMacosPkgWarm(): Promise<void> {
+  await Promise.all([macosAmd64PkgCache.settle(), macosArm64PkgCache.settle()]);
 }
 
 export async function fetchVerifiedMacosPkg(
