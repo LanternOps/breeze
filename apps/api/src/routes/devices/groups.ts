@@ -279,6 +279,7 @@ groupsRoutes.patch(
         confirm: confirmReviewChange ?? [],
         interactive: isInteractiveUserSession(auth),
         actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+        consumerReader: { auth, permissions: async () => perms },
       },
     });
     if (!applied.ok) return c.json(applied.refusal.body, applied.refusal.status);

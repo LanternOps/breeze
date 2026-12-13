@@ -154,8 +154,12 @@ export interface GroupReviewChange {
   effect: {
     runsOnBefore: number;
     runsOnAfter: number;
+    /** The consumers the caller may read through each one's own API (the first 50). */
     consumers: GroupConsumer[];
+    /** Every consumer, read or not. */
     consumersTotal: number;
+    /** Consumers the caller may not read, counted by kind; absent when there are none. */
+    consumersHidden?: Partial<Record<GroupConsumer['kind'], number>>;
     /** A save that stays in review: admitted devices the new rule does not match. */
     removalProposed?: number;
   };

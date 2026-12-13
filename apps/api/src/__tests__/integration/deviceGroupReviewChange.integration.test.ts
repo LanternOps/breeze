@@ -9,12 +9,13 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, type AnyColumn } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { configPolicyAssignments, configurationPolicies, deviceGroups } from '../../db/schema';
 import { requestLikeFromSnapshot } from '../../services/auditEvents';
 import { updateOrgDeviceGroup, updatePartnerDeviceGroup, type OrgDeviceGroupRow } from '../../services/deviceGroupSave';
-import { listGroupExecutionConsumers } from '../../services/groupConsumers';
+import { listGroupExecutionConsumers, type ConsumerReader } from '../../services/groupConsumers';
+import type { AuthContext } from '../../middleware/auth';
 import type { ReviewChangeOptions } from '../../services/deviceGroupReviewChange';
 import type { FilterConditionGroup } from '../../services/filterEngine';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -83,8 +84,17 @@ type Fixture = Awaited<ReturnType<typeof seed>>;
 let f: Fixture;
 beforeEach(async () => { f = await seed(); });
 
+/** A caller who may read every consumer of the fixture's org (deviceGroupReviewChangeConsumers covers narrower grants). */
+const fullReader = (): ConsumerReader => ({
+  auth: {
+    scope: 'organization', partnerId: f.partnerId, orgId: f.orgId, accessibleOrgIds: [f.orgId],
+    canAccessOrg: (id: string) => id === f.orgId, orgCondition: (column: AnyColumn) => eq(column, f.orgId),
+  } as unknown as AuthContext,
+  permissions: async () => ({ permissions: [{ resource: '*', action: '*' }], partnerId: f.partnerId, orgId: f.orgId, roleId: 'test', scope: 'organization' }),
+});
 const person = (confirm: ReviewChangeOptions['confirm'] = []): ReviewChangeOptions => ({
   confirm, interactive: true, actor: { userId: f.user.id, email: f.user.email, request: requestLikeFromSnapshot({}), requestId: 'req-review-1' },
+  consumerReader: fullReader(),
 });
 const automation = (confirm: ReviewChangeOptions['confirm'] = []): ReviewChangeOptions => ({ confirm, interactive: false });
 
@@ -289,14 +299,18 @@ describe('listGroupExecutionConsumers', () => {
       definition: { name: 'A flow', target: { kind: 'groups', groupIds: [g.toUpperCase()] } },
     });
 
-    const listed = await withDbAccessContext(f.ctx, () => listGroupExecutionConsumers(g));
+    const listed = await withDbAccessContext(f.ctx, () => listGroupExecutionConsumers(g, fullReader()));
     expect(listed.total).toBe(3);
+    expect(listed.hidden).toEqual({});
     expect(listed.consumers).toEqual([
       { kind: 'automation', id: automationId, name: 'An automation', orgId: f.orgId },
       { kind: 'flow', id: flowId, name: 'A flow', orgId: f.orgId },
       { kind: 'policy_assignment', id: policy!.id, name: 'A policy', orgId: f.orgId },
     ]);
-    const limited = await withDbAccessContext(f.ctx, () => listGroupExecutionConsumers(g, 1));
-    expect(limited).toEqual({ consumers: [listed.consumers[0]], total: 3 });
+    const limited = await withDbAccessContext(f.ctx, () => listGroupExecutionConsumers(g, fullReader(), 1));
+    expect(limited).toEqual({ consumers: [listed.consumers[0]], total: 3, hidden: {} });
+    // With no reader, nothing is named and every consumer is counted by kind.
+    const unread = await withDbAccessContext(f.ctx, () => listGroupExecutionConsumers(g, undefined));
+    expect(unread).toEqual({ consumers: [], total: 3, hidden: { automation: 1, flow: 1, policy_assignment: 1 } });
   });
 });

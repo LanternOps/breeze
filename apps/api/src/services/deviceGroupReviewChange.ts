@@ -21,7 +21,7 @@ import { createAuditLogAsync } from './auditService';
 import { buildAuditLogParams, ANONYMOUS_ACTOR_ID, requestLikeFromSnapshot, type RequestLike } from './auditEvents';
 import { runOutsideAuditRequestTracking } from './auditRequestTracking';
 import { groupExecutionKinds, groupRunCounts, type GroupExecutionKind } from './executionGroupMembers';
-import { listGroupExecutionConsumers } from './groupConsumers';
+import { listGroupExecutionConsumers, type ConsumerReader } from './groupConsumers';
 
 export { confirmReviewChangeSchema } from './deviceGroupReviewChangeSchema';
 
@@ -40,6 +40,11 @@ export interface ReviewChangeOptions {
   interactive: boolean;
   /** Who saves, for the review audit rows; absent: a system actor. */
   actor?: { userId: string; email?: string; request: RequestLike; requestId?: string };
+  /**
+   * Who reads the 409's consumer lists: a consumer is named only when this
+   * caller could read it through its own API. Absent: none is named.
+   */
+  consumerReader?: ConsumerReader;
 }
 
 /** The groups whose reviewability differs between two snapshots, in `groupIds` order. */
@@ -126,16 +131,19 @@ function runsOn(snapshot: ReviewSnapshot, groupId: string): number {
 /**
  * The body of 409 GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED. An entry starts
  * with no admissions (every entry starts a fresh set), so it runs on none; an
- * exit runs on the group's members as the save leaves them.
+ * exit runs on the group's members as the save leaves them. Each change names
+ * the consumers `reader` may read and counts the others by kind
+ * (`consumersHidden`, absent when there are none).
  */
 export async function reviewChangeBody(
   changes: readonly ReviewChange[],
   before: ReviewSnapshot,
   after: Pick<ReviewSnapshot, 'kinds' | 'members'> & Partial<Pick<ReviewSnapshot, 'admitted'>>,
+  reader: ConsumerReader | undefined,
 ): Promise<Record<string, unknown>> {
   const listed: GroupReviewChange[] = [];
   for (const change of changes) {
-    const { consumers, total } = await listGroupExecutionConsumers(change.groupId);
+    const { consumers, total, hidden } = await listGroupExecutionConsumers(change.groupId, reader);
     const afterKind = after.kinds.get(key(change.groupId));
     listed.push({
       groupId: change.groupId,
@@ -146,6 +154,7 @@ export async function reviewChangeBody(
         runsOnAfter: change.direction === 'enter' || afterKind !== 'members' ? 0 : after.members.get(key(change.groupId)) ?? 0,
         consumers,
         consumersTotal: total,
+        ...(Object.keys(hidden).length > 0 ? { consumersHidden: hidden } : {}),
       },
     });
   }

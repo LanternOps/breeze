@@ -845,6 +845,7 @@ groupRoutes.patch(
       confirm: confirmation.data.confirmReviewChange ?? [],
       interactive: isInteractiveUserSession(auth),
       actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+      consumerReader: { auth, permissions: async () => perms },
     };
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)

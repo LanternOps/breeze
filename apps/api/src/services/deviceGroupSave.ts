@@ -594,7 +594,7 @@ async function settleReviewChanges(
   }
   const decision = decideReviewChanges(changes, review?.confirm ?? [], before.revisions, review?.interactive ?? false);
   if (decision.kind === 'confirmation_required') {
-    throw new ReviewChangeRefusedError({ status: 409, body: await reviewChangeBody(changes, before, after) });
+    throw new ReviewChangeRefusedError({ status: 409, body: await reviewChangeBody(changes, before, after, review?.consumerReader) });
   }
   if (decision.kind === 'revision_changed') {
     throw new ReviewChangeRefusedError({ status: 409, body: reviewRevisionChangedBody(decision.groupId, decision.currentRevision) });

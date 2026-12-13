@@ -97,7 +97,7 @@ import {
   filterTooLargeRefusal,
   tooManyTargetDeviceIdsRefusal,
 } from './deploymentWrites';
-import { type UserPermissions } from './permissions';
+import { getUserPermissions, type UserPermissions } from './permissions';
 import {
   assertAutomationScriptAuthority,
   assertAutomationSoftwareDeployAuthority,
@@ -2259,7 +2259,21 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           ...(input.filterConditions !== undefined
             ? { filterConditions: input.filterConditions as FilterConditionGroup | null }
             : {}),
-        }, { groupVisible: (group) => !deviceSiteDenied(auth, group.siteId) });
+        }, {
+          groupVisible: (group) => !deviceSiteDenied(auth, group.siteId),
+          // The assistant confirms no review change (a later wave); a 409 names
+          // the consumers this user could read, as the routes' answer does.
+          review: {
+            confirm: [],
+            interactive: false,
+            consumerReader: {
+              auth,
+              permissions: () => getUserPermissions(auth.user.id, {
+                partnerId: auth.partnerId || undefined, orgId: auth.orgId || undefined, scope: auth.scope,
+              }),
+            },
+          },
+        });
         if (!saved.ok) return JSON.stringify(saved.refusal.body);
         return JSON.stringify({ success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount });
       }
