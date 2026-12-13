@@ -443,8 +443,12 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
     await owner.begin('isolation level read committed', async (tx) => {
       await tx`SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '60s', true)`;
 
-      // Bring every target to the run's form. The first run never assumes the
-      // tables start in the one-argument form.
+      // Bring every target to the run's form, through per_row first: a table
+      // may start in either form (the start-up pass converts some tables
+      // before any test runs).
+      for (const target of TARGETS) {
+        await tx`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, 'per_row')`;
+      }
       const changed: Record<string, number> = {};
       for (const target of TARGETS) {
         const [row] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, ${form}) AS n`;

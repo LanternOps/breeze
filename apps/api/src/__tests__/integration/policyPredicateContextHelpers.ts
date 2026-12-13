@@ -80,11 +80,14 @@ export const formDependents = (form: Form, policies: Record<string, number>): De
   form === 'per_statement' ? { one: {}, three: policies } : { one: policies, three: {} };
 
 /**
- * Inside tx: brings every table to the form and checks the result. For
- * per_statement, `policies` is also the number each call must change.
+ * Inside tx: brings every table to the form and checks the result. Each table
+ * goes to per_row first, because a table may already be in either form (the
+ * start-up pass converts some tables before any test runs). For per_statement,
+ * `policies` is also the number the second call must change.
  */
 export async function setTablesForm(tx: TransactionSql, policies: Record<string, number>, form: Form): Promise<void> {
   await tx`SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '60s', true)`;
+  for (const table of Object.keys(policies)) await setForm(tx, table, 'per_row');
   const changed: Record<string, number> = {};
   for (const table of Object.keys(policies)) changed[table] = await setForm(tx, table, form);
   if (form === 'per_statement') expect(changed).toEqual(policies);

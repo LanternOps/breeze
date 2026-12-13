@@ -28,6 +28,7 @@ import './loadEnv';
 import postgres from 'postgres';
 
 import { autoMigrate, discoverCoreMigrationFilenames, MIGRATION_TABLE } from '../../db/autoMigrate';
+import { startPolicyPredicatePass } from '../../db/policyPredicatePass';
 import { isEnvFlagEnabled } from '../../testUtils/envFlag';
 import { assertTestDatabaseUrlSafe } from '../../testUtils/integrationDatabaseSafety';
 import {
@@ -107,6 +108,16 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await assertLedgerMatchesCheckout(lockClient, dbTarget);
     console.log('[integration global-setup] Running migrations (once per run)...');
     await autoMigrate();
+    // The same start-up pass the API runs after it is serving, so test
+    // databases match what a running install looks like. An uncontended test
+    // database converges in one pass.
+    const pass = await startPolicyPredicatePass({
+      role: 'all',
+      config: { enabled: true, autoMigrate: true, databaseUrl },
+    }).done;
+    if (pass.status !== 'completed' || pass.remainingPolicies !== 0) {
+      throw new Error(`[integration global-setup] the start-up policy pass did not converge: ${JSON.stringify(pass)}`);
+    }
     console.log('[integration global-setup] Database ready for testing');
   } catch (error) {
     await lockClient.end({ timeout: 5 }).catch(() => {});
