@@ -35,13 +35,11 @@ import {
   orderByGroupReferences,
   planDeviceMembershipChanges,
   type CandidateGroup,
-  type DesiredMembership,
   type DeviceMembershipPlan,
   type EvaluationDevice,
 } from './deviceMembershipDiff';
-import { collectGroupRefs } from './groupFilterRefCollect';
 import { deviceMatchesFiltersOneByOne } from '../testUtils/deviceMatchesFiltersOneByOne';
-import { isFilterConditionGroup } from './deviceGroupFilterShape';
+import { sequentialDeviceMembershipPlan } from '../testUtils/sequentialDeviceMembershipPlan';
 import { evaluateDeviceGroupMemberships } from './groupMembership';
 
 const dialect = new PgDialect();
@@ -234,6 +232,22 @@ describe('planDeviceMembershipChanges (read phase)', () => {
       .rejects.toThrow('first');
   });
 
+  it('without collecting failures, stops once a failure comes before every group not yet evaluated', async () => {
+    matchByGroup({ g1: new Error('first'), 'ref:g1': true });
+    await expect(planDeviceMembershipChanges(device, [group('g1'), referencing('g2', 'g1')], { collectFailures: false }))
+      .rejects.toThrow('first');
+    expect(mocks.matchesMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('without collecting failures, still evaluates a later tier that holds a group placed before the failure', async () => {
+    // Reference order: a, b (references a, tier 1), c (tier 0). c fails in tier 0, but b
+    // comes first in reference order, so b's error is the one to report.
+    matchByGroup({ a: false, c: new Error('third'), 'ref:a': new Error('second') });
+    await expect(planDeviceMembershipChanges(device, [group('a'), referencing('b', 'a', 'in'), group('c')], { collectFailures: false }))
+      .rejects.toThrow('second');
+    expect(mocks.matchesMany).toHaveBeenCalledTimes(2);
+  });
+
   it('evaluates every candidate that references no other candidate in one deviceMatchesFilters call', async () => {
     matchByGroup({ g1: true, g2: false, g3: true });
     const plan = await planDeviceMembershipChanges(device, [group('g3'), group('g1'), group('g2'), group('g4', { siteId: 'site-2' })], { collectFailures: false });
@@ -301,7 +315,8 @@ describe('planDeviceMembershipChanges (read phase)', () => {
           return result;
         };
         mocks.matches.mockImplementation(answer);
-        const expected = await outcome(() => sequentialPlan(device, groups, { collectFailures, pending }, answer));
+        const current = new Map(state.membershipRows.map((row) => [row.groupId, row]));
+        const expected = await outcome(() => sequentialDeviceMembershipPlan(device, groups, current, { collectFailures, pending }, answer));
         const actual = await outcome(() => planDeviceMembershipChanges(device, groups, { collectFailures, pending }));
         expect({ run, ...actual }).toEqual({ run, ...expected });
       }
@@ -310,61 +325,6 @@ describe('planDeviceMembershipChanges (read phase)', () => {
     }
   });
 });
-
-/**
- * The read phase as it was before deviceMatchesFilters: one candidate at a
- * time, in reference order. The batched read phase must give the same plan or
- * the same error for every input.
- */
-async function sequentialPlan(
-  planDevice: EvaluationDevice,
-  groups: readonly CandidateGroup[],
-  opts: { collectFailures: boolean; pending?: ReadonlySet<string> },
-  matches: (deviceId: string, filter: never) => Promise<boolean>,
-): Promise<DeviceMembershipPlan> {
-  const ordered = orderByGroupReferences(groups);
-  const plan: DeviceMembershipPlan = {
-    device: planDevice, groups: ordered, desired: new Map(), deferred: [], differing: [], changed: false, evaluatedGroups: 0,
-  };
-  if (ordered.length === 0) return plan;
-  const current = new Map(state.membershipRows.map((row) => [row.groupId, row]));
-  const unsettled = new Set<string>(opts.pending);
-  const failures: unknown[] = [];
-  const differs = (desired: DesiredMembership, row: { isPinned: boolean } | undefined) =>
-    desired === 'match' ? row === undefined : desired === 'miss' ? row !== undefined && !row.isPinned : row !== undefined;
-  for (const g of ordered) {
-    if ([...collectGroupRefs(g.filterConditions)].some((ref) => ref !== g.id && unsettled.has(ref))) {
-      plan.deferred.push(g.id);
-      unsettled.add(g.id);
-      continue;
-    }
-    if (!isFilterConditionGroup(g.filterConditions)) continue;
-    let desired: DesiredMembership;
-    if (g.siteId !== null && planDevice.siteId !== g.siteId) {
-      desired = 'outside_site';
-    } else {
-      try {
-        desired = await matches(planDevice.id, g.filterConditions as never) ? 'match' : 'miss';
-      } catch (error) {
-        if (!opts.collectFailures) throw error;
-        failures.push(error);
-        continue;
-      }
-    }
-    plan.desired.set(g.id, desired);
-    plan.evaluatedGroups++;
-    if (differs(desired, current.get(g.id))) {
-      plan.differing.push(g.id);
-      plan.changed = true;
-      unsettled.add(g.id);
-    }
-  }
-  if (failures.length > 0) {
-    throw new AggregateError(failures,
-      `device.created: ${failures.length} of ${ordered.length} dynamic group evaluations failed for device ${planDevice.id}`);
-  }
-  return plan;
-}
 
 describe('orderByGroupReferences', () => {
   it('orders a referencing group after the group it references, whatever the ids', () => {

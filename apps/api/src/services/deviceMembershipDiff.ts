@@ -163,15 +163,17 @@ function evaluationFailure(failures: unknown[], groupCount: number, deviceId: st
  * that membership is written.
  *
  * Filters are evaluated a reference tier at a time, each tier in one
- * deviceMatchesFilters call (#13870): tier 0 is every group that references
- * no candidate placed before it in reference order, tier n+1 the groups whose
- * latest such reference is in tier n. A group's deferral depends only on the
- * groups it references, so deciding it after their tier gives the same plan
- * as evaluating one group at a time in reference order.
+ * deviceMatchesFilters call (#13870). Tier 0 is every group that references
+ * no candidate placed before it in reference order; any other group is one
+ * tier after the highest-tier candidate it references among those placed
+ * before it. A group's deferral depends only on those earlier candidates and
+ * on `pending`, so deciding it after their tiers gives the same plan as
+ * evaluating one group at a time in reference order.
  *
  * `collectFailures` (device.created) evaluates every group and then throws one
  * AggregateError; otherwise the error of the first failing group in reference
- * order is thrown. `pending` names groups outside `groups` whose membership is
+ * order is thrown, and evaluation stops once no group left to evaluate comes
+ * before that group. `pending` names groups outside `groups` whose membership is
  * not yet written; a group whose rule references one of them is deferred too.
  */
 export async function planDeviceMembershipChanges(
@@ -230,6 +232,12 @@ export async function planDeviceMembershipChanges(
     for (const { key } of evaluate) {
       if (failed.has(key)) failures.set(key, failed.get(key));
       else settle(ordered[position.get(key)!]!, matched.has(key) ? 'match' : 'miss');
+    }
+    // Without collecting, only the first failure in reference order is
+    // reported: stop once every group of a later tier is placed after it.
+    if (!opts.collectFailures && failures.size > 0) {
+      const firstFailure = Math.min(...[...failures.keys()].map((id) => position.get(id)!));
+      if (ordered.every((g) => tier.get(g.id)! <= t || position.get(g.id)! > firstFailure)) break;
     }
   }
 

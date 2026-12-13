@@ -134,6 +134,38 @@ describe('deviceMatchesFilters', () => {
     expect(String(warn.mock.calls[0]![0])).toContain('2201B');
   });
 
+  it('the fallback warning carries the Postgres message, not the statement or its parameters', async () => {
+    const cause = Object.assign(new Error('invalid regular expression: parentheses () not balanced'), { code: '2201B' });
+    const wrapped = Object.assign(new Error('Failed query: select ... params: secret-value'), { cause });
+    dbMock.respond = (s) => { if (s.branches > 1) throw wrapped; return []; };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await deviceMatchesFilters('device-1', filters(2));
+    const message = String(warn.mock.calls[0]![0]);
+    expect(message).toContain('2201B invalid regular expression: parentheses () not balanced');
+    expect(message).not.toContain('secret-value');
+  });
+
+  it('a failure in a later chunk falls back for that chunk only', async () => {
+    const error = Object.assign(new Error('bad'), { code: '22P02' });
+    dbMock.respond = (s) => {
+      if (s.branches > 1) {
+        if (s.params.includes('k30')) throw error;
+        return rowWith(s, [0]);
+      }
+      return s.params.includes('k31') ? [{ id: 'device-1' }] : [];
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const result = await deviceMatchesFilters('device-1', filters(40));
+    expect(dbMock.statements.map((s) => s.branches)).toEqual([25, 15, ...Array(15).fill(1)]);
+    expect([...result.matched]).toEqual(['k0', 'k31']);
+    expect(result.failed.size).toBe(0);
+  });
+
+  it('a branch index the chunk did not send is an error, not a match', async () => {
+    dbMock.respond = () => [{ k: 7 }];
+    await expect(deviceMatchesFilters('device-1', filters(3))).rejects.toThrow(/unexpected branch index 7/);
+  });
+
   it('a chunk cancelled by its time limit falls back the same way', async () => {
     const cancelled = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
     dbMock.respond = (s) => {

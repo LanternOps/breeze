@@ -1,8 +1,9 @@
 /**
  * A deviceMatchesFilters stand-in for unit tests that mock the filter engine
- * with a single-filter `deviceMatchesFilter` mock: it keeps the real
- * function's contract (every filter answered, an error kept against its own
- * key) and asks `single` for each answer, in input order.
+ * with a single-filter `deviceMatchesFilter` mock: it returns the real
+ * function's result shape (every filter answered in `matched` or `failed`,
+ * an error kept against its own key) and asks `single` for each answer, in
+ * input order.
  */
 export function deviceMatchesFiltersOneByOne(
   single: (deviceId: string, filter: never, options: never) => unknown,

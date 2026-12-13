@@ -1103,8 +1103,27 @@ export async function deviceMatchesFilter(
   return Boolean(result);
 }
 
-/** Filters one statement of {@link deviceMatchesFilters} evaluates. */
+/**
+ * The most filters one statement of {@link deviceMatchesFilters} evaluates.
+ * A chunk of the heaviest filter shapes plans far below `jit_above_cost`
+ * (checked in groupMembership.parity.integration.test.ts), so JIT compile
+ * time does not eat the chunk's statement limit.
+ */
 export const DEVICE_FILTER_CHUNK_SIZE = 25;
+
+/**
+ * SQLSTATE and Postgres's own message for a failed chunk: the innermost
+ * error that carries a SQLSTATE. The driver's wrapper message, which holds the
+ * statement and its bound filter values, is left out.
+ */
+function describeChunkFailure(error: unknown): string {
+  for (let current = error, depth = 0; current && depth < 5; depth++) {
+    const { code, message } = current as { code?: unknown; message?: unknown };
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `${code} ${String(message ?? '')}`.trim();
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error instanceof Error ? error.name : typeof error;
+}
 
 export interface DeviceFilterMatches {
   /** Keys whose filter matches the device. */
@@ -1114,9 +1133,11 @@ export interface DeviceFilterMatches {
 }
 
 /**
- * One chunk's statement for {@link deviceMatchesFilters}: branch `i` is the
- * single-filter query for `wheres[i]` and selects `i` when the device matches.
- * Exported for the plan-cost check in groupMembership.parity.integration.test.ts.
+ * One chunk's statement for {@link deviceMatchesFilters}: branch `i` has the
+ * single-filter query's WHERE and LIMIT 1 for `wheres[i]` and selects `i` when
+ * the device matches. `wheres` is non-empty and in chunk order; the caller
+ * maps each returned index back to its filter. Exported for the plan-cost
+ * check in groupMembership.parity.integration.test.ts.
  */
 export function deviceFiltersChunkSQL(
   deviceId: string,
@@ -1134,23 +1155,26 @@ export function deviceFiltersChunkSQL(
 /**
  * {@link deviceMatchesFilter} for many filters of one device (#13870), up to
  * DEVICE_FILTER_CHUNK_SIZE per statement. Each filter is one `UNION ALL`
- * branch holding exactly the single-filter query — same WHERE (device, status
- * scope, filter), same LIMIT 1 — and selecting its index in the chunk. Postgres
- * plans each branch as it plans that query alone, so a filter fails or matches
- * in a branch exactly when it does alone. (A filter written into a select
- * list instead is not planned the same way: a `matches` pattern Postgres
- * cannot compile fails the single-filter query while planning, whatever the
- * device row, but only fails a select-list expression once a row reaches it.)
- * Same caller DB context and RLS, same tables read.
+ * branch with the single-filter query's WHERE (device, status scope, filter)
+ * and LIMIT 1, selecting its index in the chunk. Postgres plans each branch as
+ * it plans that query alone, so a filter fails or matches in a branch exactly
+ * when it does alone. (A filter written into a select list instead is not
+ * planned the same way: a `matches` pattern Postgres cannot compile fails the
+ * single-filter query while planning, whatever the device row, but only fails
+ * a select-list expression once a row reaches it.) Same caller DB context and
+ * RLS, same tables read.
  *
  * Each chunk runs under FILTER_QUERY_TIMEOUT_MS, the limit one filter gets,
  * not a multiple of it. A chunk that fails for any reason (a filter Postgres
  * refuses, the time limit, a bind error) is evaluated again one filter at a
  * time through deviceMatchesFilter, so every error belongs to one filter and
- * the other filters keep their answers; a slow filter costs at most one extra
- * limit per chunk. A filter the engine refuses to compile is evaluated alone
- * too, which raises the same error. Each statement runs in its own savepoint,
- * so the caller's transaction stays usable after a failure.
+ * the other filters keep their answers; a chunk that times out costs its own
+ * limit plus up to one limit per filter evaluated again. A filter the engine
+ * refuses to compile, or the only compilable filter of a chunk, is evaluated
+ * alone; a compile refusal is recorded in `failed` with the same error. Every
+ * statement runs through withFilterStatementTimeout, so a failure rolls back
+ * only that statement (a savepoint when the caller holds a transaction).
+ * Throws on a duplicate key.
  */
 export async function deviceMatchesFilters(
   deviceId: string,
@@ -1189,8 +1213,7 @@ export async function deviceMatchesFilters(
     try {
       rows = [...await withFilterStatementTimeout(async (tx) => tx.execute<{ k: unknown }>(statement))];
     } catch (error) {
-      const reason = pgErrorCode(error) ?? (error instanceof Error ? error.name : typeof error);
-      console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${reason}); evaluating each on its own`);
+      console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${describeChunkFailure(error)}); evaluating each on its own`);
       for (const entry of compiled) await evaluateAlone(entry);
       continue;
     }

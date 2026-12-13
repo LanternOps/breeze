@@ -10,9 +10,9 @@
  * place drift could hide: evaluateFilter narrows by allowedSiteIds inside its
  * SQL, deviceMatchesFilter (filterEngine.ts:668) takes no site argument.
  */
-import './setup';
+import { getTestDb } from './setup';
 import { describe, it, expect, vi } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   partners, organizations, sites, devices, deviceGroups, deviceGroupMemberships, deviceHardware, deviceNetwork,
@@ -30,8 +30,11 @@ vi.mock('../../services/filterEngine', async (importOriginal) => {
 
 import { groupIncludesDevice, resolveEffectiveGroupMembers } from '../../services/groupMembership';
 import {
-  DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, buildGroupSQL, deviceFiltersChunkSQL, deviceMatchesFilter, deviceMatchesFilters,
+  DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, FILTER_QUERY_TIMEOUT_MS, FilterQueryTimeoutError, buildGroupSQL, deviceFiltersChunkSQL,
+  deviceMatchesFilter, deviceMatchesFilters,
 } from '../../services/filterEngine';
+import { planDeviceMembershipChanges, readEvaluationDevice, type DeviceMembershipPlan } from '../../services/deviceMembershipDiff';
+import { sequentialDeviceMembershipPlan } from '../../testUtils/sequentialDeviceMembershipPlan';
 import { pgErrorCode } from '../../utils/pgErrors';
 
 const SERVER_FILTER = { operator: 'AND' as const, conditions: [{ field: 'deviceRole', operator: 'equals', value: 'server' }] };
@@ -172,7 +175,7 @@ describe('groupIncludesDevice parity with resolveEffectiveGroupMembers (real DB)
 });
 
 /**
- * #13870 Wave 2: deviceMatchesFilters (one statement per chunk of a device's
+ * #13870: deviceMatchesFilters (one statement per chunk of a device's
  * filters) answers every filter exactly as deviceMatchesFilter does alone:
  * the same match, or the same error. The filters are generated from the whole
  * field catalog (every field x every operator it offers, plus wrong-typed
@@ -333,14 +336,16 @@ describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870'
     const gStatic = await group(f.orgId, { type: 'static' });
     await member(gStatic.id, f.srvA.id, f.orgId, true);
     const all = generatedFilters({ orgId: f.orgId, siteA: f.siteA, groups: [gStatic.id, gStatic.id] });
-    const expected = await withSystemDbAccessContext(() => perFilterOutcomes(f.srvA.id, all, true));
-    const valid = all.filter(({ key }) => !expected.get(key)!.startsWith('error:'));
-    expect(valid.length).toBeGreaterThan(DEVICE_FILTER_CHUNK_SIZE * 8);
     const warn = vi.spyOn(console, 'warn');
     try {
-      const actual = await withSystemDbAccessContext(() => batchedOutcomes(f.srvA.id, valid, true));
-      expect(warn).not.toHaveBeenCalled();
-      expect(Object.fromEntries(actual)).toEqual(Object.fromEntries(valid.map(({ key }) => [key, expected.get(key)])));
+      for (const [deviceId, excludeDecommissioned] of [[f.srvA.id, true], [f.srvA.id, false], [f.decommissioned.id, false]] as const) {
+        const expected = await withSystemDbAccessContext(() => perFilterOutcomes(deviceId, all, excludeDecommissioned));
+        const valid = all.filter(({ key }) => !expected.get(key)!.startsWith('error:'));
+        expect(valid.length).toBeGreaterThan(DEVICE_FILTER_CHUNK_SIZE * 8);
+        const actual = await withSystemDbAccessContext(() => batchedOutcomes(deviceId, valid, excludeDecommissioned));
+        expect(warn.mock.calls.filter(([message]) => String(message).startsWith('[filterEngine]'))).toEqual([]);
+        expect(Object.fromEntries(actual)).toEqual(Object.fromEntries(valid.map(({ key }) => [key, expected.get(key)])));
+      }
     } finally {
       warn.mockRestore();
     }
@@ -371,23 +376,137 @@ describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870'
 
   runDb('under an organization context the chunk sees only what the single-filter statements see', async () => {
     const f = await seedParity();
-    const filters = generatedFilters({ orgId: f.orgId, siteA: f.siteA, groups: [f.orgId, f.orgId] }).slice(0, 120);
-    for (const [orgId, deviceId] of [[f.orgB, f.srvA.id], [f.orgId, f.srvA.id], [f.orgId, f.otherOrgDev.id]] as const) {
+    const gStatic = await group(f.orgId, { type: 'static' });
+    await member(gStatic.id, f.srvA.id, f.orgId, true);
+    const gDynamic = await group(f.orgId, { type: 'dynamic', filterConditions: SERVER_FILTER });
+    await member(gDynamic.id, f.srvA.id, f.orgId);
+    const filters = generatedFilters({ orgId: f.orgId, siteA: f.siteA, groups: [gStatic.id, gDynamic.id] });
+    const cases = [
+      { orgId: f.orgId, deviceId: f.srvA.id, visible: true },
+      { orgId: f.orgB, deviceId: f.srvA.id, visible: false },
+      { orgId: f.orgId, deviceId: f.otherOrgDev.id, visible: false },
+    ];
+    for (const { orgId, deviceId, visible } of cases) {
       const context = { scope: 'organization' as const, orgId, accessibleOrgIds: [orgId] };
       const [expected, actual] = await withDbAccessContext(context, async () => [
         await perFilterOutcomes(deviceId, filters, true),
         await batchedOutcomes(deviceId, filters, true),
       ]);
-      expect(Object.fromEntries(actual)).toEqual(Object.fromEntries(expected));
-      if (orgId === f.orgB) expect([...actual.values()].filter((o) => o === 'match')).toHaveLength(0);
+      expect({ orgId, deviceId, outcomes: Object.fromEntries(actual) }).toEqual({ orgId, deviceId, outcomes: Object.fromEntries(expected) });
+      const matches = [...actual.values()].filter((o) => o === 'match').length;
+      // A device outside the caller's organization matches nothing; the visible one matches many filters.
+      if (visible) expect(matches).toBeGreaterThan(100);
+      else expect(matches).toBe(0);
     }
-  });
+  }, 240_000);
 
-  // A statement whose estimated cost passes jit_above_cost is JIT-compiled,
-  // and compile time counts against the statement limit (a forced-JIT run of
-  // this chunk took about 1 s against the 500 ms limit). The integration
-  // suite truncates its tables, so this plans with no statistics, the worst
-  // case for estimates. Measured: about 434 against the default 100,000.
+  runDb('a chunk held up past its limit is cancelled at the single-filter limit; only the blocked filter fails', async () => {
+    const f = await seedParity();
+    const eq = (field: string, value: string): FilterConditionGroup => ({ operator: 'AND', conditions: [{ field, operator: 'equals', value } as FilterCondition] });
+    const filters = [
+      ...['srv-a', 'srv-b', 'ws-a', 'nope', 'x', 'y', 'z', 'w', 'v'].map((host, i) => ({ key: `host${i}`, filter: eq('hostname', host) })),
+      { key: 'alerts', filter: eq('alerts.critical', 'yes') },
+    ];
+    // Another session holds alerts exclusively, so any statement reading alerts waits on it.
+    let releaseLock!: () => void;
+    let lockHeld!: () => void;
+    const held = new Promise<void>((resolve) => { lockHeld = resolve; });
+    const holder = getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE alerts IN ACCESS EXCLUSIVE MODE`);
+      lockHeld();
+      await new Promise<void>((resolve) => { releaseLock = resolve; });
+    });
+    await held;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { result, elapsed, usable } = await withSystemDbAccessContext(async () => {
+        const started = Date.now();
+        const result = await deviceMatchesFilters(f.srvA.id, filters, { excludeDecommissioned: true });
+        const elapsed = Date.now() - started;
+        const [row] = [...await db.execute<{ ok: number }>(sql`select 1 as ok`)];
+        return { result, elapsed, usable: row?.ok };
+      });
+      expect([...result.matched]).toEqual(['host0']);
+      expect([...result.failed.keys()]).toEqual(['alerts']);
+      expect(result.failed.get('alerts')).toBeInstanceOf(FilterQueryTimeoutError);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('57014');
+      // The chunk limit plus the blocked filter's own limit: about 2 x 500 ms. Ten
+      // filters at 500 ms each for the chunk would be over 5 s.
+      expect(elapsed).toBeGreaterThanOrEqual(2 * FILTER_QUERY_TIMEOUT_MS - 50);
+      expect(elapsed).toBeLessThan(5 * FILTER_QUERY_TIMEOUT_MS);
+      expect(usable).toBe(1);
+    } finally {
+      warn.mockRestore();
+      releaseLock();
+      await holder;
+    }
+  }, 60_000);
+
+  runDb('the read phase plans exactly as one group at a time, on real rows', async () => {
+    const f = await seedParity();
+    const rule = (field: string, operator: string, value: unknown) =>
+      ({ operator: 'AND', conditions: [{ field, operator, value } as FilterCondition] }) as FilterConditionGroup;
+    const a = await group(f.orgId, { type: 'dynamic', filterConditions: rule('hostname', 'equals', 'srv-a') });
+    const b = await group(f.orgId, { type: 'dynamic', filterConditions: rule('groupId', 'in', [a.id]) });
+    const c = await group(f.orgId, { type: 'dynamic', filterConditions: rule('deviceRole', 'equals', 'workstation') });
+    await member(c.id, f.srvA.id, f.orgId, true);
+    const d = await group(f.orgId, { type: 'dynamic', filterConditions: rule('groupId', 'notIn', [c.id]) });
+    const e = await group(f.orgId, { type: 'dynamic', filterConditions: rule('osType', 'equals', 'linux') });
+    await member(e.id, f.srvA.id, f.orgId);
+    const offSite = await group(f.orgId, { type: 'dynamic', siteId: f.siteB, filterConditions: SERVER_FILTER });
+    await member(offSite.id, f.srvA.id, f.orgId, true);
+    const failing = await group(f.orgId, { type: 'dynamic', filterConditions: rule('hostname', 'matches', 'srv(') });
+    const afterFailing = await group(f.orgId, { type: 'dynamic', filterConditions: rule('groupId', 'in', [failing.id]) });
+
+    const columns = { id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId, type: deviceGroups.type,
+      siteId: deviceGroups.siteId, filterConditions: deviceGroups.filterConditions, filterRevision: deviceGroups.filterRevision };
+    const shape = async (run: () => Promise<DeviceMembershipPlan>) => {
+      try {
+        const plan = await run();
+        return { desired: [...plan.desired], deferred: plan.deferred, differing: plan.differing, changed: plan.changed,
+          evaluatedGroups: plan.evaluatedGroups };
+      } catch (error) {
+        return { error: error instanceof AggregateError ? { message: error.message, errors: error.errors.map(describeError) } : describeError(error) };
+      }
+    };
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const withFailing of [false, true]) {
+        const ids = [a, b, c, d, e, offSite, ...(withFailing ? [failing, afterFailing] : [])].map((g) => g.id);
+        for (const collectFailures of [false, true]) {
+          const [expected, actual] = await withSystemDbAccessContext(async () => {
+            const device = (await readEvaluationDevice(f.srvA.id))!;
+            const candidates = await db.select(columns).from(deviceGroups).where(inArray(deviceGroups.id, ids));
+            const rows = await db.select({ groupId: deviceGroupMemberships.groupId, isPinned: deviceGroupMemberships.isPinned })
+              .from(deviceGroupMemberships).where(sql`${deviceGroupMemberships.deviceId} = ${device.id}`);
+            const current = new Map(rows.map((row) => [row.groupId, row]));
+            return [
+              await shape(() => sequentialDeviceMembershipPlan(device, candidates, current, { collectFailures },
+                (deviceId, filter) => deviceMatchesFilter(deviceId, filter, { excludeDecommissioned: true }))),
+              await shape(() => planDeviceMembershipChanges(device, candidates, { collectFailures })),
+            ];
+          });
+          expect({ withFailing, collectFailures, ...actual }).toEqual({ withFailing, collectFailures, ...expected });
+          if (!withFailing) {
+            // Not vacuous: a deferred group, a change, a pinned keep and an off-site removal.
+            expect(expected).toMatchObject({ deferred: [b.id], changed: true });
+          } else {
+            expect(expected).toHaveProperty('error');
+          }
+        }
+      }
+    } finally {
+      consoleError.mockRestore();
+    }
+  }, 120_000);
+
+  // A statement whose estimated cost passes jit_above_cost (default 100,000,
+  // asserted below) is JIT-compiled, and compile time counts against the 500 ms
+  // statement limit. The integration suite truncates its tables, so this plans
+  // on tables without statistics, as a fresh install does. It guards against a
+  // chunk size or plan shape that inflates the cost toward JIT (a 20x margin);
+  // it does not bound the cost on analyzed production-size tables. Measured on
+  // 2026-12-12: about 434.
   runDb('a chunk of the heaviest filter shapes stays far below the JIT cost threshold on unanalyzed tables', async () => {
     const f = await seedParity();
     const g = (c: object): FilterConditionGroup => ({ operator: 'AND', conditions: [c as FilterCondition] });
