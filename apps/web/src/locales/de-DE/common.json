@@ -270,6 +270,12 @@
       "searchPlaceholder": "Zeitzonen suchen…",
       "noResults": "Keine passende Zeitzone",
       "invalidStored": "„{{value}}“ ist keine bekannte Zeitzone. Wählen Sie eine aus der Liste — diese Einstellung kann bis dahin nicht gespeichert werden."
+    },
+    "sortableTh": {
+      "ascending": "Aufsteigend",
+      "descending": "Absteigend",
+      "sortBy": "Sortieren nach {{label}}",
+      "sortByWithDirection": "Sortieren nach {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -2990,5 +2996,91 @@
   },
   "inheritChoice": {
     "inherit": "Erben — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Alle auf dieser Seite auswählen",
+      "selectRow": "{{name}} auswählen",
+      "selectAllMatching": "Alle {{formatted}} Treffer auswählen",
+      "selectAllMatching_one": "Die {{formatted}} passende Zeile auswählen",
+      "selectAllMatching_other": "Alle {{formatted}} Treffer auswählen",
+      "pageSelected": "Alle {{formatted}} auf dieser Seite sind ausgewählt.",
+      "pageSelected_one": "Die {{formatted}} Zeile auf dieser Seite ist ausgewählt.",
+      "pageSelected_other": "Alle {{formatted}} auf dieser Seite sind ausgewählt.",
+      "clear": "Auswahl aufheben",
+      "announceSelected": "{{formatted}} ausgewählt",
+      "announceSelected_one": "{{formatted}} ausgewählt",
+      "announceSelected_other": "{{formatted}} ausgewählt",
+      "announceAllMatching": "Alle {{formatted}} Treffer ausgewählt",
+      "announceCleared": "Auswahl aufgehoben, da sich der Filter geändert hat"
+    },
+    "bulk": {
+      "toolbarLabel": "Sammelaktionen",
+      "more": "Weitere Sammelaktionen",
+      "overCap": "{{action}} ist auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "belowMin": "{{action}} erfordert mindestens {{min}} infrage kommende Zeilen.",
+      "noneEligible": "{{action}} ist auf keine der ausgewählten Zeilen anwendbar.",
+      "skipped": "{{skipped}} von {{selected}} ausgewählten Zeilen werden übersprungen.",
+      "mixedOrg": "Die Auswahl umfasst mehr als eine Organisation.",
+      "unavailable": "Sammelaktionen sind erst verfügbar, wenn die Liste geladen ist.",
+      "counting": "Infrage kommende Zeilen werden gezählt…",
+      "countFailed": "Die Anzahl infrage kommender Zeilen konnte nicht geladen werden. Heben Sie die Auswahl auf und wählen Sie erneut."
+    },
+    "row": {
+      "actionsHeader": "Zeilenaktionen",
+      "menuLabel": "Aktionen für {{name}}"
+    },
+    "columns": {
+      "trigger": "Spalten",
+      "title": "Spalten",
+      "searchLabel": "Spalten filtern",
+      "searchPlaceholder": "Spalten filtern…",
+      "noMatches": "Keine Spalten entsprechen „{{query}}“",
+      "shown": "Angezeigt, in dieser Reihenfolge",
+      "hidden": "Ausgeblendet",
+      "showColumn": "{{column}} anzeigen",
+      "hideColumn": "{{column}} ausblenden",
+      "alwaysShown": "Immer angezeigt",
+      "moveUp": "{{column}} nach oben verschieben",
+      "moveDown": "{{column}} nach unten verschieben",
+      "reset": "Auf Standard zurücksetzen"
+    },
+    "pager": {
+      "label": "Seitennavigation",
+      "range": "{{from}}–{{to}} von {{total}}",
+      "pageOnly": "Seite {{page}}",
+      "first": "Erste Seite",
+      "previous": "Vorherige Seite",
+      "next": "Nächste Seite",
+      "last": "Letzte Seite",
+      "goTo": "Seite {{page}}",
+      "pageSize": "Zeilen pro Seite"
+    },
+    "states": {
+      "loading": "Wird geladen…",
+      "emptyTitle": "Noch nichts vorhanden",
+      "noMatchTitle": "Keine passenden Ergebnisse",
+      "noMatchDescription": "Versuchen Sie es mit einem anderen Filter oder einer anderen Suche.",
+      "clearFilters": "Filter zurücksetzen",
+      "errorTitle": "Die Liste konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "timeoutTitle": "Das Laden der Liste dauert zu lange",
+      "timeoutDescription": "Engen Sie den Filter ein oder versuchen Sie es erneut.",
+      "orgRequiredTitle": "Organisation auswählen",
+      "orgRequiredDescription": "Diese Liste zeigt jeweils eine Organisation. Wählen Sie eine über die Organisationsauswahl oben auf der Seite aus."
+    },
+    "sort": {
+      "label": "Sortieren nach",
+      "none": "Standardreihenfolge",
+      "optionAsc": "{{column}}, aufsteigend",
+      "optionDesc": "{{column}}, absteigend"
+    },
+    "preset": {
+      "locked": "Dieser Filter ist Teil der Liste und kann nicht entfernt werden."
+    },
+    "preferences": {
+      "saveFailed": "Ihre Listeneinstellungen konnten nicht gespeichert werden. Sie bleiben in diesem Browser erhalten."
+    },
+    "actionFailed": "Die Aktion konnte nicht abgeschlossen werden."
   }
 }

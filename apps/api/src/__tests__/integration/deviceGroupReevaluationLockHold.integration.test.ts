@@ -86,15 +86,26 @@ function pauseFirstExportLock(at: 'before' | 'after') {
   return { reached: reached.promise, release: release.release, pid: () => pid, orgIds };
 }
 
-/** deviceMatchesFilter calls per device, and the backend pid that made the first one. */
+/**
+ * Filter evaluations per device (one per filter, whether evaluated alone or
+ * in a deviceMatchesFilters call), and the backend pid that made the first one.
+ */
 function countFilterCalls() {
   const real = filterEngine.deviceMatchesFilter;
+  const realMany = filterEngine.deviceMatchesFilters;
   const calls = new Map<string, number>();
   const pids = new Map<string, number>();
-  vi.spyOn(filterEngine, 'deviceMatchesFilter').mockImplementation(async (deviceId, filter, options) => {
+  const count = async (deviceId: string, n: number) => {
     if (!pids.has(deviceId)) pids.set(deviceId, await backendPid());
-    calls.set(deviceId, (calls.get(deviceId) ?? 0) + 1);
+    calls.set(deviceId, (calls.get(deviceId) ?? 0) + n);
+  };
+  vi.spyOn(filterEngine, 'deviceMatchesFilter').mockImplementation(async (deviceId, filter, options) => {
+    await count(deviceId, 1);
     return real(deviceId, filter, options);
+  });
+  vi.spyOn(filterEngine, 'deviceMatchesFilters').mockImplementation(async (deviceId, filters, options) => {
+    await count(deviceId, filters.length);
+    return realMany(deviceId, filters, options);
   });
   return { calls: (deviceId: string) => calls.get(deviceId) ?? 0, pid: (deviceId: string) => pids.get(deviceId) ?? 0 };
 }

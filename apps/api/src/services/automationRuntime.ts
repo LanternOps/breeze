@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
-import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
+import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { AutomationValidationError } from './automationValidationError';
 import {
   automationActionResults,
   automations,
@@ -440,12 +441,9 @@ type AutomationLogEntry = {
   details?: Record<string, unknown>;
 };
 
-export class AutomationValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AutomationValidationError';
-  }
-}
+// Defined in its own module (light callers extend it); re-exported here so
+// every existing import and instanceof check sees the same class.
+export { AutomationValidationError };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -561,9 +559,12 @@ function normalizeLegacyConditions(input: unknown): Array<Record<string, unknown
   return input.filter((item): item is Record<string, unknown> => isPlainRecord(item));
 }
 
+// The five-field rule lives in @breeze/shared (validators/automationTriggers.ts)
+// so the config-policy trigger list and flows check schedules the same way.
+export { isFiveFieldCron };
+
 function validateCronExpression(cronExpression: string): void {
-  const parts = cronExpression.trim().split(/\s+/);
-  if (parts.length !== 5) {
+  if (!isFiveFieldCron(cronExpression)) {
     throw new AutomationValidationError('schedule trigger cron expression must have 5 fields');
   }
 }

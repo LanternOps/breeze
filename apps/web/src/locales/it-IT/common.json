@@ -270,6 +270,12 @@
       "searchPlaceholder": "Cerca fusi orari…",
       "noResults": "Nessun fuso orario corrispondente",
       "invalidStored": "«{{value}}» non è un fuso orario riconosciuto. Scegline uno dall’elenco: questa impostazione non può essere salvata finché non lo fai."
+    },
+    "sortableTh": {
+      "ascending": "Crescente",
+      "descending": "Decrescente",
+      "sortBy": "Ordina per {{label}}",
+      "sortByWithDirection": "Ordina per {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -2990,5 +2996,91 @@
   },
   "inheritChoice": {
     "inherit": "Eredita — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Seleziona tutto in questa pagina",
+      "selectRow": "Seleziona {{name}}",
+      "selectAllMatching": "Seleziona tutti i {{formatted}} risultati corrispondenti",
+      "selectAllMatching_one": "Seleziona la riga corrispondente ({{formatted}})",
+      "selectAllMatching_other": "Seleziona tutti i {{formatted}} risultati corrispondenti",
+      "pageSelected": "Tutte le {{formatted}} righe di questa pagina sono selezionate.",
+      "pageSelected_one": "La riga ({{formatted}}) di questa pagina è selezionata.",
+      "pageSelected_other": "Tutte le {{formatted}} righe di questa pagina sono selezionate.",
+      "clear": "Cancella selezione",
+      "announceSelected": "{{formatted}} selezionate",
+      "announceSelected_one": "{{formatted}} selezionata",
+      "announceSelected_other": "{{formatted}} selezionate",
+      "announceAllMatching": "Tutti i {{formatted}} risultati corrispondenti sono selezionati",
+      "announceCleared": "Selezione cancellata perché il filtro è cambiato"
+    },
+    "bulk": {
+      "toolbarLabel": "Azioni di massa",
+      "more": "Altre azioni di massa",
+      "overCap": "{{action}} accetta fino a {{max}}; {{eligible}} sono idonee. Restringi il filtro.",
+      "belowMin": "{{action}} richiede almeno {{min}} righe idonee.",
+      "noneEligible": "{{action}} non si applica a nessuna delle righe selezionate.",
+      "skipped": "{{skipped}} delle {{selected}} righe selezionate verranno saltate.",
+      "mixedOrg": "La selezione comprende più di un'organizzazione.",
+      "unavailable": "Le azioni di massa non sono disponibili finché l'elenco non è caricato.",
+      "counting": "Conteggio delle righe idonee…",
+      "countFailed": "Impossibile caricare il numero di righe idonee. Cancella la selezione e sceglila di nuovo."
+    },
+    "row": {
+      "actionsHeader": "Azioni riga",
+      "menuLabel": "Azioni per {{name}}"
+    },
+    "columns": {
+      "trigger": "Colonne",
+      "title": "Colonne",
+      "searchLabel": "Filtra colonne",
+      "searchPlaceholder": "Filtra colonne…",
+      "noMatches": "Nessuna colonna corrisponde a «{{query}}»",
+      "shown": "Visibili, in ordine",
+      "hidden": "Nascoste",
+      "showColumn": "Mostra {{column}}",
+      "hideColumn": "Nascondi {{column}}",
+      "alwaysShown": "Sempre visibile",
+      "moveUp": "Sposta {{column}} in alto",
+      "moveDown": "Sposta {{column}} in basso",
+      "reset": "Ripristina predefiniti"
+    },
+    "pager": {
+      "label": "Paginazione",
+      "range": "{{from}}–{{to}} di {{total}}",
+      "pageOnly": "Pagina {{page}}",
+      "first": "Prima pagina",
+      "previous": "Pagina precedente",
+      "next": "Pagina successiva",
+      "last": "Ultima pagina",
+      "goTo": "Pagina {{page}}",
+      "pageSize": "Righe per pagina"
+    },
+    "states": {
+      "loading": "Caricamento…",
+      "emptyTitle": "Ancora niente qui",
+      "noMatchTitle": "Nessun risultato corrisponde",
+      "noMatchDescription": "Prova con un altro filtro o un'altra ricerca.",
+      "clearFilters": "Cancella filtri",
+      "errorTitle": "Impossibile caricare l'elenco",
+      "retry": "Riprova",
+      "timeoutTitle": "Il caricamento dell'elenco ha richiesto troppo tempo",
+      "timeoutDescription": "Restringi il filtro o riprova.",
+      "orgRequiredTitle": "Scegli un'organizzazione",
+      "orgRequiredDescription": "Questo elenco mostra un'organizzazione alla volta. Sceglila con il selettore dell'organizzazione in alto nella pagina."
+    },
+    "sort": {
+      "label": "Ordina per",
+      "none": "Ordine predefinito",
+      "optionAsc": "{{column}}, crescente",
+      "optionDesc": "{{column}}, decrescente"
+    },
+    "preset": {
+      "locked": "Questo filtro fa parte dell'elenco e non può essere rimosso."
+    },
+    "preferences": {
+      "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser."
+    },
+    "actionFailed": "Impossibile completare l’azione."
   }
 }

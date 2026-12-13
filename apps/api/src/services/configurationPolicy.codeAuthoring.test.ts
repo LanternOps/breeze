@@ -62,6 +62,8 @@ function selectRows(rows: unknown[]) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
   chain.innerJoin = vi.fn(() => chain);
+  // The update's live-item read joins each item to its trigger rows (#13837).
+  chain.leftJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => {
     const result: any = Promise.resolve(rows);
     // updateFeatureLink reads its link with .limit(1).for('update').
@@ -91,10 +93,19 @@ const SCRIPT_ROWS = [
   { id: SCRIPT_B, orgId: ORG_B, isSystem: false },
 ];
 
+/**
+ * The automation rows an insert returns (the save inserts each item's trigger
+ * rows under its row id, #13837).
+ */
+function insertedRows(value: unknown) {
+  return (Array.isArray(value) ? value : [value]).map((row, i) => ({ id: `automation-${i}`, itemKey: (row as { itemKey?: string }).itemKey }));
+}
+
 /** A transaction for addFeatureLink: policy owner lookup, then the script lookup. */
 function addTx() {
-  const insertValues = vi.fn(() => ({
+  const insertValues = vi.fn((value: unknown) => ({
     onConflictDoNothing: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) })),
+    returning: vi.fn(async () => insertedRows(value)),
     then: (resolve: (v: unknown) => unknown) => resolve([]),
   }));
   const tx: any = {
@@ -118,7 +129,7 @@ function updateTx(featureType: 'automation' | 'compliance') {
     }),
     update: vi.fn(() => ({ set })),
     delete: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })),
-    insert: vi.fn(() => ({ values: vi.fn(() => Promise.resolve([])) })),
+    insert: vi.fn(() => ({ values: vi.fn((value: unknown) => Object.assign(Promise.resolve([]), { returning: vi.fn(async () => insertedRows(value)) })) })),
     set,
   };
   vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
