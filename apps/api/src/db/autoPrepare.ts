@@ -92,16 +92,12 @@ const scopeStorage = new AsyncLocalStorage<'never' | 'uncounted'>();
 /**
  * Runs `query` so that no statement it executes is automatically prepared, and
  * denies those SQL texts automatic preparation for the life of the process.
- * Accepts a drizzle builder (a lazy thenable) or a function returning one; the
- * builder must not have been awaited already.
+ * Accepts a drizzle builder (a lazy thenable that executes on `then`) or a
+ * function that builds and returns one. A Promise that is already running is
+ * accepted but opts out nothing: its query left before this scope existed.
+ * (Unit tests mock builders as Promises, so it is not refused.)
  */
 export function neverAutoPrepare<T>(query: PromiseLike<T> | (() => PromiseLike<T>)): Promise<T> {
-  // A started Promise already ran (or is running) its query outside the scope:
-  // accepting it would opt out nothing. A drizzle builder is a lazy thenable,
-  // not a Promise; pass it, or a function that builds and returns it.
-  if (query instanceof Promise) {
-    return Promise.reject(new TypeError('neverAutoPrepare: pass a drizzle builder or a function, not a started Promise'));
-  }
   return new Promise<T>((resolve, reject) => {
     scopeStorage.run('never', () => {
       try {

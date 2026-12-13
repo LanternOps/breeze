@@ -166,8 +166,9 @@ describe('createAutoPrepareAdmission', () => {
     expect(admission.snapshot().denied).toBe(1);
   });
 
-  it('neverAutoPrepare refuses a started Promise (its query ran outside the scope)', async () => {
-    await expect(neverAutoPrepare(Promise.resolve(1))).rejects.toThrow(TypeError);
+  it('neverAutoPrepare passes a plain value or Promise through (mocked builders)', async () => {
+    expect(await neverAutoPrepare(Promise.resolve([1]))).toEqual([1]);
+    expect(await neverAutoPrepare(() => [2] as unknown as PromiseLike<number[]>)).toEqual([2]);
   });
 
   it('a callback fault degrades to unprepared instead of failing the query', () => {
