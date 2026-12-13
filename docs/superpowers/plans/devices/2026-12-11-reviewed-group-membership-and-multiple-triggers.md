@@ -517,13 +517,19 @@ proceeds. A change from dynamic to static is a new revision for org groups too (
 bumped by the save, `:392`), so the confirmation can bind to it. `exit` is accepted only from an
 interactive session (`auth.isInteractive` as `requireInteractiveSession` reads it); otherwise 403
 `REVIEW_EXIT_REQUIRES_PERSON`. An AI caller may confirm `enter`, never `exit` (Q3). On `exit` the save deletes the group's admissions and audits
-`device_group.admission.cleared`; for a partner group the delete waits until the confirmed revision is
-evaluated in every organization with zero failed organizations (`jobs/partnerGroupEvaluationJobs.ts:162`
-stamp); until then the admissions stay in force. On `enter` from a
+`device_group.admission.cleared`, for a partner group too (see "Partner exit settled in the save" below). On `enter` from a
 previously reviewed state the save deletes any stale admissions (fresh set on every entry).
-**Shipped in A3a, with two deferrals:** (1) a partner group's `exit` keeps its admissions; the zero-failure
-completion hook that deletes them is A4a's. A partner save can only detect `enter` (the stored field union
-persists until the zero-failure finalize). (2) The assistant's `manage_groups update` sends no confirmation
+**Partner exit settled in the save (shipped in A3a):** a partner save stores the union of the old and new
+rules' fields until the zero-failure finalize narrows it, so it judges the group *after* by the new rule alone
+(`readReviewSnapshot(..., { byRuleAlone })`, `createRuleAloneScan`), and *before* by the current rule alone when
+`review_settled_revision = filter_revision` (a save settled it; otherwise as it reads now). An exit takes the
+409/403 gate, writes `device_group.review.left` and ends the admissions; the group then reads as reviewed with no
+admitted device, so it runs on nobody until the finalize (forever, if no evaluation of that revision completes).
+The save writes `review_settled_revision = filter_revision + 1`. The finalize narrows the list in a way that
+changes review state (`storedFieldListChangesReview`) only when `review_settled_revision` equals the revision it
+finalizes; otherwise it keeps the union and logs. The org-side list writers (`ensureFilterFieldsUsed`,
+`lockSavedAndReferencingGroups`) never narrow a list in a way that changes review state.
+**Deferral:** the assistant's `manage_groups update` sends no confirmation
 (it passes only a consumer reader), so any review change from it is refused with 409 `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED`;
 confirming `enter` from the assistant is A5's (its schema lives in a B1a-owned file). `exit` from a
 non-interactive caller answers 403 `REVIEW_EXIT_REQUIRES_PERSON`; a stale confirmation revision answers
@@ -1043,7 +1049,7 @@ need a confirmation (C6, C7).
   - `removing the last device-reported field answers 409 with one exit change, consumers and counts`
   - `editing an inner group lists every referencing group whose reviewability changes`
   - `changing a reviewed org group from dynamic to static bumps filter_revision and needs the exit confirmation`
-  - `a partner group's exit keeps admissions while any organization's evaluation failed`
+  - `a partner group's exit is confirmed in the save, ends its admissions, and runs on nobody until a complete evaluation`
   - `exit with confirmReviewChange from a non-interactive caller is 403 REVIEW_EXIT_REQUIRES_PERSON`
   - `exit confirmed deletes admissions and audits device_group.admission.cleared and device_group.review.left`
   - `a stale revision in confirmReviewChange answers 409 GROUP_REVISION_CHANGED`
@@ -1107,14 +1113,14 @@ Task 4 (review-change confirmation). Sonnet-eligible: Tasks 2, 3, 5 and locales.
 **Goal:** a full-access partner operator reviews and admits devices of every organization into a
 partner-wide group (ruling 3).
 
-**Files:** `routes/groupsAdmissions.ts`; `services/executionGroupMembers.ts`; `services/deviceGroupSave.ts`
-(partner exit waits on evaluation); `jobs/partnerGroupEvaluationJobs.ts` (completion hook);
+**Files:** `routes/groupsAdmissions.ts`; `services/executionGroupMembers.ts`;
 `__tests__/integration/partnerGroupAdmissions.integration.test.ts` (create).
 
 - [ ] Red: `a partner operator with canManagePartnerWidePolicies admits devices in two orgs; one audit row
   per org`; `a partner user with selected-org access gets 403`; `an org user gets 403 on a partner group`;
-  `a device of another partner's org is not_member`; `exit from review keeps admissions until the
-  confirmed revision is evaluated in every org, then clears them`; `GET lists devices across the
+  `a device of another partner's org is not_member`; `between a confirmed exit and its finalize
+  (review_settled_revision = filter_revision, stored union still reviewed, rule alone not) an admission is
+  refused, so the group keeps running on nobody until it leaves review`; `GET lists devices across the
   partner's orgs with an organization column`.
 - [ ] Implement; whole API unit suite; Integration Tests; commit.
 
