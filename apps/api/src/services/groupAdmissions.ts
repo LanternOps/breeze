@@ -356,21 +356,32 @@ export async function listGroupAdmissions(
 ): Promise<AdmissionListResult> {
   // Every membership and decision row of the group, with the device's org and
   // site. RLS limits it to the caller's organizations.
-  const rows = Array.from(await db.execute<ReviewRow>(sql`
-    SELECT d.id AS device_id, d.org_id, d.site_id,
-           (m.device_id IS NOT NULL) AS is_member,
-           COALESCE(m.added_by::text <> 'dynamic_rule' OR m.is_pinned, false) AS by_hand,
-           a.state::text AS state,
-           (a.kept_at IS NOT NULL) AS kept
-      FROM devices d
-      LEFT JOIN device_group_memberships m ON m.group_id = ${group.id}::uuid AND m.device_id = d.id
-      LEFT JOIN device_group_admissions a ON a.group_id = ${group.id}::uuid AND a.device_id = d.id
-     WHERE d.status <> 'decommissioned'
-       AND d.id IN (
-         SELECT device_id FROM device_group_memberships WHERE group_id = ${group.id}::uuid
-         UNION
-         SELECT device_id FROM device_group_admissions WHERE group_id = ${group.id}::uuid)
-  `)).filter((row) => siteAllowed(caller.allowedSiteIds, row.site_id));
+  //
+  // Both joins are FULL JOINs, which Postgres runs only as a hash or merge
+  // join, never as a nested loop. On tables with no statistics yet the planner
+  // estimates a group's rows at one, and a join it may run as a nested loop
+  // (the LEFT JOINs and the IN this replaced) re-read the whole group for
+  // every device: seconds at 10,000 devices. The devices are looked up by id
+  // from the group's own rows; a row whose device this context cannot see, or
+  // that is decommissioned, has no device side and is dropped below.
+  const rows = Array.from(await db.execute<ReviewRow & { device_found: boolean }>(sql`
+    WITH r AS (
+      SELECT COALESCE(m.device_id, a.device_id) AS device_id,
+             (m.device_id IS NOT NULL) AS is_member,
+             COALESCE(m.added_by::text <> 'dynamic_rule' OR m.is_pinned, false) AS by_hand,
+             a.state::text AS state,
+             (a.kept_at IS NOT NULL) AS kept
+        FROM (SELECT device_id, added_by, is_pinned FROM device_group_memberships WHERE group_id = ${group.id}::uuid) m
+        FULL JOIN (SELECT device_id, state, kept_at FROM device_group_admissions WHERE group_id = ${group.id}::uuid) a
+          ON a.device_id = m.device_id
+    )
+    SELECT r.device_id, d.org_id, d.site_id, r.is_member, r.by_hand, r.state, r.kept,
+           (d.id IS NOT NULL AND r.device_id IS NOT NULL) AS device_found
+      FROM r
+      FULL JOIN (SELECT id, org_id, site_id FROM devices
+                  WHERE id = ANY(ARRAY(SELECT device_id FROM r)) AND status <> 'decommissioned') d
+        ON d.id = r.device_id
+  `)).filter((row) => row.device_found && siteAllowed(caller.allowedSiteIds, row.site_id));
 
   const matches = await ruleMatchingDevices(group, rows.filter((row) => row.is_member && row.by_hand).map((row) => row.device_id));
   const counts = EMPTY_COUNTS();

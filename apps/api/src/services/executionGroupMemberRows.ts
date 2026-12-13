@@ -7,7 +7,7 @@
  * Every read runs in the ambient DB access context (or the executor given),
  * as the caller's own membership read did.
  */
-import { and, eq, exists, inArray, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroupAdmissions, deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
 import type { DbExecutor } from './monitors/monitorCompiler';
@@ -208,25 +208,29 @@ export function admittedMembersPredicate(groupId: string, orgId: string): SQL {
     )));
 }
 
-/** Per group, the stored members with no `admitted` row: the rule's proposals. */
+/**
+ * Per group, the stored members with no `admitted` row: the rule's proposals.
+ *
+ * Written as EXCEPT, not as NOT EXISTS: on a table with no statistics yet the
+ * planner estimates a group's admissions at one row and plans NOT EXISTS as a
+ * nested loop that re-reads every admission for every member (seconds at
+ * 10,000 members). A set operation is hashed or sorted, never a nested loop,
+ * so its cost stays linear whatever the statistics say. EXCEPT removes
+ * duplicates, which changes no count: both tables are keyed on (group_id,
+ * device_id) and neither column is nullable.
+ */
 export async function countNotAdmitted(groupIds: readonly string[]): Promise<Map<string, number>> {
   if (groupIds.length === 0) return new Map();
-  const rows = await db
-    .select({ groupId: deviceGroupMemberships.groupId, n: sql<number>`count(*)::int` })
-    .from(deviceGroupMemberships)
-    .where(and(
-      inArray(deviceGroupMemberships.groupId, [...groupIds]),
-      notExists(db
-        .select({ one: sql`1` })
-        .from(deviceGroupAdmissions)
-        .where(and(
-          eq(deviceGroupAdmissions.groupId, deviceGroupMemberships.groupId),
-          eq(deviceGroupAdmissions.deviceId, deviceGroupMemberships.deviceId),
-          eq(deviceGroupAdmissions.state, 'admitted'),
-        ))),
-    ))
-    .groupBy(deviceGroupMemberships.groupId);
-  return new Map(rows.map((row) => [row.groupId.toLowerCase(), row.n]));
+  const ids = uuidArray(groupIds);
+  const rows = Array.from(await db.execute<{ group_id: string; n: number }>(sql`
+    SELECT group_id, count(*)::int AS n FROM (
+      SELECT group_id, device_id FROM device_group_memberships WHERE group_id = ANY(${ids})
+      EXCEPT
+      SELECT group_id, device_id FROM device_group_admissions WHERE group_id = ANY(${ids}) AND state = 'admitted'
+    ) not_admitted
+    GROUP BY group_id
+  `));
+  return new Map(rows.map((row) => [row.group_id.toLowerCase(), Number(row.n)]));
 }
 
 /** `filter_revision` of each of `groupIds` this context can see, by lower-case id. */
