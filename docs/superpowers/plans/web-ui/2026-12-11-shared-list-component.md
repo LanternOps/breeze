@@ -418,24 +418,32 @@ a re-derivation from UI state, so a hand-off or a later resolution cannot widen 
 
 ```ts
 export interface ObjectListProps<Row, Q = unknown> {
-  listId: string;                         // preference key and hash prefix
-  hashPrefix?: string;                    // set when two lists share a page
+  listId: string;                         // preference key
+  hashPrefix?: string;                    // hash key prefix; set when two lists share a page
+  label: string;                          // accessible name of the table
   columns: ListColumn<Row>[];
   defaultColumns: string[];
   source: ListSource<Row, Q>;
   getRowId(row: Row): string;
+  getRowLabel?(row: Row): string;         // "Select <name>", "Actions for <name>"; defaults to the id
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
   actions?: ObjectAction<Row, Q>[];       // row, bulk surfaces
-  toolbar?: ReactNode;                    // filter toolbar slot
+  toolbar?: ReactNode | ((api: ListToolbarApi) => ReactNode);  // filter toolbar slot; the function form reads and writes filter, search, class and groups
   presetChip?: { label: string };         // locked preset shown as a chip
   states?: Partial<Record<'empty' | 'noMatch' | 'error' | 'forbidden' | 'orgRequired', ReactNode>>;
   requiresOrg?: boolean;
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
-  onMatchingResolve?(action: ObjectAction<Row, Q>, query: Q, excluded: string[]): Promise<MatchingResolution>;
   testId: string;
 }
 ```
+
+W2a changes from the first draft: `label` and `getRowLabel` added (the table and the row controls need
+accessible names), `toolbar` also takes a function of `ListToolbarApi` (the filter state lives in the
+list's hash state, so a static node could not change it), and `onMatchingResolve` is left for W3a2,
+whose confirm step calls it and decides its shape (an optional prop, so adding it is additive). A
+bulk action's `run` receives every ticked row (`ids` with aligned `facts`) or the captured matching
+query; eligibility gates the control and gives the skip count, it does not filter the targets.
 
 Exports from `components/shared/list/index.ts`: `ObjectList`, `ColumnChooser`, `BulkBar`, `ListPager`,
 `ListStates`, `useListHashState`, `useListSelection`, `useListPreferences`, `DeviceCell` (W7).

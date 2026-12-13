@@ -179,6 +179,13 @@ describe('useListPreferences', () => {
     expect(result.current.visibleColumnIds).toEqual(['os', 'name']);
   });
 
+  it('moveColumn skips visible columns the table does not draw', () => {
+    const { result } = renderHook(() => useListPreferences(ARGS));
+    // order: name status os; status is visible but not drawn in this scope
+    act(() => result.current.moveColumn('os', -1, new Set(['name', 'os'])));
+    expect(result.current.visibleColumnIds).toEqual(['os', 'status', 'name']);
+  });
+
   it('resetColumns restores defaults but keeps page size and sort', () => {
     const { result } = renderHook(() => useListPreferences(ARGS));
     act(() => result.current.toggleColumn('site'));

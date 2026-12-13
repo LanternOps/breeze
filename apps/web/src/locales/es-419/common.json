@@ -270,6 +270,12 @@
       "searchPlaceholder": "Buscar zonas horarias…",
       "noResults": "No hay zonas horarias coincidentes",
       "invalidStored": "«{{value}}» no es una zona horaria reconocida. Elige una de la lista: esta configuración no se puede guardar hasta que lo hagas."
+    },
+    "sortableTh": {
+      "ascending": "Ascendente",
+      "descending": "Descendente",
+      "sortBy": "Ordenar por {{label}}",
+      "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -2990,5 +2996,89 @@
   },
   "inheritChoice": {
     "inherit": "Heredar — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Seleccionar todo en esta página",
+      "selectRow": "Seleccionar {{name}}",
+      "selectAllMatching": "Seleccionar las {{formatted}} coincidencias",
+      "selectAllMatching_one": "Seleccionar la fila coincidente ({{formatted}})",
+      "selectAllMatching_other": "Seleccionar las {{formatted}} coincidencias",
+      "pageSelected": "Las {{formatted}} filas de esta página están seleccionadas.",
+      "pageSelected_one": "La fila ({{formatted}}) de esta página está seleccionada.",
+      "pageSelected_other": "Las {{formatted}} filas de esta página están seleccionadas.",
+      "clear": "Borrar selección",
+      "announceSelected": "{{formatted}} seleccionadas",
+      "announceSelected_one": "{{formatted}} seleccionada",
+      "announceSelected_other": "{{formatted}} seleccionadas",
+      "announceAllMatching": "Se seleccionaron las {{formatted}} coincidencias",
+      "announceCleared": "Se borró la selección porque cambió el filtro"
+    },
+    "bulk": {
+      "toolbarLabel": "Acciones masivas",
+      "more": "Más acciones masivas",
+      "overCap": "{{action}} admite hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "belowMin": "{{action}} requiere al menos {{min}} aptas.",
+      "noneEligible": "{{action}} no se aplica a ninguna de las filas seleccionadas.",
+      "skipped": "Se omitirán {{skipped}} de las {{selected}} seleccionadas.",
+      "mixedOrg": "La selección abarca más de una organización.",
+      "unavailable": "Las acciones masivas no están disponibles hasta que cargue la lista.",
+      "counting": "Contando las filas aptas…"
+    },
+    "row": {
+      "actionsHeader": "Acciones de fila",
+      "menuLabel": "Acciones para {{name}}"
+    },
+    "columns": {
+      "trigger": "Columnas",
+      "title": "Columnas",
+      "searchLabel": "Filtrar columnas",
+      "searchPlaceholder": "Filtrar columnas…",
+      "noMatches": "Ninguna columna coincide con «{{query}}»",
+      "shown": "Visibles, en orden",
+      "hidden": "Ocultas",
+      "showColumn": "Mostrar {{column}}",
+      "hideColumn": "Ocultar {{column}}",
+      "alwaysShown": "Siempre visible",
+      "moveUp": "Subir {{column}}",
+      "moveDown": "Bajar {{column}}",
+      "reset": "Restablecer valores predeterminados"
+    },
+    "pager": {
+      "label": "Paginación",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "pageOnly": "Página {{page}}",
+      "first": "Primera página",
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "last": "Última página",
+      "goTo": "Página {{page}}",
+      "pageSize": "Filas por página"
+    },
+    "states": {
+      "loading": "Cargando…",
+      "emptyTitle": "Aún no hay nada aquí",
+      "noMatchTitle": "Ningún resultado coincide",
+      "noMatchDescription": "Prueba con otro filtro o búsqueda.",
+      "clearFilters": "Borrar filtros",
+      "errorTitle": "No se pudo cargar la lista",
+      "retry": "Reintentar",
+      "timeoutTitle": "La lista tardó demasiado en cargar",
+      "timeoutDescription": "Acota el filtro o vuelve a intentarlo.",
+      "orgRequiredTitle": "Elige una organización",
+      "orgRequiredDescription": "Esta lista muestra una organización a la vez. Elige una con el selector de organización en la parte superior de la página."
+    },
+    "sort": {
+      "label": "Ordenar por",
+      "none": "Orden predeterminado",
+      "optionAsc": "{{column}}, ascendente",
+      "optionDesc": "{{column}}, descendente"
+    },
+    "preset": {
+      "locked": "Este filtro es parte de la lista y no se puede quitar."
+    },
+    "preferences": {
+      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
+    }
   }
 }

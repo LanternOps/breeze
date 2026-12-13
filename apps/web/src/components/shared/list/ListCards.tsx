@@ -71,10 +71,7 @@ export function ListCards<Row>({
             {sortable.flatMap((c) =>
               (['asc', 'desc'] as const).map((dir) => (
                 <option key={`${c.sortKey}:${dir}`} value={`${c.sortKey}:${dir}`}>
-                  {t('list.sort.option', {
-                    column: c.label,
-                    direction: t(dir === 'asc' ? 'list.sort.ascending' : 'list.sort.descending'),
-                  })}
+                  {dir === 'asc' ? t('list.sort.optionAsc', { column: c.label }) : t('list.sort.optionDesc', { column: c.label })}
                 </option>
               )),
             )}

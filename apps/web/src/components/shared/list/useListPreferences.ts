@@ -27,7 +27,8 @@ export interface ListPreferencesApi {
   preferences: ListPreferences;
   visibleColumnIds: string[];
   toggleColumn(id: string): void;
-  moveColumn(id: string, direction: -1 | 1): void;
+  /** Swaps with the previous or next visible column; `movable`, when given, limits that to the columns the table draws. */
+  moveColumn(id: string, direction: -1 | 1, movable?: ReadonlySet<string>): void;
   resetColumns(): void;
   setPageSize(size: ListPageSize): void;
   setSort(sort: { key: string; dir: 'asc' | 'desc' } | null): void;
@@ -182,13 +183,14 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   );
 
   const moveColumn = useCallback(
-    (id: string, direction: -1 | 1) => {
+    (id: string, direction: -1 | 1, movable?: ReadonlySet<string>) => {
       commit((p) => {
         const columns = [...p.columns];
         const from = columns.findIndex((c) => c.id === id);
         if (from < 0 || !columns[from]!.visible) return p;
         let to = from + direction;
-        while (to >= 0 && to < columns.length && !columns[to]!.visible) to += direction;
+        const skip = (i: number) => !columns[i]!.visible || (movable !== undefined && !movable.has(columns[i]!.id));
+        while (to >= 0 && to < columns.length && skip(to)) to += direction;
         if (to < 0 || to >= columns.length) return p;
         [columns[from], columns[to]] = [columns[to]!, columns[from]!];
         return { ...p, columns };
