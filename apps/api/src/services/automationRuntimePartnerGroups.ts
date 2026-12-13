@@ -10,8 +10,9 @@
  *     group, an unknown id, a value that is not a UUID, which never reaches
  *     SQL) is a problem naming it, and the target resolves no devices. No
  *     membership is read.
- *  2. The execution-target gate, unchanged, with one scan for the resolution
- *     (shared by every group and every organization). The judgement does not
+ *  2. The execution-target gate and the member read, through the shared
+ *     execution member reader, with one scan for the resolution (shared by
+ *     every group and every organization). The judgement does not
  *     depend on the organizations resolved, so the problems and warnings of a
  *     resolution restricted to one device equal those of the full resolution.
  *     Each refusal is audited against no organization and attributed to the
@@ -19,9 +20,9 @@
  *     worker or a request wrote it), as a partner-owned policy's refused group
  *     target is (`configPolicyAssignmentDevices.ts`): a partner with many
  *     organizations writes one row, not one per organization.
- *  3. Members, in one query per 1,000 owner organizations, from stored
- *     membership. A device that moved to an organization of another partner
- *     drops out. Rules are not evaluated here.
+ *  3. The accepted groups' members kept to the owner organizations, in one
+ *     query per 1,000 owner organizations. A device that moved to an
+ *     organization of another partner drops out. Rules are not evaluated here.
  *
  * Reads in the caller's DB context.
  */
@@ -65,8 +66,8 @@ export async function resolvePartnerAutomationGroupTargets(input: {
     return { deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(notOwn)] };
   }
 
-  // 2. The gate, unchanged, with one scan for the whole resolution (never one per organization or group).
-  const { allowedGroupIds, missing, refused } = await judgePartnerGroupTargets(partnerId, requested);
+  // 2. The gate and the member read, with one scan for the whole resolution (never one per organization or group).
+  const { groups, missing, refused } = await judgePartnerGroupTargets(partnerId, requested, { onlyDeviceId });
 
   const problems: string[] = [];
   if (missing.length > 0) problems.push(partnerWideGroupOwnerProblem(missing.map((group) => group.id)));
@@ -77,10 +78,10 @@ export async function resolvePartnerAutomationGroupTargets(input: {
   const warnings = warningsForRefusedExecutionGroups(refused);
   if (problems.length > 0) return { deviceIds: [], warnings, problems };
 
-  // 3. Stored members of every owner organization.
+  // 3. The accepted groups' members in every owner organization.
   const members = await readPartnerGroupMembers({
     partnerId,
-    groupIds: allowedGroupIds,
+    groups,
     ownerOrgIds: await input.loadOwnerOrgIds(),
     onlyDeviceId,
   });
