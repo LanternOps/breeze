@@ -12,6 +12,10 @@ import { Hono } from 'hono';
 import { groupRoutes } from './groups';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),

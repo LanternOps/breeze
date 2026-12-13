@@ -65,6 +65,7 @@ import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { auditRefusedExecutionGroups, createExecutionTargetScan, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
 import {
   admittedGroupIdsForDevice,
+  admittedGroupIdsForDevices,
   executionGroupsForDevice,
   executionGroupsForDevices,
   storedDeviceIdsForGroups,
@@ -722,8 +723,16 @@ export async function resolvePatchConfigPolicyForDevice(
   opts?: DeviceHierarchyOpts,
 ): Promise<Omit<ResolvedPatchConfigDetails, 'resolvedTimezone'> | null> {
   const passed = hierarchyFor(deviceId, opts);
-  const hierarchy = passed ? fromPassedHierarchy(passed) : await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
+  const loaded = passed ? fromPassedHierarchy(passed) : await loadDeviceHierarchy(deviceId);
+  if (!loaded) return null;
+  // The patch scheduler expands a group assignment to every stored member and,
+  // while reviewed groups run, to the devices a person admitted to it
+  // (readProtectiveGroupMembers). The winner reads the same groups, so the
+  // device it schedules is the device whose winner is that policy.
+  const admitted = await admittedGroupIdsForDevice(deviceId);
+  const hierarchy = admitted.length > 0
+    ? { ...loaded, groupIds: [...new Set([...loaded.groupIds, ...admitted])] }
+    : loaded;
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -913,8 +922,14 @@ async function resolvePatchPolicyWinnerChunk(deviceIds: string[]): Promise<Map<s
     .where(inArray(devices.id, deviceIds));
   if (deviceRows.length === 0) return result;
 
-  // Every stored group of the chunk's devices, unjudged, from the shared member reader.
+  // Every stored group of the chunk's devices, unjudged, from the shared member
+  // reader, and the groups a person admitted them to while reviewed groups run:
+  // the groups the scheduler's protective expansion reaches them through.
   const groupsByDevice = await storedGroupIdsForDevices(deviceRows.map((d) => d.id));
+  for (const [deviceId, admitted] of await admittedGroupIdsForDevices(deviceRows.map((d) => d.id))) {
+    if (admitted.length === 0) continue;
+    groupsByDevice.set(deviceId, [...new Set([...(groupsByDevice.get(deviceId) ?? []), ...admitted])]);
+  }
 
   const orgIds = Array.from(new Set(deviceRows.map((d) => d.orgId)));
   const siteIds = Array.from(new Set(deviceRows.map((d) => d.siteId)));

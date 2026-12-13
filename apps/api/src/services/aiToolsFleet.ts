@@ -7,6 +7,7 @@
  */
 
 import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
+import { summarizeGroupExecution } from './groupExecutionSummary';
 import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { FilterConditionGroup } from './filterEngine';
 import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
@@ -2091,7 +2092,24 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // its siblings out of it. No-op without `allowedDeviceIds`.
         const visibleMembers = filterToDeviceScope(auth, members, (m) => m.deviceId);
 
-        return JSON.stringify({ group, members: visibleMembers, memberCount: visibleMembers.length });
+        // What a job on the group runs on (#13824): a reviewed group runs only on
+        // its admitted devices, so its stored count is labelled. A device-bound
+        // run gets the source only, no group-wide count.
+        const summary = (await summarizeGroupExecution([group.id], auth, undefined)).get(group.id.toLowerCase());
+        const execution = !summary ? undefined : auth.allowedDeviceIds ? { source: summary.source } : {
+          source: summary.source,
+          ...(summary.reason ? { reason: summary.reason } : {}),
+          memberCount: summary.memberCount,
+          ...(summary.source === 'admissions'
+            ? { admitted: summary.admitted, proposed: summary.proposed, removalProposed: summary.removalProposed }
+            : {}),
+        };
+        const countsNote = execution?.source === 'admissions' && !auth.allowedDeviceIds
+          ? 'memberCount counts the members listed here; execution.memberCount counts every stored member, proposals included. '
+            + 'Jobs on this group run only on the devices a person admitted (execution.admitted).'
+          : undefined;
+
+        return JSON.stringify({ group, members: visibleMembers, memberCount: visibleMembers.length, execution, ...(countsNote ? { countsNote } : {}) });
       }
 
       if (action === 'preview') {

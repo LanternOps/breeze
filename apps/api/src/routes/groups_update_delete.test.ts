@@ -21,6 +21,10 @@ vi.mock('../services/deviceGroupAdmissionEnd', () => ({
 }));
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 // These org-only route regressions do not enter the separate OD5 read view.
 // Preserve ownership/locking helpers used by the real membership code, while

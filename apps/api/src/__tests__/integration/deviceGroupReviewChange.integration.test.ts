@@ -16,11 +16,12 @@ import { requestLikeFromSnapshot } from '../../services/auditEvents';
 import { updateOrgDeviceGroup, updatePartnerDeviceGroup, type OrgDeviceGroupRow } from '../../services/deviceGroupSave';
 import { listGroupExecutionConsumers } from '../../services/groupConsumers';
 import type { ReviewChangeOptions } from '../../services/deviceGroupReviewChange';
+import type { FilterConditionGroup } from '../../services/filterEngine';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { seedEnabledFlow } from './helpers/flowSeed';
 import { getTestDb } from './setup';
 
-const all = (...conditions: unknown[]) => ({ operator: 'AND' as const, conditions });
+const all = (...conditions: unknown[]) => ({ operator: 'AND' as const, conditions }) as unknown as FilterConditionGroup;
 const osLinux = { field: 'osType', operator: 'equals', value: 'linux' };
 const hostKiosk = { field: 'hostname', operator: 'contains', value: 'kiosk' };
 

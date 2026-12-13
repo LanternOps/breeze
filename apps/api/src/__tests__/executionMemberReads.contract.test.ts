@@ -38,7 +38,7 @@ const files = [...productionFiles(apiSrc), ...productionFiles(join(repoRoot, 'ee
 const rel = (path: string) => relative(apiSrc, path);
 
 /** Judges device groups as execution targets: the judge itself, the shared reader that calls it, or a wrapper of either. */
-const JUDGES = /\b(resolveExecutionSafeGroupIds|judgeGroupGraph|judgeExecutionTargetGroups|readExecutionGroupMembers|readProtectiveGroupMembers|reviewableGroupIds|groupExecutionKinds|executionGroupsForDevices?|judgePartnerGroupTargets|judgeFleetFilterGroups?|resolveDeploymentTargets(WithWarnings)?)\s*\(/;
+const JUDGES = /\b(resolveExecutionSafeGroupIds|judgeGroupGraph|judgeExecutionTargetGroups|readExecutionGroupMembers|readProtectiveGroupMembers|reviewableGroupIds|groupExecutionKinds|judgeGroupExecution|executionGroupsForDevices?|judgePartnerGroupTargets|judgeFleetFilterGroups?|resolveDeploymentTargets(WithWarnings)?)\s*\(/;
 
 /** Selects from `device_group_memberships`: a query builder source or join, a table in an `sql` template, or raw SQL. */
 const SELECTS_MEMBERSHIPS = /(\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\(\s*(\w+\.)?deviceGroupMemberships\b|\$\{deviceGroupMemberships\}|\bdevice_group_memberships\b)/;
@@ -47,8 +47,8 @@ const SELECTS_MEMBERSHIPS = /(\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\(\s
 const ALLOWED: Record<string, string> = {
   // The judge: its member check (are a group's members the ones its rules explain?) is the judgement itself.
   'services/executionTargetGating.ts': 'the judge reads members to decide the verdict; it runs nothing',
-  // The verdict endpoint for target pickers (POST /groups/execution-verdicts): counts stored members for display.
-  'routes/groupsExecution.ts': 'counts stored members for a picker; runs nothing',
+  // What a feature does with a group, for a picker, the group list and the assistant (C1): counts for display.
+  'services/groupExecutionSummary.ts': 'counts stored members and admissions for display; runs nothing',
   // A reviewed group's review list and a person's decisions (C6): which devices the group holds,
   // and whether the device a person admits is a current member.
   'services/groupAdmissions.ts': 'lists and decides admissions of current members; runs nothing',
@@ -56,6 +56,21 @@ const ALLOWED: Record<string, string> = {
   // hand-added static members are part of the compiled definition; a reviewed root reads its
   // admitted devices through the shared reader.
   'services/flows/fleetFilterGroupGate.ts': 'compiles the live rule predicate of an ordinary group (pins and hand-adds included)',
+};
+
+/**
+ * Files that select stored members and judge nothing, classified when reviewed
+ * groups started running (#13824 A3a): none of them runs anything on a group's
+ * devices, so they keep reading stored members. Named so a later change is seen.
+ * (`services/securityScanSweepTargets.ts`, which queues scans on a group's
+ * devices, reads them through the shared reader's protective form instead.)
+ */
+const CLASSIFIED_STORED_READERS: Record<string, string> = {
+  // manage_groups: shows a group with its stored members (its execution summary labels a
+  // reviewed group's count), and checks the caller may change each member it adds or removes.
+  'services/aiToolsFleet.ts': 'displays stored members and checks membership writes; runs nothing',
+  // A fleet design's drift report counts the devices its assignments reach.
+  'services/fleetDesign/drift.ts': 'counts assigned devices for a drift report; runs nothing',
 };
 
 /** Callers of the judge that read no members at all: they only word warnings. Named so a later change is seen. */
@@ -89,6 +104,17 @@ describe('execution member reads', () => {
     }
   });
 
+  it('the classified stored-member readers still select memberships and judge nothing', () => {
+    for (const path of Object.keys(CLASSIFIED_STORED_READERS)) {
+      const source = code(join(apiSrc, path));
+      expect(SELECTS_MEMBERSHIPS.test(source), `${path} selects memberships`).toBe(true);
+      expect(JUDGES.test(source), `${path} judges no groups (a judging file reads through the shared reader)`).toBe(false);
+    }
+    const sweep = code(join(apiSrc, 'services/securityScanSweepTargets.ts'));
+    expect(sweep).toMatch(/\breadProtectiveGroupMembers\s*\(/);
+    expect(SELECTS_MEMBERSHIPS.test(sweep)).toBe(false);
+  });
+
   it('the shared reader reads members only through its row module', () => {
     const reader = code(join(apiSrc, 'services/executionGroupMembers.ts'));
     expect(SELECTS_MEMBERSHIPS.test(reader)).toBe(false);
@@ -98,7 +124,7 @@ describe('execution member reads', () => {
   it('the judge pattern catches the judge, the reader and their wrappers, not a definition', () => {
     for (const call of [
       'resolveExecutionSafeGroupIds(ids, opts)', 'judgeGroupGraph(ids, reads)', 'readExecutionGroupMembers([id], { scan })',
-      'readProtectiveGroupMembers([id], { judge })', 'reviewableGroupIds([id])', 'groupExecutionKinds([id])', 'executionGroupsForDevice(id, o)', 'executionGroupsForDevices(ids, o)',
+      'readProtectiveGroupMembers([id], { judge })', 'reviewableGroupIds([id])', 'groupExecutionKinds([id])', 'judgeGroupExecution(ids)', 'executionGroupsForDevice(id, o)', 'executionGroupsForDevices(ids, o)',
       'judgePartnerGroupTargets(p, ids)', 'judgeFleetFilterGroups(org, ids, reads)', 'judgeFleetFilterGroup(org, id, reads)',
       'resolveDeploymentTargetsWithWarnings({ orgId })', 'resolveDeploymentTargets({ orgId })',
     ]) expect(JUDGES.test(call), call).toBe(true);

@@ -73,8 +73,6 @@ describe('device group target judging', () => {
       'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
-      // What a feature does with a chosen group, for a picker (POST /groups/execution-verdicts).
-      'apps/api/src/routes/groupsExecution.ts': ['group'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
       'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
@@ -82,6 +80,8 @@ describe('device group target judging', () => {
       // A partner's own groups as an execution target (a partner-wide automation's
       // groups target, a partner user's script run): one scan per resolution, every owner org.
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
+      // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
+      'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
     });
   });
 

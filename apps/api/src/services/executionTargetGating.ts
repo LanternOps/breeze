@@ -161,9 +161,10 @@ function unexplainedMembers(members: ExecutionTargetMembers) {
 }
 
 /** The groups among `ids` the ambient DB context can see, as the judge reads them, in ONE statement. */
-async function loadExecutionTargetGroups(ids: string[], members: ExecutionTargetMembers): Promise<GatedGroup[]> {
+async function loadExecutionTargetGroups(ids: string[], members: ExecutionTargetMembers, onRead?: () => void): Promise<GatedGroup[]> {
   const wanted = ids.filter(isGroupId);
   if (wanted.length === 0) return [];
+  onRead?.();
   return db
     .select({
       id: deviceGroups.id,
@@ -184,9 +185,9 @@ async function loadExecutionTargetGroups(ids: string[], members: ExecutionTarget
  * one statement for the rest. The keys a call reads are marked in flight
  * before its first `await`, so a concurrent call waits for them.
  */
-function groupReader(members: ExecutionTargetMembers): (ids: string[]) => Promise<GatedGroup[]> {
+function groupReader(members: ExecutionTargetMembers, onRead?: () => void): (ids: string[]) => Promise<GatedGroup[]> {
   const scan = members.scope === 'group' ? members.scan : undefined;
-  if (!scan) return (ids) => loadExecutionTargetGroups(ids, members);
+  if (!scan) return (ids) => loadExecutionTargetGroups(ids, members, onRead);
   return async (ids) => {
     const keys = [...new Set(ids.map((id) => id.toLowerCase()))];
     const waits = new Set<Promise<void>>();
@@ -199,7 +200,7 @@ function groupReader(members: ExecutionTargetMembers): (ids: string[]) => Promis
     }
     if (unread.length > 0) {
       const read = (async () => {
-        const rows = await loadExecutionTargetGroups(unread, members);
+        const rows = await loadExecutionTargetGroups(unread, members, onRead);
         for (const row of rows) scan.rows.set(row.id.toLowerCase(), row);
         for (const key of unread) if (!scan.rows.has(key)) scan.notFound.add(key);
       })();
@@ -243,14 +244,19 @@ export async function resolveExecutionSafeGroupIds(
  */
 export async function judgeExecutionTargetGroups(
   groupIds: string[],
-  options: { members: ExecutionTargetMembers; orgId?: string },
+  options: {
+    members: ExecutionTargetMembers;
+    orgId?: string;
+    /** Called once for every group read the judgement runs (a read the scan already holds is not one). */
+    onRead?: () => void;
+  },
 ): Promise<ExecutionGroupJudgement> {
   const requested = new Map<string, string>();
   for (const id of groupIds) if (!requested.has(id.toLowerCase())) requested.set(id.toLowerCase(), id);
   if (requested.size === 0) return { allowedGroupIds: [], refusedGroups: [], reviewableGroupIds: [], revisions: new Map() };
 
   const revisions = new Map<string, number>();
-  const load = groupReader(options.members);
+  const load = groupReader(options.members, options.onRead);
   const { verdicts } = await judgeGroupGraph(requested.keys(), {
     load: async (ids) => {
       const rows = await load(ids);
@@ -261,7 +267,7 @@ export async function judgeExecutionTargetGroups(
       return rows;
     },
     // Behind an exclusion the whole group is read, the same for every device: the scan keeps it.
-    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group', scan: options.members.scan }) : undefined,
+    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group', scan: options.members.scan }, options.onRead) : undefined,
     rootOrgId: options.orgId,
   });
   const allowedGroupIds: string[] = [];

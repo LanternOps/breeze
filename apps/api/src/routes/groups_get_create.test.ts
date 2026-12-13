@@ -13,6 +13,10 @@ const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
 // Pass-through unless a case narrows it (the read rule itself is proven on
