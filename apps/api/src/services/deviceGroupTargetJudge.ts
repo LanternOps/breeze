@@ -42,6 +42,7 @@
  */
 import { filterConditionSchema } from '@breeze/shared/validators';
 import { getExecutionRefusedFieldsUsed, getFieldDefinition, validateFilter, type FilterCondition } from './filterEngine';
+import { collectGroupRefs } from './groupFilterRefCollect';
 
 export interface GatedGroup {
   id: string;
@@ -166,7 +167,8 @@ function readCondition(node: unknown): RuleNode {
   return {
     kind: 'reference',
     negated: condition.operator === 'notEquals' || condition.operator === 'notIn',
-    groupIds: [...new Set(ids.map((id) => id.toLowerCase()))],
+    // The reading a save's reference graph uses too (groupReferenceParity.test.ts).
+    groupIds: [...collectGroupRefs(condition)],
   };
 }
 
