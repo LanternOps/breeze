@@ -498,14 +498,16 @@ plus either `{ countOnly: true, actions: DeviceBulkActionId[] }` or `{ action: D
 { eligibleIds: string[];          // empty when overCap or blocked
   eligibleCount: number; maxTargets: number; overCap: boolean;
   blockReason: BlockReason | null;
-  skipped: Partial<Record<'notAgent' | 'notManual' | 'status' | 'decommissioned' | 'excluded' | 'removed', number>>;
+  skipped: Partial<Record<'notAgent' | 'notManual' | 'status' | 'decommissioned' | 'excluded', number>>;
   moveFacts?: Array<{ id: string; siteId: string }>;   // move-site: the per-device expectedSiteId
   deviceReportedFields: string[];  // field ids; 'group:hidden' when a group's rule is not readable
 }
 ```
 
 An action with `matching: false` is 400 here. W3a1: a row whose class the action does not take is
-`notAgent` (agent actions) or `notManual` (`delete-manual`); nothing eligible is `belowMin`. `deviceReportedFields` holds the fields of the effective
+`notAgent` (agent actions) or `notManual` (`delete-manual`); nothing eligible is `belowMin`. There is
+no separate `removed` reason: a row outside an action's statuses (restore, permanent delete) is
+`status`, and a decommissioned row an action skips is `decommissioned`. Order: excluded, class, status. `deviceReportedFields` holds the fields of the effective
 filter, of the stored rules of every referenced dynamic group (positive or negated, following nested
 references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and the list search's
 fields when `search` is set (`hostname`, `displayName`, `lastUser`), for which `isExecutionRefusedFilterField` is true (for example `software.installed`,

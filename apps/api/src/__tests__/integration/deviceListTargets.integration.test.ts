@@ -9,7 +9,10 @@ import './setup';
 import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
 import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
+import { MAX_JUDGED_GROUPS } from '../../services/deviceGroupTargetJudge';
 import {
   insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller,
 } from './deviceListQuery.fixtures';
@@ -299,5 +302,112 @@ describe('POST /devices/query/targets: device-reported fields', () => {
     const partner = await partnerCaller(f.p1.id);
     expect((await resolve(partner, { query: listQuery({ scope: { groupIds: [wide] } }), action: 'run-script' })).deviceReportedFields)
       .toEqual(['software.installed']);
+  });
+});
+
+describe('POST /devices/query/targets: assets, skip order and preflight agreement', () => {
+  runDb("network and manual rows of another partner or outside the site allowlist are never counted or resolved", async () => {
+    const f = await seedTwoPartners();
+    const [ownManual] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'shared-asset' }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'shared-asset' }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, name: 'shared-asset' }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'shared-asset' }]);
+    await insertManualAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, name: 'shared-asset' }]);
+    await insertNetworkAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'shared-asset' }]);
+    const query = listQuery({ class: 'all', search: 'shared-asset' });
+
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    expect(await resolve(siteUser, { query, action: 'delete-manual' }))
+      .toMatchObject({ eligibleIds: [ownManual], eligibleCount: 1, skipped: { notManual: 1 } });
+    expect(await resolve(siteUser, { query, action: 'run-script' }))
+      .toMatchObject({ eligibleIds: [], eligibleCount: 0, skipped: { notAgent: 2 } });
+
+    const partner = await partnerCaller(f.p1.id);
+    const all = await resolve(partner, { query, action: 'delete-manual' });
+    expect(all).toMatchObject({ eligibleCount: 2, skipped: { notManual: 2 } });
+    expect(all.eligibleIds).toContain(ownManual);
+  });
+
+  runDb('a row is counted once, under the first reason that applies: excluded, class, then status', async () => {
+    const f = await seedTwoPartners();
+    const site = { orgId: f.p1.orgA, siteId: f.p1.siteA1 };
+    const [excludedDecommissioned] = await insertDevices([{ ...site, status: 'decommissioned' }]);
+    const [excludedNetwork] = await insertNetworkAssets([site]);
+    await insertNetworkAssets([site]);
+    await insertDevices([{ ...site, status: 'decommissioned' }]);
+    const [live] = await insertDevices([site]);
+    const partner = await partnerCaller(f.p1.id);
+    const result = await resolve(partner, {
+      query: listQuery({ class: 'all', includeDecommissioned: true }),
+      excluded: [`agent:${excludedDecommissioned}`, `network:${excludedNetwork}`],
+      action: 'reboot',
+    });
+    expect(result).toMatchObject({ eligibleIds: [live], eligibleCount: 1, skipped: { excluded: 2, notAgent: 1, decommissioned: 1 } });
+    const skippedTotal = Object.values(result.skipped).reduce((sum, n) => sum + n, 0);
+    expect(skippedTotal + result.eligibleCount).toBe(5);
+  });
+
+  runDb('preflight and resolution agree for every action offered on a matching selection', async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, status: 'online' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA2, status: 'offline' },
+      { orgId: f.p1.orgB, siteId: f.p1.siteB1, status: 'decommissioned' },
+    ]);
+    const [excluded] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertManualAssets([{ orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    const body = { query: listQuery({ class: 'all', includeDecommissioned: true }), excluded: [`agent:${excluded}`] };
+    const actions = Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.matching).map(([id]) => id);
+    expect(actions.length).toBeGreaterThan(5);
+
+    const { counts } = await preflight(partner, { ...body, actions });
+    for (const action of actions) {
+      const resolved = await resolve(partner, { ...body, action });
+      expect(counts[action], action).toEqual({ eligible: resolved.eligibleCount, overCap: resolved.overCap, blockReason: resolved.blockReason });
+    }
+    expect(counts['move-site']!.blockReason).toBe('mixedOrg');
+  });
+});
+
+describe('POST /devices/query/targets: group references', () => {
+  async function group(orgId: string, rules: unknown, fieldsUsed: string[]) {
+    const [row] = await getTestDb().insert(deviceGroups)
+      .values({ orgId, name: `G ${randomUUID().slice(0, 6)}`, type: 'dynamic', filterConditions: rules, filterFieldsUsed: fieldsUsed })
+      .returning({ id: deviceGroups.id });
+    return row!.id;
+  }
+  const leaf = (field: string, value: unknown = 'x') => ({ field, operator: field === 'groupId' ? 'in' : 'equals', value });
+  const rules = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
+
+  runDb('follows three levels and a reference cycle, returning the union of their fields', async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const c = await group(f.p1.orgA, rules(leaf('agentVersion')), ['agentVersion']);
+    const b = await group(f.p1.orgA, rules(leaf('lastUser'), leaf('groupId', [c])), ['lastUser', 'groupId']);
+    const a = await group(f.p1.orgA, rules(leaf('software.installed'), leaf('groupId', [b])), ['software.installed', 'groupId']);
+    // c references a: a cycle the walk must stop on.
+    await getTestDb().update(deviceGroups)
+      .set({ filterConditions: rules(leaf('agentVersion'), leaf('groupId', [a])), filterFieldsUsed: ['agentVersion', 'groupId'] })
+      .where(eq(deviceGroups.id, c));
+    const partner = await partnerCaller(f.p1.id);
+    const result = await resolve(partner, {
+      query: listQuery({ filter: rules(leaf('groupId', [a]), leaf('osType', 'linux')) }),
+      action: 'run-script',
+    });
+    expect(result.deviceReportedFields).toEqual(['agentVersion', 'lastUser', 'software.installed']);
+  });
+
+  runDb(`more than ${MAX_JUDGED_GROUPS} referenced groups reports group:hidden`, async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const ids: string[] = [];
+    for (let i = 0; i <= MAX_JUDGED_GROUPS; i++) ids.push(await group(f.p1.orgA, rules(leaf('osType', 'linux')), ['osType']));
+    // One request group whose rule names the other 50: 51 groups in all.
+    const root = await group(f.p1.orgA, rules(leaf('groupId', ids.slice(1))), ['groupId']);
+    const partner = await partnerCaller(f.p1.id);
+    const result = await resolve(partner, { query: listQuery({ filter: rules(leaf('groupId', [root])) }), action: 'run-script' });
+    expect(result.deviceReportedFields).toEqual(['group:hidden']);
   });
 });

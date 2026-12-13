@@ -61,6 +61,23 @@ describe('POST /devices/query/export', () => {
     expect(parseCsv(await all.text())).toEqual([['hostname'], ['in-site']]);
   });
 
+  runDb("network and manual rows of another partner or outside the site allowlist are not exported", async () => {
+    const f = await seedTwoPartners();
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'net-in' }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'manual-in' }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'net-other-site' }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, name: 'manual-other-site' }]);
+    await insertNetworkAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'net-other-partner' }]);
+    await insertManualAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, name: 'manual-other-partner' }]);
+    const body = { query: listQuery({ class: 'all', sort: { key: 'hostname', dir: 'asc' } }), columns: ['hostname'] };
+
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    expect(parseCsv(await (await siteUser.post(body, '/query/export')).text())).toEqual([['hostname'], ['manual-in'], ['net-in']]);
+    const partner = await partnerCaller(f.p1.id);
+    expect(parseCsv(await (await partner.post(body, '/query/export')).text()).slice(1).flat())
+      .toEqual(['manual-in', 'manual-other-site', 'net-in', 'net-other-site']);
+  });
+
   runDb('an organization outside the caller is 403 and a column that cannot be exported is 400', async () => {
     const f = await seedTwoPartners();
     const partner = await partnerCaller(f.p1.id);
