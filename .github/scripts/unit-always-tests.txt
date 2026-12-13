@@ -270,12 +270,14 @@ apps/api/src/db/aiWorkspaceExecutePermissionMigration.test.ts
 apps/api/src/db/auditRetentionDefault.integration.test.ts
 apps/api/src/db/autoMigrate.migrationSession.test.ts
 apps/api/src/db/autoMigrate.test.ts
+apps/api/src/db/autoPrepareScope.test.ts
 apps/api/src/db/bareMetalRecoveryInFlightIndex.test.ts
 apps/api/src/db/baselineConsistency.test.ts
 apps/api/src/db/clientAiTemplatesPermissionMigration.test.ts
 apps/api/src/db/contractSkippedBillingPeriodsMigration.test.ts
 apps/api/src/db/dbPoolHealthWiring.test.ts
 apps/api/src/db/devicesRecoverAgentPermissionMigration.test.ts
+apps/api/src/db/drizzleAutoPreparePatch.test.ts
 apps/api/src/db/endpointMessagingPermissionMigration.test.ts
 apps/api/src/db/ensureAppRole.appendOnlyCoverage.test.ts
 apps/api/src/db/filesystemMultiVolumeMigration.test.ts

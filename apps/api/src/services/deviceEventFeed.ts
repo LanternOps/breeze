@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { eq, desc, and, ilike, sql, or, gte, lte, SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
@@ -316,12 +317,14 @@ export async function queryDeviceEventFeed(
       .then((r) => Number(r[0]?.count ?? 0));
   };
 
-  const [resourceRows, detailsRows, resourceCount, detailsCount] = await Promise.all([
+  // #13913: never automatically prepared. The action filter binds a LIKE
+  // prefix (and search an ILIKE pattern); only a custom plan sees the value.
+  const [resourceRows, detailsRows, resourceCount, detailsCount] = await neverAutoPrepare(() => Promise.all([
     selectArm(resourceArm),
     selectArm(detailsArm),
     withTotal ? countArm(resourceArm) : Promise.resolve(null),
     withTotal ? countArm(detailsArm) : Promise.resolve(null),
-  ]);
+  ]));
 
   const rows = mergeFeedPage(resourceRows, detailsRows, offset, limit);
 
