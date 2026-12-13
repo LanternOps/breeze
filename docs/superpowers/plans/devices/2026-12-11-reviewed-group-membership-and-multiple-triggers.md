@@ -224,7 +224,14 @@ A group the caller cannot read is answered `{ source: 'refused', reason: 'unavai
 when the group that decided (`causeGroupId`) is one the requested group's rules reference and the caller
 cannot read it (`canReadGroup`, `groupSiteAllowed`, or not found), the answer is `{ source: 'refused',
 reason: 'unavailable' }` with no `fields` and no `causeGroupId` (`services/groupRefusalDisclosure.ts`; the
-save rule's 400 body, its warnings and the policy-assignment notice report the same way). The save rule and the
+save rule's 400 body, its warnings and the policy-assignment notice report the same way). Shipped in A3a
+(`services/groupExecutionSummary.ts`, `summarizeGroupExecution`, shared by this endpoint, the group list,
+read and save answers and the assistant's `manage_groups get`): while reviewed groups run a reviewable group
+answers `source: 'admissions'` with `fields`/`causeGroupId` (same disclosure rule), `memberCount` (stored
+members the caller's organizations hold, proposals included), `admitted`, `proposed` and `removalProposed`
+(`admissionSummaryCounts`, `services/groupAdmissions.ts`); a group with no answer is `UNAVAILABLE_EXECUTION`
+(`{ source: 'refused', reason: 'unavailable', memberCount: 0 }`). `policyEffect` treats every group that is
+not refused (an admissions group included) as `applies`. The save rule and the
 notice take client-supplied ids, so they check the requested group too: one the caller cannot read is treated as
 not found, as on this endpoint (no refusal, warning or notice for it). One `judgeGroupGraph` call for all ids. Until A3a, a group whose only
 refusal is device-reported fields answers `source: 'refused', reason: 'refused_fields'`. `policyEffect`
@@ -370,7 +377,10 @@ export function readExecutionGroupMembers(
   groupIds: string[],
   options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null; deviceIds?: readonly string[] },
 ): Promise<ExecutionGroupReadResult>;
-export interface DeviceExecutionGroups { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: RefusedExecutionGroup[] }
+export interface DeviceExecutionGroups {
+  storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: RefusedExecutionGroup[];
+  notAdmittedGroupIds: string[]; // A3a: reviewed groups the device waits in (not refusals; never audited); [] while off
+}
 export function executionGroupsForDevice(
   deviceId: string,
   options: { scope: 'device' | 'group'; scan?: ExecutionTargetScan; candidateGroupIds?: readonly string[]; executor?: DbExecutor },
@@ -378,9 +388,9 @@ export function executionGroupsForDevice(
 export function executionGroupsForDevices(deviceIds: readonly string[], options: /* as above */): Promise<Map<string, DeviceExecutionGroups>>;
 export function storedGroupIdsForDevice(s)(...);   // unjudged stored groups (hierarchy loads, restrictive reads)
 export function admittedGroupIdsForDevice(s)(...); // admitted groups in effect; none, and no read, while the switch is off
-export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a; tests override with __setReviewedGroupsExecuteForTest
+export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a (shipped); tests override with __setReviewedGroupsExecuteForTest
 // A2c:
-export function readProtectiveGroupMembers(groupIds: string[], options: { judge: boolean; scan?: ExecutionTargetScan }):
+export function readProtectiveGroupMembers(groupIds: string[], options: { judge: boolean; scan?: ExecutionTargetScan; onRead?: () => void }):
   Promise<{ members: Map<string, string[]>; refusedGroups: RefusedExecutionGroup[] }>; // every stored member, + a reviewed group's admitted devices while on
 export function storedDeviceIdsForGroups(groupIds: readonly string[]): Promise<Map<string, string[]>>; // unjudged stored members, never admissions
 export function reviewedGroupMembersPredicate(groupId: string, orgId: string): SQL; // flows: admitted-row predicate on `devices`; throws while off
@@ -394,8 +404,9 @@ export function reviewedGroupMembersPredicate(groupId: string, orgId: string): S
   groups run, a requested group judged at another revision than it was read at (or deleted meanwhile)
   is read and judged once more (a scan forgets its rows first); if it moved again it is refused as
   `unavailable` for that call. While they do not run, each group is judged once and no revision is read,
-  as the callers did before. (A3a: that refusal is worded and classified like a group that was not found;
-  decide whether it needs its own reason before a caller filters "not found" refusals.)
+  as the callers did before. (A3a, shipped: that refusal carries the marker field `changed_while_read`
+  (`CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD`, reason `unavailable`); it is not classified as not found, and
+  its warning says the rules changed while the members were read and it runs again at the next attempt.)
 - `scope` is required for device scope and is the member check the caller used before
   (`'device'`: the device's own rows; `'group'`: the whole group, shared through `scan`).
   `executor` runs the row reads inside a caller's transaction (the effective-configuration preview).
@@ -451,12 +462,24 @@ export function reviewedGroupMembersPredicate(groupId: string, orgId: string): S
   patch scheduler's expansion reaches an admitted device the rule no longer matches, while the
   per-device patch winner reads stored groups only; decide one rule before switch-on. Policy reach
   charges a device group 2 statements, which undercounts once the switch is on.
+  **Resolved in A3a:** the patch winner (batched `resolvePatchPolicyWinnersForDevices` and per device
+  `resolvePatchConfigPolicyForDevice`) adds `admittedGroupIdsForDevice(s)` to the stored groups, so the
+  winner reads the groups the protective expansion reaches the device through (parity test in
+  `reviewedGroupExecution.integration.test.ts`). Policy reach counts what it reads: `onRead` is threaded
+  through `resolveAssignmentDevices`, `readProtectiveGroupMembers` and the judge's group reads
+  (`judgeExecutionTargetGroups` option `onRead`); an expansion needs 4 statements of budget for a device
+  group while reviewed groups run (2 while off) and is charged what it ran. A group that references
+  others is judged one read per reference level and may run past the remaining budget once; the budget
+  is then exhausted. Per-device answers for a reviewed group the device is not admitted to moved from
+  `refusedGroups` to `notAdmittedGroupIds`, so no caller audits them as refusals.
 
 ### C6. Admissions API and audit (A3a)
 
 - `GET /groups/:id/admissions?state=admitted|proposed|removal_proposed|dismissed|pinned_unmatched&cursor=&limit=`
   (`devices:read`, org and site access as group reads): `{ data: Array<DeviceSummary & { admission: { state: 'admitted' | 'proposed' | 'removal_proposed' | 'dismissed' | 'pinned_unmatched'; decidedBy: { id: string; name: string } | null; decidedAt: string | null; ruleMatches: boolean } }>, nextCursor: string | null, counts: { admitted; proposed; removalProposed; dismissed; pinnedUnmatched } }`.
-  `DeviceSummary` is the Devices list row shape.
+  Shipped: each row is `GroupAdmissionDevice` (`packages/shared/src/types/deviceGroupExecution.ts`), a narrowed
+  device row (id, org and site ids and names, hostname, displayName, status, os, lastSeenAt, enrolledAt), not
+  the full Devices list row; the page also carries `groupRevision`.
 - `POST /groups/:id/admissions` in `routes/groupsAdmissions.ts` (new): body
   `{ action: 'admit' | 'dismiss' | 'remove' | 'undismiss' | 'keep'; deviceIds: string[] (1..1000); groupRevision: number }`.
   Middleware order: auth, `requireInteractiveSession()`, `requireMfa()`, permissions `devices:write` +
@@ -479,7 +502,8 @@ export function reviewedGroupMembersPredicate(groupId: string, orgId: string): S
   `device_group.admission.admitted`, `.dismissed`, `.undismissed`, `.removed`, `.kept`, `.cleared`, `.ended`
   (system actor), `device_group.review.entered`, `device_group.review.left`.
 - Group list and read (`mapGroupRow`, `routes/groups.ts`) gain `execution: GroupExecutionSummary` (C1),
-  computed for the listed page in one judge call; `redacted` rows get `null`.
+  computed for the listed page in one judge call; `redacted` rows get `null`. Shipped: the PATCH answer
+  (org and partner groups) carries it too; create and delete answers omit it.
 
 ### C7. Review-change confirmation (A3a)
 
@@ -497,6 +521,14 @@ interactive session (`auth.isInteractive` as `requireInteractiveSession` reads i
 evaluated in every organization with zero failed organizations (`jobs/partnerGroupEvaluationJobs.ts:162`
 stamp); until then the admissions stay in force. On `enter` from a
 previously reviewed state the save deletes any stale admissions (fresh set on every entry).
+**Shipped in A3a, with two deferrals:** (1) a partner group's `exit` keeps its admissions; the zero-failure
+completion hook that deletes them is A4a's. A partner save can only detect `enter` (the stored field union
+persists until the zero-failure finalize). (2) The assistant's `manage_groups update` passes no review
+options, so any review change from it is refused with 409 `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED`;
+confirming `enter` from the assistant is A5's (its schema lives in a B1a-owned file). `exit` from a
+non-interactive caller answers 403 `REVIEW_EXIT_REQUIRES_PERSON`; a stale confirmation revision answers
+409 `GROUP_REVISION_CHANGED`. Audit: `device_group.review.entered` / `.left`, and
+`device_group.admission.cleared` per organization with `{ requestId, count, cause }`, written after commit.
 
 `services/groupConsumers.ts` (new):
 `export function listGroupExecutionConsumers(groupId: string, limit = 50): Promise<{ consumers: GroupConsumer[]; total: number }>`,
