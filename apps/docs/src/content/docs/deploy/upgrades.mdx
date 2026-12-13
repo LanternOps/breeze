@@ -432,19 +432,6 @@ The v0.132.0 Compose files add optional mappings to both `docker-compose.yml` an
 |---|---|
 | A device group used as an execution target (scripts, automations, software policies, update rings, the execution-gated policy features, flows) is now also judged on its current rules, on every group its rules reference through **Device Group**, and, for a static group or a dynamic group with no rules, on whether its members were added by hand. A group that fails one of these checks is skipped as a target, audited with a `reason` and a `causeGroupId`, and named in a warning that says what to do. An automation or flow step whose target conditions name a group is checked the same way: when a named group is skipped, no longer exists or belongs to another organization, the run or step runs on no devices, even where the condition excludes the group, and a partner-wide automation whose target conditions name a group runs on no devices. No migration, setting or new audit action. | After upgrading, search the audit log for actions ending in `refused_agent_reported_fields`, and for `device.isolation.policy_group_refused`, and fix the groups they name; also review automations and flow steps whose target conditions name a group, and partner-wide automations with a group condition, as described in [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets). |
 
-### v0.133.0: reviewed device groups
-
-| Change | Required action |
-|---|---|
-| Groups keyed on device-reported fields (hostname, tags, device role, custom fields, installed software and the others), and groups that reference them, were refused as execution targets. They are now [reviewed groups](/features/device-groups/#reviewed-groups) and run on admitted devices. After the upgrade no device is admitted yet, so such a group still runs on no device until a person admits devices from its review list. | Open the review list of each such group and admit the devices it should run on. |
-| Those groups no longer produce the "excluded from this execution target" warning or a refused-target audit row. A script run or deployment that names only such a group, with nothing admitted, is still refused at submit because it has no targets. | If you alert on `refused_agent_reported_fields` audit actions, expect them to stop for these groups. |
-| A scheduled policy automation on such a group records `no_admitted_members` instead of `no_target_devices`. | Update any report or alert that matches the old skip reason. |
-| A device admitted to a reviewed group gets that group's policy assignments (automations, patch policy) where a group assignment outranks a broader one. | Review the policies assigned to a reviewed group before admitting devices. |
-| A flow's fleet filter may name a reviewed group and runs on its admitted devices. A legacy flow `group` condition naming one stays refused. | Nothing. |
-| Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged. | Nothing. |
-| A save that moves a group into or out of review answers `409` `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` until it is re-sent with `confirmReviewChange`; leaving review by an API key or automation answers `403` `REVIEW_EXIT_REQUIRES_PERSON`. The AI assistant's group update does not confirm a review change in this release. | Scripts and integrations that save such groups: handle the `409` and confirm as a signed-in person. |
-| No migration, no new environment variable. | Nothing. |
-
 ### v0.132.0: request statement limit mapped
 
 | Change | Required action |
@@ -743,6 +730,19 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 **Filters that could not convert** stay saved filters and are tried again on later runs. Anyone who can read devices sees them on the **Device Groups** page, in the list headed "saved filters were not converted to device groups", each with its reason. From there, **Open in editor** loads the rule into the Devices list so it can be fixed and saved as a group, and **Download JSON** saves a copy. The API lists them at `GET /api/v1/groups/unconverted-saved-filters`. Reasons: `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed` and `classification_failed`. A filter whose evaluation or classification failed is retried after about 1, 2, 4 hours, up to 24; the other reasons are checked again every run. Each run logs one `saved_filter_conversion_report` line with the counts. Fix or save these filters as groups before you upgrade to the next release. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
 
 The deprecated `/api/v1/filters` saved filter endpoints now also return `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc `POST /api/v1/filters/preview` is not deprecated.
+
+### Unreleased: reviewed device groups
+
+| Change | Required action |
+|---|---|
+| Groups keyed on device-reported fields (hostname, tags, device role, custom fields, installed software and the others), and groups that reference them, were refused as execution targets. They are now [reviewed groups](/features/device-groups/#reviewed-groups) and run on admitted devices. After the upgrade no device is admitted yet, so such a group still runs on no device until a person admits devices from its review list. | Open the review list of each such group and admit the devices it should run on. |
+| Those groups no longer produce the "excluded from this execution target" warning or a refused-target audit row. A script run or deployment that names only such a group, with nothing admitted, is still refused at submit because it has no targets. | If you alert on `refused_agent_reported_fields` audit actions, expect them to stop for these groups. |
+| A scheduled policy automation on such a group records `no_admitted_members` instead of `no_target_devices`. | Update any report or alert that matches the old skip reason. |
+| A device admitted to a reviewed group gets that group's policy assignments (automations, patch policy) where a group assignment outranks a broader one. | Review the policies assigned to a reviewed group before admitting devices. |
+| A flow's fleet filter may name a reviewed group and runs on its admitted devices. A legacy flow `group` condition naming one stays refused. | Nothing. |
+| Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged. | Nothing. |
+| A save that moves a group into or out of review answers `409` `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` until it is re-sent with `confirmReviewChange`; leaving review by an API key or automation answers `403` `REVIEW_EXIT_REQUIRES_PERSON`. A save that would move a group in a site the caller cannot access into or out of review answers `403` `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS`. The AI assistant's group update does not confirm a review change in this release. | Scripts and integrations that save such groups: handle the `409` and confirm as a signed-in person. |
+| No migration, no new environment variable. | Nothing. |
 
 ### v0.132.0: Breeze Assist, disk space over time, device groups, preview features
 
