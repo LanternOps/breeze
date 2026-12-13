@@ -609,6 +609,7 @@ apps/api/src/services/deviceGroupRuleValues.test.ts
 apps/api/src/services/deviceGroupSave.conversionEntry.test.ts
 apps/api/src/services/deviceHardwareColumns.test.ts
 apps/api/src/services/deviceInstallBoundary/orgMoveParity.test.ts
+apps/api/src/services/deviceListQuery/export.parity.test.ts
 apps/api/src/services/deviceNoteWriteCallers.contract.test.ts
 apps/api/src/services/diagnosticAccess/classification.test.ts
 apps/api/src/services/diagnosticAccess/interop.test.ts
