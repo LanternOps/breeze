@@ -30,11 +30,15 @@ interface Fake {
   noticesDuringCall(messages: string[]): void;
   callRejects(error: { code?: string; message: string }): void;
   callHangs(opts?: { cancelSettles?: boolean }): void;
+  /** The first query containing match waits until release() (or end()). */
+  queryHangs(match: string): { release(): void; reached: Promise<void> };
 }
 
 function makeFake(): Fake {
   const answers: Array<[string, Row[]]> = [];
   const rejections: Array<[string, { code?: string; message: string }]> = [];
+  const hangs: Array<{ match: string; gate: Promise<void>; release(): void; reach(): void; used: boolean }> = [];
+  const pendingQueries: Array<(e: unknown) => void> = [];
   let notices: string[] = [];
   let callMode: { kind: 'ok' } | { kind: 'reject'; error: { code?: string; message: string } } | { kind: 'hang'; cancelSettles: boolean } =
     { kind: 'ok' };
@@ -53,6 +57,14 @@ function makeFake(): Fake {
     noticesDuringCall(messages) { notices = messages; },
     callRejects(error) { callMode = { kind: 'reject', error }; },
     callHangs(opts) { callMode = { kind: 'hang', cancelSettles: opts?.cancelSettles ?? false }; },
+    queryHangs(match) {
+      let release: () => void = () => {};
+      let reach: () => void = () => {};
+      const gate = new Promise<void>((r) => { release = r; });
+      const reached = new Promise<void>((r) => { reach = r; });
+      hangs.push({ match, gate, release, reach, used: false });
+      return { release, reached };
+    },
     connect(_url: string, onNotice: (n: PolicyPredicateNotice) => void): PolicyPredicatePassConnection {
       fake.connects++;
       let rejectPending: ((e: unknown) => void) | null = null;
@@ -60,6 +72,15 @@ function makeFake(): Fake {
         async query<T extends object>(text: string): Promise<T[]> {
           fake.texts.push(text);
           if (text.includes('pg_advisory_unlock')) fake.unlocks++;
+          const hang = hangs.find((h) => !h.used && text.includes(h.match));
+          if (hang) {
+            hang.used = true;
+            hang.reach();
+            await new Promise<void>((resolve, reject) => {
+              pendingQueries.push(reject);
+              void hang.gate.then(resolve);
+            });
+          }
           const rejection = rejections.find(([m]) => text.includes(m));
           if (rejection) throw Object.assign(new Error(rejection[1].message), { code: rejection[1].code });
           const found = answers.find(([m]) => text.includes(m));
@@ -97,6 +118,9 @@ function makeFake(): Fake {
           fake.endTimeouts.push(timeoutSeconds);
           rejectPending?.(Object.assign(new Error('write CONNECTION_ENDED'), { code: 'CONNECTION_ENDED' }));
           rejectPending = null;
+          for (const reject of pendingQueries.splice(0)) {
+            reject(Object.assign(new Error('write CONNECTION_ENDED'), { code: 'CONNECTION_ENDED' }));
+          }
         },
       };
     },
@@ -259,7 +283,7 @@ describe('startPolicyPredicatePass: the CALL', () => {
   it('the session checks run in order: session, lock, affinity, routines, list, CALL, remaining, unlock', async () => {
     await run();
     const order = ['transaction_isolation', 'pg_try_advisory_lock', 'pg_locks', 'to_regprocedure', 'cardinality',
-      'SET statement_timeout = 0', CALL_TEXT, REMAINING, 'pg_advisory_unlock'];
+      'SET statement_timeout = 0', 'SET client_min_messages = notice', CALL_TEXT, REMAINING, 'pg_advisory_unlock'];
     const at = order.map((m) => fake.texts.findIndex((t) => t.includes(m)));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -290,7 +314,7 @@ describe('startPolicyPredicatePass: the CALL', () => {
   it('maps every notice format the procedure emits', async () => {
     fake.noticesDuringCall([
       'breeze_policy_predicates_converge: skipped public.metric_rollups_2026_12; no policy on it can be changed',
-      'breeze_policy_predicates_converge: skipped "public"."Odd; name"; the rewriter changed no policy',
+      'breeze_policy_predicates_converge: skipped public."Odd; name"; the rewriter changed no policy',
       'breeze_policy_predicates_converge: skipped 912345 (SQLSTATE 42P01: relation with OID 912345 does not exist); a later pass retries it',
       'breeze_policy_predicates_converge: could not record the skip of public.audit_logs in the ledger (SQLSTATE 57014: canceling statement due to user request)',
       'breeze_policy_predicates_converge: stopped; the next table could not be read (SQLSTATE XX000: cache lookup failed)',
@@ -307,7 +331,7 @@ describe('startPolicyPredicatePass: the CALL', () => {
     });
     expect(events.slice(0, 6)).toEqual([
       { event: 'table', table: 'public.metric_rollups_2026_12', outcome: 'nothing_to_change' },
-      { event: 'table', table: '"public"."Odd; name"', outcome: 'unchanged' },
+      { event: 'table', table: 'public."Odd; name"', outcome: 'unchanged' },
       { event: 'table', table: '912345', outcome: 'skipped', sqlstate: '42P01', message: 'relation with OID 912345 does not exist' },
       { event: 'ledger_write_failed', table: 'public.audit_logs', sqlstate: '57014', message: 'canceling statement due to user request' },
       { event: 'stopped', sqlstate: 'XX000', message: 'cache lookup failed' },
@@ -452,6 +476,49 @@ describe('startPolicyPredicatePass: watchdog and stop', () => {
     expect(fake.cancels).toBe(1);
     expect(terminate).toHaveBeenCalledTimes(1);
     expect((await h.done).status).toBe('failed');
+  });
+
+  it('stop() while a session check waits: closes the connection, no CALL', async () => {
+    const hang = fake.queryHangs('cardinality');
+    const h = start({ stopWaitMs: 20 });
+    await hang.reached;
+    await h.stop();
+    expect(fake.ended).toBeGreaterThan(0);
+    expect(fake.calls).toEqual([]);
+    expect((await h.done).status).toBe('failed');
+    expect(terminate).not.toHaveBeenCalled();
+  });
+
+  it('stop() just before the CALL is sent: no CALL', async () => {
+    const hang = fake.queryHangs('SET client_min_messages');
+    const h = start({ stopWaitMs: 1_000 });
+    await hang.reached;
+    const stopped = h.stop();
+    hang.release();
+    expect(await h.done).toEqual({ status: 'stopped_before_start' });
+    await stopped;
+    expect(fake.calls).toEqual([]);
+    expect(fake.unlocks).toBe(1);
+  });
+
+  it('a terminate that never answers does not hold up stop() or done', async () => {
+    fake.callHangs();
+    terminate.mockImplementation(() => new Promise<void>(() => {}));
+    const h = start({ stopWaitMs: 20 });
+    await fake.callStarted;
+    const t0 = Date.now();
+    await h.stop();
+    expect(Date.now() - t0).toBeLessThan(1_000);
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect((await h.done).status).toBe('failed');
+  });
+
+  it('the watchdog path is bounded when terminate never answers', async () => {
+    fake.callHangs();
+    terminate.mockImplementation(() => new Promise<void>(() => {}));
+    const t0 = Date.now();
+    expect((await run({ watchdogMs: 20, stopWaitMs: 20 })).status).toBe('failed');
+    expect(Date.now() - t0).toBeLessThan(1_000);
   });
 
   it('stop() after the pass finished does nothing', async () => {

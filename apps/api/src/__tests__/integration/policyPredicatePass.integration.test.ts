@@ -203,9 +203,15 @@ describe('start-up policy pass', () => {
     expect(await run()).toMatchObject({ status: 'completed', remainingTables: 0 });
   }, 180_000);
 
-  it('stop() while it waits on a held table: settles, keeps committed tables, leaves no backend or lock', async () => {
+  it('stop() while it waits on held tables: cancels the CALL, keeps committed tables, leaves no backend or lock', async () => {
     await perRowCanary();
-    const hold = await holdLocks(scratch.url, ['public.devices']);
+    // audit_logs sorts first and stays free, so it is committed before the
+    // pass reaches the held tables; holding every other table makes a pass
+    // that ignored stop() run for many seconds more.
+    const held = listed.filter((t) => t !== 'public.audit_logs');
+    const hold = await holdLocks(scratch.url, held);
+    let outcome: PolicyPredicatePassOutcome;
+    const t0 = Date.now();
     try {
       const { handle } = start();
       const waiting = await waitFor(async () => {
@@ -215,19 +221,98 @@ describe('start-up policy pass', () => {
         return rows[0]!.n > 0;
       }, 30_000);
       expect(waiting).toBe(true);
-      const t0 = Date.now();
+      const s0 = Date.now();
       await handle.stop();
-      expect(Date.now() - t0).toBeLessThan(10_000);
-      expect(['completed', 'failed']).toContain((await handle.done).status);
-      expect(await waitFor(async () => (await backendsNamed(APP_NAME)).length === 0, 5_000)).toBe(true);
-      expect(await advisoryLockFree()).toBe(true);
-      // Tables ordered before devices were committed before the stop.
-      expect(await remainingIn(scratch.owner, ['public.audit_logs'])).toBe(0);
+      expect(Date.now() - s0).toBeLessThan(10_000);
+      outcome = await handle.done;
     } finally {
       await hold.release();
     }
+    // The procedure ends its pass on the cancel and still reports.
+    expect(outcome).toMatchObject({ status: 'completed', cancelled: true, converted: 1 });
+    expect(Date.now() - t0).toBeLessThan(held.length * 500);
+    expect(await waitFor(async () => (await backendsNamed(APP_NAME)).length === 0, 5_000)).toBe(true);
+    expect(await advisoryLockFree()).toBe(true);
+    expect(await remainingIn(scratch.owner, ['public.audit_logs'])).toBe(0);
+    expect(await remainingIn(scratch.owner, ['public.devices'])).toBeGreaterThan(0);
     expect(await run()).toMatchObject({ status: 'completed', remainingTables: 0 });
   }, 120_000);
+
+  describe('the terminate step of stop()', () => {
+    // A session that answers the pass's checks like a real one but whose CALL
+    // never settles and ignores cancel, so stop() reaches the real terminate
+    // step, aimed at the pid this session reports.
+    function stuckConnection(reportedPid: number) {
+      return () => {
+        let fail: (e: unknown) => void = () => {};
+        return {
+          query: async (text: string) => {
+            if (text.includes('transaction_isolation')) return [{ ro: 'off', iso: 'read committed', pid: reportedPid }] as never;
+            if (text.includes('pg_try_advisory_lock')) return [{ locked: true }] as never;
+            if (text.includes('pg_locks')) return [{ pid: reportedPid, holds: true }] as never;
+            if (text.includes('to_regprocedure')) return [{ converge: true, list: true, remaining: true }] as never;
+            if (text.includes('cardinality')) return [{ n: 1 }] as never;
+            return [] as never;
+          },
+          call: () => ({ result: new Promise<void>((_r, reject) => { fail = reject; }), cancel: () => {} }),
+          end: async () => { fail(new Error('ended')); },
+        };
+      };
+    }
+
+    async function sleeper(applicationName: string) {
+      const c = postgres(scratch.url, { max: 1, onnotice: () => {}, connection: { application_name: applicationName } });
+      const [row] = await c<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      const sleeping = c`SELECT pg_sleep(60)`.catch(() => {});
+      await waitFor(async () => {
+        const rows = await scratch.owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ${row!.pid} AND wait_event = 'PgSleep'`;
+        return rows[0]!.n === 1;
+      }, 5_000);
+      return {
+        pid: row!.pid,
+        async alive() {
+          const rows = await scratch.owner<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ${row!.pid}`;
+          return rows[0]!.n === 1;
+        },
+        async close() {
+          await scratch.owner`SELECT pg_terminate_backend(${row!.pid})`;
+          await sleeping;
+          await c.end({ timeout: 1 }).catch(() => {});
+        },
+      };
+    }
+
+    async function stopStuckPass(pid: number) {
+      const h = startPolicyPredicatePass({
+        role: 'all', config: { enabled: true, autoMigrate: true, databaseUrl: scratch.url },
+        logger: makeLogger(), stopWaitMs: 50, connect: stuckConnection(pid),
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      await h.stop();
+      expect((await h.done).status).toBe('failed');
+    }
+
+    it('terminates the pass backend it recorded', async () => {
+      const s = await sleeper(APP_NAME);
+      try {
+        await stopStuckPass(s.pid);
+        expect(await waitFor(async () => !(await s.alive()), 5_000)).toBe(true);
+      } finally {
+        await s.close().catch(() => {});
+      }
+    });
+
+    it('never terminates a backend with another application name', async () => {
+      const s = await sleeper('breeze-policy-predicates-bystander');
+      try {
+        await stopStuckPass(s.pid);
+        expect(await s.alive()).toBe(true);
+      } finally {
+        await s.close();
+      }
+    });
+  });
 
   it('a partition attached with one-argument policies between runs is converted by the next run', async () => {
     const name = 'metric_rollups_pppass_fixture';

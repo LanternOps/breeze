@@ -95,7 +95,7 @@ describe('a database migrated with no start-up pass', () => {
 });
 
 describe('the shared integration database', () => {
-  it('the harness converted every listed table before the first file ran', async () => {
+  it('every listed table is converted on the database the harness set up', async () => {
     const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
     try {
       const listed = await canary(owner);

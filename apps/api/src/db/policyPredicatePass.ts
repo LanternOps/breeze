@@ -129,6 +129,13 @@ function readConfig(): PolicyPredicatePassConfig {
 }
 
 function connectWithPostgres(url: string, onNotice: (n: PolicyPredicateNotice) => void): PolicyPredicatePassConnection {
+  // postgres.js reconnects silently on the next query after its socket
+  // closes. That new session would not hold the advisory lock, so once the
+  // first session is gone nothing more is sent.
+  let closed = false;
+  const open = () => {
+    if (closed) throw Object.assign(new Error('the pass connection closed; its session is gone'), { code: '08006' });
+  };
   const sql = postgres(url, {
     max: 1,
     max_lifetime: 0,
@@ -137,12 +144,15 @@ function connectWithPostgres(url: string, onNotice: (n: PolicyPredicateNotice) =
     prepare: false,
     onnotice: (n) => onNotice({ message: String(n.message ?? ''), code: n.code === undefined ? undefined : String(n.code) }),
     connection: { application_name: APPLICATION_NAME },
+    onclose: () => { closed = true; },
   });
   return {
     async query<T extends object>(text: string): Promise<T[]> {
+      open();
       return [...(await sql.unsafe(text))] as unknown as T[];
     },
     call(text: string) {
+      open();
       const pending = sql.unsafe(text);
       const result = pending.then(() => undefined);
       return { result, cancel: () => { void Promise.resolve(pending.cancel()).catch(() => {}); } };
@@ -156,7 +166,7 @@ function connectWithPostgres(url: string, onNotice: (n: PolicyPredicateNotice) =
 async function terminateWithPostgres(url: string, pid: number): Promise<void> {
   const sql = postgres(url, {
     max: 1, max_lifetime: 0, idle_timeout: 0, connect_timeout: 2, prepare: false, onnotice: () => {},
-    connection: { application_name: `${APPLICATION_NAME}-stop` },
+    connection: { application_name: `${APPLICATION_NAME}-stop`, statement_timeout: 2000 },
   });
   try {
     await sql`SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
@@ -253,7 +263,8 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
       try { call.cancel(); } catch { /* swallowed */ }
       if (await settlesWithin(call.result, stopWaitMs)) return;
       if (url && pid !== null) {
-        try { await terminate(url, pid); } catch { /* swallowed */ }
+        const terminating = (async () => terminate(url!, pid!))();
+        await settlesWithin(terminating, stopWaitMs);
       }
       try { await conn?.end(0); } catch { /* swallowed */ }
     })().catch(() => {});
@@ -361,12 +372,16 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
       if (stopRequested) return stoppedBeforeStart();
 
       await step('call', () => conn!.query('SET statement_timeout = 0'));
+      // The procedure reports every table through notices.
+      await step('call', () => conn!.query('SET client_min_messages = notice'));
+      // Checked with no await before the CALL is sent: a stop() from here on
+      // finds activeCall set and cancels it.
+      if (stopRequested) return stoppedBeforeStart();
       await step('call', async () => {
         const call = conn!.call(CALL_TEXT);
         activeCall = call;
         const watchdog = setTimeout(() => { void abortCall(); }, watchdogMs);
         try {
-          if (stopRequested) void abortCall();
           await call.result;
         } finally {
           clearTimeout(watchdog);
@@ -434,6 +449,10 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
         return;
       }
       if (await settlesWithin(done, stopWaitMs)) return;
+      if (activeCall) {
+        await abortCall();
+        return;
+      }
       try { await conn?.end(0); } catch { /* swallowed */ }
     })().catch(() => {});
     return stopping;
