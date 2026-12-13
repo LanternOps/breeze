@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS } from '@breeze/shared/promptCatalog';
 import { z } from 'zod';
 import { getRedis } from '../redis';
@@ -6,6 +7,8 @@ import { assistStaffName } from './staffName';
 const PRESENCE_TTL_SECONDS = 45;
 const storedPresence = z.object({
   userId: z.string().trim().min(1),
+  claimId: z.string().min(1).optional(),
+  client: z.enum(['web', 'mobile']).optional(),
   name: z.string().refine(name => name === '' || assistStaffName(name) === name),
 });
 
@@ -13,19 +16,38 @@ function presenceKey(ticketId: string): string {
   return `assist:presence:${ticketId}`;
 }
 
-type Live = { name: string };
-type PresenceResult = { live: Live; previous: Live | null; expiresInMs: number }
-  | { code: 'presence_taken'; live: Live };
+function userPresenceKey(userId: string): string {
+  return `assist:presence:user:${userId}`;
+}
 
-// A heartbeat by the holder refreshes the original value. A heartbeat by anyone
-// else only reads it. Both the decision and the returned name belong to this EVAL.
-const CLAIM_PRESENCE = String.raw`
+type Live = { name: string };
+export type PresenceClient = 'web' | 'mobile';
+export type PresenceOp =
+  | { mode: 'join'; takeover: boolean; switchTicket: boolean; client: PresenceClient | null }
+  | { mode: 'renew'; claimId: string | null };
+export type PresenceOk = { claimId: string | null; live: Live; previous: Live | null; expiresInMs: number };
+export type PresenceRefusal =
+  | { code: 'presence_held' | 'presence_taken' | 'presence_moved'; live: Live }
+  | { code: 'live_elsewhere'; ticketId: string };
+
+const PRESENCE_HELPERS = String.raw`
+  local function get(key)
+    local raw = redis.pcall('GET', key)
+    if type(raw) == 'table' and raw.err then
+      if raw.err:match('^WRONGTYPE') then return nil end
+      error(raw.err)
+    end
+    return raw
+  end
+
   local function holder(raw)
     if not raw then return nil end
     local ok, row = pcall(cjson.decode, raw)
     if not ok or type(row) ~= 'table' or type(row.userId) ~= 'string' or not row.userId:find('%S') then
       return nil
     end
+    if row.claimId ~= nil and (type(row.claimId) ~= 'string' or row.claimId == '') then return nil end
+    if row.client ~= nil and row.client ~= 'web' and row.client ~= 'mobile' then return nil end
     local name = row.name
     if type(name) ~= 'string' or name:find('^ ') or name:find(' $') or
        name:find('  ') or name:find('%c') or
@@ -37,40 +59,52 @@ const CLAIM_PRESENCE = String.raw`
     if points > ${PROMPT_PARTNER_NAME_MAX_CODE_POINTS} then return nil end
     return row
   end
+`;
 
-  local raw = redis.pcall('GET', KEYS[1])
-  if type(raw) == 'table' and raw.err then
-    if not raw.err:match('^WRONGTYPE') then return redis.error_reply(raw.err) end
-    raw = false
-  end
-  local old = holder(raw)
-  if ARGV[2] == 'renew' and old then
-    if old.userId ~= ARGV[1] then return {'taken', old.name} end
-    redis.call('EXPIRE', KEYS[1], ARGV[4])
+// A heartbeat by the holder refreshes the original value. A heartbeat by anyone
+// else only reads it. Both the decision and the returned name belong to this EVAL.
+const CLAIM_PRESENCE = `${PRESENCE_HELPERS}
+  local userId, mode, value, ttl, ticketId, claimId, takeover = unpack(ARGV)
+  local old = holder(get(KEYS[1]))
+  local claimed = claimId ~= ''
+  local other = old and old.userId ~= userId
+
+  if mode == 'renew' and old then
+    if other or (not claimed and old.claimId) then return {'taken', old.name} end
+    if claimed and old.claimId ~= claimId then return {'moved', old.name} end
+    redis.call('EXPIRE', KEYS[1], ttl)
+    if claimed then redis.call('SET', KEYS[2], ticketId, 'EX', ttl) end
     return {'renewed', old.name}
   end
-  redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[4])
-  if old and old.userId ~= ARGV[1] then return {'takeover', old.name} end
+  if claimed and other and takeover ~= '1' then return {'held', old.name} end
+  redis.call('SET', KEYS[1], value, 'EX', ttl)
+  if claimed then redis.call('SET', KEYS[2], ticketId, 'EX', ttl) end
+  if other then return {'takeover', old.name} end
   return {'joined'}
 `;
 
 export async function setAssistPresence(
-  ticketId: string, userId: string, name: string, mode: 'join' | 'renew',
-): Promise<PresenceResult | null> {
+  ticketId: string, userId: string, name: string, op: PresenceOp,
+): Promise<PresenceOk | PresenceRefusal | null> {
   try {
     const redis = getRedis();
     if (!redis) return null;
-    const result = await redis.eval(CLAIM_PRESENCE, 1, presenceKey(ticketId), userId, mode,
-      JSON.stringify({ userId, name }), PRESENCE_TTL_SECONDS);
+    const client = op.mode === 'join' ? op.client : null;
+    const claimId = op.mode === 'renew' ? op.claimId : client ? randomUUID() : null;
+    const value = JSON.stringify({ userId, name, claimId: claimId ?? undefined, client: client ?? undefined });
+    const result = await redis.eval(CLAIM_PRESENCE, 2, presenceKey(ticketId), userPresenceKey(userId),
+      userId, op.mode, value, PRESENCE_TTL_SECONDS, ticketId, claimId ?? '', op.mode === 'join' && op.takeover ? '1' : '0');
     const expiresInMs = PRESENCE_TTL_SECONDS * 1000;
     if (!Array.isArray(result)) return null;
     const [status, storedName] = result;
-    if (status === 'joined') return { live: { name }, previous: null, expiresInMs };
+    if (status === 'joined') return { claimId, live: { name }, previous: null, expiresInMs };
     if (typeof storedName !== 'string') return null;
     const holder = { name: assistStaffName(storedName) ?? '' };
+    if (status === 'held') return { code: 'presence_held', live: holder };
+    if (status === 'moved') return { code: 'presence_moved', live: holder };
     if (status === 'taken') return { code: 'presence_taken', live: holder };
-    if (status === 'renewed') return { live: holder, previous: null, expiresInMs };
-    if (status === 'takeover') return { live: { name }, previous: holder, expiresInMs };
+    if (status === 'renewed') return { claimId, live: holder, previous: null, expiresInMs };
+    if (status === 'takeover') return { claimId, live: { name }, previous: holder, expiresInMs };
     return null;
   } catch {
     return null;
@@ -78,20 +112,17 @@ export async function setAssistPresence(
 }
 
 // Compare and delete in one Redis operation so a leave preserves the latest join.
-const CLEAR_IF_HOLDER = `
-  local raw = redis.call('GET', KEYS[1])
-  if raw then
-    local ok, presence = pcall(cjson.decode, raw)
-    if ok and type(presence) == 'table' and presence.userId == ARGV[1] then
-      return redis.call('DEL', KEYS[1])
-    end
+const CLEAR_IF_HOLDER = `${PRESENCE_HELPERS}
+  local old = holder(get(KEYS[1]))
+  if old and old.userId == ARGV[1] and (old.claimId or '') == ARGV[2] then
+    return redis.call('DEL', KEYS[1])
   end
   return 0
 `;
 
-export async function clearAssistPresence(ticketId: string, userId: string): Promise<void> {
+export async function clearAssistPresence(ticketId: string, userId: string, claimId: string | null): Promise<void> {
   try {
-    await getRedis()?.eval(CLEAR_IF_HOLDER, 1, presenceKey(ticketId), userId);
+    await getRedis()?.eval(CLEAR_IF_HOLDER, 2, presenceKey(ticketId), userPresenceKey(userId), userId, claimId ?? '');
   } catch {
     // Expiry completes the leave when the store is unavailable.
   }

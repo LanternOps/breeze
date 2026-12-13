@@ -54,6 +54,9 @@ async function expectPresenceExpiry(key: string) {
 }
 
 describe('technician presence on an Assist ticket', () => {
+  const legacyJoin = { mode: 'join', takeover: false, switchTicket: false, client: null } as const;
+  const legacyRenew = { mode: 'renew', claimId: null } as const;
+
   it('serves the ticket writer inside their site and returns the common missing response outside their site or org', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const orgId = env.organization.id;
@@ -106,13 +109,13 @@ describe('technician presence on an Assist ticket', () => {
     expect(join.status).toBe(200);
     await expectPresenceExpiry(key);
     expect(await join.json()).toEqual({
-      live: { name: 'Pat' }, previous: null, expiresInMs: 45000,
+      claimId: null, live: { name: 'Pat' }, previous: null, expiresInMs: 45000,
     });
     const takeover = await presence(secondToken, ticketId, 'PUT');
     expect(takeover.status).toBe(200);
     await expectPresenceExpiry(key);
     expect(await takeover.json()).toEqual({
-      live: { name: 'Lee' }, previous: { name: 'Pat' }, expiresInMs: 45000,
+      claimId: null, live: { name: 'Lee' }, previous: { name: 'Pat' }, expiresInMs: 45000,
     });
     await redis.pexpire(key, 15000);
     const valueBefore = await redis.get(key);
@@ -130,7 +133,7 @@ describe('technician presence on an Assist ticket', () => {
     expect(await readAssistPresence(ticketId)).toEqual({ name: 'Lee' });
     const renewal = await presence(secondToken, ticketId, 'PUT', true);
     expect(renewal.status).toBe(200);
-    expect(await renewal.json()).toEqual({ live: { name: 'Lee' }, previous: null, expiresInMs: 45000 });
+    expect(await renewal.json()).toEqual({ claimId: null, live: { name: 'Lee' }, previous: null, expiresInMs: 45000 });
     expect(await redis.pttl(key)).toBeGreaterThan(ttlBefore);
     expect(await redis.get(key)).toBe(valueBefore);
     expect((await presence(secondToken, ticketId, 'DELETE')).status).toBe(204);
@@ -148,15 +151,15 @@ describe('technician presence on an Assist ticket', () => {
     expect(renewal.status).toBe(200);
     await expectPresenceExpiry(key);
     expect(await renewal.json()).toEqual({
-      live: { name: '' }, previous: null, expiresInMs: 45000,
+      claimId: null, live: { name: '' }, previous: null, expiresInMs: 45000,
     });
     expect(JSON.parse((await redis.get(key))!)).toEqual({ userId: env.user.id, name: '' });
     expect(await readAssistPresence(ticketId)).toEqual({ name: '' });
-    expect(await setAssistPresence(ticketId, other, 'Pat', 'renew')).toEqual({
+    expect(await setAssistPresence(ticketId, other, 'Pat', legacyRenew)).toEqual({
       code: 'presence_taken', live: { name: '' },
     });
-    expect(await setAssistPresence(ticketId, other, 'Pat', 'join')).toEqual({
-      live: { name: 'Pat' }, previous: { name: '' }, expiresInMs: 45000,
+    expect(await setAssistPresence(ticketId, other, 'Pat', legacyJoin)).toEqual({
+      claimId: null, live: { name: 'Pat' }, previous: { name: '' }, expiresInMs: 45000,
     });
     await expectPresenceExpiry(key);
   });
@@ -166,8 +169,8 @@ describe('technician presence on an Assist ticket', () => {
     const userId = randomUUID();
     const key = `assist:presence:${ticketId}`;
     const redis = getTestRedis();
-    const expected = { live: { name: 'Pat' }, previous: null, expiresInMs: 45000 };
-    for (const mode of ['join', 'renew'] as const) {
+    const expected = { claimId: null, live: { name: 'Pat' }, previous: null, expiresInMs: 45000 };
+    for (const mode of [legacyJoin, legacyRenew]) {
       for (const raw of ['{', 'null', '{}', JSON.stringify({ userId: 'other', name: 'Lee\u202e' })]) {
         await redis.set(key, raw);
         expect(await setAssistPresence(ticketId, userId, 'Pat', mode)).toEqual(expected);
@@ -219,7 +222,7 @@ describe('technician presence on an Assist ticket', () => {
 
     const joined = await presence(env.token, f.ticketId, 'PUT');
     expect(joined.status).toBe(200);
-    expect(await joined.json()).toEqual({ live: { name: publicName }, previous: null, expiresInMs: 45000 });
+    expect(await joined.json()).toEqual({ claimId: null, live: { name: publicName }, previous: null, expiresInMs: 45000 });
     expect(await thread()).toEqual({ ...before, live: { name: publicName } });
     expect(await snapshot()).toEqual(beforeRows);
     expect(await helperGet('unread')).toEqual(beforeUnread);
@@ -228,5 +231,81 @@ describe('technician presence on an Assist ticket', () => {
     expect(await thread()).toEqual(before);
     expect(await snapshot()).toEqual(beforeRows);
     expect(await helperGet('unread')).toEqual(beforeUnread);
+  });
+});
+
+describe('live claims', () => {
+  const web = { mode: 'join', client: 'web', takeover: false, switchTicket: false } as const;
+
+  async function joinWeb(ticketId: string, userId: string) {
+    const joined = await setAssistPresence(ticketId, userId, 'Sam', web);
+    expect(joined).toEqual({
+      claimId: expect.any(String), live: { name: 'Sam' }, previous: null, expiresInMs: 45000,
+    });
+    if (!joined || !('claimId' in joined) || !joined.claimId) throw new Error('Expected a web claim');
+    return joined.claimId;
+  }
+
+  it('extends both expiries only for the current claim', async () => {
+    const ticketId = randomUUID();
+    const userId = randomUUID();
+    const claimId = await joinWeb(ticketId, userId);
+    const redis = getTestRedis();
+    const ticketKey = `assist:presence:${ticketId}`;
+    const userKey = `assist:presence:user:${userId}`;
+    expect(JSON.parse((await redis.get(ticketKey))!)).toEqual({ userId, name: 'Sam', claimId, client: 'web' });
+    expect(await redis.get(userKey)).toBe(ticketId);
+    for (const key of [ticketKey, userKey]) {
+      await expectPresenceExpiry(key);
+      await redis.pexpire(key, 15000);
+    }
+    expect(await setAssistPresence(ticketId, userId, 'Updated', { mode: 'renew', claimId })).toEqual({
+      claimId, live: { name: 'Sam' }, previous: null, expiresInMs: 45000,
+    });
+    for (const key of [ticketKey, userKey]) {
+      expect(await redis.pttl(key)).toBeGreaterThan(40000);
+      await redis.pexpire(key, 15000);
+    }
+    expect(await setAssistPresence(ticketId, userId, 'Updated', { mode: 'renew', claimId: randomUUID() })).toEqual({
+      code: 'presence_moved', live: { name: 'Sam' },
+    });
+    for (const key of [ticketKey, userKey]) {
+      await expectPresenceExpiry(key);
+      expect(await redis.pttl(key)).toBeLessThanOrEqual(15000);
+    }
+  });
+
+  it('requires explicit takeover and tells the previous technician who took over', async () => {
+    const ticketId = randomUUID();
+    const sam = randomUUID();
+    const alex = randomUUID();
+    const claimId = await joinWeb(ticketId, sam);
+    expect(await setAssistPresence(ticketId, alex, 'Alex', web)).toEqual({
+      code: 'presence_held', live: { name: 'Sam' },
+    });
+    expect(await readAssistPresence(ticketId)).toEqual({ name: 'Sam' });
+    expect(await setAssistPresence(ticketId, alex, 'Alex', { ...web, takeover: true })).toEqual({
+      claimId: expect.any(String), live: { name: 'Alex' }, previous: { name: 'Sam' }, expiresInMs: 45000,
+    });
+    expect(await setAssistPresence(ticketId, sam, 'Sam', { mode: 'renew', claimId })).toEqual({
+      code: 'presence_taken', live: { name: 'Alex' },
+    });
+  });
+
+  it('moves the same technician from web to mobile with a fresh claim', async () => {
+    const ticketId = randomUUID();
+    const sam = randomUUID();
+    const claimId = await joinWeb(ticketId, sam);
+    const mobile = await setAssistPresence(ticketId, sam, 'Sam', { ...web, client: 'mobile' });
+    expect(mobile).toEqual({
+      claimId: expect.any(String), live: { name: 'Sam' }, previous: null, expiresInMs: 45000,
+    });
+    if (!mobile || !('claimId' in mobile)) throw new Error('Expected a mobile claim');
+    expect(mobile.claimId).not.toBe(claimId);
+    expect(await setAssistPresence(ticketId, sam, 'Sam', { mode: 'renew', claimId })).toEqual({
+      code: 'presence_moved', live: { name: 'Sam' },
+    });
+    const stored = await getTestRedis().get(`assist:presence:${ticketId}`);
+    expect(JSON.parse(stored!)).toEqual({ userId: sam, name: 'Sam', client: 'mobile', claimId: mobile.claimId });
   });
 });

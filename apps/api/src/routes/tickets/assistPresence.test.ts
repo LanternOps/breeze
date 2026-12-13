@@ -13,7 +13,7 @@ const { lookup, limit, where, grants, join, leave, budget } = vi.hoisted(() => (
   where: vi.fn<(_condition: SQL) => unknown>(),
   grants: vi.fn<typeof import('../../services/permissions').getUserPermissions>(),
   join: vi.fn<typeof import('../../services/assistRequests/presence').setAssistPresence>(),
-  leave: vi.fn<(_ticketId: string, _userId: string) => Promise<void>>(),
+  leave: vi.fn<typeof import('../../services/assistRequests/presence').clearAssistPresence>(),
   budget: { unavailable: false },
 }));
 
@@ -78,7 +78,7 @@ beforeEach(() => {
   lookup.mockResolvedValue(visibleTicket());
   where.mockReturnValue({ limit });
   limit.mockResolvedValue([{ id: crypto.randomUUID() }]);
-  join.mockImplementation(async (_ticketId, _userId, name, _mode) => ({ live: { name }, previous: null, expiresInMs: 45000 }));
+  join.mockImplementation(async (_ticketId, _userId, name, _mode) => ({ claimId: null, live: { name }, previous: null, expiresInMs: 45000 }));
   leave.mockResolvedValue(undefined);
 });
 
@@ -86,8 +86,8 @@ describe('ticket Assist presence', () => {
   it('presence can be set only on a ticket with a request row', async () => {
     const response = await send('PUT');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
-    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', 'join');
+    expect(await response.json()).toEqual({ claimId: null, live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', { mode: 'join', takeover: false, switchTicket: false, client: null });
     expect(lookup).toHaveBeenCalledWith(auth, ticketId);
     const query = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
     expect(query.params).toEqual([ticketId, orgId]);
@@ -140,18 +140,18 @@ describe('ticket Assist presence', () => {
     expect((await send('PUT')).status).toBe(200);
     auth.user.id = crypto.randomUUID();
     auth.user.name = 'Sam\u202E\u0007';
-    const takeover = { live: { name: 'Sam' }, previous: { name: 'Pat' }, expiresInMs: 45000 };
+    const takeover = { claimId: null, live: { name: 'Sam' }, previous: { name: 'Pat' }, expiresInMs: 45000 };
     join.mockResolvedValueOnce(takeover);
     const res = await send('PUT');
     expect(await res.json()).toEqual(takeover);
-    expect(join).toHaveBeenLastCalledWith(ticketId, auth.user.id, 'Sam', 'join');
+    expect(join).toHaveBeenLastCalledWith(ticketId, auth.user.id, 'Sam', { mode: 'join', takeover: false, switchTicket: false, client: null });
   });
 
   it('renews the caller or returns the technician who took over', async () => {
     const renewed = await send('PUT', ticketId, '?renew=1');
     expect(renewed.status).toBe(200);
-    expect(await renewed.json()).toEqual({ live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
-    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', 'renew');
+    expect(await renewed.json()).toEqual({ claimId: null, live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', { mode: 'renew', claimId: null });
     const taken = { code: 'presence_taken' as const, live: { name: 'Sam' } };
     join.mockResolvedValueOnce(taken);
     const conflict = await send('PUT', ticketId, '?renew=1');
@@ -163,8 +163,8 @@ describe('ticket Assist presence', () => {
     auth.user.name = raw;
     const res = await send('PUT');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ live: { name: '' }, previous: null, expiresInMs: 45000 });
-    expect(join).toHaveBeenCalledWith(ticketId, userId, '', 'join');
+    expect(await res.json()).toEqual({ claimId: null, live: { name: '' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, '', { mode: 'join', takeover: false, switchTicket: false, client: null });
   });
 
   it.each(['?renew=2', '?renew=', '?renew=true', '?renew=1&renew=2'])('validates the literal renew query for %s', async query => {
@@ -180,7 +180,7 @@ describe('ticket Assist presence', () => {
       expect(res.status).toBe(204);
       expect(await res.text()).toBe('');
     }
-    expect(leave).toHaveBeenCalledWith(ticketId, userId);
+    expect(leave).toHaveBeenCalledWith(ticketId, userId, null);
     expect(join).not.toHaveBeenCalled();
   });
 

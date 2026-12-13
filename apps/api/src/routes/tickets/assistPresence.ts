@@ -59,8 +59,9 @@ ticketAssistPresenceRoutes.put('/:id/assist-presence', staffScope, ticketWrite, 
   }
 
   const name = assistStaffName(actor.name) ?? '';
-  const mode = c.req.valid('query').renew === '1' ? 'renew' : 'join';
-  const result = await setAssistPresence(target.ticketId, actor.userId, name, mode);
+  const result = await setAssistPresence(target.ticketId, actor.userId, name, c.req.valid('query').renew === '1'
+    ? { mode: 'renew', claimId: null }
+    : { mode: 'join', takeover: false, switchTicket: false, client: null });
   if (!result) return unavailable(c);
   return 'code' in result ? c.json(result, 409) : c.json(result);
 });
@@ -73,6 +74,6 @@ ticketAssistPresenceRoutes.delete('/:id/assist-presence', staffScope, ticketWrit
   const { id } = c.req.valid('param');
   const ticket = await withAuthDbAccessContext(auth, () => getScopedTicketOr404(auth, id));
   if (!ticket) return c.json({ code: 'not_found' }, 404);
-  await clearAssistPresence(ticket.id, auth.user.id);
+  await clearAssistPresence(ticket.id, auth.user.id, null);
   return c.body(null, 204);
 });
