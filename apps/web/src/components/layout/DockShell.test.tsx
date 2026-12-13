@@ -72,6 +72,20 @@ describe('DockShell', () => {
     expect(helpContent).toBeVisible();
   });
 
+  // On main the closing panel kept its content during the 300ms slide-out;
+  // hiding the slot on close slid away an empty card.
+  it('keeps the last shown tool visible while the closed frame slides out', () => {
+    render(<DockShell />);
+    act(() => useHelpStore.getState().open());
+    act(() => useHelpStore.getState().close());
+    expect(screen.getByTestId('right-dock')).toHaveAttribute('inert');
+    expect(screen.getByTestId('right-dock-slot-help')).not.toHaveAttribute('hidden');
+    expect(screen.getByTestId('right-dock-slot-ai')).toHaveAttribute('hidden');
+    act(() => useAiStore.getState().open());
+    expect(screen.getByTestId('right-dock-slot-help')).toHaveAttribute('hidden');
+    expect(screen.getByTestId('right-dock-slot-ai')).not.toHaveAttribute('hidden');
+  });
+
   it('omits Breeze AI without ai_sessions:use even when its store opens', () => {
     permState.canUseAi = false;
     render(<DockShell />);

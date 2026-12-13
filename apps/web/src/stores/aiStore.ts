@@ -2205,4 +2205,6 @@ registerLogoutHook(() => {
   abortCurrentAttach();
   useAiModelPickerStore.getState().reset();
   useAiStore.setState(useAiStore.getInitialState(), true);
+  // The reset closes the panel without close(): let go of its dock claim too.
+  releaseDock('ai');
 });

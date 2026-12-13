@@ -27,6 +27,11 @@ export default function DockShell() {
     ?? (openSlots.length === 1 ? openSlots[0] : undefined);
   const open = !!shown;
   const close = shown?.close;
+  // Closed, the frame slides out over 300ms: the tool that was shown stays
+  // visible until then, as each panel kept its content on main.
+  const lastShownId = useRef<string | undefined>(undefined);
+  if (shown) lastShownId.current = shown.id;
+  const visibleId = shown?.id ?? lastShownId.current;
 
   useLayoutEffect(() => {
     if (!shown?.id) {
@@ -81,8 +86,8 @@ export default function DockShell() {
           <div
             key={id}
             data-testid={`right-dock-slot-${id}`}
-            hidden={shown?.id !== id}
-            className={shown?.id === id ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+            hidden={visibleId !== id}
+            className={visibleId === id ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
           >
             <Content />
           </div>
