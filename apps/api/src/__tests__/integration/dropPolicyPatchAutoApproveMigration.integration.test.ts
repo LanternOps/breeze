@@ -76,19 +76,22 @@ afterAll(async () => {
   // The test runs the DDL half by hand, which puts the export-projection
   // function back at this file's body. Replaying also re-applies every later
   // migration that redefines it (#13920).
-  await replayMigration(MIGRATION_NAME);
-  const admin = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
   try {
-    await admin.unsafe(`
-      DO $$ BEGIN
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${MIGRATOR}') THEN
-          EXECUTE 'DROP OWNED BY ${MIGRATOR}';
-          EXECUTE 'DROP ROLE ${MIGRATOR}';
-        END IF;
-      END $$;
-    `);
+    await replayMigration(MIGRATION_NAME);
   } finally {
-    await admin.end();
+    const admin = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+    try {
+      await admin.unsafe(`
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${MIGRATOR}') THEN
+            EXECUTE 'DROP OWNED BY ${MIGRATOR}';
+            EXECUTE 'DROP ROLE ${MIGRATOR}';
+          END IF;
+        END $$;
+      `);
+    } finally {
+      await admin.end();
+    }
   }
 });
 
