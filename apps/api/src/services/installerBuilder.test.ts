@@ -732,7 +732,10 @@ describe('fetchVerifiedMacosPkg', () => {
     }
   });
 
-  it('S3 mode: an unchanged signed record keeps the copy warm without re-reading the object (#13938)', async () => {
+  it.each([
+    ['re-reads the S3 object every tick while the warm copy keeps serving, as main did', 's3'],
+    ['retries S3 every tick after a disk fallback, so the preferred object wins once it appears', 'disk-fallback'],
+  ] as const)('S3 mode %s (#13938 review)', async (_title, start) => {
     const root = mkdtempSync(join(tmpdir(), 'breeze-s3-warm-'));
     const binaryDir = join(root, 'agent');
     const pkgs: Record<string, Buffer> = {
@@ -753,6 +756,7 @@ describe('fetchVerifiedMacosPkg', () => {
       mkdirSync(binaryDir);
       writeFileSync(join(root, 'release-artifact-manifest.json'), signed.manifest);
       writeFileSync(join(root, 'release-artifact-manifest.json.ed25519'), signed.signature);
+      for (const [name, bytes] of Object.entries(pkgs)) writeFileSync(join(binaryDir, name), bytes);
       process.env = {
         ...originalEnv,
         BINARY_SOURCE: 'local', BINARY_VERSION: '1.2.3', BINARY_EDITION: 'self-host',
@@ -760,11 +764,14 @@ describe('fetchVerifiedMacosPkg', () => {
         RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: signed.publicKey,
         S3_BUCKET: 'synthetic', S3_ACCESS_KEY: 'synthetic', S3_SECRET_KEY: 'synthetic',
       };
+      let present = start === 's3'; // disk-fallback: the object is absent at first
       let hold = false;
       const heldReads: (() => void)[] = [];
       const getObject = vi.spyOn(s3Storage, 'getObjectStream').mockImplementation(async (key: string) => {
         const bytes = pkgs[key.split('/').pop()!]!;
-        const result = { body: Readable.from([bytes]), contentLength: bytes.length };
+        const result = present
+          ? { body: Readable.from([bytes]), contentLength: bytes.length }
+          : { body: null, contentLength: null };
         if (!hold) return result;
         return new Promise((resolve) => heldReads.push(() => resolve(result)));
       });
@@ -772,16 +779,17 @@ describe('fetchVerifiedMacosPkg', () => {
       await assertMacosInstallerPkgsReachable(); // caches both, arms the warmer
       expect(getObject).toHaveBeenCalledTimes(2);
 
-      hold = true; // a re-read would stall, and the request below would hang on it
-      for (let tick = 0; tick < 3; tick++) {
-        await vi.advanceTimersByTimeAsync(270_000);
-        await __settleMacosPkgWarm();
-      }
+      present = true;
+      hold = true; // the tick's re-read stalls
+      await vi.advanceTimersByTimeAsync(270_000);
+      await vi.waitFor(() => expect(heldReads.length).toBe(2)); // S3 is read again, as on main
+      // Meanwhile a request is served the warm copy without waiting on S3.
       await expect(fetchVerifiedMacosPkg('arm64')).resolves.toMatchObject({
         buffer: pkgs['breeze-agent-darwin-arm64.pkg'],
       });
-      expect(getObject).toHaveBeenCalledTimes(2); // the object was never read again
+      expect(getObject).toHaveBeenCalledTimes(4);
       heldReads.splice(0).forEach((deliver) => deliver());
+      await __settleMacosPkgWarm();
     } finally {
       __stopRegularMsiCacheWarmer();
       vi.useRealTimers();

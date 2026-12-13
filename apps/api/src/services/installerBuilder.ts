@@ -23,9 +23,9 @@ import {
   probeSafeReleaseArtifact,
   readHashedArtifactBytes,
   releaseArtifactDownloadDeadlineMs,
+  ReleaseManifestAssetLookupError,
   verifyHashedReleaseArtifact,
   verifyReleaseArtifactManifestAsset,
-  type HashedArtifactBytes,
   type VerifiedReleaseArtifact,
 } from './releaseArtifactManifest';
 import { assertGithubFetchableEdition } from './releaseAssetTrust';
@@ -370,24 +370,17 @@ export function __resetVerifiedMacosPkgCache(): void {
  * full installer per refresh. Only a release whose signed digest changed
  * brings a new buffer.
  */
-async function keepCachedBufferIfUnchanged<T extends VerifiedMacosPackage>(
+async function keepCachedBufferIfUnchanged(
   previous: Promise<VerifiedMacosPackage> | undefined,
-  fresh: T,
-): Promise<T> {
+  fresh: VerifiedMacosPackage,
+): Promise<VerifiedMacosPackage> {
   const prior = previous ? await previous.catch(() => null) : null;
-  return reuseBufferIfSameDigest(prior, fresh);
-}
-
-function reuseBufferIfSameDigest<T extends VerifiedMacosPackage>(
-  prior: VerifiedMacosPackage | null,
-  fresh: T,
-): T {
   if (
     prior &&
     prior.artifact.sha256 === fresh.artifact.sha256 &&
     prior.buffer.length === fresh.buffer.length
   ) {
-    return { ...fresh, buffer: prior.buffer };
+    return { buffer: prior.buffer, artifact: fresh.artifact };
   }
   return fresh;
 }
@@ -432,8 +425,8 @@ function sameDiskFile(a: DiskFileIdentity, b: DiskFileIdentity): boolean {
 interface VerifiedCopy extends VerifiedMacosPackage {
   origin:
     | { source: 'github'; assetUrl: string }
-    | { source: 'local'; diskPath: string; disk: DiskFileIdentity }
-    | { source: 's3'; s3Key: string };
+    // disk is null when the bytes came from S3.
+    | { source: 'local'; diskPath: string; disk: DiskFileIdentity | null };
 }
 
 type GithubArtifactArgs = Parameters<typeof fetchVerifiedGithubReleaseArtifact>[0];
@@ -457,9 +450,7 @@ async function fetchVerifiedCopy(spec: InstallerAssetSpec): Promise<VerifiedCopy
   return {
     buffer: result.buffer,
     artifact: result.verified,
-    origin: result.from.kind === 's3'
-      ? { source: 's3', s3Key: result.from.s3Key }
-      : { source: 'local', diskPath: spec.local.diskPath, disk: result.from.disk },
+    origin: { source: 'local', diskPath: spec.local.diskPath, disk: result.disk },
   };
 }
 
@@ -471,35 +462,74 @@ async function fetchVerifiedCopy(spec: InstallerAssetSpec): Promise<VerifiedCopy
  * copy stays current only when the resulting verified record is identical in
  * every field to the one the copy's bytes were verified against, and the
  * bytes would come from the same place (same URL, or the same unchanged file
- * on disk). Throws when the check itself cannot be completed; the throw
- * propagates out of the caller's tick, so the copy is neither extended nor
- * replaced on it. A copy read from S3 has no cheap identity and is never
- * current: on that source every refresh pays a full download.
+ * on disk). Throws when the check itself cannot be completed. With S3
+ * configured nothing is checked cheaply: every refresh re-reads, as on main.
  */
-async function isVerifiedCopyCurrent(copy: VerifiedCopy, spec: InstallerAssetSpec): Promise<boolean> {
+async function isVerifiedCopyCurrent(copy: VerifiedCopy, spec: InstallerAssetSpec): Promise<Recheck> {
   if (spec.source === 'github') {
-    if (copy.origin.source !== 'github' || copy.origin.assetUrl !== spec.github.assetUrl) return false;
     const { assetUrl: _assetUrl, maxAssetBytes: _maxAssetBytes, ...peekArgs } = spec.github;
     const peeked = await peekVerifiedGithubReleaseArtifact(peekArgs);
     assertGithubFetchableEdition({ assetName: spec.github.assetName, edition: peeked.edition });
-    return isSameVerifiedReleaseArtifact(peeked, copy.artifact);
+    const same =
+      copy.origin.source === 'github' &&
+      copy.origin.assetUrl === spec.github.assetUrl &&
+      isSameVerifiedReleaseArtifact(peeked, copy.artifact);
+    return same ? { same } : { same, observed: peeked };
   }
-  const origin = copy.origin;
-  if (origin.source === 'github') return false;
-  if (origin.source === 's3') {
-    // As on GitHub, the object itself is not re-read: bytes verified against
-    // a signed record that is unchanged are still exactly the signed bytes.
-    if (!usesS3(spec.local) || origin.s3Key !== spec.local.s3Key) return false;
-  } else if (origin.diskPath !== spec.local.diskPath) {
-    return false;
-  }
-  const { selected } = await resolveLocalArtifact(spec.local);
-  if (!isSameVerifiedReleaseArtifact(selected, copy.artifact)) return false;
-  if (origin.source === 's3') return true;
-  // A disk file is cheap to identify, so a changed file is re-read and
-  // re-verified at once even under an unchanged manifest.
-  return sameDiskFile(diskFileIdentity(await stat(spec.local.diskPath)), origin.disk);
+  // With S3 configured, main re-read the object (S3 first, then disk) on
+  // every refresh, and so does this: no cheap check covers which source
+  // would serve, or a key the reader has since marked stale.
+  if (usesS3(spec.local)) return { same: false, observed: null };
+  const { selected, disk } = await withDeadline(
+    LOCAL_METADATA_DEADLINE_MS,
+    `Release artifact ${spec.local.assetName} re-check exceeded its deadline`,
+    async () => ({
+      selected: (await resolveLocalArtifact(spec.local)).selected,
+      disk: diskFileIdentity(await stat(spec.local.diskPath)),
+    }),
+  );
+  const same =
+    copy.origin.source === 'local' &&
+    copy.origin.disk !== null &&
+    copy.origin.diskPath === spec.local.diskPath &&
+    isSameVerifiedReleaseArtifact(selected, copy.artifact) &&
+    // A disk file is cheap to identify, so a changed file is re-read and
+    // re-verified at once even under an unchanged manifest.
+    sameDiskFile(disk, copy.origin.disk);
+  return same ? { same } : { same, observed: selected };
 }
+
+/**
+ * What a re-check saw. Not the same: `observed` is the signed record a
+ * refetch must produce (null when nothing cheap was read: the S3 source).
+ */
+type Recheck = { same: true } | { same: false; observed: VerifiedReleaseArtifact | null };
+
+/**
+ * Runs `work` with an AbortSignal and rejects with `message` once `ms` pass,
+ * even if `work` is stuck in a call that ignores the signal (a hung disk or
+ * mount): a stalled read cannot hold a refresh open indefinitely.
+ */
+async function withDeadline<T>(ms: number, message: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(message);
+      controller.abort(err);
+      reject(err);
+    }, ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([work(controller.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Reading a signed manifest pair (a few KB) from disk.
+const LOCAL_METADATA_DEADLINE_MS = 30_000;
 
 /**
  * One installer asset's verified copy, shared by requests and a background
@@ -507,32 +537,36 @@ async function isVerifiedCopyCurrent(copy: VerifiedCopy, spec: InstallerAssetSpe
  * otherwise start a fetch that concurrent requests share. The warmer keeps
  * the copy warm by re-checking the signed release identity, not the bytes.
  *
- * Ordering. Every change to the entry bumps `generation`. A fetch publishes
- * its in-flight entry when it STARTS, so the entry is always the newest
- * observation. A warmer tick writes only if the generation is still the one
- * it started from, so an older observation can never overwrite, extend or
- * reinstate anything after a newer fetch or eviction.
+ * Each cache keeps its own behaviour from main when a tick does not confirm
+ * the copy (`keepServingUntilReplaced`):
+ * - MSI (#7199), false: main's tick was a full fetch published as the entry,
+ *   so a changed identity is fetched the same way (requests wait for the new
+ *   bytes) and any failed re-check evicts, as main's failed fetch did.
+ * - macOS pkg (#8333), true: main re-checked and fetched in the background
+ *   while the verified pkg kept serving, and kept it to its TTL when that
+ *   failed. Only a signed manifest that no longer resolves the asset (an
+ *   authenticated removal) evicts it at once.
  *
- * Freshness. A tick extends the copy only to (start of its re-check + TTL),
- * so a re-check that read the old signed pair just before a rotation and
- * finished late cannot vouch for the copy beyond its own observation; one
- * that finishes after that point extends nothing. A tick that does not
- * confirm the identity never leaves the old copy serving: a changed
- * identity (new digest, new release, changed file) replaces it at once with
- * the shared in-flight fetch of the new one, and a re-check that fails
- * (signed removal, refused manifest, origin unreachable) evicts it, so
- * requests make their own fetch and are refused exactly as they were before
- * the warmer re-checked identities.
+ * Ordering and freshness. Every change to the entry bumps `generation`; a
+ * tick writes only if it is unchanged since the tick began, so an older
+ * observation never overwrites, extends or reinstates after a newer fetch or
+ * eviction. An extension or swap expires one TTL after the re-check STARTED.
+ * A refetch must produce the signed record the re-check observed. A request
+ * whose fetch has been superseded or evicted by the time it completes is
+ * handed the current entry instead of those bytes.
  */
 class VerifiedCopyCache {
   private entry: { expiresAt: number; value: Promise<VerifiedCopy> } | null = null;
   private generation = 0;
   private warmInFlight: Promise<void> | null = null;
+  /** The copy most recently published to the entry; never awaited. */
+  private lastCopy: VerifiedCopy | null = null;
 
   constructor(
     private readonly opts: {
       ttlMs: number;
       spec: () => InstallerAssetSpec;
+      keepServingUntilReplaced: boolean;
       onWarmFailure: (err: unknown) => void;
     },
   ) {}
@@ -540,28 +574,48 @@ class VerifiedCopyCache {
   /** Request path: the unexpired copy, or a fetch shared with concurrent callers. */
   get(): Promise<VerifiedCopy> {
     const entry = this.entry;
-    if (entry && entry.expiresAt > Date.now()) return entry.value;
-    return this.refresh();
+    const value = entry && entry.expiresAt > Date.now() ? entry.value : this.refresh(null);
+    return value.then((copy) => (this.entry?.value === value ? copy : this.get()));
   }
 
   /** Starts a fetch and publishes it at once as the entry. */
-  refresh(): Promise<VerifiedCopy> {
-    const previous = this.entry;
-    const value: Promise<VerifiedCopy> = fetchVerifiedCopy(this.opts.spec())
-      .then((fresh) => keepCachedBufferIfUnchanged(previous?.value, fresh))
-      .catch((err) => {
+  private refresh(observed: VerifiedReleaseArtifact | null): Promise<VerifiedCopy> {
+    const value: Promise<VerifiedCopy> = this.fetch(observed).then(
+      (copy) => {
+        if (this.entry?.value === value) this.lastCopy = copy;
+        return copy;
+      },
+      (err) => {
         // Only clear our own entry: a newer one may already have replaced it.
         if (this.entry?.value === value) this.set(null);
         throw err;
-      });
+      },
+    );
     this.set({ expiresAt: Date.now() + this.opts.ttlMs, value });
     return value;
   }
 
+  private async fetch(observed: VerifiedReleaseArtifact | null): Promise<VerifiedCopy> {
+    let fresh = await fetchVerifiedCopy(this.opts.spec());
+    if (observed && !isSameVerifiedReleaseArtifact(fresh.artifact, observed)) {
+      throw new Error(
+        `Release artifact ${observed.assetName} refetch returned a different signed record than the re-check observed`,
+      );
+    }
+    // Same digest as the copy already in hand: keep that buffer, as main did,
+    // so slow readers of the old copy do not hold a second one alive. Only a
+    // copy already produced is reused; a fetch never waits on another.
+    const prior = this.lastCopy;
+    if (prior && prior.artifact.sha256 === fresh.artifact.sha256 && prior.buffer.length === fresh.buffer.length) {
+      fresh = { ...fresh, buffer: prior.buffer };
+    }
+    return fresh;
+  }
+
   /**
    * One background tick. Never stacked: while a tick is still running (a
-   * slow origin, bounded on the GitHub and S3 sources by their deadlines),
-   * later ticks are skipped rather than started beside it.
+   * slow origin, bounded by the fetch and read deadlines), later ticks are
+   * skipped rather than started beside it.
    */
   warm(): void {
     if (this.warmInFlight) return;
@@ -586,6 +640,7 @@ class VerifiedCopyCache {
   private set(entry: { expiresAt: number; value: Promise<VerifiedCopy> } | null): void {
     this.entry = entry;
     this.generation += 1;
+    if (!entry) this.lastCopy = null;
   }
 
   private async tick(): Promise<void> {
@@ -593,31 +648,35 @@ class VerifiedCopyCache {
     if (!entry || entry.expiresAt <= Date.now()) {
       // No await before this call: the warmer's first tick must publish its
       // fetch synchronously so a request arriving right after boot shares it.
-      await this.refresh();
+      await this.refresh(null);
       return;
     }
     const generation = this.generation;
     const current = await entry.value.catch(() => null);
     if (this.generation !== generation) return; // superseded, or its own failure evicted it
     if (!current) {
-      await this.refresh();
+      await this.refresh(null);
       return;
     }
     const observedAt = Date.now();
-    let unchanged: boolean;
+    const keep = this.opts.keepServingUntilReplaced;
     try {
-      unchanged = await isVerifiedCopyCurrent(current, this.opts.spec());
+      const recheck = await isVerifiedCopyCurrent(current, this.opts.spec());
+      if (this.generation !== generation) return;
+      if (!recheck.same && !keep) {
+        await this.refresh(recheck.observed);
+        return;
+      }
+      const fresh = recheck.same ? current : await this.fetch(recheck.observed);
+      const expiresAt = observedAt + this.opts.ttlMs;
+      if (this.generation !== generation || expiresAt <= Date.now()) return;
+      this.set({ expiresAt, value: recheck.same ? entry.value : Promise.resolve(fresh) });
+      this.lastCopy = fresh;
     } catch (err) {
-      if (this.generation === generation) this.set(null);
+      const authenticatedRemoval = err instanceof ReleaseManifestAssetLookupError;
+      if ((!keep || authenticatedRemoval) && this.generation === generation) this.set(null);
       throw err;
     }
-    if (this.generation !== generation) return;
-    if (!unchanged) {
-      await this.refresh();
-      return;
-    }
-    const expiresAt = observedAt + this.opts.ttlMs;
-    if (expiresAt > Date.now()) this.set({ expiresAt, value: entry.value });
   }
 }
 
@@ -767,63 +826,49 @@ async function resolveLocalArtifact(args: LocalArtifactArgs): Promise<{
 async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
   buffer: Buffer;
   verified: VerifiedReleaseArtifact;
-  /** Where the bytes were read from; for a disk file, its identity just before the read. */
-  from: { kind: 's3'; s3Key: string } | { kind: 'disk'; disk: DiskFileIdentity };
+  /** The file's identity just before it was read; null when read from S3. */
+  disk: DiskFileIdentity | null;
 }> {
-  const { manifestBytes, signatureBytes, expectedEdition, selected } = await resolveLocalArtifact(args);
+  const { manifestBytes, signatureBytes, expectedEdition, selected } = await withDeadline(
+    LOCAL_METADATA_DEADLINE_MS,
+    `Release artifact ${args.assetName} manifest read exceeded its deadline`,
+    () => resolveLocalArtifact(args),
+  );
 
-  // Both sources are streamed through the digest chunk by chunk (#13938):
-  // no synchronous step is the size of the installer.
-  let asset: HashedArtifactBytes | null = null;
-  let from: { kind: 's3'; s3Key: string } | { kind: 'disk'; disk: DiskFileIdentity } | null = null;
-  if (args.s3Key && isS3Configured()) {
-    // One total deadline over the request and the body, sized from the signed
-    // size exactly as the GitHub download's is, so a stalled object read
-    // cannot hold a refresh (and its buffer) open indefinitely.
-    const deadline = new AbortController();
-    const timer = setTimeout(
-      () =>
-        deadline.abort(
-          new Error(`Release artifact ${args.assetName} S3 read exceeded its deadline`),
-        ),
-      releaseArtifactDownloadDeadlineMs(selected.size),
-    );
-    timer.unref?.();
-    try {
-      const remote = await getObjectStream(args.s3Key, deadline.signal);
-      const body = remote.body;
-      if (body) {
-        if (remote.contentLength !== null && remote.contentLength !== selected.size) {
-          body.destroy();
-          throw new Error(
-            `Release artifact ${args.assetName} content length does not match its signed size`,
-          );
-        }
-        if (deadline.signal.aborted) {
-          body.destroy();
-          throw deadline.signal.reason;
-        }
-        const onDeadline = () => body.destroy(deadline.signal.reason as Error);
-        deadline.signal.addEventListener('abort', onDeadline, { once: true });
-        try {
-          asset = await readHashedArtifactBytes(body, selected.size, args.assetName);
-          from = { kind: 's3', s3Key: args.s3Key };
-        } finally {
-          deadline.signal.removeEventListener('abort', onDeadline);
+  // Both sources are streamed through the digest chunk by chunk (#13938),
+  // under one total deadline sized from the signed size exactly as the GitHub
+  // download's is, so a stalled read cannot hold a refresh (and its buffer)
+  // open indefinitely.
+  const { asset, disk } = await withDeadline(
+    releaseArtifactDownloadDeadlineMs(selected.size),
+    `Release artifact ${args.assetName} read exceeded its deadline`,
+    async (signal) => {
+      if (args.s3Key && isS3Configured()) {
+        const remote = await getObjectStream(args.s3Key, signal);
+        const body = remote.body;
+        if (body) {
+          if (remote.contentLength !== null && remote.contentLength !== selected.size) {
+            body.destroy();
+            throw new Error(
+              `Release artifact ${args.assetName} content length does not match its signed size`,
+            );
+          }
+          if (signal.aborted) body.destroy();
+          else signal.addEventListener('abort', () => body.destroy(), { once: true });
+          return { asset: await readHashedArtifactBytes(body, selected.size, args.assetName), disk: null };
         }
       }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  if (!asset) {
-    const diskStat = await stat(args.diskPath);
-    if (diskStat.size !== selected.size || diskStat.size > MAX_MACOS_INSTALLER_BYTES) {
-      throw new Error(`Release artifact ${args.assetName} disk size does not match its signed size`);
-    }
-    from = { kind: 'disk', disk: diskFileIdentity(diskStat) };
-    asset = await readHashedArtifactBytes(createReadStream(args.diskPath), selected.size, args.assetName);
-  }
+      const diskStat = await stat(args.diskPath);
+      if (diskStat.size !== selected.size || diskStat.size > MAX_MACOS_INSTALLER_BYTES) {
+        throw new Error(`Release artifact ${args.assetName} disk size does not match its signed size`);
+      }
+      const stream = createReadStream(args.diskPath, { signal });
+      return {
+        asset: await readHashedArtifactBytes(stream, selected.size, args.assetName),
+        disk: diskFileIdentity(diskStat),
+      };
+    },
+  );
 
   const verified = await verifyHashedReleaseArtifact({
     assetName: args.assetName,
@@ -834,7 +879,7 @@ async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
     expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
-  return { buffer: asset.buffer, verified, from: from! };
+  return { buffer: asset.buffer, verified, disk };
 }
 
 // The macOS pkg cache (#8333, #13938): VerifiedCopyCache per architecture.
@@ -846,6 +891,7 @@ function macosPkgCacheOptions(arch: 'amd64' | 'arm64') {
   return {
     ttlMs: VERIFIED_MACOS_PKG_CACHE_MS,
     spec: () => macosPkgSpec(arch),
+    keepServingUntilReplaced: true,
     onWarmFailure: (err: unknown) => {
       console.warn(
         `[installer-builder] background macOS ${arch} pkg cache warm failed (next request falls back to its own fetch):`,
@@ -1005,6 +1051,7 @@ const REGULAR_MSI_CACHE_MS = 5 * 60 * 1000;
 const regularMsiCache = new VerifiedCopyCache({
   ttlMs: REGULAR_MSI_CACHE_MS,
   spec: () => regularMsiSpec(),
+  keepServingUntilReplaced: false,
   onWarmFailure: (err) => {
     console.error(
       '[installer-builder] background MSI cache warm failed (next request falls back to its own fetch):',
