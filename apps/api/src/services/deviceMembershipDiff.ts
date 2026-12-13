@@ -14,7 +14,7 @@
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, organizations } from '../db/schema';
-import { deviceMatchesFilter } from './filterEngine';
+import { deviceMatchesFilters, type FilterConditionGroup } from './filterEngine';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { collectGroupRefs } from './groupFilterRefCollect';
 import { acquireMembershipExportOrgLock } from './deviceGroupOwnership';
@@ -162,10 +162,19 @@ function evaluationFailure(failures: unknown[], groupCount: number, deviceId: st
  * changes (or is itself deferred) is deferred: its answer is read again after
  * that membership is written.
  *
+ * Filters are evaluated a reference tier at a time, each tier in one
+ * deviceMatchesFilters call (#13870). Tier 0 is every group that references
+ * no candidate placed before it in reference order; any other group is one
+ * tier after the highest-tier candidate it references among those placed
+ * before it. A group's deferral depends only on those earlier candidates and
+ * on `pending`, so deciding it after their tiers gives the same plan as
+ * evaluating one group at a time in reference order.
+ *
  * `collectFailures` (device.created) evaluates every group and then throws one
- * AggregateError; otherwise the first filter error is thrown. `pending` names
- * groups outside `groups` whose membership is not yet written; a group whose
- * rule references one of them is deferred too.
+ * AggregateError; otherwise the error of the first failing group in reference
+ * order is thrown, and evaluation stops once no group left to evaluate comes
+ * before that group. `pending` names groups outside `groups` whose membership is
+ * not yet written; a group whose rule references one of them is deferred too.
  */
 export async function planDeviceMembershipChanges(
   device: EvaluationDevice,
@@ -185,37 +194,73 @@ export async function planDeviceMembershipChanges(
       inArray(deviceGroupMemberships.groupId, ordered.map((g) => g.id)),
     ));
   const current = new Map(rows.map((row) => [row.groupId, row]));
-  const unsettled = new Set<string>(opts.pending);
-  const failures: unknown[] = [];
-  for (const group of ordered) {
-    if ([...collectGroupRefs(group.filterConditions)].some((ref) => ref !== group.id && unsettled.has(ref))) {
-      plan.deferred.push(group.id);
-      unsettled.add(group.id);
-      continue;
-    }
-    if (!isFilterConditionGroup(group.filterConditions)) continue;
-    let desired: DesiredMembership;
-    if (group.siteId !== null && device.siteId !== group.siteId) {
-      desired = 'outside_site';
-    } else {
-      try {
-        desired = await deviceMatchesFilter(device.id, group.filterConditions, GROUP_FILTER_SCOPE) ? 'match' : 'miss';
-      } catch (error) {
-        if (!opts.collectFailures) throw error;
-        console.error(`Failed to evaluate membership for group ${group.id}:`, error);
-        failures.push(error);
+
+  const position = new Map(ordered.map((g, i) => [g.id, i]));
+  const refs = new Map(ordered.map((g) => [g.id, [...collectGroupRefs(g.filterConditions)].filter((ref) => ref !== g.id)]));
+  // Candidates placed before the group: the only candidates one-at-a-time
+  // evaluation would have settled when it reached the group.
+  const earlierRefs = (g: CandidateGroup) =>
+    refs.get(g.id)!.filter((ref) => (position.get(ref) ?? Infinity) < position.get(g.id)!);
+  const tier = new Map<string, number>();
+  for (const g of ordered) tier.set(g.id, Math.max(0, ...earlierRefs(g).map((ref) => tier.get(ref)! + 1)));
+  const tiers = Math.max(...tier.values()) + 1;
+
+  const desired = new Map<string, DesiredMembership>();
+  const deferred = new Set<string>();
+  /** Candidates whose membership is not settled: they differ from their row, or are deferred. */
+  const unsettled = new Set<string>();
+  const failures = new Map<string, unknown>();
+  const settle = (g: CandidateGroup, state: DesiredMembership) => {
+    desired.set(g.id, state);
+    if (differsFromRow(state, current.get(g.id))) unsettled.add(g.id);
+  };
+  for (let t = 0; t < tiers; t++) {
+    const evaluate: Array<{ key: string; filter: FilterConditionGroup }> = [];
+    for (const g of ordered) {
+      if (tier.get(g.id) !== t) continue;
+      if (refs.get(g.id)!.some((ref) => opts.pending?.has(ref)) || earlierRefs(g).some((ref) => unsettled.has(ref))) {
+        deferred.add(g.id);
+        unsettled.add(g.id);
         continue;
       }
+      if (!isFilterConditionGroup(g.filterConditions)) continue;
+      if (g.siteId !== null && device.siteId !== g.siteId) settle(g, 'outside_site');
+      else evaluate.push({ key: g.id, filter: g.filterConditions });
     }
-    plan.desired.set(group.id, desired);
-    plan.evaluatedGroups++;
-    if (differsFromRow(desired, current.get(group.id))) {
-      plan.differing.push(group.id);
-      plan.changed = true;
-      unsettled.add(group.id);
+    if (evaluate.length === 0) continue;
+    const { matched, failed } = await deviceMatchesFilters(device.id, evaluate, GROUP_FILTER_SCOPE);
+    for (const { key } of evaluate) {
+      if (failed.has(key)) failures.set(key, failed.get(key));
+      else settle(ordered[position.get(key)!]!, matched.has(key) ? 'match' : 'miss');
+    }
+    // Without collecting, only the first failure in reference order is
+    // reported: stop once every group of a later tier is placed after it.
+    if (!opts.collectFailures && failures.size > 0) {
+      const firstFailure = Math.min(...[...failures.keys()].map((id) => position.get(id)!));
+      if (ordered.every((g) => tier.get(g.id)! <= t || position.get(g.id)! > firstFailure)) break;
     }
   }
-  if (failures.length > 0) throw evaluationFailure(failures, ordered.length, device.id);
+
+  const failed = ordered.filter((g) => failures.has(g.id));
+  if (failed.length > 0) {
+    if (!opts.collectFailures) throw failures.get(failed[0]!.id);
+    for (const g of failed) console.error(`Failed to evaluate membership for group ${g.id}:`, failures.get(g.id));
+    throw evaluationFailure(failed.map((g) => failures.get(g.id)), ordered.length, device.id);
+  }
+  for (const g of ordered) {
+    if (deferred.has(g.id)) {
+      plan.deferred.push(g.id);
+      continue;
+    }
+    const state = desired.get(g.id);
+    if (state === undefined) continue;
+    plan.desired.set(g.id, state);
+    plan.evaluatedGroups++;
+    if (differsFromRow(state, current.get(g.id))) {
+      plan.differing.push(g.id);
+      plan.changed = true;
+    }
+  }
   return plan;
 }
 
