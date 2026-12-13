@@ -157,6 +157,7 @@ function run(fx, file, args, extraEnv = {}) {
       MAX_SAMPLES: '2',
       IDLE_SECONDS: '0',
       TAIL_SECONDS: '0',
+      PERF_DB_AUTO_PREPARE: '',
       ...extraEnv,
     },
   });

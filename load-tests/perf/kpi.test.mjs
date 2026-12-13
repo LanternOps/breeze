@@ -206,7 +206,7 @@ test('6. compare refuses runs that did not measure what the baseline measured', 
 });
 
 test('6a. stack.autoPrepare is informational: it never makes two records incomparable (#13937)', () => {
-  // The committed baseline has no such field and must stay comparable.
+  // A baseline without the field (as the committed one is) must stay comparable.
   const base = baseline();
   assert.equal(base.stack.autoPrepare, undefined);
   for (const autoPrepare of ['on', 'off']) {
