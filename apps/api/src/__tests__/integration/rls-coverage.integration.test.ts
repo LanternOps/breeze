@@ -1354,6 +1354,10 @@ const PARENT_FK_JOIN_POLICY_TABLES: ReadonlyMap<string, readonly string[]> = new
   ['config_policy_assignments', ['configuration_policies']],
   ['config_policy_alert_rules', ['configuration_policies']],
   ['config_policy_automations', ['configuration_policies']],
+  // #13837: an automation item's triggers. feature_link_id is the item's own
+  // (composite FK), so the predicate reaches configuration_policies through the
+  // link like the sibling children, plus the SELECT-only partner-wide branch.
+  ['config_policy_automation_triggers', ['configuration_policies']],
   ['config_policy_compliance_rules', ['configuration_policies']],
   ['config_policy_patch_settings', ['configuration_policies']],
   ['config_policy_maintenance_settings', ['configuration_policies']],
