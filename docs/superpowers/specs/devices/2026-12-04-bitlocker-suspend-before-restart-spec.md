@@ -149,6 +149,14 @@ must match exactly, and it may never rise.
 - **Known limit:** a resume and re-suspend to exactly the expected count between two checks is
   invisible. The consequence is that protection comes back on at the normal moment, never that it
   stays off.
+- **Known limit (no ownership marker):** BitLocker records no owner for a suspension. In the boot
+  after the restart, a suspension an administrator or a firmware tool made with the same remaining
+  count looks like the agent's own, and the agent switches it back on at the normal moment.
+- **Known limit (no TPM):** only TPM-based protectors with a PIN or startup key count as needing
+  someone at startup. A volume protected without a TPM (password or USB key only) reads
+  `not_needed`: the restart goes ahead unsuspended and stops at the prompt.
+- **During an uninstall** no new suspension starts: `self_uninstall` raises a flag before its
+  switch-back, and the restart step refuses while it is set (cleared if the hand-off fails).
 
 ### D. Scheduled restarts
 
