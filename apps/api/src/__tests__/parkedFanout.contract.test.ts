@@ -454,6 +454,7 @@ const EXEMPT: Record<string, string> = {
   'services/deviceLinkGroups.ts': 'request path: mutations scoped to a link group or caller-supplied devices from link routes and the deletion cascade',
   'services/deviceMtlsCertificateIssuance.ts': 'org-pinned: locks and activates a certificate for one caller-supplied (device, org) pair; not a selector',
   'services/deviceMaintenanceLease.ts': 'request path: locks one device at a time, ids from the maintenance route\'s request',
+  'services/deviceMembershipDiff.ts': 'org-pinned: one device\'s group memberships, from its own org\'s groups and (only when canJoinPartnerGroups allows it) its partner\'s groups; writes are stamped with the device\'s current org',
   'services/deviceRecovery/restoreCheckpoint.ts': 'derived: single deviceId param from AI script lane caller already targeting one chosen device',
   'services/deviceSiteMove.ts': 'request path: same-org site move of the one device its caller (PATCH /devices/:id, POST /devices/bulk/site) already authorized and named; locks that row only, selects no targets',
   'services/deviceSiteResolver.ts':'derived: single-device cache lookup keyed on deviceId supplied by an event publisher',
