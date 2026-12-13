@@ -13,8 +13,13 @@
 import './setup';
 import { describe, it, expect, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../../db';
-import { partners, organizations, sites, devices, deviceGroups, deviceGroupMemberships } from '../../db/schema';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import {
+  partners, organizations, sites, devices, deviceGroups, deviceGroupMemberships, deviceHardware, deviceNetwork,
+  deviceMetrics, softwareInventory, deviceWarranty, customFieldDefinitions, deviceCustomFieldValues, patches,
+  devicePatches, alerts,
+} from '../../db/schema';
+import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared/types/filters';
 
 const { deviceMatchesFilterSpy } = vi.hoisted(() => ({ deviceMatchesFilterSpy: vi.fn() }));
 vi.mock('../../services/filterEngine', async (importOriginal) => {
@@ -24,6 +29,8 @@ vi.mock('../../services/filterEngine', async (importOriginal) => {
 });
 
 import { groupIncludesDevice, resolveEffectiveGroupMembers } from '../../services/groupMembership';
+import { DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, deviceMatchesFilter, deviceMatchesFilters } from '../../services/filterEngine';
+import { pgErrorCode } from '../../utils/pgErrors';
 
 const SERVER_FILTER = { operator: 'AND' as const, conditions: [{ field: 'deviceRole', operator: 'equals', value: 'server' }] };
 
@@ -159,5 +166,218 @@ describe('groupIncludesDevice parity with resolveEffectiveGroupMembers (real DB)
     const g = await group(f.orgId, { type: 'dynamic', siteId: f.siteA, filterConditions: SERVER_FILTER });
     expect(await withSystemDbAccessContext(() => groupIncludesDevice(g, f.srvA))).toBe(true);
     expect(await withSystemDbAccessContext(() => groupIncludesDevice(g, f.srvB))).toBe(false);
+  });
+});
+
+/**
+ * #13870 Wave 2: deviceMatchesFilters (one statement per chunk of a device's
+ * filters) answers every filter exactly as deviceMatchesFilter does alone:
+ * the same match, or the same error. The filters are generated from the whole
+ * field catalog (every field x every operator it offers, plus wrong-typed
+ * values), with nested groups, group references to pinned and dynamic rows,
+ * custom fields, empty groups and filters the engine refuses.
+ */
+describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870', () => {
+  const day = 86_400_000;
+  const iso = (days: number) => new Date(Date.now() + days * day).toISOString();
+
+  async function seedParity() {
+    const f = await seed();
+    return withSystemDbAccessContext(async () => {
+      const [decommissioned] = await db.insert(devices).values({
+        orgId: f.orgId, siteId: f.siteA, agentId: `dc-${Math.random().toString(36).slice(2, 8)}`, hostname: 'srv-c',
+        status: 'decommissioned', deviceRole: 'server', osType: 'linux', osVersion: '22.04', architecture: 'x86_64', agentVersion: '1.0.0',
+      }).returning({ id: devices.id });
+      await db.update(devices).set({
+        displayName: 'Server A', tags: ['alpha', 'beta'], lastSeenAt: new Date(Date.now() - day), enrolledAt: new Date(Date.now() - 10 * day),
+        uptimeSeconds: 3600, isHeadless: true, workloadRuntimes: ['docker'], pendingReboot: true, lastUser: 'admin',
+      }).where(sql`${devices.id} = ${f.srvA.id}`);
+      await db.update(devices).set({ status: 'offline', osType: 'windows', tags: [] }).where(sql`${devices.id} = ${f.wsB.id}`);
+      await db.insert(deviceHardware).values({ deviceId: f.srvA.id, orgId: f.orgId, cpuCores: 4, ramTotalMb: 8192,
+        manufacturer: 'Dell', model: 'R740', serialNumber: 'SN-1', cpuModel: 'Xeon Gold', diskTotalGb: 500 });
+      await db.insert(deviceNetwork).values({ deviceId: f.srvA.id, orgId: f.orgId, interfaceName: 'eth0',
+        ipAddress: '10.0.0.5', macAddress: 'aa:bb:cc:dd:ee:ff', publicIp: '203.0.113.9' });
+      await db.insert(deviceMetrics).values({ deviceId: f.srvA.id, orgId: f.orgId, timestamp: new Date(),
+        cpuPercent: 55, ramPercent: 40, ramUsedMb: 3000, diskPercent: 70, diskUsedGb: 350 });
+      await db.insert(softwareInventory).values([
+        { deviceId: f.srvA.id, orgId: f.orgId, name: 'Firefox', version: '120.0.1', vendor: 'Mozilla' },
+        { deviceId: f.srvA.id, orgId: f.orgId, name: 'Chrome', version: '119.0', vendor: 'Google' },
+      ]);
+      await db.insert(deviceWarranty).values({ deviceId: f.srvA.id, orgId: f.orgId, status: 'active' });
+      const [definition] = await db.insert(customFieldDefinitions).values({ orgId: f.orgId, name: 'Tier', fieldKey: 'cf_tier', type: 'text' })
+        .returning({ id: customFieldDefinitions.id });
+      await db.insert(deviceCustomFieldValues).values({ deviceId: f.srvA.id, orgId: f.orgId, definitionId: definition!.id, fieldKey: 'cf_tier', valueText: 'gold' });
+      const [patch] = await db.insert(patches).values({ source: 'linux', externalId: `p-${f.orgId}`, title: 'Patch' }).returning({ id: patches.id });
+      await db.insert(devicePatches).values({ deviceId: f.srvA.id, orgId: f.orgId, patchId: patch!.id, status: 'pending' });
+      await db.insert(alerts).values({ deviceId: f.srvA.id, orgId: f.orgId, title: 'Down', severity: 'critical', status: 'active' });
+      return { ...f, decommissioned: decommissioned! };
+    });
+  }
+
+  /** Values for one field and operator: matching, missing and wrong-typed ones. */
+  function valuesFor(def: FilterFieldDefinition, operator: string, ctx: { orgId: string; siteA: string; groups: string[] }): unknown[] {
+    if (['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator)) return [null];
+    if (def.key === 'software.version') return [{ name: 'Firefox', version: '120.0' }, { name: 'Chrome', version: '200' }, { name: 'x', version: 'abc' }];
+    if (def.key === 'groupId') return operator === 'in' || operator === 'notIn' ? [ctx.groups, ['not-a-uuid'], []] : [ctx.groups[0], ctx.groups[1]];
+    if (def.key === 'orgId') return operator === 'in' ? [[ctx.orgId], []] : [ctx.orgId, 'not-a-uuid'];
+    if (def.key === 'siteId') return operator === 'in' ? [[ctx.siteA], []] : [ctx.siteA, 'not-a-uuid'];
+    if (def.key.startsWith('software.')) return operator === 'hasAll' || operator === 'hasAny' || operator === 'in'
+      ? [['Firefox', 'Chrome'], ['Firefox', 'Nope'], []] : ['Firefox', 'fire', 'Nope'];
+    if (operator === 'between') return def.type === 'number' ? [{ from: 1, to: 8000 }, { from: 9000, to: 9999 }]
+      : [{ from: iso(-30), to: iso(1) }, { from: iso(-900), to: iso(-800) }];
+    if (operator === 'withinLast' || operator === 'notWithinLast') return [{ amount: 7, unit: 'days' }, { amount: 2, unit: 'hours' }, { amount: 1, unit: 'years' }];
+    if (operator === 'in' || operator === 'notIn' || operator === 'hasAny' || operator === 'hasAll') {
+      const pick = def.enumValues ?? ['alpha', 'srv-a', 'docker', '22.04'];
+      return [[pick[0], pick[1]], [pick[pick.length - 1]], [], 'not-an-array'];
+    }
+    if (operator === 'matches') return ['^srv-[a-z]$', 'a|b', 'srv('];
+    if (['contains', 'notContains', 'startsWith', 'endsWith'].includes(operator)) return ['srv', 'a', 'Z%_'];
+    if (def.type === 'enum') return [def.enumValues![0], def.enumValues![def.enumValues!.length - 1], 'NotAValue'];
+    if (def.type === 'boolean') return [true, 'no', 'yes'];
+    if (def.type === 'number') return [4, 55, 1e9, 'abc'];
+    if (def.type === 'date' || def.type === 'datetime') return [iso(-1), iso(1), 'not-a-date'];
+    return ['srv-a', 'Server A', 'Dell', '10.0.0.5', 'zzz'];
+  }
+
+  function generatedFilters(ctx: { orgId: string; siteA: string; groups: string[] }) {
+    const conditions: FilterCondition[] = [];
+    for (const def of FILTER_FIELDS) {
+      for (const operator of def.operators) {
+        for (const value of valuesFor(def, operator, ctx)) {
+          conditions.push({ field: def.key, operator, ...(value === null ? {} : { value }) } as FilterCondition);
+        }
+      }
+    }
+    conditions.push(
+      { field: 'custom.cf_tier', operator: 'equals', value: 'gold' } as FilterCondition,
+      { field: 'custom.cf_tier', operator: 'isNull' } as FilterCondition,
+      { field: 'custom.cf_missing', operator: 'isNull' } as FilterCondition,
+    );
+    const single = (c: FilterCondition): FilterConditionGroup => ({ operator: 'AND', conditions: [c] });
+    const filters: FilterConditionGroup[] = conditions.map(single);
+    // Nested groups over a deterministic spread of the conditions.
+    for (let i = 0; i + 7 < conditions.length; i += 7) {
+      filters.push({ operator: 'OR', conditions: [conditions[i]!, { operator: 'AND', conditions: [conditions[i + 3]!, conditions[i + 5]!] }] });
+      filters.push({ operator: 'AND', conditions: [conditions[i + 1]!, { operator: 'OR', conditions: [conditions[i + 2]!, conditions[i + 6]!] }] });
+    }
+    filters.push(
+      { operator: 'AND', conditions: [] }, { operator: 'OR', conditions: [] },
+      single({ field: 'nope', operator: 'equals', value: 'x' } as unknown as FilterCondition),
+      single({ field: 'hostname', operator: 'bogus', value: 'x' } as unknown as FilterCondition),
+      single({ field: 'custom.Bad-Key', operator: 'equals', value: 'x' } as unknown as FilterCondition),
+      { nope: true } as unknown as FilterConditionGroup,
+    );
+    return filters.map((filter, i) => ({ key: `f${i}`, filter }));
+  }
+
+  const describeError = (error: unknown) =>
+    `error:${(error as Error)?.name}|${pgErrorCode(error) ?? ''}|${(error as Error)?.message}`;
+
+  async function perFilterOutcomes(deviceId: string, filters: ReturnType<typeof generatedFilters>, excludeDecommissioned: boolean) {
+    const outcomes = new Map<string, string>();
+    for (const { key, filter } of filters) {
+      try {
+        outcomes.set(key, await deviceMatchesFilter(deviceId, filter, { excludeDecommissioned }) ? 'match' : 'miss');
+      } catch (error) {
+        outcomes.set(key, describeError(error));
+      }
+    }
+    return outcomes;
+  }
+
+  async function batchedOutcomes(deviceId: string, filters: ReturnType<typeof generatedFilters>, excludeDecommissioned: boolean) {
+    const { matched, failed } = await deviceMatchesFilters(deviceId, filters, { excludeDecommissioned });
+    return new Map(filters.map(({ key }) => [key,
+      failed.has(key) ? describeError(failed.get(key)) : matched.has(key) ? 'match' : 'miss']));
+  }
+
+  runDb('every generated filter: the same answer or the same error, per device and scope', async () => {
+    const f = await seedParity();
+    const gStatic = await group(f.orgId, { type: 'static' });
+    await member(gStatic.id, f.srvA.id, f.orgId, true);
+    await member(gStatic.id, f.wsB.id, f.orgId);
+    const gDynamic = await group(f.orgId, { type: 'dynamic', filterConditions: SERVER_FILTER });
+    await member(gDynamic.id, f.srvA.id, f.orgId);
+    const filters = generatedFilters({ orgId: f.orgId, siteA: f.siteA, groups: [gStatic.id, gDynamic.id] });
+    expect(filters.length).toBeGreaterThan(DEVICE_FILTER_CHUNK_SIZE * 10);
+
+    const missing = '00000000-0000-4000-8000-00000000abcd';
+    const tally = { match: 0, miss: 0, error: 0 };
+    const cases: Array<[string, boolean]> = [
+      [f.srvA.id, true], [f.srvA.id, false], [f.wsB.id, true], [f.decommissioned.id, true], [f.decommissioned.id, false],
+      [f.ephemeralDev.id, true], [f.otherOrgDev.id, true], [missing, true],
+    ];
+    for (const [deviceId, excludeDecommissioned] of cases) {
+      {
+        const [expected, actual] = await withSystemDbAccessContext(async () => [
+          await perFilterOutcomes(deviceId, filters, excludeDecommissioned),
+          await batchedOutcomes(deviceId, filters, excludeDecommissioned),
+        ]);
+        expect({ deviceId, excludeDecommissioned, outcomes: Object.fromEntries(actual) })
+          .toEqual({ deviceId, excludeDecommissioned, outcomes: Object.fromEntries(expected) });
+        if (deviceId === f.srvA.id) {
+          for (const outcome of expected.values()) tally[outcome.startsWith('error:') ? 'error' : outcome as 'match' | 'miss']++;
+        }
+      }
+    }
+    // Not vacuous: the generated set has many answers of each kind.
+    expect(tally.match).toBeGreaterThan(100);
+    expect(tally.miss).toBeGreaterThan(100);
+    expect(tally.error).toBeGreaterThan(20);
+  }, 240_000);
+
+  runDb('the filters that evaluate alone are answered by the chunk statements, with no fallback', async () => {
+    const f = await seedParity();
+    const gStatic = await group(f.orgId, { type: 'static' });
+    await member(gStatic.id, f.srvA.id, f.orgId, true);
+    const all = generatedFilters({ orgId: f.orgId, siteA: f.siteA, groups: [gStatic.id, gStatic.id] });
+    const expected = await withSystemDbAccessContext(() => perFilterOutcomes(f.srvA.id, all, true));
+    const valid = all.filter(({ key }) => !expected.get(key)!.startsWith('error:'));
+    expect(valid.length).toBeGreaterThan(DEVICE_FILTER_CHUNK_SIZE * 8);
+    const warn = vi.spyOn(console, 'warn');
+    try {
+      const actual = await withSystemDbAccessContext(() => batchedOutcomes(f.srvA.id, valid, true));
+      expect(warn).not.toHaveBeenCalled();
+      expect(Object.fromEntries(actual)).toEqual(Object.fromEntries(valid.map(({ key }) => [key, expected.get(key)])));
+    } finally {
+      warn.mockRestore();
+    }
+  }, 120_000);
+
+  runDb('a filter that errors inside a chunk is reported alone; the others in its chunk keep their answers', async () => {
+    const f = await seedParity();
+    const ok = (field: string, value: string): FilterConditionGroup => ({ operator: 'AND', conditions: [{ field, operator: 'equals', value } as FilterCondition] });
+    const filters = [
+      { key: 'host', filter: ok('hostname', 'srv-a') },
+      { key: 'badRegex', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'matches', value: 'srv(' } as FilterCondition] } as FilterConditionGroup },
+      { key: 'role', filter: ok('deviceRole', 'workstation') },
+      { key: 'badUuid', filter: ok('siteId', 'not-a-uuid') },
+      { key: 'os', filter: ok('osType', 'linux') },
+    ];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { matched, failed } = await withSystemDbAccessContext(() => deviceMatchesFilters(f.srvA.id, filters, { excludeDecommissioned: true }));
+      expect([...matched].sort()).toEqual(['host', 'os']);
+      expect([...failed.keys()].sort()).toEqual(['badRegex', 'badUuid']);
+      expect(pgErrorCode(failed.get('badRegex'))).toBe('2201B');
+      expect(pgErrorCode(failed.get('badUuid'))).toBe('22P02');
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  runDb('under an organization context the chunk sees only what the single-filter statements see', async () => {
+    const f = await seedParity();
+    const filters = generatedFilters({ orgId: f.orgId, siteA: f.siteA, groups: [f.orgId, f.orgId] }).slice(0, 120);
+    for (const [orgId, deviceId] of [[f.orgB, f.srvA.id], [f.orgId, f.srvA.id], [f.orgId, f.otherOrgDev.id]] as const) {
+      const context = { scope: 'organization' as const, orgId, accessibleOrgIds: [orgId] };
+      const [expected, actual] = await withDbAccessContext(context, async () => [
+        await perFilterOutcomes(deviceId, filters, true),
+        await batchedOutcomes(deviceId, filters, true),
+      ]);
+      expect(Object.fromEntries(actual)).toEqual(Object.fromEntries(expected));
+      if (orgId === f.orgB) expect([...actual.values()].filter((o) => o === 'match')).toHaveLength(0);
+    }
   });
 });

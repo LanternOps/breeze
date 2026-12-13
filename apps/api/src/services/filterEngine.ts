@@ -1103,6 +1103,92 @@ export async function deviceMatchesFilter(
   return Boolean(result);
 }
 
+/** Filters one statement of {@link deviceMatchesFilters} evaluates. */
+export const DEVICE_FILTER_CHUNK_SIZE = 25;
+
+export interface DeviceFilterMatches {
+  /** Keys whose filter matches the device. */
+  matched: Set<string>;
+  /** Keys whose filter could not be evaluated, each with the error {@link deviceMatchesFilter} raised for it alone. */
+  failed: Map<string, unknown>;
+}
+
+/**
+ * {@link deviceMatchesFilter} for many filters of one device (#13870), up to
+ * DEVICE_FILTER_CHUNK_SIZE per statement. Each filter is one `UNION ALL`
+ * branch holding exactly the single-filter query — same WHERE (device, status
+ * scope, filter), same LIMIT 1 — and selecting its index in the chunk. Postgres
+ * plans each branch as it plans that query alone, so a filter fails or matches
+ * in a branch exactly when it does alone. (A filter written into a select
+ * list instead is not planned the same way: a `matches` pattern Postgres
+ * cannot compile fails the single-filter query while planning, whatever the
+ * device row, but only fails a select-list expression once a row reaches it.)
+ * Same caller DB context and RLS, same tables read.
+ *
+ * Each chunk runs under FILTER_QUERY_TIMEOUT_MS, the limit one filter gets,
+ * not a multiple of it. A chunk that fails for any reason (a filter Postgres
+ * refuses, the time limit, a bind error) is evaluated again one filter at a
+ * time through deviceMatchesFilter, so every error belongs to one filter and
+ * the other filters keep their answers; a slow filter costs at most one extra
+ * limit per chunk. A filter the engine refuses to compile is evaluated alone
+ * too, which raises the same error. Each statement runs in its own savepoint,
+ * so the caller's transaction stays usable after a failure.
+ */
+export async function deviceMatchesFilters(
+  deviceId: string,
+  filters: ReadonlyArray<{ key: string; filter: FilterConditionGroup }>,
+  options: DeviceMatchesFilterOptions = {}
+): Promise<DeviceFilterMatches> {
+  const seen = new Set<string>();
+  for (const { key } of filters) {
+    if (seen.has(key)) throw new Error(`deviceMatchesFilters: duplicate key ${key}`);
+    seen.add(key);
+  }
+  const result: DeviceFilterMatches = { matched: new Set(), failed: new Map() };
+  const evaluateAlone = async (entry: { key: string; filter: FilterConditionGroup }) => {
+    try {
+      if (await deviceMatchesFilter(deviceId, entry.filter, options)) result.matched.add(entry.key);
+    } catch (error) {
+      result.failed.set(entry.key, error);
+    }
+  };
+  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
+  for (let offset = 0; offset < filters.length; offset += DEVICE_FILTER_CHUNK_SIZE) {
+    const compiled: Array<{ key: string; filter: FilterConditionGroup; where: SQL<unknown> }> = [];
+    for (const entry of filters.slice(offset, offset + DEVICE_FILTER_CHUNK_SIZE)) {
+      let where: SQL<unknown>;
+      try {
+        where = buildGroupSQL(entry.filter);
+      } catch {
+        await evaluateAlone(entry);
+        continue;
+      }
+      compiled.push({ ...entry, where });
+    }
+    if (compiled.length === 1) await evaluateAlone(compiled[0]!);
+    if (compiled.length <= 1) continue;
+    // The index is a literal from this loop, not caller input.
+    const branches = compiled.map(({ where }, i) => sql`(select ${sql.raw(String(i))} as k from ${devices} where ${and(eq(devices.id, deviceId), statusScope, where)} limit 1)`);
+    let rows: Array<{ k: unknown }>;
+    try {
+      rows = [...await withFilterStatementTimeout(async (tx) =>
+        tx.execute<{ k: unknown }>(sql.join(branches, sql` union all `))
+      )];
+    } catch (error) {
+      const reason = pgErrorCode(error) ?? (error instanceof Error ? error.name : typeof error);
+      console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${reason}); evaluating each on its own`);
+      for (const entry of compiled) await evaluateAlone(entry);
+      continue;
+    }
+    for (const { k } of rows) {
+      const entry = compiled[Number(k)];
+      if (!entry) throw new Error(`deviceMatchesFilters: unexpected branch index ${String(k)}`);
+      result.matched.add(entry.key);
+    }
+  }
+  return result;
+}
+
 /**
  * Extract all field keys used in a filter (for optimization)
  */
