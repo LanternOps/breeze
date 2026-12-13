@@ -3,6 +3,8 @@
  * targets plus ten report-only second-pass targets.
  *
  * Every target is REPORT-ONLY until its own `<NAME>_RETENTION_ENFORCE=true`
+ * (except `user_notification_read_retention`, which enforces by default and
+ * opts out with `USER_NOTIFICATION_READ_RETENTION_ENFORCE=false`)
  * (see `retentionTarget.ts` for the report/enforce contract). The targets
  * live in per-domain files beside this one:
  *
@@ -37,6 +39,7 @@ import { Queue, Worker, type Job } from 'bullmq';
 
 import { getBullMQConnection } from '../../services/redis';
 import { captureException } from '../../services/sentry';
+import { jobBatchBound } from '../retentionBatch';
 import { runRetentionTargets, type RetentionTargetResult } from '../retentionTarget';
 import { jobSchedule } from '../scheduleRegistry';
 import { attachWorkerObservability } from '../workerObservability';
@@ -102,8 +105,8 @@ export function getHistoryRetentionQueue(): Queue {
 export async function runHistoryRetention(
   job: HistoryRetentionJobData = {},
 ): Promise<RetentionTargetResult[]> {
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
   const results = await runRetentionTargets(
     [
       ...HISTORY_RETENTION_TARGETS.map((e) => ({

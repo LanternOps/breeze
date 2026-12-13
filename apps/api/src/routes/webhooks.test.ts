@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { writeRouteAudit } from '../services/auditEvents';
 import { Hono } from 'hono';
 
@@ -108,7 +108,7 @@ vi.mock('../middleware/auth', () => ({
 import { db, runAfterDbContextCommit } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { webhookRoutes } from './webhooks';
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 function mockSelectLimit(result: unknown) {
   return {
@@ -326,7 +326,7 @@ describe('webhook routes', () => {
   });
 
   it('refuses to create a webhook on a holding org', async () => {
-    vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
     const res = await app.request('/webhooks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -334,6 +334,18 @@ describe('webhook routes', () => {
     });
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('ORG_PROTECTED');
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses to create a webhook on the partner\'s Quick Support org', async () => {
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+    const res = await app.request('/webhooks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Device Alerts', url: 'https://example.com/webhooks/device', secret: 'secret-123', events: ['device.online'] }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED', error: expect.stringContaining('Quick Support') });
     expect(db.insert).not.toHaveBeenCalled();
   });
 

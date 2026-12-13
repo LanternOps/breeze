@@ -95,7 +95,7 @@ vi.mock('../db/schema', () => ({
   // Present so a regression that DOES query it would be caught by the table assertion.
   ticketComments: { __t: 'ticket_comments', id: 'id', ticketId: 'ticketId', content: 'content' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 
 import { handleTicketEvent } from './ticketNotifyWorker';

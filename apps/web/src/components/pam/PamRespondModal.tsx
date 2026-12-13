@@ -9,6 +9,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { type ElevationRequest, FLOW_ICONS, FLOW_LABELS, requestTarget } from './types';
+import RemediationApprovalSummary from './RemediationApprovalSummary';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass } from './ui';
 import { RegisterApproverDeviceLink } from '../approvals/RegisterApproverDeviceLink';
 
@@ -366,6 +367,12 @@ export default function PamRespondModal({
                   reason: request.reason,
                 })}
               </div>
+            )}
+            {request.remediationApproval && (
+              <RemediationApprovalSummary
+                record={request.remediationApproval}
+                matchesCurrent={request.remediationApprovalMatchesCurrent ?? null}
+              />
             )}
           </div>
         </div>

@@ -21,6 +21,8 @@ import (
 //go:embed *.go
 var desktopSources embed.FS
 
+// filedropImportPath names the removed file drag-and-drop package; the check
+// keeps it from coming back as an import of this package.
 const filedropImportPath = "github.com/breeze-rmm/agent/internal/remote/filedrop"
 
 // forbiddenFileDropSinks are the concrete registration sites that would put an

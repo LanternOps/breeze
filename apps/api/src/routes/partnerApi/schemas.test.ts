@@ -28,6 +28,10 @@ const baseRecord = {
 };
 
 describe('partner export schemas', () => {
+  it('Partner API ticket schema accepts source assist', () => {
+    expect(partnerTicketExportRecordSchema.shape.source.parse('assist')).toBe('assist');
+  });
+
   it('defines the exact resource names for all fifteen public routes', () => {
     expect(PARTNER_EXPORT_RESOURCES).toEqual([
       'organizations',

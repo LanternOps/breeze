@@ -653,6 +653,20 @@ export interface AiAgentTriggers {
    * given on `ticketAutonomousWrites`.
    */
   ticketWorkRuns?: boolean;
+  /**
+   * AI-run helpdesk loop W07 (#4176, W00 C7): how the helpdesk agent's
+   * customer replies go out. `'draft'` (the default, and what an absent value
+   * means) keeps today's behaviour: a technician sends the reply as
+   * themselves. `'review'` offers a "Send as AI assistant" card: a technician
+   * approves, and the reply is published as the AI assistant with a
+   * disclosure. Read from the org row only, never from the partner baseline,
+   * in either direction, with the same rule as `ticketAutonomousWrites`. The
+   * effective mode still falls back to `'draft'` when the agent is off, its
+   * circuit is open or the AI kill switch is on (`resolveTicketReplyMode`).
+   * `'auto'` is not a value. The policy snapshot version is not bumped, for
+   * the reason given on `ticketAutonomousWrites`.
+   */
+  ticketReplyMode?: 'draft' | 'review';
 }
 
 export interface AiAgentRecipients {
@@ -1260,6 +1274,8 @@ export interface AgentPreviewDto {
     alertSeverities: AiAgentTriggers['alertSeverities'];
     respectMaintenanceWindows: boolean;
     ticketAutonomousWrites: boolean;
+    /** W07 (#4176): `'draft'` unless this row sets `'review'`. */
+    ticketReplyMode: 'draft' | 'review';
   };
   protectedResources: AiAgentProtectedResources;
   limits: AiAgentLimits;

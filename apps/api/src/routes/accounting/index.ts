@@ -24,6 +24,7 @@ import {
   upsertConnection,
   resolveActiveConnectionRef,
 } from '../../services/accounting/accountingConnectionService';
+import { readOperatorPushDestination } from '../../services/accounting/accountingOperatorPushRequest';
 import {
   importAccountingCustomers,
   listAccountingCustomersAnnotated,
@@ -40,15 +41,15 @@ import {
 import { AccountingInvoicePushError, pushInvoiceToAccounting } from '../../services/accounting/accountingInvoicePush';
 import { enqueueAccountingInvoicePush, enqueueAccountingMappingSync } from '../../jobs/accountingSyncWorker';
 import { enqueueAccountingReconcile } from '../../jobs/accountingReconcileWorker';
-import { writeRouteAudit } from '../../services/auditEvents';
+import { writeAuditEvent, writeRouteAudit } from '../../services/auditEvents';
 import {
   findAccountingProvider, getAccountingProvider, LEGACY_UNTARGETED_JOB_PROVIDER, providerSupports,
 } from '../../services/accounting/providerRegistry';
 import { captureException } from '../../services/sentry';
-import { ACCOUNTING_PROVIDER_IDS } from '../../services/accounting/types';
+import { ACCOUNTING_PROVIDER_IDS, CALLBACK_REALM_ID_PATTERN } from '../../services/accounting/types';
 import { discardPendingTenantSelection } from '../../services/accounting/accountingTenantSelection';
 import { auditOwedDeletesDiscarded } from './owedDeletesAudit';
-import { rateLimitRetryAfterMs } from '../../services/accounting/accountingProviderError';
+import { AccountingCompanyNotConfirmedError, rateLimitRetryAfterMs } from '../../services/accounting/accountingProviderError';
 import { releaseProviderConnection } from '../../services/accounting/accountingProviderRelease';
 import type { DbContextRunner } from '../../services/accounting/dbContextGuard';
 import { listProvidersHandler, providerGateResponse } from './providerGate';
@@ -163,7 +164,7 @@ const partnerQuerySchema = z.object({ partnerId: z.string().guid().optional() })
 const callbackQuerySchema = z.object({
   code: z.string().min(1).optional(),
   // QuickBooks sends realmId; Xero does not (its tenant is chosen after the exchange).
-  realmId: z.string().min(1).optional(),
+  realmId: z.string().regex(CALLBACK_REALM_ID_PATTERN).optional(),
   state: z.string().min(1).optional(),
   // The provider's own OAuth error (e.g. access_denied when the user cancels consent).
   // Truncated, never refused: any value redirects consent_denied and is never reflected.
@@ -465,6 +466,24 @@ accountingRoutes.get('/:provider/callback', zValidator('param', providerParamSch
   try {
     tokens = await runOutsideDbContext(() => providerClient.exchangeCode(code, query.realmId ?? ''));
   } catch (err) {
+    if (err instanceof AccountingCompanyNotConfirmedError) {
+      // The grant is not for the company the callback named: store nothing.
+      // A user outcome, not an incident; the unconfirmed company id is not recorded.
+      console.warn(`[accounting] ${providerClient.displayName} company not confirmed after code exchange`, { partnerId: state.partnerId, provider });
+      writeAuditEvent(c, {
+        orgId: null,
+        partnerId: state.partnerId,
+        actorType: state.userId ? 'user' : 'system',
+        actorId: state.userId,
+        action: 'accounting.connection.company_verification_failed',
+        resourceType: 'accounting_connection',
+        result: 'failure',
+        errorMessage: 'The provider did not confirm the company named in the callback',
+        details: { provider, reason: err.reason, httpStatus: err.httpStatus ?? null },
+      });
+      deleteCookie(c, ACCOUNTING_STATE_COOKIE, { path: '/' });
+      return c.redirect(connectRedirectPath(provider, { kind: 'error', error: 'company_not_confirmed' }));
+    }
     // Never log query.code / realmId / token bodies — only partner + provider.
     // A provider/local throttle is not an incident (matches connectFinalize's
     // F7 guard) — warn only; anything else still goes to Sentry.
@@ -1178,7 +1197,8 @@ accountingRoutes.post(
     const { provider } = c.req.valid('param');
     const gate = providerGateResponse(c, provider, 'invoicePush');
     if (gate) return gate;
-    const partner = resolvePartnerId(c.get('auth'), c.req.valid('query').partnerId);
+    const auth = c.get('auth');
+    const partner = resolvePartnerId(auth, c.req.valid('query').partnerId);
     if ('error' in partner) return c.json({ error: partner.error }, partner.status);
     const { invoiceIds } = c.req.valid('json');
     const conn = await resolveActiveConnectionRef(db, partner.partnerId); // non-decrypting: only .id/.provider used below
@@ -1194,6 +1214,17 @@ accountingRoutes.post(
       .where(and(inArray(invoices.id, invoiceIds), eq(invoices.partnerId, partner.partnerId)));
     const ownedIds = new Set(owned.map((row) => row.id));
 
+    // Each request is recorded against the company the live connection row
+    // points at (provider, environment, realm fingerprint), read once here. A
+    // same-provider reconnect to another company keeps the row id, so the
+    // worker checks the company again at run time. No company to record, or a
+    // row other than the one the jobs name: nothing is enqueued, and the owned
+    // invoices count as `failed`.
+    const destination = conn && ownedIds.size > 0 ? await readOperatorPushDestination(db, partner.partnerId) : null;
+    const recorded = destination && conn && destination.connectionId === conn.id
+      ? { provider: destination.provider, environment: destination.environment, company: destination.company }
+      : null;
+
     // `enqueued` counts jobs the queue ACCEPTED (the enqueue swallows a Redis
     // outage; counting every owned id hid a total queue failure). No connection
     // at all: nothing is enqueued, every id is `skipped` (it would only no-op).
@@ -1202,8 +1233,13 @@ accountingRoutes.post(
     let skipped = 0;
     for (const invoiceId of invoiceIds) {
       if (!ownedIds.has(invoiceId) || !conn) { skipped++; continue; }
-      // Operator-initiated: runs even in pushMode 'manual' (#7251).
-      if (await enqueueAccountingInvoicePush(invoiceId, partner.partnerId, conn.id, { requestedBy: 'operator' })) enqueued++;
+      if (!recorded) { failed++; continue; }
+      // Operator-initiated: runs even in pushMode 'manual' (#7251). The job
+      // records who asked, for which company, under a server-keyed digest the
+      // worker verifies.
+      if (await enqueueAccountingInvoicePush(invoiceId, partner.partnerId, conn.id, {
+        requestedBy: 'operator', requestedByUserId: auth.user.id, destination: recorded,
+      })) enqueued++;
       else failed++;
     }
 

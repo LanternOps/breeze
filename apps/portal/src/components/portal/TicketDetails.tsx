@@ -421,14 +421,17 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
               <li key={c.id} className="py-4" data-testid="ticket-comment">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-sm font-semibold text-foreground">
-                    {c.authorName || 'Support'}
+                    {c.isAiReply ? 'AI assistant' : (c.authorName || 'Support')}
+                    {c.isAiReply && (
+                      <span className="ml-1.5 text-xs font-medium text-muted-foreground" data-testid="ticket-comment-ai-badge">Replies reach your IT team</span>
+                    )}
                     {isCustomerEmail && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground">Customer email</span>
                     )}
                     {isImportedCustomerReply && !isCustomerEmail && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground" data-testid="ticket-comment-imported-customer">Customer</span>
                     )}
-                    {c.authorType !== 'portal' && !isCustomerEmail && !isImportedCustomerReply && (
+                    {c.authorType !== 'portal' && c.authorType !== 'assist' && !c.isAiReply && !isCustomerEmail && !isImportedCustomerReply && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground">Your IT team</span>
                     )}
                   </span>

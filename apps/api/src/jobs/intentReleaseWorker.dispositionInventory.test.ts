@@ -60,6 +60,8 @@ const FAIL_INTENT_CALLS: Record<string, Entry> = {
   'releaseApprovedIntent::approver_required': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::actor_invalid': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::rbac_denied': { disposition: 'not_dispatched', count: 1 },
+  // Feature maturity registry: the tool's feature is hidden; refused before any dispatch.
+  'releaseApprovedIntent::tool_unavailable': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::digest_required': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::digest_check_failed': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::content_changed': { disposition: 'not_dispatched', count: 1 },

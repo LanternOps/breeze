@@ -814,6 +814,7 @@
       "emailDistributionList": "Lista de distribuicao de e-mail",
       "errors": {
         "generatePreview": "Falha ao gerar pre-visualização",
+        "generateReport": "Não foi possível gerar o relatório",
         "generic": "Ocorreu um erro",
         "loadLivePreview": "Falha ao carregar pre-visualização ao vivo",
         "reportNameRequired": "O nome do relatório e obrigatorio.",

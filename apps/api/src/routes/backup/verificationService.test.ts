@@ -522,6 +522,47 @@ describe('backup verification service', () => {
     expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(409);
   });
 
+  it('answers a device whose organization or partner is not active as its own 409 refusal, not as an enqueue failure', async () => {
+    const { BackupVerificationDispatchError, BackupVerificationTenantInactiveError } = await import('./verificationService');
+    const { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } = await import('../../services/tenantWorkEligibility');
+    const priorCount = backupVerifications.length;
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const err = await runBackupVerification({
+      orgId: 'org-123',
+      deviceId: 'dev-001',
+      verificationType: 'integrity',
+      source: 'test'
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BackupVerificationTenantInactiveError);
+    expect(err).toBeInstanceOf(BackupVerificationDispatchError);
+    expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(409);
+    expect((err as Error).message).toBe(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE);
+    expect(recordBackupDispatchFailure).not.toHaveBeenCalled();
+    expect(backupVerifications.length).toBe(priorCount);
+  });
+
+  it('keeps counting any other queue failure as an enqueue failure with its 502', async () => {
+    const { BackupVerificationDispatchError, BackupVerificationTenantInactiveError } = await import('./verificationService');
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'Failed to queue command' });
+
+    const err = await runBackupVerification({
+      orgId: 'org-123',
+      deviceId: 'dev-001',
+      verificationType: 'integrity',
+      source: 'test'
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BackupVerificationDispatchError);
+    expect(err).not.toBeInstanceOf(BackupVerificationTenantInactiveError);
+    expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(502);
+    expect(recordBackupDispatchFailure).toHaveBeenCalledWith('backup_verification', 'enqueue_failed');
+  });
+
   it('does not let a manual source string select scheduled system authority', async () => {
     vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
       command: { id: 'cmd-manual-source', status: 'sent' } as any,

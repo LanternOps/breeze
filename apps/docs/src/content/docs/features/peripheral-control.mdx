@@ -4,6 +4,9 @@ description: Policy-based USB, Bluetooth, and Thunderbolt device management with
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="peripheral_control" detail="Block and read-only rules are enforced on Windows only. Bluetooth and Thunderbolt block actions are alert-only on every platform." />
 
 Peripheral Control lets you define organization-wide policies for USB, Bluetooth, and Thunderbolt peripherals. Policies specify which device classes are allowed, blocked, set to read-only, or flagged for alerting. Exception rules override the default action for specific vendors, products, or serial numbers. The Breeze agent evaluates policies locally, logs every connect and disconnect event, and reports activity back to the API for centralized visibility and auditing.
 
@@ -248,6 +251,8 @@ The `match` object uses the same vendor/product/serialNumber fields to identify 
 ## Activity Log
 
 The activity log records every peripheral event reported by agents. Events include connections, disconnections, blocks, and policy overrides with full peripheral metadata.
+
+Each device can store up to 20,000 events (50 MiB) per UTC day; duplicates of events already stored and refused uploads do not count. Uploads past that are refused with `429` until the next day. Self-hosters can change the limit with `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY` and `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY` (see [Environment variables](/deploy/environment/)).
 
 ### Querying Activity
 

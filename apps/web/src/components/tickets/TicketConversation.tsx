@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import TicketFeed, { isRequesterAuthored } from './TicketFeed';
-import type { TicketDetail } from './ticketConfig';
+import { ticketDisplayNumber, type TicketDetail } from './ticketConfig';
 
 interface Props {
   ticket: TicketDetail;
@@ -27,9 +27,26 @@ export default function TicketConversation({ ticket, merged, onSaveDescription, 
   const [editing, setEditing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const author = ticket.submitterName ?? ticket.submitterEmail ?? t('ticketFeed.requester');
+  // #13240 W05: the old ticket of a continued or merged Assist request. A
+  // tombstone merged into that same ticket already says so in the merged banner.
+  const continuedAs = ticket.continuedAs && ticket.continuedAs.ticketId !== ticket.mergedIntoTicketId
+    ? ticket.continuedAs
+    : null;
+  const continuedNumber = continuedAs
+    ? ticketDisplayNumber({ id: continuedAs.ticketId, internalNumber: continuedAs.ticketNumber })
+    : null;
 
   return (
     <div className="w-full max-w-[78ch] space-y-3 px-4 py-4">
+      {continuedAs && (
+        // Same treatment as the merged banner (TicketWorkbench).
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm" role="status" data-testid="ticket-continued-notice">
+          <span>{t('ticketWorkbench.continuedNotice.text', { number: continuedNumber })}</span>
+          <a href={`/tickets/${continuedAs.ticketId}`} className="font-medium text-primary-ink hover:underline" data-testid="ticket-continued-link">
+            {t('ticketWorkbench.continuedNotice.open', { number: continuedNumber })}
+          </a>
+        </div>
+      )}
       <article className="group rounded-lg border p-3" data-testid="ticket-description-message" aria-label={t('ticketFocus.descriptionAria', { author })}>
         <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{author}</span>

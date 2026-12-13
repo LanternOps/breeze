@@ -4,13 +4,15 @@
 // contract (positional mocks in securityComplianceReport.test.ts):
 //  1 organizations  2 devices  3 security_status  4 s1_agents  5 huntress_agents
 //  6 device_patches pending+severity  [edr gate + edr_endpoints, when allowed]
-//  7 dns  8 backup_configs  9 c2c  10 m365  11 google  12 pam_org_config
+//  7 dns  8 backup_configs  9 c2c (only while c2c_backup is previewed in the feature maturity registry)
+// 10 m365  11 google  12 pam_org_config
 // 13 pam_rules  14 elevation_requests  (15 loadPartnerPolicy)  16 posture snapshot
 // 17 cis (if includeCis)  [17b latest-scan findings, only if includeCisSafeguards]  18 device_patches scanned-set
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
 import type { z } from 'zod';
 import { db } from '../db';
 import { isEnforcing, loadPartnerPolicy } from './authenticatorPolicy';
+import { isFeatureVisible } from './featureMaturity';
 import {
   backupConfigs,
   backupProviderDevices,
@@ -412,11 +414,15 @@ export async function loadPostureEvidence(
       .from(backupConfigs)
       .where(and(eq(backupConfigs.orgId, orgId), eq(backupConfigs.isActive, true)))
       .limit(1);
-    const [c2c] = await db
-      .select({ status: c2cConnections.status, provider: c2cConnections.provider })
-      .from(c2cConnections)
-      .where(and(eq(c2cConnections.orgId, orgId), eq(c2cConnections.status, 'active')))
-      .limit(1);
+    // Cloud Backup is hidden by default in the feature maturity registry: while it is not
+    // previewed, its connections are not read and the report lists no SaaS backup entry.
+    const [c2c] = isFeatureVisible('c2c_backup')
+      ? await db
+        .select({ status: c2cConnections.status, provider: c2cConnections.provider })
+        .from(c2cConnections)
+        .where(and(eq(c2cConnections.orgId, orgId), eq(c2cConnections.status, 'active')))
+        .limit(1)
+      : [];
     const [m365] = await db
       .select({ status: m365Connections.status })
       .from(m365Connections)

@@ -274,7 +274,7 @@ You can also set `COMPOSE_PROFILES=turn` in your `.env` file so `docker compose 
 The bundled coturn runs with `network_mode: host`, so it needs direct access to the network — no port mapping is required, but the host firewall must allow:
 
 - **TCP+UDP 3478** — TURN listening port (TCP is required for clients behind restrictive firewalls)
-- **TCP 5349** — TURN over TLS (`turns:`), only once you have configured a certificate (see below)
+- **TCP 5349** (or whatever `TURN_TLS_PORT` is) — TURN over TLS (`turns:`), only once you have configured a certificate (see below)
 - **TCP+UDP 49152–65535** — relay port range (default, can be tightened in `docker/turnserver.conf`)
 
 :::caution
@@ -283,7 +283,7 @@ The coturn image runs as `nobody` (uid `65534`). If you bind-mount your own `tur
 
 ### TURN over TLS (`turns:`)
 
-The bundled coturn is started with `--tls-listening-port=5349`, but coturn
+The bundled coturn listens for TLS on `TURN_TLS_PORT` (default `5349`), but coturn
 **silently skips the TLS listener when it has no certificate** — so out of the
 box only 3478 listens. TURNS matters for reachability, not confidentiality
 (WebRTC media is already end-to-end encrypted with DTLS-SRTP): `turns:` over
@@ -302,8 +302,8 @@ TURN_TLS_HOST=turn.your-domain.example.com
 
 `TURN_TLS_DIR` is bind-mounted read-only at `/etc/coturn/tls`, and coturn is
 given `--cert`/`--pkey` only when both files are readable. Leave `TURN_TLS_DIR`
-unset and nothing changes — except that the container now logs *why* 5349 is
-not listening instead of saying nothing. An expired or unparseable certificate
+unset and nothing changes — except that the container now logs *why* the TLS
+port is not listening instead of saying nothing. An expired or unparseable certificate
 still enables the listener (coturn binds it either way) but logs a loud
 `WARNING` at startup, since every handshake against it will fail.
 
@@ -319,11 +319,24 @@ Point that hostname's DNS at the TURN server.
 <Aside type="caution">
   **Two things that are easy to get wrong.**
 
-  1. **Ownership.** coturn drops to uid `65534` (`nobody`), while Caddy writes
+  1. **Ownership.** coturn drops to the image user `nobody`, while Caddy writes
      its certificate and key as `0600 root`. Bind-mounting Caddy's certificate
      directory therefore does not work, and loosening the mode at the source
      does not survive renewal — Caddy rewrites both files. Copy the pair to a
-     staging directory instead, at mode `0640` with a group `nobody` can read.
+     staging directory instead, at mode `0640`, owned by root with the **group
+     id the container runs as**. That id is not the same in every image: it is
+     `65533` in `coturn/coturn:4-alpine` and `65534` in the Debian-based
+     images, and a host group named `nogroup` is `65534` on Debian and Ubuntu.
+     Use the number, not the name, and read it from the image you run:
+
+     ```bash
+     docker run --rm --entrypoint id "$COTURN_IMAGE_REF"
+     # uid=65534(nobody) gid=65533(nogroup) groups=65533(nogroup)
+     ```
+
+     A file whose group the container user is not in is unreadable, and
+     TURNS stays off with only a "no readable certificate" line in the
+     startup log. Do not fall back to a world-readable key.
   2. **Renewal.** coturn reads the certificate once at startup and never
      reloads it. Without a restart or `SIGHUP` when the certificate is renewed,
      TURNS breaks silently roughly 60 days after deployment, and nothing
@@ -331,11 +344,60 @@ Point that hostname's DNS at the TURN server.
      restart from the same hook or timer that watches the certificate:
 
   ```bash
-  install -o root -g nogroup -m 0640 /path/to/cert.pem /opt/breeze/coturn-tls/cert.pem
-  install -o root -g nogroup -m 0640 /path/to/privkey.pem /opt/breeze/coturn-tls/privkey.pem
+  COTURN_GID=65533   # the gid from the `id` output above
+  install -o root -g "$COTURN_GID" -m 0640 /path/to/cert.pem /opt/breeze/coturn-tls/cert.pem
+  install -o root -g "$COTURN_GID" -m 0640 /path/to/privkey.pem /opt/breeze/coturn-tls/privkey.pem
   docker compose restart coturn
   ```
 </Aside>
+
+### Networks that block UDP: TLS on port 443
+
+Some customer sites block outbound UDP entirely and allow outbound TCP only to
+80 and 443. From such a site neither `turn:…?transport=udp` nor
+`turn:…?transport=tcp` on 3478 gets out, and TURNS on 5349 does not either: the
+device gathers only host candidates and the session never connects. The fix
+is to serve TURNS on **443**:
+
+```bash
+TURN_TLS_PORT=443
+```
+
+`TURN_TLS_PORT` sets both the port the API advertises in the `turns:` URL and
+the port the bundled coturn listens on, so the two cannot drift apart. Both the
+agent and the viewer gather a relay candidate over TLS from that URL, and media
+then flows through the relay inside the TLS connection.
+
+Port 443 has to be free on the address coturn binds:
+
+- The bundled coturn runs with `network_mode: host`. If Caddy (or any web
+  server) already serves 443 on the same address, coturn cannot bind it. Run
+  TURN on its own host or its own public IP; an [external TURN
+  server](#external-turn-server-setup) is the usual answer.
+- The coturn image grants `turnserver` the capability to bind ports below 1024
+  as `nobody`. Do not run the container with `--cap-drop=ALL` or
+  `no-new-privileges`, or the bind to 443 fails.
+- With the bundled flags coturn opens only the TLS port you set, plus 3478.
+  It does not open a second TLS port next to it, so 444 does not need to be
+  free or reachable.
+- Open **TCP 443** inbound in the host and cloud firewalls, and point the DNS
+  name in `TURN_TLS_HOST` at the TURN host's public IP. It must not go through
+  a proxy or CDN (for example a Cloudflare orange cloud), which would end the
+  TLS connection itself.
+
+For an external coturn, set `tls-listening-port=443` in `/etc/turnserver.conf`,
+give it a certificate, and set `TURN_TLS_HOST` and `TURN_TLS_PORT=443` in
+Breeze's `.env`.
+
+To check it from outside, with UDP out of the picture:
+
+```bash
+openssl s_client -connect turn.your-domain.example.com:443 \
+  -servername turn.your-domain.example.com </dev/null 2>/dev/null | head -n 5
+```
+
+This must print the relay's certificate chain. A web server's certificate, or
+a refused connection, means something else holds 443.
 
 ---
 
@@ -376,6 +438,13 @@ From v0.118.0, credentials are not issued for sessions that have ended, and each
 - Check coturn logs: `ssh root@TURN_IP journalctl -u coturn -f`
 - Confirm `TURN_HOST` in `.env` matches the TURN server's public IP exactly
 - Ensure the firewall allows **both TCP and UDP** on port 3478 and the relay port range — Breeze advertises `transport=tcp` and `transport=udp` TURN URLs
+
+**A site never connects and the device's answer has only host candidates**
+- The device cannot reach the relay on any transport it was given. That is a
+  network that blocks outbound UDP and TCP 3478 (and 5349). Serve TURNS on 443:
+  see [Networks that block UDP](#networks-that-block-udp-tls-on-port-443).
+- The viewer stops after one retry and names the device's network as the
+  cause. That message means no relay was reachable, not that the relay is down.
 
 **Coturn starts but clients can't allocate**
 - Check `external-ip` in `/etc/turnserver.conf` — it must be the server's actual public IP

@@ -30,8 +30,12 @@ function isProductionEnv(): boolean {
   return raw === 'production' || raw === 'prod';
 }
 
+/**
+ * The hosted signal, read with the same vocabulary as `isHosted()` in
+ * config/env.ts (kept inline: this module stays a leaf).
+ */
 function isHostedSaas(): boolean {
-  return (process.env.IS_HOSTED ?? '').toLowerCase() === 'true';
+  return ['1', 'true', 'yes', 'on'].includes((process.env.IS_HOSTED ?? '').trim().toLowerCase());
 }
 
 function allowUnauthenticatedRedisOverride(): boolean {
@@ -54,13 +58,14 @@ const SELF_HOSTED_OPT_OUT_GUIDANCE =
   'If your deployment intentionally runs Redis on a private network without auth, set BREEZE_ALLOW_UNAUTH_REDIS=true to acknowledge the risk.';
 
 function failOrWarnAboutInsecureRedis(reason: string): void {
-  if (!isProductionEnv()) {
-    return;
-  }
-
-  // Hosted SaaS: always fail-closed.
+  // Hosted SaaS: always fail-closed, whatever NODE_ENV says. A hosted process
+  // started without NODE_ENV=production must not fall back to open Redis.
   if (isHostedSaas()) {
     throw new Error(`[Redis] ${reason}. ${INSECURE_REDIS_GUIDANCE}`);
+  }
+
+  if (!isProductionEnv()) {
+    return;
   }
 
   // Self-hosted prod: fail-closed by default. An explicit opt-out env
@@ -122,6 +127,22 @@ export function resolveRedisUrl(): string {
   return `redis://${host}:${port}`;
 }
 
+const DEFAULT_COMMAND_TIMEOUT_MS = 5000;
+let warnedAboutCommandTimeout = false;
+
+function sharedCommandTimeoutMs(): number {
+  const raw = process.env.REDIS_COMMAND_TIMEOUT_MS;
+  if (raw === undefined) return DEFAULT_COMMAND_TIMEOUT_MS;
+  const value = Number(raw);
+  if (/^\d+$/.test(raw.trim()) && value >= 250 && value <= 60000) return value;
+
+  if (!warnedAboutCommandTimeout) {
+    warnedAboutCommandTimeout = true;
+    console.warn(`[Redis] REDIS_COMMAND_TIMEOUT_MS must be an integer from 250 to 60000. Using ${DEFAULT_COMMAND_TIMEOUT_MS} ms.`);
+  }
+  return DEFAULT_COMMAND_TIMEOUT_MS;
+}
+
 export function getRedis(): Redis | null {
   if (!redisAvailable) {
     return null;
@@ -142,6 +163,9 @@ export function getRedis(): Redis | null {
       },
       lazyConnect: true
     });
+
+    // ioredis gives URL query options precedence over constructor options. Set the validated deadline after parsing.
+    redisClient.options.commandTimeout = sharedCommandTimeoutMs();
 
     redisClient.on('error', (err: Error & { code?: string }) => {
       if (err.code === 'ECONNREFUSED') {
@@ -171,18 +195,16 @@ export function isRedisAvailable(): boolean {
 }
 
 export async function closeRedis(): Promise<void> {
-  // `.quit()` writes a QUIT command over the socket. During shutdown the peer
-  // may have already closed the TCP connection, so the write can throw
-  // EPIPE/ECONNRESET (Sentry BREEZE-R). The goal — releasing the connection —
-  // is already achieved when the peer closed it, so swallow the teardown error
-  // rather than let it count as a failed shutdown task and flip the exit code.
-  if (redisClient) {
+  // A stalled peer can still hold the socket after QUIT times out.
+  const client = redisClient;
+  if (client) {
     try {
-      await redisClient.quit();
+      await client.quit();
     } catch (err) {
-      console.warn('[redis] closeRedis: redisClient.quit() failed (connection already closed?):', err);
+      client.disconnect();
+      console.warn('[redis] closeRedis: disconnected shared client after QUIT failed:', err);
     }
-    redisClient = null;
+    if (redisClient === client) redisClient = null;
   }
   if (bullmqConnection) {
     try {
@@ -218,6 +240,7 @@ export function getRedisConnection(): Redis {
   if (!bullmqConnection) {
     const url = resolveRedisUrl();
 
+    // BullMQ workers derive blocking connections here and manage their own wait times.
     bullmqConnection = new Redis(url, {
       ...REDIS_CLIENT_BASE_OPTIONS,
       maxRetriesPerRequest: null,
@@ -270,6 +293,7 @@ const blockingConnections: Redis[] = [];
  * inherits `maxRetriesPerRequest: null`, which blocking commands require.
  */
 export function createBlockingRedisConnection(connectionName: string): Redis {
+  // Blocking consumers use their Redis command's block interval.
   const conn = getRedisConnection().duplicate({ connectionName });
   conn.on('error', (err: Error) => {
     console.error(`[Redis] Blocking connection '${connectionName}' error:`, err.message);

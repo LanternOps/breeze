@@ -67,6 +67,7 @@ const GOLDEN: Array<{ name: string; params: SendEmailParams; expectedFrom: strin
   { name: 'staff.trust_declaration_reminder', params: { ...MESSAGE, purpose: 'staff.trust_declaration_reminder' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.quote_outcome', params: { ...MESSAGE, purpose: 'staff.quote_outcome' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.agreement_outcome', params: { ...MESSAGE, purpose: 'staff.agreement_outcome' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.audit_retention_reduction', params: { ...MESSAGE, purpose: 'staff.audit_retention_reduction' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.alert_notification', params: { ...MESSAGE, purpose: 'staff.alert_notification' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.workspace_drift_report', params: { ...MESSAGE, purpose: 'staff.workspace_drift_report' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.report_failure', params: { ...MESSAGE, purpose: 'staff.report_failure' }, expectedFrom: DEFAULT_FROM },

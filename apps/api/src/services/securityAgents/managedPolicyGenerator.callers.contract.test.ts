@@ -90,6 +90,10 @@ describe('security-agents managed-policy generator callers (#8736)', () => {
         'services/monitors/conversion/convert.ts',
         'services/monitors/conversion/equivalence.ts',
         'services/monitors/conversion/networkChecks.ts',
+        // #13261: attaches built-in backup monitors; writes only `monitors`
+        // links, from inside addFeatureLink's backup write or the system-scope
+        // built-in provisioning.
+        'services/monitors/builtInBackupMonitorAttach.ts',
       ].sort(),
     );
   }, 30_000);

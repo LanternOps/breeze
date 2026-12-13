@@ -163,4 +163,48 @@ echo "  OK  --upgrade argument parsing"
 )
 echo "  OK  installer next-steps output names the --upgrade path"
 
+# --- 7. the read-only Redis metrics password is generated, never replaced ----
+# An .env from before REDIS_METRICS_PASSWORD gets one on --upgrade (and on
+# install, via configure_core_env); a value already set is kept. The signed
+# inventory steps are stubbed: their happy path is covered elsewhere.
+metrics_upgrade() {
+  local dir="$1"
+  (
+    set --
+    export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true
+    # shellcheck source=/dev/null
+    source "${SETUP}" >/dev/null
+    trap - EXIT
+    configure_release_manifest_trust_root() { :; }
+    configure_signed_release_image_refs() { :; }
+    commit_release_manifest_pair() { :; }
+    # shellcheck disable=SC2034  # read by stage_upgraded_env
+    ENV_FILE="${dir}/.env"
+    stage_upgraded_env "${FLOOR}" >/dev/null
+  )
+}
+dir="$(new_install metrics-missing "${FLOOR}")"
+metrics_upgrade "${dir}"
+grep -Eq '^REDIS_METRICS_PASSWORD=[0-9a-f]{64}$' "${dir}/.env" \
+  || fail "--upgrade must generate REDIS_METRICS_PASSWORD when .env has none; got:\n$(cat "${dir}/.env")"
+grep -q '^POSTGRES_PASSWORD=keep-me$' "${dir}/.env" || fail "--upgrade lost an unrelated setting"
+compgen -G "${dir}/.env.bak.*" >/dev/null || fail "--upgrade must back up .env before adding REDIS_METRICS_PASSWORD"
+first="$(grep '^REDIS_METRICS_PASSWORD=' "${dir}/.env")"
+metrics_upgrade "${dir}"
+[[ "$(grep '^REDIS_METRICS_PASSWORD=' "${dir}/.env")" == "${first}" ]] \
+  || fail "a second --upgrade must keep the generated REDIS_METRICS_PASSWORD"
+dir="$(new_install metrics-set "${FLOOR}")"
+printf 'REDIS_METRICS_PASSWORD=operator-chosen-value\n' >> "${dir}/.env"
+metrics_upgrade "${dir}"
+grep -q '^REDIS_METRICS_PASSWORD=operator-chosen-value$' "${dir}/.env" \
+  || fail "--upgrade must keep an operator-set REDIS_METRICS_PASSWORD"
+dir="$(new_install metrics-empty "${FLOOR}")"
+printf 'REDIS_METRICS_PASSWORD=\n' >> "${dir}/.env"
+metrics_upgrade "${dir}"
+grep -Eq '^REDIS_METRICS_PASSWORD=[0-9a-f]{64}$' "${dir}/.env" \
+  || fail "--upgrade must fill an empty REDIS_METRICS_PASSWORD (the .env.example default)"
+grep -q 'ensure_redis_metrics_password' <(sed -n '/^configure_core_env() {/,/^}/p' "${SETUP}") \
+  || fail "configure_core_env must generate REDIS_METRICS_PASSWORD on install"
+echo "  OK  REDIS_METRICS_PASSWORD is generated on install and --upgrade, never replaced"
+
 printf 'guided setup upgrade guard passed\n'

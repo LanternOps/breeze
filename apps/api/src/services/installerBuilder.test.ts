@@ -25,6 +25,7 @@ import { HELPER_FILENAMES } from './binarySource';
 import type { Context } from 'hono';
 import * as s3Storage from './s3Storage';
 import { ReleaseManifestTooOldError } from './releaseArtifactManifest';
+import { extractShellFunction, runShellBusyRetry } from '../__tests__/helpers/installBusyRetryHarness';
 
 // `fetchRegularMsi` pulls the release artifact manifest + signature through
 // `releaseArtifactManifest.fetchSmallBuffer`, which moved off global `fetch` onto
@@ -1915,5 +1916,126 @@ describe('lazy macOS pkg cache warmer (#8333)', () => {
     await vi.advanceTimersByTimeAsync(4.5 * 60 * 1000);
     expect(pkgBodyCalls(fetchMock)).toBe(2);
     await expect(fetchVerifiedMacosPkg('arm64')).resolves.toMatchObject({ buffer: Buffer.from('arm64-pkg-v2') });
+  });
+});
+
+describe('buildMacosInstallerZip — install.sh waits and retries a busy (503) package download', () => {
+  async function zipScript(): Promise<string> {
+    const zipBuffer = await buildMacosInstallerZip({
+      serverUrl: 'https://x.com',
+      enrollmentKey: realEnrollmentKey(),
+      enrollmentSecret: '',
+      siteId: '550e8400-e29b-41d4-a716-446655440000',
+    });
+    const zip = await JSZip.loadAsync(zipBuffer);
+    return zip.files['install.sh']!.async('string');
+  }
+
+  it('retries a 503 as asked by Retry-After and succeeds once the server has room', async () => {
+    const fn = extractShellFunction(await zipScript(), 'fetch_with_busy_retry');
+    expect(runShellBusyRetry(fn, [{ status: 503, retryAfter: '4' }, { status: 200 }])).toMatchObject({
+      result: '200', calls: 2, sleeps: [4],
+    });
+    expect(runShellBusyRetry(fn, Array.from({ length: 6 }, () => ({ status: 503 })))).toMatchObject({
+      result: '503', calls: 5, sleeps: [10, 10, 10, 10],
+    });
+  });
+
+  it('fetches the package through it and names a server that stayed busy', async () => {
+    const script = await zipScript();
+    expect(script).toContain('HTTP_CODE="$(fetch_with_busy_retry "$PKG_URL" "$TMPPKG" "$PKG_HEADERS")" || true');
+    expect(script).not.toMatch(/curl -fsSL[^\n]*-o "\$TMPPKG"/);
+    expect(script).toContain('stayed busy serving other downloads (HTTP 503)');
+    expect(() => execFileSync('bash', ['-n'], { input: script })).not.toThrow();
+  });
+});
+
+describe('cached installers keep one buffer while the signed digest is unchanged', () => {
+  const originalEnv = process.env;
+  const SIX_MINUTES = 6 * 60 * 1000;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    __resetVerifiedMacosPkgCache();
+    __resetVerifiedHelperInstallerCache();
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    __resetVerifiedMacosPkgCache();
+    __resetVerifiedHelperInstallerCache();
+  });
+
+  function stageLocalHelper(root: string, os: string, asset: Buffer) {
+    const helperDir = join(root, 'helper');
+    mkdirSync(helperDir, { recursive: true });
+    const assetName = HELPER_FILENAMES[os]!;
+    const signed = signedReleaseManifest(assetName, asset, {
+      platformTrust: 'windows-authenticode-required',
+      edition: 'self-host',
+    });
+    writeFileSync(join(helperDir, assetName), asset);
+    writeFileSync(join(root, 'release-artifact-manifest.json'), signed.manifest);
+    writeFileSync(join(root, 'release-artifact-manifest.json.ed25519'), signed.signature);
+    process.env = {
+      ...originalEnv,
+      BINARY_SOURCE: 'local',
+      BINARY_VERSION: '1.2.3',
+      BINARY_EDITION: 'self-host',
+      HELPER_BINARY_DIR: helperDir,
+      RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: signed.publicKey,
+    };
+    delete process.env.S3_BUCKET;
+    delete process.env.S3_ACCESS_KEY;
+    delete process.env.S3_SECRET_KEY;
+  }
+
+  it('Helper installer: a refetch after the cache expires returns the same buffer when the digest is unchanged', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'breeze-helper-generation-'));
+    try {
+      stageLocalHelper(root, 'windows', Buffer.from('helper-installer-v1'));
+      const first = await fetchVerifiedHelperInstaller('windows');
+
+      vi.setSystemTime(Date.now() + SIX_MINUTES);
+      const second = await fetchVerifiedHelperInstaller('windows');
+      expect(second.buffer).toBe(first.buffer);
+
+      // A new release is a new buffer.
+      stageLocalHelper(root, 'windows', Buffer.from('helper-installer-v2'));
+      vi.setSystemTime(Date.now() + SIX_MINUTES);
+      const third = await fetchVerifiedHelperInstaller('windows');
+      expect(third.buffer).not.toBe(first.buffer);
+      expect(third.buffer.toString()).toBe('helper-installer-v2');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('macOS package: a refetch after the cache expires returns the same buffer when the digest is unchanged', async () => {
+    const assetName = 'breeze-agent-darwin-arm64.pkg';
+    const asset = Buffer.from('signed-pkg-arm64-generation');
+    const signed = signedReleaseManifest(assetName, asset, {
+      platformTrust: 'macos-developer-id-notarization-required',
+      edition: 'self-host',
+      signingIdentity: 'Developer ID Installer: LanternOps LLC (D8W6N2JYMA)',
+      signingTeamId: 'D8W6N2JYMA',
+    });
+    process.env.BINARY_SOURCE = 'github';
+    process.env.BINARY_VERSION = '1.2.3';
+    process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith(`/${assetName}`)) return new Response(new Uint8Array(asset));
+      if (url.endsWith('/release-artifact-manifest.json')) return new Response(signed.manifest);
+      if (url.endsWith('/release-artifact-manifest.json.ed25519')) return new Response(signed.signature);
+      return new Response('not found', { status: 404 });
+    }));
+
+    const first = await fetchVerifiedMacosPkg('arm64');
+    vi.setSystemTime(Date.now() + SIX_MINUTES);
+    const second = await fetchVerifiedMacosPkg('arm64');
+    expect(second.buffer).toBe(first.buffer);
   });
 });

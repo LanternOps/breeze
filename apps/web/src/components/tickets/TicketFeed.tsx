@@ -21,12 +21,12 @@ function isSystemAuthored(c: TicketComment): boolean {
 }
 
 /**
- * Written by the requester: through the portal (authorType 'portal', or a
+ * Written by the requester through Assist, through the portal (authorType 'portal', or a
  * portal login on the row) or by email ('email', inbound replies and imports).
  * Their words are theirs: a tech may delete them (redaction) but never edit.
  */
 export function isRequesterAuthored(c: TicketComment): boolean {
-  return c.authorType === 'portal' || c.authorType === 'email' || Boolean(c.portalUserId);
+  return c.authorType === 'assist' || c.authorType === 'portal' || c.authorType === 'email' || Boolean(c.portalUserId);
 }
 
 // Comment actions: revealed on hover and keyboard focus, always shown where
@@ -199,6 +199,11 @@ export default function TicketFeed({
                     {mergedFromNumbers?.[b.item.mergedFromTicketId]
                       ? t('ticketFeed.mergedFrom', { number: mergedFromNumbers[b.item.mergedFromTicketId] })
                       : t('ticketFeed.mergedFromUnknown')}
+                  </span>
+                )}
+                {b.item.originPrincipalKind === 'ai_agent' && b.item.isPublic && b.item.replyApprovedByName && (
+                  <span data-testid="ticket-feed-ai-reply-badge">
+                    {t('ticketFeed.aiReplyBadge')} · {t('ticketFeed.aiReplyApprovedBy', { name: b.item.replyApprovedByName })}
                   </span>
                 )}
                 {!b.item.isPublic && <span className="font-medium text-warning-ink">{t('ticketFeed.internal')}</span>}

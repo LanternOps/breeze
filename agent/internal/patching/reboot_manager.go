@@ -89,6 +89,22 @@ type RebootState struct {
 	DeadlineAction string    `json:"deadlineAction,omitempty"`
 	Held           bool      `json:"held,omitempty"`
 	HeldAt         time.Time `json:"heldAt,omitempty"`
+
+	// OSCountdownArmed reports that the restart has been handed to the OS and
+	// its countdown is still running (#12796): RebootScheduled is false from
+	// that moment, but the machine has not gone down yet. The heartbeat keeps
+	// reporting the restart, and the person's last decision with it, while
+	// this is true. Not on the wire: the heartbeat's RebootStatusReport is the
+	// contract, and the reboot-status command result stays as it was.
+	OSCountdownArmed bool `json:"-"`
+
+	// WaitingForBackup reports a due restart waiting for a running backup to
+	// finish (#13812); BackupWaitUntil is when it stops waiting, stops the
+	// backup and restarts. LastError carries the same, prefixed
+	// RebootWaitingForBackupReason. On the get_reboot_status result only: the
+	// heartbeat's RebootStatusReport is unchanged.
+	WaitingForBackup bool      `json:"waitingForBackup,omitempty"`
+	BackupWaitUntil  time.Time `json:"backupWaitUntil,omitzero"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the
@@ -168,6 +184,14 @@ type RebootManager struct {
 	// flashHeld is true while this schedule's OS invocation is held for a
 	// firmware update. Cleared by every schedule and cancellation (cancelLocked).
 	flashHeld bool
+	// backupGate is the backup helper (#13812, reboot_backup_gate.go); nil
+	// restarts without asking. backupDelayed is set once this schedule's OS
+	// invocation has waited for, or stopped, a backup, so the restart is
+	// announced again before it goes ahead. backupStopAt is when backup_stop
+	// was sent; zero when none is in flight. Both cleared by cancelLocked.
+	backupGate    BackupGate
+	backupDelayed bool
+	backupStopAt  time.Time
 	// generation identifies the current schedule. time.Timer.Stop() does not
 	// wait for an AfterFunc callback that has already started — those run on
 	// their own goroutines — so stopping the timers is not enough on its own:
@@ -227,6 +251,9 @@ type RebootManager struct {
 	// reannounce is the restored campaign still owed an announcement to the
 	// first session that connects (#12827); zero when none is owed.
 	reannounce uint64
+	// dropped is the pending restart the restore refused (#12833); nil when
+	// none was.
+	dropped *DroppedRestart
 	// dueAnchor is the time a restored restart was first due, carried across
 	// restores that moved it (#12827); zero for a time an operator or the
 	// person set. The 24-hour cutoff counts from it.
@@ -272,6 +299,9 @@ func (r *RebootManager) State() RebootState {
 	pending, _ := DetectPendingReboot()
 	r.state.PendingReboot = pending
 	st := r.state
+	// osAborting is left out: Cancel has already cleared ScheduledAt by then,
+	// so the heartbeat reports nothing either way.
+	st.OSCountdownArmed = r.osCountdownRunningLocked()
 	if r.lastUserAction != nil {
 		a := *r.lastUserAction
 		st.LastUserAction = &a
@@ -770,6 +800,23 @@ func (r *RebootManager) cancelLocked() {
 		r.flashHeld = false
 		r.state.LastError = ""
 	}
+	if r.backupDelayed || !r.backupStopAt.IsZero() {
+		r.clearBackupDelayLocked()
+		r.state.LastError = ""
+	}
+}
+
+// recentRebootsLocked counts the restarts in the 24 hours before now, the
+// number the circuit breaker compares to maxRebootsPerDay. Callers hold r.mu.
+func (r *RebootManager) recentRebootsLocked(now time.Time) int {
+	cutoff := now.Add(-24 * time.Hour)
+	n := 0
+	for _, t := range r.rebootHistory {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n
 }
 
 // emitNotification delivers one rung of the warning ladder, as an interactive
@@ -793,6 +840,14 @@ func (r *RebootManager) emitNotification(gen uint64, rung rebootRung) {
 		held := r.dropHeldLocked(now)
 		r.mu.Unlock()
 		held.announce(r)
+		return
+	}
+	// The closing rung fires with the OS timer, which will refuse a restart the
+	// breaker blocks and say so. Presenting "Restarting now" beside that message
+	// contradicts it, so the closing rung stands down. Once the OS path has
+	// committed, the count includes this restart and the warning must show.
+	if rung.final && !r.osInvoking && !r.osInvoked && r.recentRebootsLocked(r.nowFn()) >= r.maxRebootsPerDay {
+		r.mu.Unlock()
 		return
 	}
 	notifyFn := r.notifyFn
@@ -951,7 +1006,14 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		held.announce(r)
 		return
 	}
+	gate := r.backupGate
 	r.mu.Unlock()
+
+	// A running backup is waited for, then stopped, before the OS is told
+	// (#13812). Asked on every restart; false means the next check is armed.
+	if gate != nil && !r.backupGateAdmits(gen, grace, gate) {
+		return
+	}
 
 	// Admission touches the disk, so it runs outside the lock; the checks above
 	// are repeated once it returns. It is held through the OS invocation below,
@@ -997,16 +1059,15 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.flashHeld = false
 		r.state.LastError = ""
 	}
+	resumingFromBackup := r.backupDelayed
+	if resumingFromBackup {
+		r.clearBackupDelayLocked()
+		r.state.LastError = ""
+	}
 
 	// Circuit breaker: check reboot frequency
 	now := r.nowFn()
-	cutoff := now.Add(-24 * time.Hour)
-	recentCount := 0
-	for _, t := range r.rebootHistory {
-		if t.After(cutoff) {
-			recentCount++
-		}
-	}
+	recentCount := r.recentRebootsLocked(now)
 
 	if recentCount >= r.maxRebootsPerDay {
 		r.state.RebootScheduled = false
@@ -1016,7 +1077,9 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.dropPendingLocked("the circuit breaker blocking a restart")
 		notifyFn := r.notifyFn
 		maxPerDay := r.maxRebootsPerDay
+		surface, campaign := r.surface, r.campaign
 		r.mu.Unlock()
+		r.tellCancelled(surface, campaign)
 
 		log.Warn("reboot blocked by circuit breaker",
 			"recentReboots", recentCount, "maxPerDay", maxPerDay)
@@ -1051,8 +1114,13 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 
 	// The ladder's closing notice may be hours old by now, and no reboot is ever
 	// silent.
-	if resumingFromHold && resumeNotifyFn != nil {
-		resumeNotifyFn(flashHoldResumeTitle, flashHoldResumeBody, "critical")
+	if resumeNotifyFn != nil {
+		switch {
+		case resumingFromHold:
+			resumeNotifyFn(flashHoldResumeTitle, flashHoldResumeBody, "critical")
+		case resumingFromBackup:
+			resumeNotifyFn(backupResumeTitle, backupResumeBody, "critical")
+		}
 	}
 
 	// The restart now belongs to the OS. Clear the record before the command
@@ -1108,10 +1176,17 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 func (r *RebootManager) OSCountdownArmed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.osInvoking || r.osAborting {
+	if r.osAborting {
 		return true
 	}
-	return r.osInvoked && r.nowFn().Before(r.osCountdownEnds)
+	return r.osCountdownRunningLocked()
+}
+
+// osCountdownRunningLocked: the OS is being, or has been, told to go down and
+// that countdown has not run out (osCountdownEnds bounds a countdown aborted
+// outside Breeze). Callers must hold r.mu.
+func (r *RebootManager) osCountdownRunningLocked() bool {
+	return r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
 }
 
 // finishOSInvokeLocked releases the invocation window: it clears osInvoking and

@@ -125,6 +125,8 @@ export interface MetricRollupResult {
   to: string;
   statements: number;
   skipped: boolean;
+  /** Set when the org was no longer a live tenant when its job ran (jobs/metricRollups.ts). */
+  skippedReason?: 'tenant_inactive';
   /**
    * #7531 — where the raw (5-minute) passes actually started, when the 5-minute
    * retention floor moved it later than `from`; `null` when the whole window

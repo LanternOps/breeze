@@ -132,3 +132,11 @@ describe('approverBannerCopy — unattested (registered but not L4-trusted)', ()
     expect(detail).toMatch(/update/i);
   });
 });
+
+describe('ownership_unavailable', () => {
+  it('says the existing registration could not be checked, not a raw code', () => {
+    const text = describeApproverReason('ownership_unavailable');
+    expect(text).not.toBe('ownership_unavailable');
+    expect(text).toMatch(/could not be checked/i);
+  });
+});

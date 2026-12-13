@@ -3,6 +3,7 @@ import { navSections, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
 import type { NavGateContext } from './navGates';
+import { isHiddenFeatureKey } from '@breeze/shared';
 
 const allPerms = [{ resource: '*', action: '*' }] as unknown as NavGateContext['permissions'];
 const ctx = (over: Partial<NavGateContext> = {}): NavGateContext => ({
@@ -20,6 +21,27 @@ const translate = (_key: string, fallback: string) => fallback;
 const hrefs = (q: string, c = ctx({ isPlatformAdmin: true })) => searchNavPages(q, c, translate).map((h) => h.href);
 const tabHrefs = (q: string, c = ctx(), t = translate) =>
   searchPartnerSettingsTabs(q, c, t).map((h) => h.href);
+
+describe('searchNavPages: renamed pages stay findable by their old names', () => {
+  it.each([
+    ['ai risk', '/ai-risk'],
+    ['incident response', '/incidents'],
+    ['security incidents', '/incidents'],
+  ])('finds %s -> %s', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+  });
+});
+
+// Saved filters and saved views became device groups (#13184, spec §4.1):
+// the words people used for them find the Device groups page.
+describe('searchNavPages: device groups answer to the retired saved-filter words', () => {
+  it.each(['filter', 'filters', 'saved filter', 'view', 'saved view', 'saved search', 'collection'])(
+    'finds Device groups for "%s"',
+    (query) => {
+      expect(hrefs(query)).toContain('/devices/groups');
+    },
+  );
+});
 
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
@@ -57,7 +79,8 @@ describe('searchNavPages (#12210)', () => {
   it('finds every visible sidebar section item by its own name', () => {
     for (const s of navSections) {
       for (const item of s.items.filter(
-        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType,
+        // Hidden-feature entries are offered only when previewed (paletteIndex.maturity.test.ts).
+        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType && !isHiddenFeatureKey(i.feature),
       )) {
         expect(hrefs(item.name), `${s.id}/${item.name}`).toContain(item.href);
       }
@@ -112,6 +135,10 @@ describe('searchPartnerSettingsTabs (#12216)', () => {
     for (const tab of ALL_TABS.filter((x) => x.kind === 'panel' && !gated.has(x.key))) {
       expect(tabHrefs(`Title ${tab.key}`, ctx(), t), tab.key).toContain(`/settings/partner#${tab.hash}`);
     }
+  });
+
+  it("searching 'session recording' finds no partner settings tab", () => {
+    expect(tabHrefs('session recording')).toEqual([]);
   });
 
   it('is hidden for org-scoped users (partner settings are partner-only)', () => {

@@ -2,6 +2,7 @@ package helper
 
 import (
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -126,7 +127,18 @@ func (s *sessionState) configUnchanged(cfg *Config) bool {
 		s.lastConfig.DeviceName == cfg.DeviceName &&
 		s.lastConfig.DeviceStatus == cfg.DeviceStatus &&
 		s.lastConfig.LastCheckin == cfg.LastCheckin &&
-		brandingEqual(s.lastConfig.Branding, cfg.Branding)
+		brandingEqual(s.lastConfig.Branding, cfg.Branding) &&
+		boolPtrEqual(s.lastConfig.AssistantEnabled, cfg.AssistantEnabled) &&
+		s.lastConfig.FirstTab == cfg.FirstTab &&
+		s.lastConfig.FirstRunNotice == cfg.FirstRunNotice &&
+		slices.Equal(s.lastConfig.CustomLinks, cfg.CustomLinks)
+}
+
+func boolPtrEqual(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (s *sessionState) refreshPID() {

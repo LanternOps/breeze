@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import negotiateSrc from '@prompt-catalog/negotiate?raw';
 import sanitizeSrc from '@prompt-catalog/sanitize?raw';
+import assistSubjectSrc from '@breeze-assist-subject?raw';
 import brandContrastSrc from '@breeze-brand-contrast?raw';
 
 /*
@@ -18,7 +19,7 @@ const sources = import.meta.glob(['../**/*.ts', '../**/*.tsx', '!../**/*.test.ts
 
 describe('prompt catalog alias', () => {
   it('reaches only import-free shared files', () => {
-    for (const [name, src] of Object.entries({ negotiateSrc, sanitizeSrc, brandContrastSrc })) {
+    for (const [name, src] of Object.entries({ negotiateSrc, sanitizeSrc, brandContrastSrc, assistSubjectSrc })) {
       expect(src.length, name).toBeGreaterThan(100);
       expect(src, `${name} gained an import; Assist would bundle it`).not.toMatch(/^\s*import\s|\brequire\(|\bimport\(/m);
     }

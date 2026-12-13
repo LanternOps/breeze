@@ -31,6 +31,9 @@ interface Props {
   /** #8313: only tickets a migration window imported (`#imported=1`). */
   importedOnly: boolean;
   onImportedOnly: (value: boolean) => void;
+  /** #13240 W07: only tickets whose Breeze Assist request asked for a person (`#wantsPerson=1`). */
+  wantsPerson: boolean;
+  onWantsPerson: (value: boolean) => void;
   config: TicketConfig | null;
 }
 
@@ -150,6 +153,15 @@ export default function TicketQueueFilters(p: Props) {
               data-testid="ticket-list-imported-only"
             />
             {t('ticketsPage.importedOnly')}
+          </label>
+          <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={p.wantsPerson}
+              onChange={(e) => p.onWantsPerson(e.target.checked)}
+              data-testid="ticket-list-wants-person"
+            />
+            {t('ticketQueueList.wantsPerson')}
           </label>
     </div>
   );

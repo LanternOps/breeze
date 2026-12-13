@@ -305,6 +305,32 @@ describe('saveDraftFlow — update', () => {
     expect(set).not.toHaveProperty('slug');
     expect(set).not.toHaveProperty('orgId');
   });
+
+  it('passes the script read executor to the validator, and no caller reach for a caller without a site limit', async () => {
+    const scriptReadExecutor = { select: vi.fn() } as never;
+    queues.select.push([row({ definitionVersion: 4 })]);
+    queues.update.push([row({ definitionVersion: 5 })]);
+    const r = await saveDraftFlow(auth(), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
+    expect(r.saved).toBe(true);
+    const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
+    expect(Object.keys(ctx).sort()).toEqual(['owner', 'scriptReadExecutor']);
+    expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
+    expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
+  });
+
+  it('passes both the script read executor and the caller\'s sites to the validator for a site-limited caller', async () => {
+    const SITE = '55555555-5555-4555-8555-555555555555';
+    const scriptReadExecutor = { select: vi.fn() } as never;
+    queues.select.push([row({ definitionVersion: 4 })]);
+    queues.update.push([row({ definitionVersion: 5 })]);
+    const r = await saveDraftFlow(auth({ allowedSiteIds: [SITE] }), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
+    expect(r.saved).toBe(true);
+    const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
+    expect(Object.keys(ctx).sort()).toEqual(['callerReach', 'owner', 'scriptReadExecutor']);
+    expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
+    expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
+    expect(ctx.callerReach).toStrictEqual({ allowedSiteIds: [SITE], allowedDeviceIds: undefined });
+  });
 });
 
 describe('saveDraftFlow — conversion shadow (#5221 W06 B1)', () => {

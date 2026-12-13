@@ -8,6 +8,7 @@ import { applyPortalCacheHeaders, buildWeakEtag, isEtagFresh } from './helpers';
 import { resolvePortalCapabilities } from './featureFlags';
 import { combinePortalCustomCss, loadPartnerPortalDefaults, type PartnerPortalDefaults } from './portalCustomCss';
 import { resolveDocumentBrand } from '../../services/partnerDocumentBrand';
+import { resolvePartnerSupportContact } from '../../services/partnerSupportContact';
 import { ERROR_CODES } from '@breeze/shared';
 
 export const brandingRoutes = new Hono();
@@ -16,17 +17,23 @@ export const brandingRoutes = new Hono();
  * Layer the partner's defaults over an org's portal_branding row. #9674: the
  * partner's Custom CSS applies ahead of the org's own. #9673: the logo and
  * colours resolve through resolveDocumentBrand, so the portal shows what the
- * org's quotes and invoices show (partner default, org override).
+ * org's quotes and invoices show (partner default, org override). The support
+ * email and phone fall back only to the partner's explicit support fields.
  */
 function withPartnerDefaults<T extends {
   logoUrl: string | null;
   primaryColor: string | null;
   secondaryColor: string | null;
   customCss: string | null;
+  supportEmail?: string | null;
+  supportPhone?: string | null;
 }>(branding: T, partner: PartnerPortalDefaults) {
+  const support = resolvePartnerSupportContact(partner.settings, 'portal');
   return {
     ...branding,
     ...resolveDocumentBrand(branding, partner.settings),
+    ...('supportEmail' in branding ? { supportEmail: branding.supportEmail?.trim() || support.email } : {}),
+    ...('supportPhone' in branding ? { supportPhone: branding.supportPhone?.trim() || support.phone } : {}),
     customCss: combinePortalCustomCss(partner.customCss, branding.customCss),
   };
 }
@@ -37,7 +44,8 @@ function withPartnerDefaults<T extends {
  */
 function partnerOnlyBranding(partner: PartnerPortalDefaults): Record<string, string> | null {
   const brand = resolveDocumentBrand(undefined, partner.settings);
-  const entries = Object.entries({ customCss: partner.customCss, ...brand })
+  const support = resolvePartnerSupportContact(partner.settings, 'portal');
+  const entries = Object.entries({ customCss: partner.customCss, ...brand, supportPhone: support.phone, supportEmail: support.email })
     .filter((entry): entry is [string, string] => entry[1] !== null);
   return entries.length > 0 ? Object.fromEntries(entries) : null;
 }

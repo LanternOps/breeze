@@ -7,9 +7,6 @@ import { PG_UUID_REGEX } from '../utils/uuid';
 import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceMetrics, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
 import type {
   FilterOperator,
-  FilterFieldCategory,
-  FilterFieldType,
-  FilterFieldDefinition,
   FilterCondition,
   FilterValue,
   FilterConditionGroup,
@@ -17,9 +14,18 @@ import type {
   FilterPreviewResult,
   FilterPreviewDevice
 } from '@breeze/shared/types/filters';
-import { DEVICE_FUNCTION_KEYS, softwareVersionValueSchema } from '@breeze/shared/validators';
+import { softwareVersionValueSchema } from '@breeze/shared/validators';
 import { logShippingFailingPredicate } from './logShippingFailingPredicate';
 import { normalizeSoftwareVersion } from './softwareVersionCompare';
+import {
+  FILTER_FIELDS,
+  getAllFilterableFields,
+  getCustomFieldKey,
+  getFieldDefinition,
+  getFieldsByCategory,
+  validateFilterDefinition,
+} from './filterFieldCatalog';
+export { FILTER_FIELDS, getAllFilterableFields, getFieldDefinition, getFieldsByCategory };
 export type {
   FilterOperator,
   FilterFieldCategory,
@@ -37,23 +43,6 @@ export type {
 // Field Definitions
 // ============================================
 
-const OPERATORS_BY_TYPE: Record<FilterFieldType, FilterOperator[]> = {
-  string: ['equals', 'notEquals', 'contains', 'notContains', 'startsWith', 'endsWith', 'matches', 'in', 'notIn', 'isNull', 'isNotNull'],
-  number: ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals', 'between', 'isNull', 'isNotNull'],
-  boolean: ['equals', 'notEquals', 'isNull', 'isNotNull'],
-  date: ['equals', 'notEquals', 'before', 'after', 'between', 'withinLast', 'notWithinLast', 'isNull', 'isNotNull'],
-  datetime: ['equals', 'notEquals', 'before', 'after', 'between', 'withinLast', 'notWithinLast', 'isNull', 'isNotNull'],
-  array: ['hasAny', 'hasAll', 'isEmpty', 'isNotEmpty', 'contains'],
-  enum: ['equals', 'notEquals', 'in', 'notIn']
-};
-
-const CUSTOM_FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
-
-// Upper bound on a user-supplied `matches` (regex) pattern. Postgres regex is
-// susceptible to catastrophic backtracking; capping the pattern length is a
-// cheap guard against query-time DoS (issue #1044, item 2).
-const MAX_REGEX_PATTERN_LENGTH = 250;
-
 // Escape LIKE/ILIKE wildcards in a user value so `%` and `_` match literally
 // (default ESCAPE is backslash). Without this a value of `%` matches every row
 // — a matching-semantics surprise, not injection (issue #1044, item 1).
@@ -61,122 +50,6 @@ export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-function getCustomFieldKey(field: string): string | null {
-  if (!field.startsWith('custom.')) {
-    return null;
-  }
-  const customField = field.slice('custom.'.length);
-  if (!CUSTOM_FIELD_KEY_PATTERN.test(customField)) {
-    return null;
-  }
-  return customField;
-}
-
-export const FILTER_FIELDS: FilterFieldDefinition[] = [
-  // Core Device fields
-  { key: 'hostname', label: 'Hostname', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'displayName', label: 'Display Name', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'status', label: 'Status', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending'] },
-  { key: 'agentVersion', label: 'Agent Version', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  // #6751 — installed Breeze Assist helper version (devices.helper_version).
-  { key: 'helperVersion', label: 'Helper Version', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'enrolledAt', label: 'Enrolled At', category: 'core', type: 'datetime', operators: OPERATORS_BY_TYPE.datetime },
-  { key: 'lastSeenAt', label: 'Last Seen At', category: 'core', type: 'datetime', operators: OPERATORS_BY_TYPE.datetime },
-  { key: 'tags', label: 'Tags', category: 'core', type: 'array', operators: OPERATORS_BY_TYPE.array },
-  { key: 'deviceRole', label: 'Device Role', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum,
-    enumValues: ['workstation', 'server', 'printer', 'router', 'switch', 'firewall', 'access_point', 'phone', 'iot', 'camera', 'nas', 'unknown'] },
-  // Fleet Designer W02 (#5652): the ACTIVE device function projection. Known
-  // keys come from the shared SSOT; a custom:<slug> key is matchable through
-  // equals/in with the value typed by hand.
-  { key: 'deviceFunction', label: 'Device Function', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum,
-    enumValues: [...DEVICE_FUNCTION_KEYS] },
-  { key: 'lastUser', label: 'Last User', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'isHeadless', label: 'Headless', category: 'core', type: 'boolean', operators: OPERATORS_BY_TYPE.boolean },
-  // Workload host inventory (#8193): denormalised from device_workload_runtimes
-  // by the agent-report ingest; devices.hosts_workloads / devices.workload_runtimes.
-  { key: 'hostsWorkloads', label: 'Hosts Workloads', category: 'core', type: 'boolean', operators: OPERATORS_BY_TYPE.boolean, description: 'Device is a container/VM host (Docker, Podman, Hyper-V, Proxmox, containerd)' },
-  { key: 'workloadRuntimes', label: 'Workload Runtimes', category: 'core', type: 'array', operators: OPERATORS_BY_TYPE.array, description: 'Workload runtimes detected on the device (docker, podman, hyperv, proxmox, containerd)' },
-  { key: 'uptimeSeconds', label: 'Uptime (seconds)', category: 'core', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'watchdogStatus', label: 'Watchdog Status', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['connected', 'failover', 'offline'] },
-  { key: 'quarantinedAt', label: 'Quarantined At', category: 'core', type: 'datetime', operators: OPERATORS_BY_TYPE.datetime },
-  { key: 'lastSeenIp', label: 'Last Seen IP', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-
-  // OS fields
-  { key: 'osType', label: 'OS Type', category: 'os', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['windows', 'macos', 'linux'] },
-  { key: 'osVersion', label: 'OS Version', category: 'os', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'osBuild', label: 'OS Build', category: 'os', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'architecture', label: 'Architecture', category: 'os', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['x64', 'x86', 'arm64'] },
-
-  // Hardware fields
-  { key: 'hardware.manufacturer', label: 'Manufacturer', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.model', label: 'Model', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.serialNumber', label: 'Serial Number', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.cpuModel', label: 'CPU Model', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.cpuCores', label: 'CPU Cores', category: 'hardware', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'hardware.ramTotalMb', label: 'RAM (MB)', category: 'hardware', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'hardware.diskTotalGb', label: 'Disk Size (GB)', category: 'hardware', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'hardware.gpuModel', label: 'GPU Model', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.health', label: 'Hardware Health', category: 'hardware', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['ok', 'warning', 'critical', 'unknown'], description: 'Storage/RAID health rollup; devices with no hardware report match none' },
-  // #9863 — stored device_warranty.status (the value the Warranty card shows).
-  { key: 'warranty.status', label: 'Warranty Status', category: 'hardware', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['active', 'expiring', 'expired', 'unknown', 'subscription_active'], description: 'Warranty status from the last warranty sync; devices with no warranty record count as unknown, so "not expired" includes them' },
-
-  // Network fields
-  { key: 'network.ipAddress', label: 'IP Address', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'network.publicIp', label: 'Public IP', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'network.macAddress', label: 'MAC Address', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-
-  // Metrics fields (from latest metrics)
-  { key: 'metrics.cpuPercent', label: 'CPU %', category: 'metrics', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'metrics.ramPercent', label: 'RAM %', category: 'metrics', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'metrics.diskPercent', label: 'Disk %', category: 'metrics', type: 'number', operators: OPERATORS_BY_TYPE.number },
-
-  // Software fields (EXISTS against software_inventory)
-  { key: 'software.installed', label: 'Has Software Installed', category: 'software', type: 'string', operators: ['contains', 'notContains', 'equals', 'in', 'hasAny', 'hasAll'], description: 'Match devices with matching installed software' },
-  { key: 'software.notInstalled', label: 'Missing Software', category: 'software', type: 'string', operators: ['contains', 'equals', 'in', 'hasAny'], description: 'Match devices missing the named software' },
-  { key: 'software.version', label: 'Software Version', category: 'software', type: 'string', operators: ['below', 'atLeast', 'equals'], description: 'Match any install by exact name and numeric version; value is { name, version }' },
-  { key: 'software.vendor', label: 'Software Vendor', category: 'software', type: 'string', operators: ['contains', 'equals'], description: 'Match devices with software from a vendor' },
-
-  // Device-state predicates (virtual EXISTS fields against related tables)
-  { key: 'networkIsolation.active', label: 'Network Isolated', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an unresolved network isolation episode' },
-  { key: 'patches.pending', label: 'Has Pending Patches', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has at least one pending patch' },
-  { key: 'alerts.critical', label: 'Has Critical Alerts', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an active critical alert' },
-  { key: 'system.rebootRequired', label: 'Reboot Required', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device OS reports a reboot is pending' },
-  // #8611: online device whose log shipping has been failing for >= 30 min
-  // (same verdict as deriveLogShipping; see logShippingFailingPredicate).
-  { key: 'logShippingFailing', label: 'Log Shipping Failing', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Online device whose log shipping has been failing for at least 30 minutes' },
-
-  // Hierarchy fields
-  { key: 'orgId', label: 'Organization', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
-  { key: 'siteId', label: 'Site', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
-  { key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'], description: 'Group membership. Excluding a dynamic group uses its last evaluated membership.' },
-
-  // Computed fields
-  { key: 'daysSinceLastSeen', label: 'Days Since Last Seen', category: 'computed', type: 'number', operators: OPERATORS_BY_TYPE.number, computed: true },
-  { key: 'daysSinceEnrolled', label: 'Days Since Enrolled', category: 'computed', type: 'number', operators: OPERATORS_BY_TYPE.number, computed: true }
-];
-
-export function getFieldDefinition(fieldKey: string): FilterFieldDefinition | undefined {
-  // Check for custom fields
-  const customFieldKey = getCustomFieldKey(fieldKey);
-  if (customFieldKey) {
-    return {
-      key: fieldKey,
-      label: customFieldKey,
-      category: 'custom',
-      type: 'string', // Default type, actual type determined at runtime
-      operators: OPERATORS_BY_TYPE.string
-    };
-  }
-  return FILTER_FIELDS.find(f => f.key === fieldKey);
-}
-
-export function getFieldsByCategory(category: FilterFieldCategory): FilterFieldDefinition[] {
-  return FILTER_FIELDS.filter(f => f.category === category);
-}
-
-export function getAllFilterableFields(): FilterFieldDefinition[] {
-  return FILTER_FIELDS;
-}
 
 // ============================================
 // Field provenance (server-controlled vs. agent-reported vs. execution-refused)
@@ -219,7 +92,7 @@ export function getAllFilterableFields(): FilterFieldDefinition[] {
 // | hostname                       | `routes/agents/heartbeat.ts` writes `data.hostname` unconditionally | refused        |
 // | displayName                    | not set by any agent-authenticated route today (admin-only field-set) — refused anyway: any future agent write path lands closed by default | refused |
 // | tags                           | no agent-authenticated route writes `devices.tags` today (admin `routes/tags.ts` / session `PATCH devices` only), but it is reachable through the general `devices:write` API-key surface a device-run script can hold | refused |
-// | deviceRole                     | `heartbeat.ts` writes agent-reported `data.deviceRole` (privileged-role flips are separately gated by `shouldAutoApplyAgentReportedDeviceRole`; non-privileged transitions are still agent-set) | refused |
+// | deviceRole                     | agent-reported `data.deviceRole` is written by `heartbeat.ts` and by the in-place re-enrollment of both enrollment paths (`enrollmentDeviceWrite.ts` `reenrollDeviceSet`), both through `resolveAgentReportedDeviceRole` (`services/agentReportedDeviceRole.ts`): flips into or out of a privileged role are withheld, and only a role the agent set itself (`deviceRoleSource = 'auto'`) follows the report; non-privileged transitions are still agent-set. A new device's first role is its enrollment report | refused |
 // | deviceFunction                 | written only through `services/deviceFunction.ts`: the fleet-design apply (`routes/fleetDesign.ts`, `requireDevicesWrite` + `requireMfa()`), PUT `/devices/:id/function` (`devices:write` + MFA) and the AI `manage_device_function:set` (W13 #6783: supervised, MFA, AGENT_HUMAN_ONLY_ACTIONS) — admin-approved writes, never a device or agent write path | allowed (admin-gated, not agent-set) |
 // | custom.*                       | `routes/devices/customFieldValues.ts` (`devices:write` API key) and `services/customFields/scriptWriteBack.ts` (device-run script write-back) both write per-definition custom field values | refused |
 // | lastUser/helperVersion/agentVersion | free-text strings the agent reports every heartbeat            | refused           |
@@ -1231,6 +1104,129 @@ export async function deviceMatchesFilter(
 }
 
 /**
+ * The most filters one statement of {@link deviceMatchesFilters} evaluates.
+ * A chunk of the heaviest filter shapes plans far below `jit_above_cost`
+ * (checked in groupMembership.parity.integration.test.ts), so JIT compile
+ * time does not eat the chunk's statement limit.
+ */
+export const DEVICE_FILTER_CHUNK_SIZE = 25;
+
+/**
+ * SQLSTATE and Postgres's own message for a failed chunk: the innermost
+ * error that carries a SQLSTATE. The driver's wrapper message, which holds the
+ * statement and its bound filter values, is left out.
+ */
+function describeChunkFailure(error: unknown): string {
+  for (let current = error, depth = 0; current && depth < 5; depth++) {
+    const { code, message } = current as { code?: unknown; message?: unknown };
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `${code} ${String(message ?? '')}`.trim();
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error instanceof Error ? error.name : typeof error;
+}
+
+export interface DeviceFilterMatches {
+  /** Keys whose filter matches the device. */
+  matched: Set<string>;
+  /** Keys whose filter could not be evaluated, each with the error {@link deviceMatchesFilter} raised for it alone. */
+  failed: Map<string, unknown>;
+}
+
+/**
+ * One chunk's statement for {@link deviceMatchesFilters}: branch `i` has the
+ * single-filter query's WHERE and LIMIT 1 for `wheres[i]` and selects `i` when
+ * the device matches. `wheres` is non-empty and in chunk order; the caller
+ * maps each returned index back to its filter. Exported for the plan-cost
+ * check in groupMembership.parity.integration.test.ts.
+ */
+export function deviceFiltersChunkSQL(
+  deviceId: string,
+  wheres: readonly SQL<unknown>[],
+  options: DeviceMatchesFilterOptions = {}
+): SQL<unknown> {
+  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
+  // The index is a literal from this loop, not caller input.
+  return sql.join(
+    wheres.map((where, i) => sql`(select ${sql.raw(String(i))} as k from ${devices} where ${and(eq(devices.id, deviceId), statusScope, where)} limit 1)`),
+    sql` union all `
+  );
+}
+
+/**
+ * {@link deviceMatchesFilter} for many filters of one device (#13870), up to
+ * DEVICE_FILTER_CHUNK_SIZE per statement. Each filter is one `UNION ALL`
+ * branch with the single-filter query's WHERE (device, status scope, filter)
+ * and LIMIT 1, selecting its index in the chunk. Postgres plans each branch as
+ * it plans that query alone, so a filter fails or matches in a branch exactly
+ * when it does alone. (A filter written into a select list instead is not
+ * planned the same way: a `matches` pattern Postgres cannot compile fails the
+ * single-filter query while planning, whatever the device row, but only fails
+ * a select-list expression once a row reaches it.) Same caller DB context and
+ * RLS, same tables read.
+ *
+ * Each chunk runs under FILTER_QUERY_TIMEOUT_MS, the limit one filter gets,
+ * not a multiple of it. A chunk that fails for any reason (a filter Postgres
+ * refuses, the time limit, a bind error) is evaluated again one filter at a
+ * time through deviceMatchesFilter, so every error belongs to one filter and
+ * the other filters keep their answers; a chunk that times out costs its own
+ * limit plus up to one limit per filter evaluated again. A filter the engine
+ * refuses to compile, or the only compilable filter of a chunk, is evaluated
+ * alone; a compile refusal is recorded in `failed` with the same error. Every
+ * statement runs through withFilterStatementTimeout, so a failure rolls back
+ * only that statement (a savepoint when the caller holds a transaction).
+ * Throws on a duplicate key.
+ */
+export async function deviceMatchesFilters(
+  deviceId: string,
+  filters: ReadonlyArray<{ key: string; filter: FilterConditionGroup }>,
+  options: DeviceMatchesFilterOptions = {}
+): Promise<DeviceFilterMatches> {
+  const seen = new Set<string>();
+  for (const { key } of filters) {
+    if (seen.has(key)) throw new Error(`deviceMatchesFilters: duplicate key ${key}`);
+    seen.add(key);
+  }
+  const result: DeviceFilterMatches = { matched: new Set(), failed: new Map() };
+  const evaluateAlone = async (entry: { key: string; filter: FilterConditionGroup }) => {
+    try {
+      if (await deviceMatchesFilter(deviceId, entry.filter, options)) result.matched.add(entry.key);
+    } catch (error) {
+      result.failed.set(entry.key, error);
+    }
+  };
+  for (let offset = 0; offset < filters.length; offset += DEVICE_FILTER_CHUNK_SIZE) {
+    const compiled: Array<{ key: string; filter: FilterConditionGroup; where: SQL<unknown> }> = [];
+    for (const entry of filters.slice(offset, offset + DEVICE_FILTER_CHUNK_SIZE)) {
+      let where: SQL<unknown>;
+      try {
+        where = buildGroupSQL(entry.filter);
+      } catch {
+        await evaluateAlone(entry);
+        continue;
+      }
+      compiled.push({ ...entry, where });
+    }
+    if (compiled.length === 1) await evaluateAlone(compiled[0]!);
+    if (compiled.length <= 1) continue;
+    const statement = deviceFiltersChunkSQL(deviceId, compiled.map(({ where }) => where), options);
+    let rows: Array<{ k: unknown }>;
+    try {
+      rows = [...await withFilterStatementTimeout(async (tx) => tx.execute<{ k: unknown }>(statement))];
+    } catch (error) {
+      console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${describeChunkFailure(error)}); evaluating each on its own`);
+      for (const entry of compiled) await evaluateAlone(entry);
+      continue;
+    }
+    for (const { k } of rows) {
+      const entry = compiled[Number(k)];
+      if (!entry) throw new Error(`deviceMatchesFilters: unexpected branch index ${String(k)}`);
+      result.matched.add(entry.key);
+    }
+  }
+  return result;
+}
+
+/**
  * Extract all field keys used in a filter (for optimization)
  */
 export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCondition): string[] {
@@ -1253,62 +1249,10 @@ export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCon
  * Validate a filter structure
  */
 export function validateFilter(filter: FilterConditionGroup | FilterCondition): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-
-  if ('conditions' in filter) {
-    // Validate group
-    if (!['AND', 'OR'].includes(filter.operator)) {
-      errors.push(`Invalid group operator: ${filter.operator}`);
-    }
-    if (!Array.isArray(filter.conditions) || filter.conditions.length === 0) {
-      errors.push('Group must have at least one condition');
-    }
-
-    // Validate nested conditions
-    for (const condition of filter.conditions) {
-      const nested = validateFilter(condition as FilterConditionGroup | FilterCondition);
-      errors.push(...nested.errors);
-    }
-  } else if ('field' in filter) {
-    // Validate single condition
-    const fieldDef = getFieldDefinition(filter.field);
-    if (filter.field.startsWith('custom.') && !getCustomFieldKey(filter.field)) {
-      errors.push(`Invalid custom field key: ${filter.field}`);
-    }
-    if (!fieldDef && !filter.field.startsWith('custom.')) {
-      errors.push(`Unknown field: ${filter.field}`);
-    }
-    if (fieldDef && !fieldDef.operators.includes(filter.operator)) {
-      errors.push(`Operator ${filter.operator} not valid for field ${filter.field}`);
-    }
-    if (filter.field === 'software.version') {
-      const parsed = softwareVersionValueSchema.safeParse(filter.value);
-      if (!parsed.success) {
-        errors.push('software.version requires a non-empty name (max 500 characters) and version (max 100 characters)');
-      } else if (normalizeSoftwareVersion(parsed.data.version) === null) {
-        // A target with no numeric prefix normalises to NULL in SQL and would
-        // silently match nothing; refuse it so the rule author sees why.
-        errors.push('software.version version must start with a number, for example 10.0.5');
-      }
-    }
-    if (filter.field === 'software.vendor' && typeof filter.value !== 'string') {
-      errors.push('software.vendor requires a string');
-    }
-    if (
-      filter.operator === 'matches' &&
-      typeof filter.value === 'string' &&
-      filter.value.length > MAX_REGEX_PATTERN_LENGTH
-    ) {
-      errors.push(`Regex pattern too long for field ${filter.field} (max ${MAX_REGEX_PATTERN_LENGTH} characters)`);
-    }
+  return validateFilterDefinition(filter, (condition) => {
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
-    const enumValues = pgEnumValuesForField(filter.field);
-    const enumError = enumValues && unknownEnumValueMessage(filter.field, enumValues, filter.operator, filter.value);
-    if (enumError) errors.push(enumError);
-  } else {
-    errors.push('Invalid filter structure');
-  }
-
-  return { valid: errors.length === 0, errors };
+    const enumValues = pgEnumValuesForField(condition.field);
+    return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value)) || null;
+  });
 }

@@ -29,11 +29,12 @@ import { assertTestDatabaseUrlSafe } from '../../testUtils/integrationDatabaseSa
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
 import { __resetAgentAuthNegativeCacheForTests } from '../../middleware/agentAuthNegativeCache';
 import { __resetHotPathCachesForTests } from '../../services/hotPathCacheRegistry';
+import { sharedCatalogDrift, snapshotSharedCatalog, type CatalogSnapshot } from './sharedCatalogGuard';
 
 // Load test environment variables
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test';
 const DATABASE_URL_APP = process.env.DATABASE_URL_APP || 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test';
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6380';
+const REDIS_URL = process.env.REDIS_URL || 'redis://:breeze_test@localhost:6380';
 
 // Ensure JWT_SECRET is set for auth tests
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-must-be-at-least-32-characters-long';
@@ -242,6 +243,7 @@ const CLEANUP_TABLES = [
   'backup_erasure_manifests',
   'backup_erasure_fence_refs',
   'device_commands',
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_metrics',
@@ -399,12 +401,28 @@ export async function cleanupRedis() {
 }
 
 // Global setup hooks for vitest
+let catalogBefore: CatalogSnapshot | undefined;
+
 beforeAll(async () => {
   await setupIntegrationTests();
+  catalogBefore = await snapshotSharedCatalog(testClient);
 });
 
 afterAll(async () => {
-  await teardownIntegrationTests();
+  try {
+    if (catalogBefore) {
+      const drift = sharedCatalogDrift(catalogBefore, await snapshotSharedCatalog(testClient));
+      if (drift.length > 0) {
+        throw new Error(
+          `This file left ${drift.length} shared schema object(s) different from how it found them (#12773). `
+            + 'Replay migrations through replayMigration(), or restore what the test changed:\n  '
+            + drift.join('\n  '),
+        );
+      }
+    }
+  } finally {
+    await teardownIntegrationTests();
+  }
 });
 
 beforeEach(async () => {

@@ -75,6 +75,41 @@ package main
 //	BREEZE_LAB_HV_EXPECT_TYPE     optional: the VM's CheckpointType must equal it afterwards
 //	BREEZE_LAB_HV_PRESERVE_IDS    optional comma-separated checkpoint ids that must still
 //	                              exist after recovery (an operator's own checkpoints)
+//
+// TestLabHypervCheckpointRestore (the restore of a hyperv_checkpoint snapshot,
+// #13228) runs hyperv_restore {"backupKind":"hyperv_checkpoint"} through
+// executeCommand. On success it checks the restored VM (name, every disk chain
+// under <restorePath>\Virtual Hard Disks and \Parents, Test-VHD, the manifest's
+// checkpoint type, no checkpoints, no staging, an empty journal), starts it and
+// waits for a heartbeat. On a refusal or failure it checks that nothing was
+// left. Run it with -test.run TestLabHypervCheckpointRestore$. Environment:
+//
+//	BREEZE_LAB_HV_STORE       local store holding the snapshot (required)
+//	BREEZE_LAB_HV_SNAPSHOT    snapshot id (required)
+//	BREEZE_LAB_HV_RESTORE_NAME  name of the restored VM (required)
+//	BREEZE_LAB_HV_DATA_DIR    required: as for TestLabHypervCheckpointBackup (the restore
+//	                          journal lives in its hyperv-checkpoints folder)
+//	BREEZE_LAB_HV_STAGING     staging base directory (required)
+//	BREEZE_LAB_HV_EXPECT      success (default) | refused
+//	BREEZE_LAB_HV_EXPECT_ERROR  substring the failure must contain (refused / fail-after-import)
+//	BREEZE_LAB_HV_VM          optional source VM name; with FAIL_AFTER_IMPORT its disk chains
+//	                          are hashed before and after and must not change
+//	BREEZE_LAB_HV_FAIL_AFTER_IMPORT 1: finishCheckpointImport fails after the real import, so
+//	                          the restore must remove the imported VM and its folder
+//	                          (set EXPECT=refused)
+//	BREEZE_LAB_HV_KILL_AFTER_IMPORT 1: the process exits (code 3) right after the real import
+//	                          returns, simulating a killed helper; then run
+//	                          TestLabHypervCheckpointRestoreRecovery
+//	BREEZE_LAB_HV_STOP_AFTER_BOOT 1: stop the VM once it has a heartbeat (default: left running)
+//
+// TestLabHypervCheckpointRestoreRecovery calls recoverRestoreJournal against
+// the journal a killed TestLabHypervCheckpointRestore left, and reads:
+//
+//	BREEZE_LAB_HV_DATA_DIR, BREEZE_LAB_HV_STAGING (required)
+//	BREEZE_LAB_HV_EXPECT_RECOVERY kept | removed (required)
+//	BREEZE_LAB_HV_RESTORE_NAME    optional: the kept VM must carry this name
+//	BREEZE_LAB_HV_RECOVERY_FAIL_VERIFY 1: finishCheckpointImport fails, so recovery
+//	                          takes the remove path (EXPECT_RECOVERY=removed)
 
 import (
 	"bytes"
@@ -952,6 +987,512 @@ func TestLabHypervCheckpointRecovery(t *testing.T) {
 		t.Logf("preserved checkpoint %s present=%t", id, ok)
 		if !ok {
 			t.Errorf("checkpoint %s no longer exists after recovery", id)
+		}
+	}
+}
+
+// ---- Checkpoint restore (#13228) ----
+
+// labHVPS runs a script with the host's Windows PowerShell; every value the
+// script needs arrives in an environment variable, never in the code.
+func labHVPS(script string, env ...string) (string, error) {
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.Env = append(os.Environ(), env...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("powershell: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func labHVMustPS(t *testing.T, script string, env ...string) string {
+	t.Helper()
+	out, err := labHVPS(script, env...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// labHVRestoredVM is what PowerShell reports about a VM found by id.
+type labHVRestoredVM struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Checkpoints int    `json:"checkpoints"`
+	Drives      []struct {
+		Chain []struct {
+			Path string `json:"path"`
+			OK   bool   `json:"ok"`
+		} `json:"chain"`
+	} `json:"drives"`
+}
+
+const labHVRestoredVMScript = `$ErrorActionPreference = 'Stop'
+$vm = Get-VM -Id $env:BREEZE_LAB_PS_ID
+$drives = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object {
+  $chain = @()
+  $p = $_.Path
+  while ($p) {
+    $ok = $false
+    try { $ok = [bool](Test-VHD -Path $p) } catch { $ok = $false }
+    $chain += [ordered]@{ path = $p; ok = $ok }
+    $p = (Get-VHD -Path $p).ParentPath
+  }
+  [ordered]@{ chain = @($chain) }
+})
+$o = [ordered]@{
+  name = $vm.Name
+  type = $vm.CheckpointType.ToString()
+  checkpoints = @(Get-VMSnapshot -VM $vm).Count
+  drives = @($drives)
+}
+ConvertTo-Json -InputObject $o -Depth 6 -Compress`
+
+func labHVReadRestoredVM(t *testing.T, vmID string) labHVRestoredVM {
+	t.Helper()
+	var st labHVRestoredVM
+	out := labHVMustPS(t, labHVRestoredVMScript, "BREEZE_LAB_PS_ID="+vmID)
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		t.Fatalf("parse restored VM state %q: %v", out, err)
+	}
+	return st
+}
+
+// labHVAssertRestoredVM checks the VM vmID: its name, every disk chain (the
+// leaf directly under <restorePath>\Virtual Hard Disks, each ancestor directly
+// under <restorePath>\Parents, Test-VHD true), its checkpoint type and that it
+// has no checkpoints. wantName and wantType "" skip those checks.
+func labHVAssertRestoredVM(t *testing.T, vmID, wantName, restorePath, wantType string) {
+	t.Helper()
+	st := labHVReadRestoredVM(t, vmID)
+	t.Logf("restored VM %s: name=%q CheckpointType=%s checkpoints=%d drives=%d", vmID, st.Name, st.Type, st.Checkpoints, len(st.Drives))
+	if wantName != "" && st.Name != wantName {
+		t.Errorf("VM name is %q, want %q", st.Name, wantName)
+	}
+	if wantType != "" && st.Type != wantType {
+		t.Errorf("CheckpointType is %s, want the manifest's originalCheckpointType %s", st.Type, wantType)
+	}
+	if st.Checkpoints != 0 {
+		t.Errorf("the restored VM has %d checkpoints, want 0", st.Checkpoints)
+	}
+	if len(st.Drives) == 0 {
+		t.Errorf("the restored VM has no hard disk drives")
+	}
+	vhdDir := filepath.Join(restorePath, "Virtual Hard Disks")
+	parentsDir := filepath.Join(restorePath, "Parents")
+	for i, d := range st.Drives {
+		if len(d.Chain) == 0 {
+			t.Errorf("drive %d: empty chain", i)
+		}
+		for j, el := range d.Chain {
+			want := parentsDir
+			if j == 0 {
+				want = vhdDir
+			}
+			t.Logf("drive %d chain[%d]: %s (Test-VHD=%t)", i, j, el.Path, el.OK)
+			if !strings.EqualFold(filepath.Dir(el.Path), want) {
+				t.Errorf("drive %d chain[%d] %s is not directly under %s", i, j, el.Path, want)
+			}
+			if !el.OK {
+				t.Errorf("drive %d chain[%d] %s: Test-VHD is false", i, j, el.Path)
+			}
+		}
+	}
+}
+
+// labHVRestoreStagingLeftovers lists restore staging folders under base.
+func labHVRestoreStagingLeftovers(t *testing.T, base string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(base)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("list staging base %s: %v", base, err)
+	}
+	var left []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), restoreStagingPrefix) {
+			left = append(left, filepath.Join(base, e.Name()))
+		}
+	}
+	return left
+}
+
+// labHVAssertRestoreJournalEmpty fails when the restore journal holds an entry.
+func labHVAssertRestoreJournalEmpty(t *testing.T) {
+	t.Helper()
+	entries, err := restoreJournalEntries()
+	if err != nil {
+		t.Fatalf("read the restore journal: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("the restore journal still holds %d entries: %+v", len(entries), entries)
+	}
+}
+
+// labHVSourceChainFiles lists every file of the VM's current disk chains.
+func labHVSourceChainFiles(vmName string) ([]string, error) {
+	const script = `$ErrorActionPreference = 'Stop'
+$vms = @(Get-VM | Where-Object { $_.Name -ceq $env:BREEZE_LAB_PS_VM })
+if ($vms.Count -ne 1) { throw "expected exactly one VM named $($env:BREEZE_LAB_PS_VM), found $($vms.Count)" }
+$files = @()
+foreach ($d in @(Get-VMHardDiskDrive -VM $vms[0])) {
+  $p = $d.Path
+  while ($p) { $files += $p; $p = (Get-VHD -Path $p).ParentPath }
+}
+ConvertTo-Json -InputObject @($files) -Compress`
+	out, err := labHVPS(script, "BREEZE_LAB_PS_VM="+vmName)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	if err := json.Unmarshal([]byte(out), &files); err != nil {
+		return nil, fmt.Errorf("parse chain files %q: %w", out, err)
+	}
+	return files, nil
+}
+
+func labHVHashFiles(files []string) (map[string]string, error) {
+	sums := map[string]string{}
+	for _, f := range files {
+		_, sum, err := labHVSizeAndSHA256(f)
+		if err != nil {
+			return nil, fmt.Errorf("hash %s: %w", f, err)
+		}
+		sums[strings.ToLower(f)] = sum
+	}
+	return sums, nil
+}
+
+// labHVFailFinish wraps finishCheckpointImport so it fails without doing
+// anything, for the test's duration.
+func labHVFailFinish(t *testing.T) {
+	t.Helper()
+	prev := finishCheckpointImport
+	finishCheckpointImport = func(ctx context.Context, vmID string, p hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+		t.Logf("lab: finishCheckpointImport (vm %s) forced to fail", vmID)
+		return nil, fmt.Errorf("lab: verification forced to fail")
+	}
+	t.Cleanup(func() { finishCheckpointImport = prev })
+}
+
+// labHVVMPath reads the host's virtual machine path.
+func labHVVMPath(t *testing.T) string {
+	t.Helper()
+	p := labHVMustPS(t, `(Get-VMHost).VirtualMachinePath`)
+	if p == "" {
+		t.Fatal("the host reports no VirtualMachinePath")
+	}
+	return p
+}
+
+// labHVVMCountNamed counts the VMs named name.
+func labHVVMCountNamed(t *testing.T, name string) int {
+	t.Helper()
+	out := labHVMustPS(t, `@(Get-VM | Where-Object { $_.Name -ceq $env:BREEZE_LAB_PS_VM }).Count`, "BREEZE_LAB_PS_VM="+name)
+	n, err := strconv.Atoi(out)
+	if err != nil {
+		t.Fatalf("count VMs named %q: %q: %v", name, out, err)
+	}
+	return n
+}
+
+func TestLabHypervCheckpointRestore(t *testing.T) {
+	storeDir := labHVEnv(t, "BREEZE_LAB_HV_STORE")
+	snapshotID := labHVEnv(t, "BREEZE_LAB_HV_SNAPSHOT")
+	restoreName := labHVEnv(t, "BREEZE_LAB_HV_RESTORE_NAME")
+	dataDir := labHVEnv(t, "BREEZE_LAB_HV_DATA_DIR")
+	stagingBase := labHVEnv(t, "BREEZE_LAB_HV_STAGING")
+	expect := strings.TrimSpace(os.Getenv("BREEZE_LAB_HV_EXPECT"))
+	if expect == "" {
+		expect = "success"
+	}
+	if expect != "success" && expect != "refused" {
+		t.Fatalf("BREEZE_LAB_HV_EXPECT must be success or refused, got %q", expect)
+	}
+	expectErr := strings.TrimSpace(os.Getenv("BREEZE_LAB_HV_EXPECT_ERROR"))
+	sourceVM := strings.TrimSpace(os.Getenv("BREEZE_LAB_HV_VM"))
+	failAfterImport := os.Getenv("BREEZE_LAB_HV_FAIL_AFTER_IMPORT") == "1"
+	killAfterImport := os.Getenv("BREEZE_LAB_HV_KILL_AFTER_IMPORT") == "1"
+	stopAfterBoot := os.Getenv("BREEZE_LAB_HV_STOP_AFTER_BOOT") == "1"
+
+	labHVPointJournal(t, dataDir)
+	prevFixed := hypervFixedVolumes
+	hypervFixedVolumes = volinfo.FixedMounts
+	t.Cleanup(func() { hypervFixedVolumes = prevFixed })
+
+	if err := os.MkdirAll(stagingBase, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if left := labHVRestoreStagingLeftovers(t, stagingBase); len(left) > 0 {
+		t.Fatalf("staging already holds restore staging dirs before the run: %v", left)
+	}
+
+	// The manifest, for the checkpoint type the restore must put back.
+	provider := providers.NewLocalProvider(storeDir)
+	manifestLocal := filepath.Join(t.TempDir(), "manifest.json")
+	if err := provider.Download("snapshots/"+snapshotID+"/manifest.json", manifestLocal); err != nil {
+		t.Fatalf("download the manifest of %s from %s: %v", snapshotID, storeDir, err)
+	}
+	manifestData, err := os.ReadFile(manifestLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest hyperv.CheckpointManifest
+	if err := json.Unmarshal(manifestData, &manifest); err != nil {
+		t.Fatalf("decode the manifest: %v", err)
+	}
+	t.Logf("snapshot %s: vm=%q originalCheckpointType=%q consistency=%q disks=%d", snapshotID, manifest.VMName, manifest.OriginalCheckpointType, manifest.ConsistencyType, len(manifest.Disks))
+
+	if failAfterImport {
+		labHVFailFinish(t)
+	}
+	if killAfterImport {
+		prev := importCheckpointTree
+		importCheckpointTree = func(ctx context.Context, p hyperv.CheckpointImportParams) (string, error) {
+			id, err := prev(ctx, p)
+			t.Logf("lab: import returned vmId=%q err=%v; exiting with code 3 now", id, err)
+			os.Exit(3)
+			return id, err
+		}
+		t.Cleanup(func() { importCheckpointTree = prev })
+	}
+
+	var sourceBefore map[string]string
+	if sourceVM != "" && failAfterImport {
+		files, err := labHVSourceChainFiles(sourceVM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("hashing %d source chain files of %q before the run", len(files), sourceVM)
+		if sourceBefore, err = labHVHashFiles(files); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mgr := backup.NewBackupManager(backup.BackupConfig{Provider: provider, StagingDir: stagingBase})
+	payload, err := json.Marshal(map[string]any{"snapshotId": snapshotID, "vmName": restoreName, "backupKind": hyperv.BackupKindCheckpoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("restore snapshot=%s as %q store=%s staging=%s expect=%s failAfterImport=%t killAfterImport=%t", snapshotID, restoreName, storeDir, stagingBase, expect, failAfterImport, killAfterImport)
+	start := time.Now()
+	res := executeCommand(backupipc.BackupCommandRequest{
+		CommandID: "lab-hv-restore-command", CommandType: "hyperv_restore", Payload: payload,
+	}, mgr, nil, nil, newActiveCommandCanceller())
+	t.Logf("result after %s: success=%t", time.Since(start).Round(time.Second), res.Success)
+	t.Logf("result stderr: %s", res.Stderr)
+	t.Logf("result stdout: %s", res.Stdout)
+
+	if left := labHVRestoreStagingLeftovers(t, stagingBase); len(left) > 0 {
+		t.Errorf("restore staging left under %s: %v", stagingBase, left)
+	}
+	labHVAssertRestoreJournalEmpty(t)
+
+	if expect == "success" {
+		if !res.Success {
+			t.Fatalf("want success, got failure: %s", res.Stderr)
+		}
+		var rr hyperv.RestoreResult
+		if err := json.Unmarshal([]byte(res.Stdout), &rr); err != nil {
+			t.Fatalf("parse the restore result %q: %v", res.Stdout, err)
+		}
+		t.Logf("RestoreResult: vmName=%q newVmId=%s restorePath=%s warnings=%q", rr.VMName, rr.NewVMID, rr.RestorePath, rr.Warnings)
+		if rr.VMName != restoreName {
+			t.Errorf("result vmName is %q, want %q", rr.VMName, restoreName)
+		}
+		if rr.NewVMID == "" || rr.RestorePath == "" {
+			t.Fatalf("the result lacks newVmId or restorePath: %+v", rr)
+		}
+		labHVAssertRestoredVM(t, rr.NewVMID, restoreName, rr.RestorePath, manifest.OriginalCheckpointType)
+
+		bootStart := time.Now()
+		idEnv := "BREEZE_LAB_PS_ID=" + rr.NewVMID
+		labHVMustPS(t, `Start-VM -VM (Get-VM -Id $env:BREEZE_LAB_PS_ID)`, idEnv)
+		deadline := bootStart.Add(300 * time.Second)
+		beat := ""
+		for time.Now().Before(deadline) {
+			beat = labHVMustPS(t, `(Get-VM -Id $env:BREEZE_LAB_PS_ID).Heartbeat.ToString()`, idEnv)
+			if strings.HasPrefix(beat, "Ok") {
+				break
+			}
+			time.Sleep(5 * time.Second)
+		}
+		elapsed := int(time.Since(bootStart).Seconds())
+		if !strings.HasPrefix(beat, "Ok") {
+			t.Errorf("nested: no heartbeat within 300 s (last %q)", beat)
+		} else {
+			t.Logf("nested: heartbeat %s after %d s", beat, elapsed)
+		}
+		if stopAfterBoot {
+			labHVMustPS(t, `Stop-VM -VM (Get-VM -Id $env:BREEZE_LAB_PS_ID) -TurnOff -Force`, idEnv)
+		} else {
+			t.Logf("the VM %q is left running for the operator's checks", restoreName)
+		}
+		return
+	}
+
+	// refused, or failed after the import: nothing may be left.
+	if res.Success {
+		t.Fatalf("want a failure, got success: %s", res.Stdout)
+	}
+	if expectErr != "" && !strings.Contains(res.Stderr, expectErr) {
+		t.Errorf("stderr does not contain %q: %s", expectErr, res.Stderr)
+	}
+	if n := labHVVMCountNamed(t, restoreName); n != 0 {
+		t.Errorf("%d VMs named %q exist after a failed restore", n, restoreName)
+	}
+	vmPath := labHVVMPath(t)
+	if entries, err := os.ReadDir(vmPath); err != nil {
+		t.Errorf("list the host VirtualMachinePath %s: %v", vmPath, err)
+	} else {
+		for _, e := range entries {
+			n := strings.ToLower(e.Name())
+			if strings.HasPrefix(n, restoreDestPrefix) && strings.Contains(n, strings.ToLower(restoreName)) {
+				t.Errorf("restore folder left under %s: %s", vmPath, e.Name())
+			}
+		}
+	}
+	if sourceBefore != nil {
+		files, err := labHVSourceChainFiles(sourceVM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := labHVHashFiles(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(after) != len(sourceBefore) {
+			t.Errorf("source chain has %d files after the run, %d before", len(after), len(sourceBefore))
+		}
+		for f, sum := range sourceBefore {
+			if after[f] != sum {
+				t.Errorf("source file %s changed: %s -> %s", f, sum, after[f])
+			}
+		}
+		t.Logf("source VM %q: %d chain files hashed, compared", sourceVM, len(sourceBefore))
+	}
+}
+
+// TestLabHypervCheckpointRestoreRecovery runs the helper's start-up recovery
+// against the restore journal a killed TestLabHypervCheckpointRestore left.
+func TestLabHypervCheckpointRestoreRecovery(t *testing.T) {
+	dataDir := labHVEnv(t, "BREEZE_LAB_HV_DATA_DIR")
+	stagingBase := labHVEnv(t, "BREEZE_LAB_HV_STAGING")
+	expect := labHVEnv(t, "BREEZE_LAB_HV_EXPECT_RECOVERY")
+	restoreName := strings.TrimSpace(os.Getenv("BREEZE_LAB_HV_RESTORE_NAME"))
+	if expect != "kept" && expect != "removed" {
+		t.Fatalf("BREEZE_LAB_HV_EXPECT_RECOVERY must be kept or removed, got %q", expect)
+	}
+	labHVPointJournal(t, dataDir)
+	prevFixed := hypervFixedVolumes
+	hypervFixedVolumes = volinfo.FixedMounts
+	t.Cleanup(func() { hypervFixedVolumes = prevFixed })
+	if os.Getenv("BREEZE_LAB_HV_RECOVERY_FAIL_VERIFY") == "1" {
+		labHVFailFinish(t)
+	}
+
+	entries, err := restoreJournalEntries()
+	if err != nil {
+		t.Fatalf("read the restore journal: %v", err)
+	}
+	for _, e := range entries {
+		t.Logf("journal entry before recovery: snapshot=%s dest=%s staging=%s vmName=%q vmId=%q state=%s", e.SnapshotID, e.Dest, e.Staging, e.VMName, e.VMID, e.State)
+	}
+	if len(entries) == 0 {
+		t.Fatal("the restore journal holds no entry to recover")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	n, err := recoverRestoreJournal(ctx)
+	t.Logf("recoverRestoreJournal: dropped=%d err=%v", n, err)
+	if err != nil {
+		t.Errorf("recoverRestoreJournal returned an error: %v", err)
+	}
+
+	labHVAssertRestoreJournalEmpty(t)
+	for _, e := range entries {
+		if _, err := os.Stat(e.Staging); !os.IsNotExist(err) {
+			t.Errorf("staging folder %s still exists (stat err %v)", e.Staging, err)
+		}
+		ids, err := findVMsUnder(ctx, e.Dest)
+		if err != nil {
+			t.Errorf("find VMs under %s: %v", e.Dest, err)
+			continue
+		}
+		switch expect {
+		case "kept":
+			if len(ids) != 1 {
+				t.Errorf("want exactly one VM under %s, found %d: %v", e.Dest, len(ids), ids)
+				continue
+			}
+			labHVAssertRestoredVM(t, ids[0], restoreName, e.Dest, "")
+		case "removed":
+			if len(ids) != 0 {
+				t.Errorf("VMs still keep files under %s: %v", e.Dest, ids)
+			}
+			if _, err := os.Stat(e.Dest); !os.IsNotExist(err) {
+				t.Errorf("destination folder %s still exists (stat err %v)", e.Dest, err)
+			}
+		}
+	}
+	if left := labHVRestoreStagingLeftovers(t, stagingBase); len(left) > 0 {
+		t.Errorf("restore staging left under %s: %v", stagingBase, left)
+	}
+}
+
+// TestLabHypervExportRestore restores a hyperv_export snapshot (TestLabHypervBackup's)
+// with this build: the export path is unchanged except that its preflight checks the
+// host's virtual machine path volume. Env: BREEZE_LAB_HV_STORE, BREEZE_LAB_HV_SNAPSHOT,
+// BREEZE_LAB_HV_RESTORE_NAME, BREEZE_LAB_HV_STAGING (all required). Success: the VM
+// exists, reaches heartbeat Ok* within 300 s, and no breeze-hyperv-restore-* staging
+// dir is left.
+func TestLabHypervExportRestore(t *testing.T) {
+	storeDir := labHVEnv(t, "BREEZE_LAB_HV_STORE")
+	snapshotID := labHVEnv(t, "BREEZE_LAB_HV_SNAPSHOT")
+	restoreName := labHVEnv(t, "BREEZE_LAB_HV_RESTORE_NAME")
+	stagingBase := labHVEnv(t, "BREEZE_LAB_HV_STAGING")
+	mgr := backup.NewBackupManager(backup.BackupConfig{Provider: providers.NewLocalProvider(storeDir), StagingDir: stagingBase})
+	payload, err := json.Marshal(map[string]any{"snapshotId": snapshotID, "vmName": restoreName, "backupKind": "hyperv_export"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	res := executeCommand(backupipc.BackupCommandRequest{
+		CommandID: "lab-hv-export-restore", CommandType: "hyperv_restore", Payload: payload,
+	}, mgr, nil, nil, newActiveCommandCanceller())
+	t.Logf("result after %s (nested): success=%t stderr=%s stdout=%s", time.Since(start).Round(time.Second), res.Success, res.Stderr, res.Stdout)
+	if !res.Success {
+		t.Fatalf("export restore failed: %s", res.Stderr)
+	}
+	env := "BREEZE_LAB_PS_NAME=" + restoreName
+	t.Logf("restored VM: %s", labHVMustPS(t, `$v = @(Get-VM | Where-Object { $_.Name -ceq $env:BREEZE_LAB_PS_NAME }); if ($v.Count -ne 1) { throw "found $($v.Count) VMs" }; "path=$($v[0].Path) state=$($v[0].State)"`, env))
+	labHVMustPS(t, `Start-VM -VM @(Get-VM | Where-Object { $_.Name -ceq $env:BREEZE_LAB_PS_NAME })[0]`, env)
+	deadline := time.Now().Add(300 * time.Second)
+	beat := ""
+	for time.Now().Before(deadline) {
+		beat = strings.TrimSpace(labHVMustPS(t, `[string]@(Get-VM | Where-Object { $_.Name -ceq $env:BREEZE_LAB_PS_NAME })[0].Heartbeat`, env))
+		if strings.HasPrefix(beat, "Ok") {
+			break
+		}
+		time.Sleep(5 * time.Second)
+	}
+	t.Logf("nested: heartbeat %s after %s", beat, time.Since(start).Round(time.Second))
+	if !strings.HasPrefix(beat, "Ok") {
+		t.Fatalf("restored VM heartbeat %q, want Ok*", beat)
+	}
+	entries, err := os.ReadDir(stagingBase)
+	if err != nil {
+		t.Fatalf("list staging base: %v", err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "breeze-hyperv-restore-") {
+			t.Errorf("export restore staging left: %s", e.Name())
 		}
 	}
 }

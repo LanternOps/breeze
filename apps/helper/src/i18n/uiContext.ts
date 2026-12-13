@@ -21,9 +21,18 @@ const listeners = new Set<() => void>();
 
 function set(next: UiContext): void {
   state = next;
-  // Security windows never take tenant colours; `{}` also clears any already set.
-  applyBrandingColors(isSecurityWindowHash(window.location.hash) ? {} : next.branding);
+  reapplyBrandingColors();
   listeners.forEach((l) => l());
+}
+
+/**
+ * Applies the current branding colours against the theme now in force. Run
+ * again when the OS theme flips: a colour readable in light can be
+ * unreadable in dark (`brandAccentFor`). Security windows never take tenant
+ * colours; `{}` also clears any already set.
+ */
+export function reapplyBrandingColors(): void {
+  applyBrandingColors(isSecurityWindowHash(window.location.hash) ? {} : state.branding);
 }
 
 /** Test seam and the single writer. Input is re-validated. */

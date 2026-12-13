@@ -16,7 +16,7 @@ Wisp runs your day.              → one per person, hosted: home · thread · b
                                     nudges · memory · grant · spend meter
 Governance                       → Risk engine · Approvals · Budgets & usage ·
                                     Providers & models · Tool sources · Kill switch · Audit
-Doors for other people           → Breeze Helper / Breeze Assist (end users on the device)
+Doors for other people           → Breeze Assist (end users on the device)
                                     Breeze AI for Office (end users in Office)
                                     MCP server (AI clients) · Mobile
 ```
@@ -45,7 +45,7 @@ The same controls apply to every worker: the [AI risk engine](#ai-risk-engine) a
 
 ## Doors for other people
 
-- **[Breeze Helper](/agents/helper/)** gives end users an AI chat on their own device (see [Helper AI Chat](#helper-ai-chat)).
+- **[Breeze Assist](/agents/helper/)** gives end users an AI chat on their own device (see [Helper AI Chat](#helper-ai-chat)).
 - **[Breeze AI for Office](/features/ai-for-office/)** brings it to your clients in Office.
 - **[MCP server](/features/mcp-server/)** connects Claude Desktop, Cursor and other AI clients.
 - **[Mobile](/features/mobile/)** carries approvals and Wisp nudges in your pocket.
@@ -54,7 +54,7 @@ The same controls apply to every worker: the [AI risk engine](#ai-risk-engine) a
 
 ## AI Risk Engine
 
-The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **Security → AI Risk** in the sidebar.
+The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar.
 
 ### AI-authored scripts
 
@@ -116,7 +116,7 @@ To decide a pending four-eyes request:
 
 <Steps>
 
-1. Open **Security → AI Risk**.
+1. Open **AI → AI governance**.
 
 2. Click **Approval History**.
 
@@ -161,7 +161,7 @@ A chat turn that is waiting on an approval is held open, so the wait is bounded.
 - A **supervised** Tier 3 request stops waiting and expires at the same moment. It never runs. To proceed, ask the AI again.
 - A **four-eyes** request stops holding the chat, but it stays open for its full 60 minutes. If a second person approves it in that time, it still runs.
 
-The timeout is for interactive chat only. It deliberately stops at 60 minutes. Work that must wait longer, such as scheduled or overnight AI agent runs, goes through the durable approvals queue (**Security → AI Risk → Approval History** and the mobile app), where a request stays open for 24 hours.
+The timeout is for interactive chat only. It deliberately stops at 60 minutes. Work that must wait longer, such as scheduled or overnight AI agent runs, goes through the durable approvals queue (**AI → AI governance → Approval History** and the mobile app), where a request stays open for 24 hours.
 
 #### Approving your own request when you are the only approver
 
@@ -228,7 +228,7 @@ Every per-tool limit becomes `ceil(limit × multiplier)`. At a multiplier of 3, 
 - The multiplier can only raise a limit. It never lowers or removes one. The API rejects a value outside 1–10, and a stored value that is out of range is treated as 1.
 - You set it in the same two places as the other budget fields (see [Configuring thresholds](#configuring-thresholds)): **Org settings → AI** for one organisation, or the **AI Budgets & Limits** tab of Partner Settings for every organisation under the partner. A partner value overrides the organisation value and locks the field.
 - The organisation of the current call selects the multiplier: the chat session's organisation, or the MCP API key's organisation. A partner-scoped MCP caller that has no organisation uses the partner's value. Because the counter is shared across organisations, a user who works in two organisations with different multipliers is checked against the limit of the organisation they are working in now.
-- **AI Risk → Rate Limits** shows the limits that are in effect for the selected organisation, with the multiplier applied, and shows the default next to each limit that was raised.
+- **AI governance → Rate Limits** shows the limits that are in effect for the selected organisation, with the multiplier applied, and shows the default next to each limit that was raised.
 
 ### Action Plans
 
@@ -241,7 +241,7 @@ The AI can propose multi-step action plans for complex operations that require h
 
 Action plans are subject to the same approval workflow as Tier 3 tools — the plan must be approved before any steps execute.
 
-Each proposed plan is also one request on the **Approvals** page and in the mobile app's approvals list, and it can be approved there instead of in the chat. No push notification is sent for it. The request is rated at the plan's highest-risk step among the steps the plan's approval covers, and your [Approval Security](/features/approval-security/) policy applies to it as it does to a single action. If the policy asks for a stronger verification than a tap in the chat, the plan card says so and links to the request; approving it on the Approvals page starts the plan. A step at Tier 3 or above still asks for its own approval when the plan reaches it.
+Each proposed plan is also one request on the **Action approvals** page and in the mobile app's approvals list, and it can be approved there instead of in the chat. No push notification is sent for it. The request is rated at the plan's highest-risk step among the steps the plan's approval covers, and your [Approval Security](/features/approval-security/) policy applies to it as it does to a single action. If the policy asks for a stronger verification than a tap in the chat, the plan card says so and links to the request; approving it on the Action approvals page starts the plan. A step at Tier 3 or above still asks for its own approval when the plan reaches it.
 
 ### Dashboard sections
 
@@ -331,7 +331,7 @@ this to my machine" gets the answer in the one artifact designed to hold it.
 
 ## Helper AI Chat
 
-The Breeze Helper tray application includes an AI chat interface designed for end users (not just administrators). When enabled at the organisation level, end users can ask the Helper questions about their device, troubleshoot issues, and request common IT actions — all without opening a support ticket.
+The Breeze Assist tray application (installed as Breeze Helper) includes an AI chat interface designed for end users (not just administrators). When enabled at the organisation level, end users can ask Assist questions about their device, troubleshoot issues, and request common IT actions — all without opening a support ticket.
 
 ### How it works
 
@@ -732,6 +732,8 @@ Every write, and every live event-log read, needs a session that has completed M
 
 AI agents can read these tools. Their link-group and manual-asset writes need an allowlist entry; a manual-asset delete and a warranty refresh become proposals that a person approves. Agents are never offered `manage_tenant_variables` writes (an agent that runs scripts must not also choose their inputs) or `manage_device_function` (set): a device's function decides dynamic-group membership, which can widen what an agent may act on. A session bound to specific devices cannot change link groups or use manual assets, and its reads only show the devices it may see.
 
+A saved device filter is a device group. To save one, use `manage_groups` with the `create` action; creating a group is Tier 3, so it is approved before it runs.
+
 ---
 
 ## Context-Aware Help Panel
@@ -799,8 +801,6 @@ The ticket, quote, billing-catalog, and PSA admin write tools are tiered per act
 | `manage_quotes (send)` | 3 | Send a quote to the customer (four-eyes) |
 | `manage_billing_catalog (create_item)` | 2 | Add a billing catalog item (inert until a quote, invoice, or contract uses it) |
 | `manage_billing_catalog (update_item/archive_item/set_price/remove_price/set_org_price/remove_org_price/set_bundle_components)` | 3 | Change items, price-book prices, organization price overrides, and bundles — contract renewals bill the live price |
-| `manage_saved_filters (list/get)` | 1 | List and view saved device filters |
-| `manage_saved_filters (create/delete)` | 2 | Create or delete a saved device filter |
 | `manage_tags (list)` | 1 | List device tags |
 | `manage_tags (add/remove)` | 2 | Add or remove device tags. AI agents can never change tags, because tags can change which devices an agent is scoped to |
 | `manage_notification_channels (list)` | 1 | List notification channels |
@@ -1091,9 +1091,9 @@ The **Failovers** column on the AI usage page counts calls that a backup model s
 
 **Tier 3 action pending but never executing**
 
-Tier 3 actions require manual approval. Open **Security → AI Risk → Approval History** and approve or reject the pending request.
+Tier 3 actions require manual approval. Open **AI → AI governance → Approval History** and approve or reject the pending request.
 
-**AI Risk Engine dashboard shows no data**
+**The AI governance page shows no data**
 
 The dashboard requires at least one AI tool execution to have occurred. Ask the AI assistant a question about your fleet to generate initial data.
 

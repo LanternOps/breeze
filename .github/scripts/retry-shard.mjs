@@ -445,15 +445,22 @@ function runAttempt(command, { cwd, runner, label, attempt = 1, stallMinutes = n
     // In its own group the child no longer receives the terminal's or the
     // runner's signals with us, so forward them to the whole group. One
     // SIGKILL fallback per attempt, however many signals arrive: anything
-    // still holding the pipes 10 s after the first kill is not exiting.
+    // still holding the pipes after the grace period is not exiting.
     let hardKill = null;
-    const killGroup = (sig) => {
+    const killGroup = (sig, graceMs = 10_000) => {
       signalTree(child, sig);
-      hardKill ??= setTimeout(() => signalTree(child, 'SIGKILL'), 10_000);
+      hardKill ??= setTimeout(() => signalTree(child, 'SIGKILL'), graceMs);
     };
     const forward = (sig) => {
+      // The pair wrapper allows two seconds before killing this process. Give its
+      // detached workers one second, even if a previous stall armed a longer timer.
+      const paired = process.env.BREEZE_INTEGRATION_PAIR === '1';
+      if (paired && !interrupted) {
+        clearTimeout(hardKill);
+        hardKill = null;
+      }
       interrupted = true;
-      if (watch) killGroup(sig);
+      if (watch) killGroup(sig, paired ? 1000 : 10_000);
       else child.kill(sig);
     };
     process.on('SIGINT', forward);

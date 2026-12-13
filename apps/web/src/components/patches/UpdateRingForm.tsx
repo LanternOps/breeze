@@ -496,6 +496,9 @@ export default function UpdateRingForm({
         <div className="mt-4 rounded-md border bg-muted/30 p-4" data-testid="ring-feature-updates-section">
           <label htmlFor="ring-feature-updates-mode" className={labelClass}>{t('updateRingForm.featureUpdates.title')}</label>
           <p className="mt-1 text-xs text-muted-foreground">{t('updateRingForm.featureUpdates.description')}</p>
+          <p className="mt-1 text-xs text-muted-foreground" data-testid="ring-feature-updates-windows-only">
+            {t('updateRingForm.featureUpdates.windowsOnly')}
+          </p>
           <select
             id="ring-feature-updates-mode"
             data-testid="ring-feature-updates-mode"
@@ -693,6 +696,12 @@ export default function UpdateRingForm({
                     </button>
                   </div>
                 </div>
+
+                {rule?.category === 'feature' && (
+                  <p className="mt-2 text-xs text-muted-foreground" data-testid={`ring-category-${index}-windows-only`}>
+                    {t('updateRingForm.featureUpdates.windowsOnly')}
+                  </p>
+                )}
 
                 {rule?.autoApprove ? (
                   <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-t pt-4">

@@ -320,6 +320,15 @@ describe('ticket validators', () => {
   });
 });
 
+describe('listTicketsQuerySchema wantsPerson (#13240 W07)', () => {
+  it('parses true and false like imported, and is absent by default', () => {
+    expect(listTicketsQuerySchema.parse({ wantsPerson: 'true' }).wantsPerson).toBe(true);
+    expect(listTicketsQuerySchema.parse({ wantsPerson: 'false' }).wantsPerson).toBe(false);
+    expect(listTicketsQuerySchema.parse({}).wantsPerson).toBeUndefined();
+    expect(listTicketsQuerySchema.safeParse({ wantsPerson: '1' }).success).toBe(false);
+  });
+});
+
 describe('listTicketsQuerySchema showMerged (#8972)', () => {
   it('parses showMerged true/false strings and leaves it undefined when omitted', () => {
     expect(listTicketsQuerySchema.parse({ showMerged: 'true' }).showMerged).toBe(true);

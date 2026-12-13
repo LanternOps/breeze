@@ -185,7 +185,8 @@
       "orgRule": "Regola dell’organizzazione: {{name}}",
       "partnerDefault": "Impostazione predefinita del partner: {{name}}",
       "orgDefault": "Impostazione predefinita dell’organizzazione: {{name}}",
-      "noRow": "Nessuna riga di consegna configurata.",
+      "everythingElse": "Tutto il resto",
+      "inboxOnly": "Solo posta in arrivo",
       "monitorOverride": "Impostazione propria del monitor",
       "escalation": "Escalation tramite {{name}}",
       "withoutSite": "Nessuna sede selezionata; le regole specifiche della sede sono escluse.",
@@ -383,6 +384,11 @@
   },
   "deploy": {
     "title": "Distribuisci monitor",
+    "monitor": "Monitor da distribuire",
+    "selectMonitor": "Seleziona un monitor",
+    "noMonitorsForPartnerGroup": "Nessun monitor può controllare questo gruppo. Un gruppo a livello di partner accetta solo monitor a livello di partner, e non ce ne sono.",
+    "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
+    "partnerWideMonitorsHidden": "I monitor a livello di partner non sono elencati: per distribuirli serve l’accesso completo al partner.",
     "existingPolicy": "Collega a un criterio di configurazione esistente",
     "newPolicy": "Crea un criterio per",
     "levels": {
@@ -403,7 +409,8 @@
       "loadGroups": "Impossibile caricare i gruppi di dispositivi.",
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
-      "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra."
+      "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
+      "loadMonitors": "Impossibile caricare i monitor."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
     "organizationGroups": "Gruppi dell’organizzazione"

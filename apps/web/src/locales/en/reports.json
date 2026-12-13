@@ -814,6 +814,7 @@
       "emailDistributionList": "Email distribution list",
       "errors": {
         "generatePreview": "Failed to generate preview",
+        "generateReport": "Failed to generate report",
         "generic": "An error occurred",
         "loadLivePreview": "Failed to load live preview",
         "reportNameRequired": "Report name is required.",

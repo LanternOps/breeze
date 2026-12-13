@@ -20,6 +20,7 @@ import { deviceSiteDenied, deviceIdSiteDenied } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore, type AiRestoreAuthorization } from './aiToolsRestoreAuthorization';
 import { startRebuildEngineVmRestore } from './vmRestoreRebuildEngine';
+import { isFeatureVisible } from './featureMaturity';
 import type { HypervOptions } from './bareMetalRebuildSchemas';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
@@ -137,6 +138,11 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     handler: safeHandler('restore_as_vm', async (input, auth) => {
       const snapshotId = input.snapshotId as string;
       const engine = input.engine === 'rebuild' ? 'rebuild' : 'hyperv';
+      // The Hyper-V engine is a hidden feature (feature maturity registry, backup_vm_restore_new);
+      // the tool stays listed because the rebuild engine shares it.
+      if (engine === 'hyperv' && !isFeatureVisible('backup_vm_restore_new')) {
+        return JSON.stringify({ error: 'Restore engine "hyperv" is not available on this server. Use engine "rebuild" with a rebuildHostDeviceId to rebuild the snapshot into a VHDX instead.' });
+      }
 
       if (engine === 'rebuild') {
         const rebuildHostDeviceId = input.rebuildHostDeviceId as string;

@@ -5,10 +5,11 @@ import { Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Eye, Clock, 
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { executionRowStatusConfig as statusConfig, resolveExecutionStatusLabel } from './executionStatus';
-import type { ExecutionStatus, CancelState } from '@breeze/shared';
+import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } from '@breeze/shared';
 import type { RunContextValue } from '@/components/common/RunContext';
 import { hasPermission } from '@/lib/permissions';
 import { FilterSelect } from '../shared/FilterSelect';
+import { DeviceCell } from '../shared/list';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
@@ -78,6 +79,8 @@ export type ScriptExecution = {
   // "too late" / "stop failed" copy once the execution reaches a terminal
   // status. Absent/null means no cancel was ever requested.
   cancelState?: CancelState | null;
+  // #13159 — status held when the stop was requested; pending/queued + cancelled = never delivered.
+  cancelPrevStatus?: ExecutionStatus | null;
   // #9563 — the device's own status (devices.status), from both execution read
   // endpoints. Lets a `queued` run say "device offline" only when the device
   // really is offline, rather than whenever no agent session took the command.
@@ -408,7 +411,12 @@ export default function ExecutionHistory({
                     {showScriptName && (
                       <td className="px-4 py-3 text-sm font-medium">{execution.scriptName}</td>
                     )}
-                    <td className="px-4 py-3 text-sm">{execution.deviceHostname}</td>
+                    <td className="px-4 py-3 text-sm">
+                      <DeviceCell
+                        device={{ id: execution.deviceId, name: execution.deviceHostname, status: execution.deviceStatus }}
+                        showOrg={false}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         data-testid={`execution-status-${execution.id}`}
@@ -424,10 +432,12 @@ export default function ExecutionHistory({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {execution.startedAt ? formatDateTime(execution.startedAt, t, timezone) : '—'}
+                      {execution.startedAt && !isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? formatDateTime(execution.startedAt, t, timezone) : '—'}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {execution.status === 'running' ? (
+                      {isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? (
+                        t('executionDetails.fields.durationNotRun')
+                      ) : execution.status === 'running' ? (
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3 animate-pulse" />
                           {t('executionHistory.status.running')}
@@ -437,7 +447,7 @@ export default function ExecutionHistory({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {execution.exitCode !== undefined ? (
+                      {execution.exitCode !== undefined && !isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? (
                         <span className={cn(
                           'inline-flex items-center rounded px-2 py-0.5 text-xs font-mono',
                           execution.exitCode === 0

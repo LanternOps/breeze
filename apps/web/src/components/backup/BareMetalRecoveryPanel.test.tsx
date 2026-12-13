@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
+  apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
 }));
 
 vi.mock('@/lib/navigation', () => ({
@@ -46,6 +47,14 @@ afterEach(() => {
 });
 
 describe('BareMetalRecoveryPanel', () => {
+  it('carries no Beta badge of its own: the Recovery Bootstrap heading owns it', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: [] }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+
+    expect(screen.queryByTestId('maturity-badge-backup_bare_metal')).toBeNull();
+  });
+
   it('creates a recovery and shows the formatted code', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -124,6 +133,54 @@ describe('BareMetalRecoveryPanel', () => {
     expect(bodies).toEqual([
       { snapshotId: SNAPSHOT_ID, identity: 'original' },
       { snapshotId: SNAPSHOT_ID, identity: 'original', confirmUnattestedRestore: true },
+    ]);
+  });
+
+  it('asks for a second factor before creating a recovery, then resubmits with the grant', async () => {
+    let posts = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url.startsWith('/backup/snapshots?') && method === 'GET') {
+        return makeJsonResponse({ data: [{ id: SNAPSHOT_ID, deviceId: 'device-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T10:00:00Z' }] });
+      }
+      if (url === '/users/me') return makeJsonResponse({ mfaEnabled: true, mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return makeJsonResponse([]);
+      if (url === '/auth/mfa/step-up' && method === 'POST') return makeJsonResponse({ stepUpGrantId: 'grant-bmr' });
+      if (url.startsWith('/backup/bmr/recoveries?') && method === 'GET') return makeJsonResponse({ data: [] });
+      if (url.startsWith('/backup/bmr/recoveries?') && method === 'POST') {
+        posts += 1;
+        if (posts === 1) return makeJsonResponse({
+          error: 'Confirm', code: 'MFA_STEP_UP_REQUIRED',
+          stepUp: { operation: 'recovery_credential_mint', resource: { kind: 'bmr_recovery', snapshotId: SNAPSHOT_ID } },
+        }, false, 403);
+        return makeJsonResponse({
+          id: RECOVERY_ID, deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'original',
+          status: 'created', overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', failureReason: null,
+          code: 'ABC-DEF-GHJ',
+        }, true, 201);
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+    fireEvent.change(screen.getByLabelText('Snapshot'), { target: { value: SNAPSHOT_ID } });
+    fireEvent.click(screen.getByText('Create recovery code'));
+    await flush();
+
+    expect(screen.queryByTestId('bare-metal-recovery-code')).toBeNull();
+    fireEvent.change(screen.getByTestId('second-factor-stepup-code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('second-factor-stepup-confirm'));
+    await flush();
+
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+    const bodies = fetchMock.mock.calls
+      .filter(([url, init]) => String(url).startsWith('/backup/bmr/recoveries?') && (init as RequestInit | undefined)?.method === 'POST')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    expect(bodies).toEqual([
+      { snapshotId: SNAPSHOT_ID, identity: 'original' },
+      { snapshotId: SNAPSHOT_ID, identity: 'original', secondFactorGrant: 'grant-bmr' },
     ]);
   });
 

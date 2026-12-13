@@ -11,7 +11,7 @@ tracking_issue: LanternOps/breeze#13240
 **Architecture:**
 - **Shell.** A tab registry (Home · Assistant · Requests · This computer, plus Files) replaces the hard-coded views in `AppShell.tsx`. Home and Welcome carry a branded band; everything sits on the existing `--ws-*` tokens and follows the OS light or dark setting.
 - **Identity.** The agent asks the API for a one-hour credential per verified OS account (`helper_principal_tokens`, prefix `brz_p_`) and hands it only to that account's Assist session. Every personal route derives the owner from the credential.
-- **Requests.** A request is a ticket (`source = 'assist'`) plus one `assist_requests` row that holds what must never change: the owner and the install it was sent from. The thread is the ticket's public comments. Hearing back rides a sequence number on the agent's check-in; no ticket text passes through the agent.
+- **Requests.** A request is a ticket (`source = 'assist'`) plus one `assist_requests` row that holds what must never change: the owner and the install it was sent from. The thread is the ticket's public comments. The agent forwards an opaque revision on check-in. Assist fetches unread activity using the person's credential.
 
 **Tech Stack:**
 - Assist: Tauri v2, Rust, React, Tailwind v4 (`apps/helper`).
@@ -748,20 +748,20 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 **Interfaces:**
 - **Table `assist_requests`** (a ticket child with a denormalized `org_id`; forced RLS):
   - `id`, `org_id`, `ticket_id uuid not null unique` (composite FK `(ticket_id, org_id)` → `tickets(id, org_id)`, `ON DELETE CASCADE`, `DEFERRABLE INITIALLY IMMEDIATE`, with a fixed constraint name both movers defer)
-  - `origin_device_id uuid` (FK `devices(id) ON DELETE SET NULL`), `origin_agent_id varchar(64) not null` (the install it was sent from)
+  - `origin_device_id uuid` (FK `devices(id) ON DELETE SET NULL`), `origin_agent_id varchar(64) not null`, `origin_ownership_epoch integer not null` (the device ownership epoch when sent)
   - `owner_key varchar(200) not null`, `owner_kind varchar(20) not null`, `owner_display_name varchar(256)`
   - `entry_point varchar(10) not null` CHECK in `form | chat`, `ai_session_id uuid` (FK `ai_sessions(id) ON DELETE SET NULL`)
   - `wants_person boolean not null default false`, `blocking boolean not null default false`, `contact_hint varchar(200)`
-  - `client_nonce uuid not null`, unique on `(origin_agent_id, owner_key, client_nonce)`
+  - `client_nonce uuid not null`, unique on `(origin_agent_id, origin_ownership_epoch, owner_key, client_nonce)`
   - `folded_into_request_id uuid` (self FK, `ON DELETE SET NULL`)
   - `staff_activity_seq bigint not null default 0`, `read_seq bigint not null default 0`
   - `created_at timestamptz not null default now()`
-  - Index on `(origin_device_id, owner_key)`. Sequence `assist_request_activity_seq`.
+  - Index on `(origin_device_id, origin_agent_id, origin_ownership_epoch, owner_key)`. Sequence `assist_request_activity_seq`.
 - *Plan call: the column is `origin_device_id`, not `device_id`.* It records where the request was sent from and never changes. The row's org follows its ticket, so the table is a ticket child (`TICKET_ORG_DENORMALIZED_TABLES`, `TICKET_CHILD_ORG_REWRITE_LOCK_ORDER` and `CUSTOM_ORG_REWRITE_TABLES`, same relative order, **before** `ticket_attachments`, which Task 28 points at it). The device-delete coverage test scans column names, so `ON DELETE SET NULL` is what detaches the row.
-- *Plan call: the install marker is the agent id*, not `install_enrolled_at` (§5.2 named that column; it is nullable and does not change on reattachment).
+- *Plan call: requests bind to the agent id and ownership epoch at creation.* Device moves, ticket moves and org merges update only the request’s `org_id`.
 - **Dispositions:** org cascade delete; org merge `repoint` (a `follows-parent` row would keep the old `org_id` and fail its composite FK); export `included` for the scalar columns and `excludedSensitive` for `owner_key`, `client_nonce` and `contact_hint`; a device org move rewrites `org_id` through `ticket_id IN (SELECT id FROM tickets WHERE device_id = …)`; a ticket org move rewrites it in the ticket-child loop; device delete nulls `origin_device_id` and keeps the row.
 - **Ticket merge.** `ticket_id` is unique, so the row is not repointed. When ticket S merges into D:
-  - `MergeRefusalCode` gains `'assist_owner_mismatch'`. `evaluateMergeEligibility` refuses unless neither ticket has a request row, or both have one with equal, non-null `origin_device_id`, equal `origin_agent_id` and equal `owner_key`. `execute.ts` re-checks it under both ticket locks.
+  - `MergeRefusalCode` gains `'MERGE_ASSIST_OWNER_MISMATCH'`. `evaluateMergeEligibility` refuses unless neither ticket has a request row, or both have one with equal, non-null `origin_device_id`, equal `origin_agent_id`, equal `origin_ownership_epoch` and equal `owner_key`. `execute.ts` re-checks it under both ticket locks.
   - S's row gets `folded_into_request_id = D's row`, and every row already folded into S is re-pointed to D, so a chain is never more than one step. `MERGED_TABLES` gains the table with that statement.
   - Folding and the refusal ship together in this task.
 
@@ -794,15 +794,17 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   export type AssistRequestState = 'open' | 'waiting' | 'done';
   export interface AssistRequestSummary {
     id: string; number: string; subject: string; state: AssistRequestState;
-    createdAt: string; lastActivityAt: string; unread: boolean; lastReplyBy: string | null;
+    createdAt: string; lastActivityAt: string; unread: boolean;
+    // Author and time of the latest public, undeleted provider comment.
+    lastReplyBy: string | null; lastReplyAt: string | null;
   }
   ```
 - `subjectFromText(text: string): string` (shared, so Assist's Task 31 uses the same rule): the first non-empty line; when it is longer than 80 code points, cut at the last space at or before 80 and append `…`.
 - `assistRequestsAvailability(device, partnerId, settings, principal): 'on' | 'off'` is `on` only when all hold: a principal is present, `assistRequestsStage(partnerId)`, `settings.showRequestSupport`, and service management is not off for the partner (`assertTicketCreationAllowed`, `apps/api/src/services/serviceManagement.ts:82`). `/helper/config` reports it in `requests.state`.
-- `ownedRequestConditions(device, principal)`: `origin_device_id = device.id AND origin_agent_id = device.agentId AND org_id = device.orgId AND owner_key = principal.principalKey`. Every read and write in Tasks 24–36 goes through it.
+- `ownedRequestConditions(device, principal)`: `origin_device_id = device.id AND origin_agent_id = device.agentId AND origin_ownership_epoch = device.ownershipEpoch AND org_id = device.orgId AND owner_key = principal.principalKey`. Every read and write in Tasks 24–36 goes through it.
 - **Database context.** Reads run in the helper's own context, with RLS as the floor. Writes (the ticket, the request row, replies, the reopen) run in one short system-context transaction, entered with `runOutsideDbContext`, after the owner check and re-checking it under the row lock. The `ticket_comments` INSERT policy admits a comment with no user only in system scope (`apps/api/migrations/2026-06-13-b-fk-child-rls-backstop.sql:233`), which is how the inbound-email writer already works.
 - `POST /helper/requests` → `201 AssistRequestSummary` (or `200` with the first request on a repeated nonce).
-  - Ticket: `createTicket({ source: 'assist', orgId, deviceId, subject, description: text, priority: blocking ? 'high' : 'normal', submitterName: principal.displayUsername, deviceLinkSource: 'assist' }, { kind: 'system', source: 'assist', name: principal.displayUsername })`. `requesterContactId`, `submittedBy` and `submitterEmail` stay unset.
+  - Ticket: `createTicket({ source: 'assist', orgId, deviceId, subject, description: text, priority: blocking ? 'high' : 'normal', submitterName: assistDisplayName(principal.displayUsername), deviceLinkSource: 'assist' }, { kind: 'system', source: 'assist', name: assistDisplayName(principal.displayUsername) ?? 'Breeze Assist' })`. `requesterContactId`, `submittedBy` and `submitterEmail` stay unset.
   - `entryPoint: 'chat'` requires `sessionId` to be a session this owner owns (Task 20's conditions); otherwise 404.
   - Limits: 5 per 10 minutes per owner (`assist_req_create:<deviceId>:<ownerKey>`) and 20 per hour per device.
   - Unavailable → `403 { code: 'requests_unavailable' }`. Service management off → `409 { code: 'service_management_off' }`.
@@ -829,7 +831,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - Create: `apps/api/migrations/<next>-ticket-comments-client-nonce.sql`, `apps/api/src/services/assistRequests/{thread,reply,activity}.ts` (+ tests), `apps/api/src/__tests__/integration/assistRequestThread.integration.test.ts`
 - Modify:
   - `apps/api/src/routes/helper/requests.ts`, `packages/shared/src/validators/assistRequests.ts`
-  - `apps/api/src/db/schema/portal.ts:448-549` (`ticket_comments.client_nonce`), `apps/api/src/services/tenantExportPolicyRegistry.ts`
+  - `apps/api/src/db/schema/portal.ts:448-549` (`ticket_comments.client_nonce`), export policy contract test beside `apps/api/src/services/tenantExportPolicyRegistry.ts`
   - `apps/api/src/services/ticketService.ts:2824-2919` (`addTicketComment`), `:1763` (`changeTicketStatus`), `:4713`; `apps/api/src/services/inboundEmail/emailComments.ts:30`; `apps/api/src/services/ticketMerge/execute.ts:353`; `apps/api/src/services/ticketChildWriters.ts`
   - requester classification: `apps/web/src/components/tickets/TicketFeed.tsx:29`, `apps/portal/src/components/portal/TicketDetails.tsx:431`, `apps/api/src/services/aiAgents/runnerPrompt.ts:1986`, `apps/api/src/services/ticketService.ts:4713`
 
@@ -844,6 +846,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
     messages: AssistThreadMessage[];
     live: { name: string } | null;   // always null until Task 36
     cursor: string;
+    truncated: boolean;
   }
   export const assistReplySchema = z.object({
     body: z.string().trim().max(10_000).default(''),
@@ -852,32 +855,36 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   }).refine((v) => v.body.length > 0 || v.attachmentIds.length > 0);
   ```
 - `GET /helper/requests/:id?since=<cursor>`:
-  - The first message is the ticket description, `from: 'you'`.
+  - A folded id opens the family thread and returns the head's request summary. The first message is the ticket description, `from: 'you'`.
   - Then comments where `is_public = true`, `deleted_at IS NULL` and `comment_type = 'comment'`, from this ticket and from the tickets of rows folded into this request, oldest first.
   - `from` is `'you'` for `author_type = 'assist'`, else `'staff'`. `authorName` for staff is the technician's display name.
-  - Nothing else about the ticket is returned (§5.2).
-- `POST /helper/requests/:id/replies`, in the system-context transaction of Task 24, under the ticket row lock:
-  - Insert the comment with `authorType: 'assist'`, `isPublic: true`, `authorName: principal.displayUsername`, `originPrincipalKind: 'user'` and `client_nonce`. The outbox row (`writeTicketCommentedOutbox`, `apps/api/src/services/ticketService.ts:461`) is written in the same transaction; the queue event follows the commit, as `announceCustomerComment` does (`:492`). It never calls `addTicketComment`, so it never stamps first response.
-  - `ticket_comments.client_nonce uuid`, with a partial unique index on `(ticket_id, client_nonce) WHERE client_nonce IS NOT NULL`. A repeated nonce returns the first comment. Export class `excludedSensitive`.
+  - Reading a folded ID returns the owned head in `request` and the family's public messages (§5.2).
+  - The response window holds up to 500 messages, including the opening description and the newest 499 other visible messages in chronological order. `truncated` is true when older messages fall outside that window. A matching `since` cursor returns the following messages. A cursor outside the current window returns the window.
+  - The list, thread and attachment download GETs share a limit of 120 views per minute per device and owner.
+- `POST /helper/requests/:id/replies` uses the system-context transaction of Task 24. Verify the current device binding under `FOR SHARE`, then lock the ticket and its owned request row in that order.
+  - Verify the current device binding under `FOR SHARE` before taking the ticket lock, then re-check the request ownership under lock. This order matches the device move.
+  - Insert the comment with `authorType: 'assist'`, `isPublic: true`, `authorName: assistDisplayName(principal.displayUsername)`, `originPrincipalKind: 'user'` and `client_nonce`. The outbox row (`writeTicketCommentedOutbox`, `apps/api/src/services/ticketService.ts:461`) is written in the same transaction; the queue event follows the commit, as `announceCustomerComment` does (`:492`). It never calls `addTicketComment`, so it never stamps first response.
+  - `ticket_comments.client_nonce uuid`, with a partial unique index on `(ticket_id, client_nonce) WHERE client_nonce IS NOT NULL`. A repeated nonce returns the first comment. Tenant export omits `ticket_comments` as a whole, including `client_nonce`.
   - On a `resolved` ticket: add the comment, then `changeTicketStatus(id, { status: 'open' }, {}, actor)`, as `reopenResolvedTicket` does (`apps/api/src/services/inboundEmail/inboundEmailService.ts:1145`).
-  - On a `closed` ticket: create a new ticket (`source: 'assist'`, `continuationOfTicketId`, the body as its description) and a new request row with the same owner and origin, whose `client_nonce` is the reply's nonce. Set the old row's `folded_into_request_id` to the new row. When the reply carries attachments, add one requester comment with an empty body to the new ticket to hold them. Respond `201 { request: <new summary> }`.
+  - On a `closed` ticket: create a new ticket (`source: 'assist'`, `continuationOfTicketId`, the body as its description) and a new request row with the same owner and origin, whose `client_nonce` is the reply's nonce. Set the old row's `folded_into_request_id` to the new row. The service-management check precedes ticket-number allocation. Publish the creation audit after commit and deliver the creation event from the committed outbox. When the reply carries attachments, add one requester comment with an empty body to the new ticket to hold them. Respond `201 { request: <new summary> }`.
+  - For a folded request, follow the bounded chain through owned rows to the head. A chain outside the ownership predicate returns the standard 404. A replay of an accepted nonce returns the original comment or continuation. A fresh nonce returns `409 { code: 'request_moved', request: headSummary }` for the current owned head. This applies to closed continuations and merged source tickets.
   - On any other status the reply follows the inbound email path for that status.
   - Limit: 30 per 10 minutes per owner.
 - **Staff activity.** `noteAssistStaffActivity(tx, ticketId): Promise<void>` in `activity.ts`:
-  - it finds the ticket's request row (no row → return);
-  - it takes `pg_advisory_xact_lock` on a key derived from `(origin_agent_id, owner_key)`, then sets `staff_activity_seq = nextval('assist_request_activity_seq')`. The lock is held to commit, so one owner's sequence values commit in order and a later commit never carries a lower value.
+  - With the writer's ticket row lock held, set `staff_activity_seq = nextval('assist_request_activity_seq')` on that ticket's unfolded request. An ordinary ticket matches zero rows. The ticket lock serializes activity on each request. Distinct requests can commit in either order, including within the same owner.
   - It is called in the writing transaction, never from an event subscriber, by exactly these writers:
 
     | Writer | Calls it when |
     |---|---|
-    | `addTicketComment` | the comment is public |
+    | `addTicketComment` | the comment is public, including comments from AI agents. On a folded request, the public comment appears in the head’s thread and preserves both the folded sequence and the head’s unread state |
     | `insertEmailAuthoredComment` | always (on an Assist ticket an emailed comment is someone else's, including a technician replying from Outlook) |
-    | `changeTicketStatus` | the core status changes and the actor is not `{ kind: 'system', source: 'assist' }` |
+    | `changeTicketStatus` | the core status changes through a live writer, including system, automation and AI actors. The Assist requester's own reopen preserves the read state |
     | `mergeTickets` | public comments were moved into the destination ticket |
     | the Assist reply, the portal comment route, imports | never |
 
+  - A relabel within the same core status preserves the sequence.
   - Each `ticket_comments` writer in `TICKET_CHILD_WRITERS` gains `assistActivity: 'bump' | 'none'`, and the contract test fails on a writer with no classification.
-- `POST /helper/requests/:id/read`, body `{ throughSeq: string }`, sets `read_seq = GREATEST(read_seq, LEAST(throughSeq, staff_activity_seq))`. Assist sends the `activitySeq` of the thread it displayed.
+- `POST /helper/requests/:id/read`, body `{ throughSeq: string }`, sets `read_seq = GREATEST(read_seq, LEAST(throughSeq, staff_activity_seq))`. Assist sends the `activitySeq` of the thread it displayed. The write verifies the current device binding and updates the owned, unfolded request row. A folded id returns the same `409 request_moved` response as a reply. The read endpoint has a separate limit of 60 per minute per device and owner.
 - `unread` in `AssistRequestSummary` is `staff_activity_seq > read_seq`.
 - `author_type = 'assist'` is requester-side at the four sites listed under Files. `author_type` is a varchar with no CHECK.
 
@@ -889,10 +896,14 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   - `a requester reply raises the same customer-comment event an email reply does` (compare with `portalReplyEvent.integration.test.ts`).
   - `a reply on a resolved request reopens the ticket and does not mark the request unread`.
   - `a reply on a closed request creates a linked request and the thread shows both as one conversation`; `the same closed-request reply sent twice creates one new ticket`.
+  - `a fresh reply on a folded continuation or merged request returns the owned head`.
+  - `two concurrent replies with different nonces to a closed request create one continuation and redirect the other reply`.
   - `a repeated reply with the same nonce adds one comment` (integration, against the unique index).
   - `an empty reply with no attachment is refused`.
   - `a public technician comment, an emailed comment and a technician status change each mark the request unread; an internal note and the requester's own reply do not`.
-  - `two technicians replying to two requests of one owner at once leave both unread and the owner's highest sequence is the later commit's` (integration, two connections).
+  - `a bulk status change and a public comment on its second ticket both commit` (integration, independent connections).
+  - `two technicians commit replies to separate requests of one owner in reverse sequence order and both requests remain unread` (integration, independent connections with a read between commits).
+  - `a relabel within one core status leaves staff activity unchanged`.
   - `read moves the cursor only as far as the sequence the client displayed`.
   - `every ticket_comments writer is classified for Assist activity` (contract).
   - Web: `the feed shows an assist comment on the requester side`. Portal: `an assist comment is shown as the requester's`.
@@ -909,6 +920,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - Consumes: Tasks 24 and 25 over `helperRequest` (`apps/helper/src/lib/helperFetch.ts:75`).
 - `useRequestsStore`: `{ requests, thread, draft, load(), open(id), send(input), reply(id, body), markRead(id, throughSeq) }`. `draft: { text: string; blocking: boolean | null; contactHint: string; clientNonce: string }` is kept in `sessionStorage['breeze-assist-request-draft']` until a send succeeds.
 - Form copy (English, exact): `What do you need help with?`; `Is this stopping you from working?` with `Yes` / `No`; `Best way to reach you (optional)`; the sent-with strip `{computer} · {account} · {system}`; buttons `Send to {partnerName}` and `Cancel`.
+- If a reply returns `409 request_moved`, keep the draft and resend the same body and nonce to the returned head. If marking a displayed request read returns `request_moved`, fetch and display the head before acknowledging the sequence shown there.
 - State labels: `Open`, `Waiting on you`, `Done`.
 - Thread lines: `You sent this request · {time} · {number}`; the reply box placeholder `Reply to {partnerName}…`.
 - The tray's `send_request` and the remote-session pill's `report_problem` open the form (pre-filled with `chromeString('chrome.remoteReportDraft', …)` for the pill) when requests are `on`, and keep today's assistant behaviour when `off` (§3.3).
@@ -920,6 +932,8 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   - `the list shows Open, Waiting on you and Done from the server state`.
   - `the thread renders staff replies through the safe markdown path and never as HTML`.
   - `opening a thread marks it read through the sequence it displayed`.
+  - `a folded reply preserves the draft and retries the same body and nonce on the head`.
+  - `a folded read displays the head before marking its returned activity sequence read`.
   - `the Requests tab badge counts requests with unread replies`.
   - `Home shows the request tiles and My requests with the latest line when requests are on`.
   - `the request-support hash opens the form when requests are on and the assistant when off`.
@@ -936,12 +950,13 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - List and detail gain `assist: { entryPoint: 'form' | 'chat'; wantsPerson: boolean; blocking: boolean; ownerDisplayName: string | null; deviceHostname: string | null; contactHint: string | null; hasConversation: boolean } | null`.
+- On the old ticket of a continued or merged request, the technician view shows where the conversation continues so technicians can reply on the live ticket.
 - Requester block line (English): `OS account {ownerDisplayName} on {deviceHostname}, confirmed by the Breeze agent. Not linked to a contact.` Below it, when present: `Best way to reach them: {contactHint}`. The contact picker stays, so a technician sets the contact by hand.
-- The merge dialog explains the `assist_owner_mismatch` refusal from Task 23 (English): `A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.`
+- The merge dialog explains the `MERGE_ASSIST_OWNER_MISMATCH` refusal from Task 23 (English): `A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.`
 
 - [ ] **Red:**
   - `ticket detail returns the assist block only for a ticket with a request row`.
-  - Web: `the requester block shows the account line and the contact hint`; `the merge dialog explains assist_owner_mismatch`.
+  - Web: `the requester block shows the account line and the contact hint`; `the merge dialog explains MERGE_ASSIST_OWNER_MISMATCH`.
 - [ ] **Run** → FAIL. **Green** → **Run** → PASS; typecheck → exit 0.
 - [ ] **Lab:** with `ASSIST_REQUESTS_ROLLOUT=canary` for our tenant: send a request on Windows, macOS and Linux; reply as a technician; reply back; resolve; reply again; close; reply again. Record each step.
 - [ ] **Commit:** `feat(tickets): show Assist requests to technicians and restrict merges (W05)`.
@@ -958,11 +973,13 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - `ticket_attachments.assist_request_id uuid` (FK `assist_requests(id) ON DELETE SET NULL`), with a partial index on `(assist_request_id, created_at) WHERE comment_id IS NULL`. `uploaded_by_user_id` is already nullable and stays null for these rows; `ticket_attachments_import_shape_chk` constrains only imported rows and is not changed. The job that reaps pending uploads after 24 hours must reap these too.
-- `POST /helper/requests/:id/attachments`: raw bytes, `Content-Type` one of `image/jpeg`, `image/png`, `image/webp`; at most 10 MiB; type decided by `sniffAttachmentMime` (`apps/api/src/services/attachmentSniff.ts:13`), never the header. Stored through `putBytes` (`apps/api/src/services/ticketAttachmentStorage.ts`) with `assist_request_id` set and `comment_id` null. → `201 { id, filename, contentType, byteSize }`.
-- A reply claims its attachments in one statement, inside the reply's transaction: `UPDATE ticket_attachments SET comment_id = …, attached_at = now() WHERE id = ANY(…) AND assist_request_id = <request> AND ticket_id = <ticket> AND org_id = <org> AND comment_id IS NULL`. If fewer rows change than ids were sent, the whole reply is refused.
-- The new column gets an export-policy class (`included`).
-- `GET /helper/requests/:id/attachments/:attachmentId` serves the bytes only when the attachment's comment is public, not deleted and on a ticket of this request (or a row folded into it), or when it is this request's own pending upload.
-- Limits per owner: 20 files and 50 MiB per hour.
+- `POST /helper/requests/:id/attachments` accepts raw bytes. `sniffAttachmentMime` identifies JPEG, PNG or WebP. The file may be at most 10 MiB, 16,384 pixels on each side and 100 megapixels. Store through `putBytes` with `assist_request_id` set and `comment_id` null. Each successful upload creates an attachment and returns `201 { id, filename, contentType, byteSize }`.
+- Upload errors carry human-readable `error` text and a machine-readable `code`. Return `413 too_large` for byte size, `413 dimensions_too_large` for dimensions, `415 unsupported_type` for unsupported bytes or an unreadable image header, `429 rate_limited` for exhausted allowance and `503 storage_unavailable` when the allowance or object store is unavailable. Send `Retry-After` on 429 and `Retry-After: 30` when the allowance store is unavailable.
+- Allow 30 upload attempts per minute per person on a device. Admit each upload against both rolling-hour allowances atomically. Each person on a device has 20 files and 50 MiB. The device shares 60 files and 150 MiB across its owners.
+- In the reply transaction, claim every named attachment in one statement matching its ID, source request, source ticket, organization and pending state. A partial match rolls back the reply. An attachment-only reply creates a public comment with empty text. A closed-request reply returns `201 { request }` with the new head and attaches the images to its ticket. Download through the new request ID.
+- A replay of an accepted reply nonce returns the accepted reply and preserves the original attachment set. To attach another pending image, send a new reply with a fresh nonce.
+- The new column has tenant export classification `included`.
+- `GET /helper/requests/:id/attachments/:attachmentId` serves the head’s own pending uploads and attachments on visible public comments of the head or its folded members. The member’s ticket must be visible. Downloads share the 120-per-minute view budget with list and thread reads. The thread lists attachments only on public replies.
 
 - [ ] **Red:** `a PDF is refused even with an image content type`; `an 11 MiB upload is refused`; `a reply cannot claim another request's pending attachment`; `a reply naming one missing attachment is refused and claims none`; `a closed-request reply with a screenshot attaches it to the new ticket`; `an attachment on an internal note is never served to the requester`; `owner B cannot download owner A's attachment`; `the 21st upload in an hour is rate limited`; `a technician sees the requester's image in the ticket feed`; `a pending requester upload older than 24 hours is reaped`.
 - [ ] **Run** → FAIL. **Green** → **Run** → PASS; export-policy integration suite → PASS; `pnpm db:check-drift` → clean.
@@ -979,7 +996,10 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - `#[tauri::command] fn capture_available(window) -> bool`. On macOS it is `CGPreflightScreenCaptureAccess()`; Assist never asks for the permission. On Linux under Wayland it is false.
 - `prepareImage(file: Blob): Promise<{ blob: Blob; contentType: 'image/png' | 'image/jpeg'; width: number; height: number }>` scales the long side down to 2560 px and re-encodes as JPEG at quality 0.85 when the result would exceed 4 MiB.
 - The picker shows the image for approval with `Attach` and `Remove` before anything is uploaded. Paste and drop work wherever the picker is shown.
-- Form flow: create the request, upload, then reply with the attachment. If the upload or the reply fails, the thread opens with `Your request was sent. The screenshot was not.` and a `Try again` button that reuses the same image and nonce.
+- Create the request once, upload the approved image, then send the reply. If the upload or reply fails, open the thread with `Your request was sent. The screenshot was not.` and a `Try again` button. Assist keeps pending attachment IDs between upload and reply. The thread lists attachments on public replies only. An attachment-only reply creates a public comment with empty text.
+- Each upload creates a new ID. Once Assist has that ID, `Try again` sends only the reply with the same ID and nonce. A replay returns the accepted reply with its original attachments. A subsequent reply that must attach a pending image uses a new nonce.
+- On a closed request, `201 { request }` identifies the new head. Show that thread and use its request ID to download attachments from the new ticket. Downloads share the list and thread budget of 120 views per minute.
+- Assist switches on the upload response’s `code`. Handle `413 too_large`, `413 dimensions_too_large`, `415 unsupported_type`, `429 rate_limited` and `503 storage_unavailable`. Honor `Retry-After` on 429 and the 30-second retry delay for allowance-store outages. The API identifies PNG, JPEG and WebP from their bytes and accepts up to 10 MiB, 16,384 pixels per side and 100 megapixels. The rolling-hour allowances are 20 files and 50 MiB per person on a device and 60 files and 150 MiB for everyone on the device.
 
 - [ ] **Spike first (half a day):** confirm `xcap` passes the supply-chain review and captures on Windows 11, macOS with and without the permission, and X11. If it fails either check, ship this task with paste and drop only, drop `capture.rs`, and open a follow-up for capture through the agent's user helper.
 - [ ] **Red:**
@@ -1057,11 +1077,20 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - Consumes: `staff_activity_seq` and `read_seq`, kept by Task 25.
-- `GET /helper/requests/unread` → `{ count: number; open: number; latestSeq: string }`. `count` is requests with unread replies; `open` is requests that are not Done; `latestSeq` is the owner's highest `staff_activity_seq`.
-- `deviceAssistRevisions(device: { id: string; agentId: string }): Promise<Array<{ ownerKey: string; revision: string }>>`: one grouped query over this install's rows (`origin_device_id`, `origin_agent_id`), `revision = max(staff_activity_seq)`. No cache: it is one index scan, run only for an enforced device in a partner where requests are on. Add a cache only against a measured need, and then through `apps/api/src/services/hotPathCache.ts`.
-- The heartbeat response gains `assistRevisions?: Array<{ ownerKey: string; revision: string }>`, sent only when the list is not empty. It carries no ticket text and no ids (§5.5).
+- `GET /helper/requests/unread` returns `{ count: number; open: number; revision?: string; unread: Array<{ id: string; activitySeq: string }> }` over principal-authenticated HTTPS. For an owner with rows, `revision` is the same digest used for check-in. `count` includes every visible, unfolded request with `staff_activity_seq > read_seq`. `unread` contains the newest 200 of those requests, ordered by activity sequence descending, with IDs and decimal sequence strings. `open` counts visible, unfolded requests whose state is Open or Waiting on you.
+- The unread endpoint shares the list and thread budget of 120 views per device and owner per minute. When the device's Assist policy turns requests off, the endpoint returns `403 requests_unavailable`.
+- `deviceAssistRevisions(device)` groups requests by owner for the current device ID, agent ID, org ID and ownership epoch. Include folded rows and rows whose sequence is zero. For each owner compute the lowercase hex revision with `md5(string_agg(staff_activity_seq::text || ':' || (folded_into_request_id IS NOT NULL)::int::text, ',' ORDER BY staff_activity_seq, id))`. A group disappears when its last request is removed. Return up to 64 owners by `max(staff_activity_seq) DESC, owner_key`.
+- Run the grouped query for an enforced device in a partner where requests are on when the agent advertises `securityCapabilities.assistRevisionsProtocolVersion: 1`, independent of the device's Assist policy. The heartbeat carries `assistRevisions?: Array<{ ownerKey: string; revision: string }>` when the query returns owners. Request IDs, ticket IDs and ticket content stay on the authenticated request path (§5.5).
+- Compare revisions by equality. Each committed bump adds or replaces a sequence with a globally fresh value. If sequence 11 commits before sequence 10 on a different request, a check-in between the commits and another after them observe two changes. Folding changes the digest even when no public comment moved.
+- A ticket soft-delete or a `read_seq` change from another Assist window leaves the digest unchanged. Assist refreshes its list on focus to pick up both changes.
 
-- [ ] **Red:** `unread count is the number of requests whose sequence is past the read cursor, and open counts requests that are not Done`; `the heartbeat lists only owners who have requests on this install`; `the revision changes after a technician reply`; `a device that is not enforced gets no assistRevisions`; `a heartbeat for a device with no requests runs no revision query result into the response` (the key is absent, not an empty list).
+- [ ] **Red:**
+  - `unread returns the unread request IDs and sequences, and the count of requests that are still open`.
+  - `check-ins between and after reverse-order commits each observe a new revision`.
+  - `folding a source changes the revision with or without a public comment moving`.
+  - `a closed continuation changes the revision and preserves requester read state`.
+  - `the heartbeat includes only owners in this device, install, org and epoch`.
+  - `the response omits assistRevisions when the current scope has no requests or the device is unenforced`.
 - [ ] **Run** → FAIL. **Green** → **Run** → PASS; typecheck → exit 0.
 - [ ] **Commit:** `feat(helper): unread count and the check-in revision for requests (W08)`.
 
@@ -1073,8 +1102,10 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - Consumes: the session-to-owner map Task 18 keeps.
+- The agent advertises `securityCapabilities.assistRevisionsProtocolVersion: 1` under the same condition as `assistPrincipalProtocolVersion` and omits both claims otherwise. A check-in without `assistRevisions` means “no news”. The agent retains its per-session state and forwards nothing.
 - IPC agent → Assist: `ipc.TypeAssistRequestsChanged = "assist_requests_changed"`, payload `{ Revision string }`. Sent only to sessions whose owner key matches, only when the revision differs from the last one forwarded to that session, and only to a session that advertised `principalTokenProtocolVersion >= 1`.
 - A new session gets the current revision once, after its credential is delivered.
+- Agent logs keep owner keys and revisions private by omitting both fields.
 
 - [ ] **Red:** `TestAssistRevisions_ForwardsOnlyOnChange`; `TestAssistRevisions_TargetsOnlyTheOwningSession`; `TestAssistRevisions_NothingForOwnersWithoutASession`; `TestAssistRevisions_NewSessionGetsCurrentRevisionOnce`.
 - [ ] **Run:** `cd agent && go test -race ./internal/heartbeat/... -run AssistRevisions` → FAIL.
@@ -1088,15 +1119,17 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - Modify: `apps/helper/src-tauri/src/ipc/client.rs:538-796` (new arm), `apps/helper/src-tauri/src/tray_icon.rs` (badge), `apps/helper/src-tauri/src/notify.rs`, `apps/helper/src-tauri/src/lib.rs:1756-1902` (`my_requests`), `common.json` and the agent copy, `apps/helper/src/requests/requestsStore.ts`
 
 **Interfaces:**
-- On `assist_requests_changed`, on credential arrival and on window show, **Rust** calls `GET /helper/requests/unread` with the credential. The webview is not involved, so this works with the window closed.
+- On `assist_requests_changed`, on credential arrival and on window show, **Rust** calls `GET /helper/requests/unread` with the credential. Window-show refreshes are debounced and fetch the revision even for owners outside the check-in's 64-owner limit. Rust can refresh while the window is closed.
+- The full `count` drives the badge. The `unread` list contains up to 200 requests with the newest activity. The endpoint shares 120 views per minute with the list and thread. On `429`, keep the last badge and retry on the next trigger. On `403 requests_unavailable`, clear the badge, hide “My requests” and end the refresh without retrying.
 - `pub fn badge_rgba(rgba: &mut [u8], width: u32, height: u32)` draws a filled dot in the top-right quarter. `apply_tray_icon` composes it when the unread count is above zero.
 - The tray's `my_requests` item shows `My requests ({open})` when `open` is above zero (§7) and opens the Requests tab.
-- `show_notice(Notice::RequestReply, partner)` is raised when `latestSeq` is greater than the last notified sequence, which is kept in the per-user app data directory (`requests-notified`). Text: `notify.requestReply.title` = `{name} replied to your request.` No subject and no message text. A click opens the Requests tab.
+- Parse the decimal `activitySeq` as a 64-bit integer, including values above 2^53. Raise `show_notice(Notice::RequestReply, partner)` when the sequence exceeds the last notified sequence for that request ID. Persist the per-request high-water marks in the per-user app data directory (`requests-notified`), scoped to the owner and install. The notice uses `notify.requestReply.title` = `{name} replied to your request.` A click opens the Requests tab. Assist keeps owner keys and revisions out of logs.
 - Rust emits `requests-unread-updated { count }`; `requestsStore` reloads the list when the window is open.
 
 - [ ] **Red:**
   - `badge_rgba_marks_only_the_top_right_quarter` (a 64×64 transparent buffer: every changed pixel has x ≥ 32 and y < 32).
-  - `reply_notice_fires_once_per_sequence` (the same `latestSeq` twice → one notice; an agent restart does not repeat it).
+  - `reply_notice_fires_once_per_request_sequence` (repeating the same request ID and sequence across a restart emits one notice).
+  - `a later commit with a lower sequence on a different request still raises a notice`.
   - `reply_notice_text_has_no_request_content` (the builder takes only the partner name).
   - `unread_fetch_uses_the_principal_credential_and_skips_without_one`.
   - `my_requests_item_is_hidden_when_no_request_is_open`.
@@ -1169,10 +1202,68 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 | W08 | W05; W03 Task 15 for notifications | 33 → 34 → 35; 36 is independent of 34 and 35 |
 | W09 | all | — |
 
+## Execution split and parallelism
+
+Added 2026-12-06, at dispatch. W02 and W04 are split on the API / agent / Assist seam so that the API and agent work runs alongside W01. Every part branches from `main` and targets `main` (never stacked). The Interfaces blocks above are the contract between parts: a part builds against a sibling's interface with fixtures and does not wait for, or copy, the sibling's code.
+
+| Part | Sub-issue | Tasks | Surface | Starts |
+|---|---|---|---|---|
+| W01 | #13241 | 1–7 | `apps/helper` | now |
+| W02a | #13397 | 8, 9, 10: API, shared, agent and the Company-tab contact fields | `apps/api`, `packages/shared`, `agent`, `apps/web` | now |
+| W02b | #13242 | 11, 12; the Assist side of 9 and 10; the console controls for the new Assist policy fields | `apps/helper`, `apps/web` | after W01 and W02a |
+| W04a | #13398 | 16, 17, 20 | `apps/api` | now |
+| W04b | #13399 | 18 | `agent` | now |
+| W04c | #13244 | 19, 21 | `apps/helper` | after W01 |
+
+Rules for the split (advisor quorum: Codex, gpt-6.2-astra, high, read-only, 2026-12-06 — adopt with changes, all adopted):
+
+- **Task 8 still lands first** inside W02a. If its first failing hop is the Assist reload, the fix ships in W02a, confined to that function.
+- **Console controls ship with the Assist build that honours them.** W02a ships validators, resolution, the AI-tool description and the agent's field mapping; the `HelperTab.tsx` controls for the new fields move to W02b.
+- **W02a keeps the existing shared branding fixtures byte-identical**; the new fixture lives under `v2/`.
+- **W04a lands dark.** The rollout stage defaults to `off`; a device that is not enforced behaves as before; a version-0 agent is never enforced and gets no `assistIdentity` block.
+- **The agent's capability claim stays 0 until a capable Assist build is installed** (W04b). The minimum capable Assist version is one named constant that W04c sets. The claim reads the installed version, never a pending upgrade target.
+- **`assistantEnabled` off (W02a) is not "Assist is turned off" (Task 17).** Turning the assistant feature off never revokes a credential.
+- **One review of Tasks 16–20 together before the first W04 merge** (Task 21's security review). Then W04a → W04b → W04c, rollout `off`. Canary only after the mixed-version and two-account lab checks.
+- **Shared files in the first batch**, each a local edit and a mechanical rebase: `apps/api/src/routes/agents/heartbeat.ts` and `apps/api/src/services/helperSettings.ts` (W02a, W04a); `agent/internal/heartbeat/heartbeat.go` (W02a, W04b). One heartbeat response must be able to carry both the identity block and `assistIdentity`.
+- **In-wave fan-out.** W01: Tasks 1 and 2 run together, then 3 → 4 → 5 → 6 → 7. W02a: Task 8, then 9 and 10 together. W04a and W04b run their tasks in order. Sonnet subagents take the locale fan-out only; everything else stays on Opus.
+- **Migration slots.** W04a: `2027-02-11-100900-helper-principal-tokens.sql` and `2027-02-11-101000-helper-principal-token-retention.sql`, re-checked against `origin/main` before every push.
+
+### Plan calls made during W02a, W04a and W04b review (2026-12-06)
+
+These replace the text of the tasks named. Each came from the wave's independent review round.
+
+1. **Support data is an additive capability, not a version bump (Task 10).** On the agent → API heartbeat the agent keeps `promptIdentityProtocolVersion: 1` and adds `promptIdentitySupportVersion: 1`. The API sends `support` only when both are present. An API older than this change still returns the partner name and logo to the new agent. The Assist ↔ agent IPC claim is a separate hop: W02b's Assist sends `promptIdentityProtocolVersion: 2` in its `AuthRequest` to receive `support`.
+2. **Support hours are complete or absent (Task 10).** Back-to-back and overlapping windows on a day are merged. If more than 14 windows remain, the device gets the contact with no `hours` key.
+3. **The portal inherits only an explicit support contact (Task 10).** Devices fall back from the support phone and email to the company phone and email, as §8 says. The public portal branding response falls back to the partner's support phone and email only. *Open for Todd: whether the portal should also fall back to the company contact.*
+4. **One credential per account per device (Tasks 17, 18).** All Assist sessions of one account share one issuance and one refresh; the agent revokes it when the last session closes.
+5. **Mint limits (Tasks 17, 18).** Server: 6 per hour per account, in front of the 60 per hour per device the plan states. Agent: at least 10 seconds between attempts per account, 48 attempts per rolling hour per device, new issuances stop at 24 so refreshes always have room. *Open for Todd: a shared computer with more than about 24 people starting Assist in one hour, or about 48 signed in at once, reaches these limits.*
+6. **Credential retention (Task 16).** A daily job deletes rows seven days after they expire or are revoked (`2027-02-11-101000-helper-principal-token-retention.sql`).
+7. **Capability claim source (Task 18).** The agent claims the capability only from a protected record of an Assist build it installed itself, with a matching executable digest, on every OS.
+8. **Credential lifetime uses server time (Task 18).** Lifetime is `expiresAt` minus the response `Date`, capped at the TTL; refresh at 80 % on the local monotonic clock.
+9. **Linux account epoch (Task 18, plan call 7).** The stored facts gain the home directory's birth time where the filesystem reports it, so a re-created home gets a new epoch even when its inode number is reused. An account re-created onto the same home directory keeps its key, as before.
+
+### Plan calls made during W05a (2026-12-06)
+
+1. Each request stores the ownership epoch it was sent under (Task 23). The epoch is part of nonce uniqueness and ticket merge eligibility. A merge across ownership epochs returns `MERGE_ASSIST_OWNER_MISMATCH`. Task 24’s `ownedRequestConditions` requires `origin_ownership_epoch = device.ownershipEpoch`.
+
+*Open for Todd:* Should a person’s request list carry across a device org move or an org merge? Today a new ownership epoch starts a new list. The tickets move with the device and stay visible to technicians.
+
+### Plan calls made during W06 (2026-12-07)
+
+1. **Upload responses (Tasks 28, 29).** Assist switches on `code`. Size and dimension refusals return `413 too_large` and `413 dimensions_too_large`. Unsupported bytes and unreadable headers return `415 unsupported_type`. An exhausted allowance returns `429 rate_limited`. An unavailable allowance or object store returns `503 storage_unavailable`. Each carries human-readable `error` text.
+2. **Rolling upload allowances (Tasks 28, 29).** A person on a device may upload 20 files and 50 MiB per hour. Everyone on that device shares 60 files and 150 MiB per hour. Each 429 carries `Retry-After`.
+3. **Upload retries (Task 29).** Each successful upload creates an attachment ID. Once Assist has that ID, it retries only the reply.
+4. **Reply retries (Task 29).** Replaying an accepted nonce returns the accepted reply with its original attachment set. Use a fresh nonce for a new reply that must attach a pending image.
+5. **Closed requests (Task 29).** A reply on a closed request returns `201 { request }` with the new head. Attachments belong to the new ticket and download through the new request ID.
+6. **Pending images (Task 29).** The thread lists attachments on public replies only. Assist keeps its own pending IDs between upload and reply.
+7. **Download budget (Task 29).** Downloads share the 120-per-minute view budget with the request list and thread.
+8. **Image limits (Tasks 28, 29).** Identify PNG, JPEG and WebP from the bytes. Accept up to 10 MiB, 16,384 pixels on each side and 100 megapixels.
+9. **Attachment-only replies (Tasks 28, 29).** Store a public comment with empty text when a reply carries only attachments.
+
 ## Plan calls (differences from the spec, for review)
 
 1. **Support contact lives on the Company tab**, beside the partner contact that already exists, not under Branding (Task 10).
-2. **No separate revision store.** The revision is the owner's highest activity sequence on the request rows, advanced in the writing transaction under a per-owner lock (Tasks 25 and 33).
+2. **Derive revisions from request rows.** Staff activity advances under the existing ticket lock. The heartbeat compares opaque digests over the owner's request rows, including folded rows, in the current install, epoch and org (Tasks 25 and 33).
 3. **`origin_device_id`, not `device_id`**, on the request row, so the row is a ticket child for org moves (Task 23).
 4. **The install marker is the agent id plus the ownership epoch**, not `install_enrolled_at` (Tasks 16 and 23).
 5. **Mint and revoke are HTTPS routes**, not WebSocket frames (Task 17).
@@ -1190,7 +1281,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - Enforcement is stamped at the first capable heartbeat in a rollout partner, not at the first mint (Task 17).
 - Credentials and requests bind to the agent id and the ownership epoch (Tasks 16, 23).
 - Mint needs the agent's current credential; revoke names the exact issuance (Task 17).
-- The activity sequence is advanced in the writing transaction under a per-owner lock, not by an event subscriber: a subscriber can fail silently, and two commits can land out of order (Task 25).
+- Advance the activity sequence in the writer's transaction (Task 25). The ticket lock orders updates to the request, and the check-in revision records changes across requests.
 - No Redis cache for the check-in revision (Task 33).
 - Org merge `repoint`; the FK named in both movers; the writer, parity, install-boundary and lock-order registrations (Task 23).
 - Merge refusal ships with folding and is re-checked under the locks (Task 23).
@@ -1198,3 +1289,22 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - The provenance trigger clears `assist` trust on device replacement (Task 22).
 
 Not adopted: stronger continuity evidence, or no history, for Linux accounts. Reason and follow-up are in Task 18.
+
+### Plan calls made during W05b (2026-12-06)
+
+1. Task 24 projects the attested display name through `assistDisplayName` for ticket, comment and actor attribution. It trims whitespace, returns null for an absent or empty name, and keeps the first 255 Unicode code points. The request row retains the attested display name, up to 256 characters. An unnamed requester leaves the display columns empty and the system actor uses its pipeline name, Breeze Assist.
+2. Task 25 keeps `ticket_comments` outside tenant export because it is a ticket child with no `org_id`. The whole-table omission covers `client_nonce` and the export-policy contract pins that boundary.
+3. Each activity bump uses the ticket's existing row lock. One request belongs to each ticket, so its row lock orders updates to that request while other tickets can commit independently. Task 33 compares the ordered digest over request sequences and fold flags by equality. Task 35 persists the last notified sequence for each request ID.
+4. Task 25 resolves a folded reply's accepted nonce before directing fresh replies to the current owned head with `409 request_moved`. Task 26 preserves the body and nonce across this retry. A folded read uses the same redirect and Assist acknowledges the head after displaying it.
+5. Each thread view retains its opening description and the newest other 499 visible messages. List and thread reads share 120 views per minute per device and owner. Read acknowledgements use their own 60 per minute allowance.
+
+### Plan calls made during W08 (2026-12-07)
+
+1. The API sends `assistRevisions` only to an agent advertising `securityCapabilities.assistRevisionsProtocolVersion: 1`. The agent advertises it alongside `assistPrincipalProtocolVersion` under the same condition and omits it otherwise (Tasks 33 and 34).
+2. A check-in without the block means “no news”. The agent keeps each session's state and forwards nothing (Task 34).
+3. Each check-in carries up to 64 owners, ordered by their latest staff activity sequence descending and then by owner key. Other owners pick up their revision from `GET /helper/requests/unread` when Assist is shown (Tasks 33 and 35).
+4. The unread list contains up to 200 requests with the newest staff activity. The count covers all unread requests (Tasks 33 and 35).
+5. An enforced device in a partner where requests are on receives revisions independently of its Assist policy. When that policy turns requests off, `/unread` returns `403 requests_unavailable`. Assist clears its badge, hides “My requests” and ends the refresh without retrying (Tasks 33 and 35).
+6. The unread endpoint shares the list and thread budget of 120 views per minute per device and owner. Assist debounces window-show refreshes. On `429` it keeps the last badge and retries on the next trigger (Tasks 33 and 35).
+7. Each `activitySeq` is a decimal string that can exceed 2^53. Assist compares these sequences as 64-bit integers (Task 35).
+8. The agent and Assist keep owner keys and revisions out of logs (Tasks 34 and 35).

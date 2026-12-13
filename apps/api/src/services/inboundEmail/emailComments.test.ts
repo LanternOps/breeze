@@ -7,11 +7,14 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
-const { insertReturningMock, selectLimitMock, announceMock } = vi.hoisted(() => ({
+const { insertReturningMock, selectLimitMock, announceMock, noteActivity } = vi.hoisted(() => ({
   insertReturningMock: vi.fn(),
   selectLimitMock: vi.fn(),
   announceMock: vi.fn(),
+  noteActivity: vi.fn(),
 }));
+
+vi.mock('../assistRequests/activity', () => ({ noteAssistStaffActivity: noteActivity }));
 
 vi.mock('../../db', () => ({
   db: {
@@ -51,6 +54,7 @@ describe('insertEmailAuthoredComment', () => {
 
     // #8972 W0: the ticket row is locked before the comment insert
     expect(lockTicketForWriteMock).toHaveBeenCalledWith(expect.anything(), TICKET_ID);
+    expect(noteActivity).toHaveBeenCalledWith(db, TICKET_ID);
     expect(announceMock).toHaveBeenCalledTimes(1);
     expect(announceMock).toHaveBeenCalledWith({
       ticketId: TICKET_ID,
@@ -72,6 +76,7 @@ describe('insertEmailAuthoredComment', () => {
 
     expect(announceMock).not.toHaveBeenCalled();
     expect(db.select).not.toHaveBeenCalled();
+    expect(noteActivity).toHaveBeenCalledWith(db, TICKET_ID);
   });
 
   it('fails, so the caller transaction rolls back, when the ticket is not visible', async () => {

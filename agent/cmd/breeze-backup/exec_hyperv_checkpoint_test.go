@@ -100,7 +100,7 @@ func newCPHarness(t *testing.T) *cpHarness {
 			t.Fatal(err)
 		}
 	}
-	base, userA, userB, data := h.disk("APP01.vhdx"), h.disk("APP01_A.avhdx"), h.disk("APP01_B.avhdx"), h.disk("data.vhdx")
+	base, userA, userB, data := h.disk("APP01.vhdx"), h.disk("APP01_A.vhdx"), h.disk("APP01_B.vhdx"), h.disk("data.vhdx")
 	h.live = []string{h.disk("APP01_LIVE.avhdx"), h.disk("data_LIVE.avhdx")}
 	cfg := filepath.Join(snapDir, strings.ToUpper(cpID1))
 	for _, ext := range []string{".vmcx", ".vmgs", ".VMRS"} {
@@ -367,8 +367,8 @@ func TestExecHypervCheckpointBackup_UploadsEveryAncestorAndCheckpointConfig(t *t
 	id := res.SnapshotID
 	want := []string{
 		"snapshots/" + id + "/files/Virtual Hard Disks/APP01.vhdx",
-		"snapshots/" + id + "/files/Virtual Hard Disks/APP01_A.avhdx",
-		"snapshots/" + id + "/files/Virtual Hard Disks/APP01_B.avhdx",
+		"snapshots/" + id + "/files/Virtual Hard Disks/APP01_A.vhdx",
+		"snapshots/" + id + "/files/Virtual Hard Disks/APP01_B.vhdx",
 		"snapshots/" + id + "/files/Virtual Hard Disks/data.vhdx",
 		"snapshots/" + id + "/files/Virtual Machines/" + cpID1 + ".VMRS",
 		"snapshots/" + id + "/files/Virtual Machines/" + cpID1 + ".vmcx",
@@ -403,8 +403,8 @@ func TestExecHypervCheckpointBackup_UploadsEveryAncestorAndCheckpointConfig(t *t
 	}
 	wantNodes := []node{
 		{"d0", "", "Virtual Hard Disks/APP01.vhdx", "Dynamic"},
-		{"d1", "d0", "Virtual Hard Disks/APP01_A.avhdx", "Differencing"},
-		{"d2", "d1", "Virtual Hard Disks/APP01_B.avhdx", "Differencing"},
+		{"d1", "d0", "Virtual Hard Disks/APP01_A.vhdx", "Differencing"},
+		{"d2", "d1", "Virtual Hard Disks/APP01_B.vhdx", "Differencing"},
 		{"d3", "", "Virtual Hard Disks/data.vhdx", "Fixed"},
 	}
 	if !slices.Equal(nodes, wantNodes) {
@@ -1102,7 +1102,7 @@ func TestExecHypervCheckpointBackup_ManifestNamesAndChains(t *testing.T) {
 	t.Run("a shared base is one node", func(t *testing.T) {
 		h := newCPHarness(t)
 		base := h.capture.Chains[h.capture.Attachments[0].Path][2]
-		second := h.disk("APP02.avhdx")
+		second := h.disk("APP02.vhdx")
 		h.capture.Attachments = append(h.capture.Attachments, hyperv.CapturedAttachment{ControllerType: "IDE", ControllerNumber: 0, ControllerLocation: 0, Path: second})
 		h.capture.Chains[second] = []hyperv.CapturedVHD{
 			{Path: second, VHDFormat: "VHDX", VHDType: "Differencing", FileSize: 10, Size: 40 * gib},
@@ -1132,12 +1132,37 @@ func TestExecHypervCheckpointBackup_ManifestNamesAndChains(t *testing.T) {
 			t.Fatalf("deletes %v", deletes)
 		}
 	})
+	// A checkpoint disk file in the capture means a checkpoint appeared
+	// between the probe and the backup's own checkpoint: its configuration
+	// names a parent checkpoint, so the snapshot could not be restored
+	// (W06 lab). Nothing is uploaded and the backup checkpoint is deleted.
+	t.Run("a checkpoint disk file in the capture fails before any upload", func(t *testing.T) {
+		h := newCPHarness(t)
+		data := h.capture.Attachments[1].Path
+		user := h.disk("data_7C1E.avhdx")
+		h.capture.Chains[data] = []hyperv.CapturedVHD{
+			{Path: data, VHDFormat: "VHDX", VHDType: "Differencing", FileSize: 1, Size: gib},
+			{Path: user, VHDFormat: "VHDX", VHDType: "Differencing", FileSize: 1, Size: gib},
+			{Path: h.disk("data_base.vhdx"), VHDFormat: "VHDX", VHDType: "Fixed", FileSize: 1, Size: gib},
+		}
+		ok, _, stderr := h.run(context.Background(), nil)
+		want := `hyperv_checkpoint_unsupported: the backup checkpoint of VM "Accounting VM" includes the checkpoint disk file "data_7C1E.avhdx": a checkpoint was created for this VM after the backup checked it. A snapshot of it could not be restored, so nothing was uploaded. Delete the VM's checkpoints and run the backup again, or back it up with the export method.`
+		if ok || stderr != want {
+			t.Fatalf("got success=%v\n got %q\nwant %q", ok, stderr, want)
+		}
+		if keys := h.storedKeys(); len(keys) != 0 {
+			t.Fatalf("objects uploaded: %v", keys)
+		}
+		if _, deletes, _ := h.host.calls(); !slices.Equal(deletes, []string{cpVMID + "/" + cpID1}) {
+			t.Fatalf("deletes %v", deletes)
+		}
+	})
 	t.Run("a long chain warns", func(t *testing.T) {
 		h := newCPHarness(t)
 		data := h.capture.Attachments[1].Path
 		chain := []hyperv.CapturedVHD{}
 		for i := 6; i >= 1; i-- {
-			p := h.disk("data_" + string(rune('0'+i)) + ".avhdx")
+			p := h.disk("data_" + string(rune('0'+i)) + ".vhdx")
 			chain = append(chain, hyperv.CapturedVHD{Path: p, VHDFormat: "VHDX", VHDType: "Differencing", FileSize: 10, Size: 10 * gib})
 		}
 		chain[0].Path = data

@@ -26,15 +26,12 @@
  * devices excludes them. The device-level branch is a by-id lookup of a machine
  * an operator chose, so it does not.
  */
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { groupOwnerMatchesMembershipOrg } from './deviceGroupOwnership';
-import { deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
-import {
-  auditRefusedExecutionGroups,
-  resolveExecutionSafeGroupIds,
-  type RefusedExecutionGroup,
-} from './executionTargetGating';
+import { groupOwnerMatchesDeviceOrg } from './deviceGroupOwnership';
+import { deviceGroups, devices, organizations } from '../db/schema';
+import { auditRefusedExecutionGroups, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import { readExecutionGroupMembers, readProtectiveGroupMembers } from './executionGroupMembers';
 import { matchesRoleOsFilter, type RoleOsFilterable } from './featureConfigResolver';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
@@ -89,9 +86,13 @@ export interface AssignmentExpansionOptions {
   /**
    * Audit action recorded for a refused group. `null` records nothing: a read
    * that only counts devices (policy reach, #12465) must never write audit
-   * rows. The refusal is still returned in `refusedGroups`.
+   * rows. With 'exclude' the refusal is still returned in `refusedGroups`;
+   * with 'resolve' and no audit nothing uses the verdict, so the group is not
+   * judged at all and `refusedGroups` is empty.
    */
   auditAction: string | null;
+  /** Shared by every expansion of one scan, so each group's member check runs once. */
+  scan?: ExecutionTargetScan;
 }
 
 export interface ExpandedAssignment {
@@ -113,7 +114,11 @@ const candidateColumns = {
  * `devices.org_id` (#3954). Exported so a unit test can pin the compiled SQL;
  * a Drizzle mock that ignores `.where()` cannot catch that regression.
  */
-export function buildPartnerLevelCondition(partnerTargetId: string, policyOrgId: string | null): SQL {
+export function buildPartnerLevelCondition(
+  partnerTargetId: string,
+  policyOrgId: string | null,
+  policyPartnerId: string | null = null,
+): SQL {
   const conditions: SQL[] = [
     eq(organizations.partnerId, partnerTargetId),
     eq(devices.isEphemeral, false),
@@ -123,6 +128,11 @@ export function buildPartnerLevelCondition(partnerTargetId: string, policyOrgId:
   // Legacy backstop: an org-owned policy carrying a partner-level assignment
   // clamps to its own org.
   if (policyOrgId) conditions.push(eq(devices.orgId, policyOrgId));
+  // A partner-owned policy reaches only its own partner's devices, whatever
+  // partner id the stored assignment names. Both write paths derive the target
+  // from the policy, so this only matters for a row written some other way;
+  // the subset levels carry the same clamp (subsetClampConditions).
+  else if (policyPartnerId) conditions.push(eq(organizations.partnerId, policyPartnerId));
   return and(...conditions)!;
 }
 
@@ -159,7 +169,7 @@ async function selectCandidates(
       .select(candidateColumns)
       .from(devices)
       .innerJoin(organizations, eq(devices.orgId, organizations.id))
-      .where(buildPartnerLevelCondition(targetId, scope.policyOrgId));
+      .where(buildPartnerLevelCondition(targetId, scope.policyOrgId, scope.policyPartnerId ?? null));
     return { rows, refusedGroups: [] };
   }
 
@@ -177,35 +187,38 @@ async function selectCandidates(
     }
 
     case 'device_group': {
-      const { refusedGroups } = await resolveExecutionSafeGroupIds([targetId]);
-      if (refusedGroups.length > 0) {
-        if (options.auditAction !== null) {
-          auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups);
-        }
-        if (options.refusedGroups === 'exclude') return { rows: [], refusedGroups };
+      // The shared execution member reader (#13824) supplies the group's
+      // devices. 'exclude' (update-ring counts and compliance) is
+      // capability-like: a refused group contributes nothing, so it runs on the
+      // reader's execution groups. 'resolve' (patch scheduling, policy reach and
+      // precedence) is protective: a refused group still resolves its stored
+      // members, and is judged only when the verdict is used (an audit).
+      let memberIds: string[];
+      let refusedGroups: RefusedExecutionGroup[];
+      if (options.refusedGroups === 'exclude') {
+        const read = await readExecutionGroupMembers([targetId], { scan: options.scan });
+        memberIds = read.groups.flatMap((group) => group.deviceIds);
+        refusedGroups = read.refusedGroups;
+      } else {
+        const read = await readProtectiveGroupMembers([targetId], { judge: options.auditAction !== null, scan: options.scan });
+        memberIds = read.members.get(targetId.toLowerCase()) ?? [];
+        refusedGroups = read.refusedGroups;
       }
-      // #3182: membership and device must share an org. An org-owned group
-      // must share that org; a partner-owned group must belong to that org's
-      // partner. Enforce the owner rule even under a system DB context.
+      if (refusedGroups.length > 0 && options.auditAction !== null) {
+        auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups, { partnerId: scope.policyPartnerId });
+      }
+      const ids = [...new Set(memberIds)];
+      if (ids.length === 0) return { rows: [], refusedGroups };
+      // The devices are selected by id in one array parameter (a group can
+      // hold tens of thousands of members). #3182: an org-owned group must
+      // share the device's org; a partner-owned group must belong to that
+      // org's partner. Enforce the owner rule even under a system DB context.
       const rows = await db
         .select(candidateColumns)
-        .from(deviceGroupMemberships)
-        .innerJoin(
-          deviceGroups,
-          and(
-            eq(deviceGroupMemberships.groupId, deviceGroups.id),
-            groupOwnerMatchesMembershipOrg(),
-          ),
-        )
-        .innerJoin(
-          devices,
-          and(
-            eq(deviceGroupMemberships.deviceId, devices.id),
-            eq(devices.orgId, deviceGroupMemberships.orgId),
-          ),
-        )
+        .from(devices)
         .innerJoin(organizations, eq(devices.orgId, organizations.id))
-        .where(and(eq(deviceGroupMemberships.groupId, targetId), eq(devices.isEphemeral, false), ...clamp));
+        .innerJoin(deviceGroups, and(eq(deviceGroups.id, targetId), groupOwnerMatchesDeviceOrg()))
+        .where(and(sql`${devices.id} = ANY(${sql.param(ids)}::uuid[])`, eq(devices.isEphemeral, false), ...clamp));
       return { rows, refusedGroups };
     }
 

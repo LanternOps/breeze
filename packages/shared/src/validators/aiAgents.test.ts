@@ -8,6 +8,7 @@ import {
   aiAgentLimitsSchema,
   aiAgentPolicyFieldsSchema,
   aiAgentTriggersPatchSchema,
+  aiAgentTriggersSchema,
   alertVerdictOutcomeSchema,
   analysisOutcomeSchema,
   createAiAgentSchema,
@@ -382,6 +383,17 @@ describe('aiAgents validators', () => {
       expect(created.triggers.ticketWorkRuns).toBe(false);
       expect(aiAgentPolicyFieldsSchema.parse({ triggers: { ticketWorkRuns: true } }).triggers.ticketWorkRuns).toBe(true);
       expect(aiAgentPolicyFieldsSchema.safeParse({ triggers: { ticketWorkRuns: 'true' } }).success).toBe(false);
+    });
+  });
+
+  describe('triggers.ticketReplyMode — draft | review, org-row-only (W07 #4176, W00 C7)', () => {
+    it('defaults to draft on create, accepts draft and review, rejects auto', () => {
+      const created = createAiAgentSchema.parse({ kind: 'helpdesk', name: 'Helpdesk' });
+      expect(created.triggers.ticketReplyMode).toBe('draft');
+      expect(aiAgentTriggersSchema.parse({}).ticketReplyMode).toBe('draft');
+      expect(aiAgentTriggersPatchSchema.safeParse({ ticketReplyMode: 'review' }).success).toBe(true);
+      expect(aiAgentTriggersPatchSchema.safeParse({ ticketReplyMode: 'auto' }).success).toBe(false);
+      expect(aiAgentTriggersPatchSchema.parse({}).ticketReplyMode).toBeUndefined();
     });
   });
 

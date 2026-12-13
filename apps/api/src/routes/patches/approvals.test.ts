@@ -65,11 +65,16 @@ vi.mock('./helpers', () => ({
   upsertPatchApproval: vi.fn(async () => undefined),
   declineAllRingApprovals: vi.fn(async () => ({ ringIds: [null], failedRingIds: [] })),
 }));
+// Every id is one a device in the caller's scope reported, unless a test says otherwise.
+vi.mock('./catalogVisibility', () => ({
+  visibleCatalogIds: vi.fn(async (_auth: unknown, ids: string[]) => new Set(ids)),
+}));
 
 import { approvalsRoutes } from './approvals';
 import { db } from '../../db';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { declineAllRingApprovals, resolvePatchApprovalPartnerIdForRing, upsertPatchApproval } from './helpers';
+import { visibleCatalogIds } from './catalogVisibility';
 
 const PATCH_ID = '22222222-2222-4222-8222-222222222222';
 let partnerOrgAccess: 'all' | 'selected' | 'none' = 'all';
@@ -90,13 +95,7 @@ function mountApp() {
 }
 
 function mockPatchLookup(found = true) {
-  vi.mocked(db.select).mockReturnValueOnce({
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        limit: vi.fn().mockResolvedValue(found ? [{ id: PATCH_ID }] : []),
-      }),
-    }),
-  } as never);
+  vi.mocked(visibleCatalogIds).mockResolvedValueOnce(new Set(found ? [PATCH_ID] : []));
 }
 
 describe('patch approvals RBAC gating', () => {

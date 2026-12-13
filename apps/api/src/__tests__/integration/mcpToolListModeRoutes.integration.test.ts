@@ -28,7 +28,16 @@ vi.mock('../../oauth/provider', async (importOriginal) => {
       return id;
     }
   }
-  return { ...actual, getProvider: vi.fn(async () => ({ Grant, Interaction: { find: vi.fn(async () => interaction.details) } })) };
+  // `interactionDetails` reads the calling browser's interaction cookie; here
+  // the caller is always the browser that started the stubbed request.
+  return {
+    ...actual,
+    getProvider: vi.fn(async () => ({
+      Grant,
+      Interaction: { find: vi.fn(async () => interaction.details) },
+      interactionDetails: vi.fn(async () => interaction.details),
+    })),
+  };
 });
 
 import { apiKeys, auditLogs, oauthClientPartnerGrants, oauthClients, oauthGrants, servicePrincipals } from '../../db/schema';
@@ -51,6 +60,11 @@ function app() {
   const a = new Hono();
   a.route('/', lifecycleRoutes);
   a.route('/settings/connected-apps', connectedAppsRoutes);
+  // The consent routes hand the raw Node request/response to the provider.
+  a.use('/oauth/*', async (c, next) => {
+    c.env = { incoming: {}, outgoing: {} };
+    await next();
+  });
   a.route('/oauth', oauthInteractionRoutes);
   a.route('/api-keys', apiKeyRoutes);
   a.onError((err, c) => (err instanceof HTTPException ? c.json({ message: err.message }, err.status) : c.json({ message: String(err) }, 500)));
@@ -91,7 +105,7 @@ let partnerA: string;
 let partnerB: string;
 
 beforeEach(async () => {
-  owner = await createIntegrationTestClient(app(), { scope: 'partner' });
+  owner = await createIntegrationTestClient(app(), { scope: 'partner', sessionWithSecondFactor: true });
   ownerId = owner.env.user.id;
   partnerA = owner.env.partner.id;
   const b = await createPartner();

@@ -154,7 +154,8 @@ type ReportBuilderProps = {
    * and a submission is ignored, so a value the API would 400 on never leaves.
    */
   submitBlocked?: boolean;
-  onSubmit?: (values: ReportBuilderFormValues) => void | Promise<void>;
+  /** `generated` is the /reports/generate response, passed only in adhoc mode. */
+  onSubmit?: (values: ReportBuilderFormValues, generated?: unknown) => void | Promise<void>;
   onPreview?: (values: ReportBuilderFormValues) => void | Promise<void>;
   onCancel?: () => void;
 };
@@ -1714,24 +1715,26 @@ export default function ReportBuilder({
     setSaving(true);
     try {
       if (mode === 'adhoc') {
-        // runaction-exempt: ad-hoc generation, not a create/update mutation —
-        // onSubmit chains into ReportBuilderPage's own preview/error handling
-        // (ReportPreview renders the inline error state).
-        const response = await fetchWithAuth('/reports/generate', {
-          method: 'POST',
-          body: JSON.stringify({
-            type: payload.type,
-            config: payload.config,
-            format: primaryFormat,
-            ...(targetOrgId ? { orgId: targetOrgId } : {})
-          })
+        // One-off generation: nothing is saved or scheduled. The result goes
+        // to the host so it renders what was generated (no second request).
+        const generated = await runAction<unknown>({
+          request: () =>
+            fetchWithAuth('/reports/generate', {
+              method: 'POST',
+              body: JSON.stringify({
+                type: payload.type,
+                config: payload.config,
+                format: primaryFormat,
+                ...(targetOrgId ? { orgId: targetOrgId } : {})
+              })
+            }),
+          errorFallback: t('reports.reportBuilder.errors.generateReport'),
+          onUnauthorized: () => {
+            void navigateTo('/login', { replace: true });
+          }
         });
 
-        if (!response.ok) {
-          throw new Error(t('reports.reportBuilder.errors.saveReport'));
-        }
-
-        onSubmit?.(values);
+        await onSubmit?.(values, generated);
       } else {
         const isEdit = mode === 'edit' && Boolean(reportId);
 

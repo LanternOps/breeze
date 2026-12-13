@@ -55,6 +55,26 @@ describe('feature Save action feedback', () => {
       message: expect.not.stringContaining('MONITOR_NOT_ATTACHABLE'),
     }));
   });
+  it('maps a 403 FEATURE_HIDDEN to a readable sentence instead of "Not found"', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Not found', code: 'FEATURE_HIDDEN' }), { status: 403 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBe('This option is not available on this server.');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: 'This option is not available on this server.',
+    }));
+  });
+  it('leaves other 403 codes alone', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Denied', code: 'SOMETHING_ELSE' }), { status: 403 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBe('Denied');
+  });
   it.each([
     ['TOO_MANY_RULE_SETS', /at most 20 rule sets/],
     ['INVALID_RULE_SET_IDS', /not valid/],

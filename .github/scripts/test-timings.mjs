@@ -15,8 +15,8 @@
 // startTime/endTime span) leaves out: 283 of 1,623 s on one shard measured
 // 2026-11-08. The first file's span also holds globalSetup's migrations, so it
 // is weighed as its reported duration plus the median per-file overhead.
-// Only the `test:integration --shard=` step is read (shard 1 runs three more
-// vitest steps after it). That step is reconciled against its own
+// Only the integration step is read (job 1 runs three more vitest steps).
+// Each process log in that step is reconciled against its own
 // `Test Files … (N)` summary; one that does not reconcile (a retried shard, a
 // changed reporter format) is skipped, and a run where most shard logs fail
 // to parse aborts the refresh.
@@ -50,7 +50,7 @@ const SHARD_JOB = /^Integration Tests \(shard (\d+)\/(\d+)\)$/;
 // Each workflow step opens with a `##[group]Run <command>` marker. Shard 1 runs
 // three more vitest steps after the sharded one; only that one is read.
 const STEP_MARKER = /^##\[group\]Run /;
-export const INTEGRATION_STEP = /\btest:integration --shard=/;
+export const INTEGRATION_STEP = /\btest:integration --shard=|\brun-integration-pair\.py /;
 
 const toMs = stamp => Date.parse(stamp.replace(/(\.\d{3})\d*Z$/, '$1Z'));
 const round1 = seconds => Math.round(seconds * 10) / 10;
@@ -70,14 +70,57 @@ function integrationStepLines(text) {
   const start = markers.find(i => INTEGRATION_STEP.test(lines[i].body));
   if (start === undefined) throw new TimingLogError('no `test:integration --shard` step in the log');
   const end = markers.find(i => i > start) ?? lines.length;
-  return lines.slice(start + 1, end);
+  return lines.slice(start, end);
 }
 
-export function parseJobLog(text, { root = 'apps/api' } = {}) {
+// The Actions runner converts ::group:: / ::endgroup:: to these log markers.
+// The replay embeds the original millisecond clock; GitHub's outer timestamp
+// is when the completed file was printed. Keep retry annotations in each block.
+export function processGroups(lines) {
+  const groups = [];
+  let current;
+  for (const body of lines) {
+    const header = /^##\[group\]integration-process ([\w.-]+) shard=(\d+)\/32 exit=(-?\d+)$/.exec(body);
+    if (header) {
+      current = { label: header[1], shard: Number(header[2]), code: Number(header[3]), lines: [] };
+    } else if (current && body === `integration-process-end ${current.label}`) {
+      groups.push(current);
+      current = null;
+    } else if (current) {
+      const match = /^\[(\d+)\] (.*)$/.exec(body);
+      current.lines.push({ at: match ? Number(match[1]) : null, body: match ? match[2] : body });
+    }
+  }
+  return groups;
+}
+
+export function parseJobLog(text, { root = 'apps/api', jobIndex } = {}) {
+  const lines = integrationStepLines(text);
+  if (!lines.some(({ body }) => body.includes('run-integration-pair.py ') || body.startsWith('##[group]integration-process '))) {
+    return parseProcess(lines, root); // Historical single-process runs.
+  }
+  const groups = processGroups(lines.map(l => l.body));
+  const [odd, even] = groups;
+  if (groups.length !== 2 || odd.shard % 2 !== 1 || even.shard !== odd.shard + 1
+      || (jobIndex !== undefined && even.shard !== 2 * jobIndex)) {
+    throw new TimingLogError('expected two complete consecutive odd/even process logs for this job');
+  }
+  const files = {};
+  for (const group of groups) {
+    if (group.code !== 0) throw new TimingLogError(`${group.label} exited ${group.code}`);
+    for (const [file, seconds] of Object.entries(parseProcess(group.lines, root).files)) {
+      if (Object.hasOwn(files, file)) throw new TimingLogError(`a file reported twice in one job: ${file}`);
+      files[file] = seconds;
+    }
+  }
+  return { files, count: Object.keys(files).length };
+}
+
+function parseProcess(lines, root) {
   let runAt = null;
   const results = [];
   const summaries = [];
-  for (const { at, body } of integrationStepLines(text)) {
+  for (const { at, body } of lines) {
     let m;
     if (runAt === null && RUN_BANNER.test(body)) runAt = at;
     else if ((m = body.match(FILE_RESULT))) results.push({ at, file: m[2], reported: m[3] ? Number(m[3]) / (m[4] === 's' ? 1 : 1000) : 0 });
@@ -91,7 +134,7 @@ export function parseJobLog(text, { root = 'apps/api' } = {}) {
   if (new Set(results.map(r => r.file)).size !== results.length) throw new TimingLogError('a file reported twice in one run');
   let previous = runAt;
   for (const r of results) {
-    if (!(r.at >= previous)) throw new TimingLogError(`log timestamps go backwards at ${r.file}`);
+    if (r.at === null || !(r.at >= previous)) throw new TimingLogError(`log timestamps go backwards at ${r.file}`);
     previous = r.at;
   }
   const spans = results.map((r, i) => (r.at - (i ? results[i - 1].at : runAt)) / 1000);
@@ -115,7 +158,8 @@ export function shardOverhead(jobs) {
     const own = steps.filter(step => step.conclusion === 'success'
       && others.every(o => o.steps.some(x => x.name === step.name && x.conclusion === 'skipped')));
     const total = own.reduce((sum, step) => sum + seconds(step), 0);
-    if (total > 0) out[shard] = round1(total);
+    // Job-only steps start after the slower child. Reserve their time on both.
+    if (total > 0) out[2 * shard - 1] = out[2 * shard] = round1(total);
   }
   return out;
 }
@@ -174,7 +218,7 @@ function sampleRun(gh, repo, { id, createdAt }, log) {
   let failures = 0;
   for (const job of shards) {
     try {
-      Object.assign(files, parseJobLog(gh(['run', 'view', '-R', repo, '--job', String(job.id), '--log'])).files);
+      Object.assign(files, parseJobLog(gh(['run', 'view', '-R', repo, '--job', String(job.id), '--log']), { jobIndex: Number(job.name.match(SHARD_JOB)[1]) }).files);
     } catch (error) {
       if (!(error instanceof TimingLogError)) throw error;
       failures++;
@@ -273,7 +317,7 @@ export function coverageOf(text, present) {
 // Checks a refreshed table before it replaces the committed one: it must be a
 // table the sequencer accepts and cover at least STALE_BELOW of the suite.
 // Returns the summary lines; throws (writing nothing) otherwise.
-export function writeTable(table, { present, out, count = 16, write = writeFileSync }) {
+export function writeTable(table, { present, out, count = 32, write = writeFileSync }) {
   const text = serializeTable(table);
   const loaded = loadTimings(text);
   if (!loaded) throw new TimingLogError('the refreshed table is empty or invalid; nothing written');

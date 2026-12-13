@@ -239,6 +239,26 @@ describe('ConnectDesktopButton — disabled prop gating (issue #2013)', () => {
     expect(btn.getAttribute('title')).toMatch(/no active graphical session|log in/i);
   });
 
+  // #13515: no agent captures a Wayland session yet, so the tooltip must not
+  // send the technician off to update the agent.
+  it('says Wayland is not supported yet, without promising a newer agent', () => {
+    render(
+      <ConnectDesktopButton
+        deviceId="dev-1"
+        desktopAccess={{
+          mode: 'unavailable',
+          loginUiReachable: false,
+          virtualDisplayReady: false,
+          reason: 'wayland_unsupported',
+          checkedAt: '2026-12-07T00:00:00.000Z',
+        }}
+      />,
+    );
+    const btn = screen.getByRole('button');
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).toHaveAttribute('title', "Remote desktop isn't supported on Wayland sessions yet");
+  });
+
   it('clears a stale "Connection failed" error and shows the offline tooltip when the device goes offline', async () => {
     // GET /devices/:id (no launcher), then the sessions POST fails — drives the
     // button into its error state while it is still enabled.
@@ -347,6 +367,43 @@ describe('ConnectDesktopButton — viewer-not-installed fallback card', () => {
 
     expect(screen.getByText(/libfuse2t64/i)).toBeInTheDocument();
     expect(screen.getByText(/--appimage-extract-and-run/i)).toBeInTheDocument();
+  });
+
+  it('tells Linux users the viewer cannot open a service-mode device yet', async () => {
+    // The Linux viewer has no WebRTC (#9557, #11740), and every Windows agent
+    // runs as a service. The limit is stated where the download is offered.
+    downloadMock.mockReturnValue({
+      os: 'linux',
+      label: 'Linux',
+      url: 'https://example.test/breeze-viewer-linux.AppImage',
+      filename: 'breeze-viewer-linux.AppImage',
+    });
+
+    await reachFallbackCard();
+
+    const limitation = screen.getByText(/cannot yet open a remote desktop on a device whose agent runs as a service/i);
+    expect(limitation).toBeInTheDocument();
+    // Shown before the chmod +x and FUSE hints.
+    const firstRun = screen.getByText(/chmod \+x/i);
+    expect(
+      limitation.compareDocumentPosition(firstRun) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['macos', 'macOS', 'breeze-viewer-macos.dmg'],
+    ['windows', 'Windows', 'breeze-viewer-windows.msi'],
+  ] as const)('omits the Linux viewer limitation on %s', async (os, label, filename) => {
+    downloadMock.mockReturnValue({
+      os,
+      label,
+      url: `https://example.test/${filename}`,
+      filename,
+    });
+
+    await reachFallbackCard();
+
+    expect(screen.queryByText(/cannot yet open a remote desktop/i)).toBeNull();
   });
 
   it('omits the Linux first-run hint on other platforms', async () => {

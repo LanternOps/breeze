@@ -542,7 +542,10 @@ const ISOLATION_DIAGNOSTIC_REASONS = new Set([
 ]);
 const ISOLATION_UUID_TAGS = new Set(['deviceId', 'isolationId', 'incidentId', 'incidentActionId', 'commandId', 'agentId']);
 const LOCAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function isIsolationDiagnosticTag(key: string, value: unknown, tags: Record<string, unknown> | undefined): boolean {
+function isDiagnosticTag(key: string, value: unknown, tags: Record<string, unknown> | undefined): boolean {
+  if (tags?.phase === 'assist_revisions') {
+    return key === 'phase' || (key === 'deviceId' && typeof value === 'string' && LOCAL_UUID.test(value));
+  }
   if (!(typeof tags?.phase === 'string' && ISOLATION_DIAGNOSTIC_PHASES.has(tags.phase))
     && !(typeof tags?.isolationId === 'string' && LOCAL_UUID.test(tags.isolationId))) return false;
   if (typeof value !== 'string') return false;
@@ -573,7 +576,7 @@ function pickAllowedTags(
 ): Record<string, string | number | boolean> {
   const picked: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(tags ?? {})) {
-    if (!ALLOWED_TAG_NAMES.has(key) && !isIsolationDiagnosticTag(key, value, tags)) continue;
+    if (!ALLOWED_TAG_NAMES.has(key) && !isDiagnosticTag(key, value, tags)) continue;
     if (key === 'route_template') {
       if (isSafeRouteTemplateTag(value)) picked[key] = value;
       continue;
@@ -649,7 +652,7 @@ function setCallerTags(
 ): void {
   for (const [key, value] of Object.entries(tags ?? {})) {
     if (
-      (ALLOWED_TAG_NAMES.has(key) || isIsolationDiagnosticTag(key, value, tags)) &&
+      (ALLOWED_TAG_NAMES.has(key) || isDiagnosticTag(key, value, tags)) &&
       key !== 'route_template' &&
       isBoundedTagValue(value)
     ) {

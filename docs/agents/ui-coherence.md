@@ -221,7 +221,16 @@ this table decides the English noun it translates.
 | **Flow** | an automation the user builds; **Automations** is the area | job, for new work | Jobs are being retired into Flows (#12433). |
 | **Configuration policy** (90) | the policy that carries feature settings | "policy" alone; "config policy" outside the nav label | Other policy types always carry their qualifier: software policy, patch policy. |
 | **Breeze Assist** (27) | the app on the end user's device | Breeze Helper (3), helper | "OneDrive Helper" is a different feature and keeps its name. |
+| **OS account** | the signed-in operating-system account that the Breeze agent attested, as on a ticket sent from Breeze Assist | user, contact | A contact is the org's person record; a technician links one by hand. |
+| **Threats** | the malware and threat detections page (`/security/vulnerabilities`) | Vulnerabilities, for this page | **Vulnerabilities** is the CVE feature at `/vulnerabilities`. |
+| **AI governance** | the page for tool tiers, guardrails and approval history; in the AI section | AI Risk, AI Risk Engine | The AI Risk Engine still names the tiering concept in docs prose. |
+| **Security Response** | the incident workflow at `/incidents` (nav, page title, tab title) | Security Incidents | The object inside stays "security incident". Service Desk keeps its own Incident ticket type. |
+| **Change Requests** | the Service Desk ticket type `change` | Changes, for the ticket type | Device **Change History** and the Discovery **Network changes** tab are different things. |
+| **Network changes** | the Discovery tab listing detected network changes | Changes, for the Discovery tab | |
+| **Action approvals** | the `/approvals` page for AI actions and other high-impact requests | Approvals, as the page name | Patch approvals live on Patches and ticket approvals on tickets. The sidebar badge keeps "Pending approvals". |
+| **Knowledge connector** | the extension that indexes files and email for Wisp | Wisp knowledge connector | "Wisp" names the engine only. Its flag names (`BREEZE_WORKSPACE_ENABLED`, `BREEZE_WISP_CONNECTOR_ENABLED`) are unchanged. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
+| **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
 **Words people bring from other tools.** The palette finds the page on the left
 when the user types a word on the right. The palette has no synonym support
@@ -235,6 +244,9 @@ today; this list is what it needs to cover.
 | Privileged access | PAM, elevation, admin rights |
 | Organizations | customers, clients, companies |
 | Breeze Assist | helper, tray, agent icon |
+| AI governance | AI risk, governance, shadow AI |
+| Security Response | incident response, security incidents |
+| Action approvals | approvals |
 
 Add a row whenever a second name for the same thing shows up in feedback.
 
@@ -399,7 +411,15 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
 
 ## 9. Still to do
 
-1. The guard tests in section 7, with baselines.
+1. The remaining guard tests in section 7. Built (#13814), in
+   `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
+   shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
+   a new offender or a stale entry fails): `no-window-confirm`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
+   with a `[param]` segment are exempt). Not built: the table-of-devices guard
+   (waits for the list component), the retired-noun guard, and the local date
+   formatter part of the rule 4 line.
 2. A coherence pass in the `ui-qa-sweep` skill.
 3. Specs for the four missing parts, list component first.
 4. The review of existing pages, registered as a feature (D8).

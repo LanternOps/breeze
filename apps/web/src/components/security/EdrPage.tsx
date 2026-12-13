@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import MaturityBadge from '../shared/MaturityBadge';
 import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { ShieldAlert, Activity, Shield } from "lucide-react";
@@ -84,7 +85,7 @@ export default function EdrPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">
-          {t("securityEdrPage.endpointDetectionAndAmpResponse")}
+          {t("securityEdrPage.endpointDetectionAndAmpResponse")} <MaturityBadge feature="edr_framework" />
         </h1>
         <p className="text-sm text-muted-foreground">
           {t("securityEdrPage.threatsAndIncidentsAcrossYourFleetFrom")}

@@ -185,7 +185,8 @@
       "orgRule": "Règle de l’organisation : {{name}}",
       "partnerDefault": "Valeur par défaut du partenaire : {{name}}",
       "orgDefault": "Valeur par défaut de l’organisation : {{name}}",
-      "noRow": "Aucune ligne de livraison n’est configurée.",
+      "everythingElse": "Tout le reste",
+      "inboxOnly": "Boîte de réception seulement",
       "monitorOverride": "Réglage propre au moniteur",
       "escalation": "Escalade via {{name}}",
       "withoutSite": "Aucun site sélectionné ; les règles propres à un site sont exclues.",
@@ -383,6 +384,11 @@
   },
   "deploy": {
     "title": "Déployer le moniteur",
+    "monitor": "Moniteur à déployer",
+    "selectMonitor": "Sélectionnez un moniteur",
+    "noMonitorsForPartnerGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe à l’échelle du partenaire n’accepte que des moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
+    "noMonitorsForOrganizationGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe d’organisation n’accepte que les moniteurs de cette organisation et les moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
+    "partnerWideMonitorsHidden": "Les moniteurs à l’échelle du partenaire ne sont pas listés : leur déploiement exige un accès complet au partenaire.",
     "existingPolicy": "Joindre à une politique de configuration existante",
     "newPolicy": "Créer une politique pour",
     "levels": {
@@ -403,7 +409,8 @@
       "loadGroups": "Impossible de charger les groupes d’appareils.",
       "attach": "Impossible de joindre le moniteur",
       "detach": "Impossible de détacher le moniteur",
-      "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre."
+      "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre.",
+      "loadMonitors": "Impossible de charger les moniteurs."
     },
     "partnerWideGroups": "Toutes les org. (à l’échelle du partenaire)",
     "organizationGroups": "Groupes d’organisation"

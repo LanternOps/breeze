@@ -17,6 +17,7 @@ import { detachSeriesChild, seriesWriteAllowed } from '../../services/reportSeri
 import { seriesManagedRefusal } from '../../services/reportSeries/types';
 import { seriesErrorResponse } from './seriesErrors';
 import { callerMaySetEmailRecipients, RECIPIENTS_NEED_EXPORT_AND_MFA } from './recipientGate';
+import { emailRecipientSetChanged, recipientChangeStamp } from './recipientRestamp';
 import {
   missingReportTypePermission,
   reportAudienceCondition,
@@ -828,6 +829,27 @@ coreRoutes.put(
           };
         }
         updates.config = typed.data;
+        // A change to who receives the report makes the caller its execution
+        // user (recipientRestamp.ts); the row is already locked above.
+        const [storedConfig] = await tx
+          .select({ config: reports.config })
+          .from(reports)
+          .where(eq(reports.id, reportId))
+          .limit(1);
+        if (
+          emailRecipientSetChanged(
+            reportConfigEmailRecipients(storedConfig?.config),
+            reportConfigEmailRecipients(typed.data),
+          )
+          && callerMaySetEmailRecipients(auth, permissions)
+        ) {
+          const stamp = recipientChangeStamp(
+            locked.authority,
+            locked.storedScope,
+            locked.locked.executionScopePrincipalKind,
+          );
+          if (stamp) Object.assign(updates, stamp);
+        }
       }
 
       const effectiveScope = intersectSiteScopes(

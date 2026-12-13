@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
-import { requirePermission } from '../../middleware/auth';
 import {
   backupConfigs,
   backupJobs,
@@ -11,7 +10,7 @@ import {
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../../db/schema';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../../services/permissions';
+import { canAccessSite, type UserPermissions } from '../../services/permissions';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import {
   backupJobHistoryOrderBy,
@@ -22,6 +21,7 @@ import {
 import {
   classifyBackupFailureDetail,
   deriveBackupJobDataAccounting,
+  isSkippedBackupMessage,
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
   type ActiveBackupJob,
@@ -29,6 +29,8 @@ import {
   type BackupFailureCause,
 } from '@breeze/shared';
 import { getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { usageHistoryQuerySchema } from './schemas';
 import {
   getFirstPartyCoverageForDevices,
@@ -44,6 +46,7 @@ import {
   type DestinationJobOutcome,
 } from '../../services/backupDestinationHealth';
 import { storedSnapshotBytesByProviderSince, sumStoredSnapshotBytes } from '../../services/backupStoredBytes';
+import { backupFailureFields } from '../../services/backupFailureSummary';
 
 export const dashboardRoutes = new Hono();
 
@@ -422,7 +425,7 @@ async function resolveOverdueDevices(
 
 dashboardRoutes.get(
   '/usage-history',
-  requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
+  requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ),
   zValidator('query', usageHistoryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
@@ -523,7 +526,7 @@ dashboardRoutes.get(
   }
 );
 
-dashboardRoutes.get('/dashboard', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
+dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -774,6 +777,10 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     transferredSize: j.transferredSize ?? null,
     fileCount: j.fileCount ?? null,
     totalFiles: j.totalFiles ?? null,
+    // #13805: a resumed run checks the data it already uploaded before it
+    // moves a byte; these are its only progress while transferredSize is 0.
+    verifiedSize: j.verifiedSize ?? null,
+    verifiedFiles: j.verifiedFiles ?? null,
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
@@ -781,7 +788,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
   }));
 }
 
-dashboardRoutes.get('/status/:deviceId', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
+dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -842,6 +849,14 @@ dashboardRoutes.get('/status/:deviceId', requirePermission(PERMISSIONS.ORGS_READ
   const lastFailure =
     jobs.find((j) => j.status === 'failed') ?? null;
   const lastFailureDetail = lastFailure ? classifyBackupFailureDetail(lastFailure) : null;
+  // #13805: the tab's "Last backup" chip reports the newest run that ENDED,
+  // whatever its outcome — except a skipped scheduled occurrence (#13538), a
+  // `cancelled` row for a backup that never ran. lastJob keeps its meaning
+  // (newest job of any status, a running one included) for its other readers.
+  // lastSuccess and lastFailure need no such filter: a skipped row is
+  // `cancelled`, which neither of them counts.
+  const lastFinishedJob =
+    jobs.find((j) => !isInFlight(j.status) && !isSkippedBackupMessage(j.status, j.errorLog)) ?? null;
 
   const activeJobs = await loadActiveBackupJobs(jobs);
 
@@ -873,6 +888,15 @@ dashboardRoutes.get('/status/:deviceId', requirePermission(PERMISSIONS.ORGS_READ
             errorLog: lastJob.errorLog ?? null,
             ...failureFields(lastJob),
             dataAccounting: deriveBackupJobDataAccounting(lastJob),
+          }
+        : null,
+      lastFinishedJob: lastFinishedJob
+        ? {
+            id: lastFinishedJob.id,
+            status: lastFinishedJob.status,
+            startedAt: lastFinishedJob.startedAt?.toISOString() ?? null,
+            completedAt: lastFinishedJob.completedAt?.toISOString() ?? null,
+            ...backupFailureFields(lastFinishedJob),
           }
         : null,
       lastSuccessAt: lastSuccess?.completedAt?.toISOString() ?? null,

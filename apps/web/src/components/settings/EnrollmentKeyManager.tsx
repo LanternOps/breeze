@@ -142,7 +142,7 @@ export default function EnrollmentKeyManager() {
   const [selectedKey, setSelectedKey] = useState<EnrollmentKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<{ id: string; key: string } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
@@ -386,7 +386,7 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (created && typeof created.key === 'string' && created.key.length > 0) {
-        setNewlyCreatedKey(created.key);
+        setNewlyCreatedKey({ id: String(created.id), key: created.key });
       }
       if (usedDefaultCount && created && typeof created.id === 'string') {
         const createdId = created.id;
@@ -417,6 +417,7 @@ export default function EnrollmentKeyManager() {
       });
 
       const deletedName = selectedKey.name;
+      setNewlyCreatedKey((prev) => (prev?.id === selectedKey.id ? null : prev));
       await fetchKeys(currentPage);
       handleCloseModal();
       showToast({ message: t('enrollmentKeys.deleted', { name: deletedName }), type: 'success' });
@@ -450,7 +451,7 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (rotated && typeof rotated.key === 'string' && rotated.key.length > 0) {
-        setNewlyCreatedKey(rotated.key);
+        setNewlyCreatedKey({ id: rotateTarget.id, key: rotated.key });
       }
       await fetchKeys(currentPage);
     } catch (err) {
@@ -690,12 +691,12 @@ export default function EnrollmentKeyManager() {
             {t('enrollmentKeys.saveNow')}
           </p>
           <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
-            {newlyCreatedKey}
+            {newlyCreatedKey.key}
           </code>
           <div className="mt-2 flex gap-2">
             <button
               type="button"
-              onClick={() => handleCopyKey(newlyCreatedKey, '__newly-created__')}
+              onClick={() => handleCopyKey(newlyCreatedKey.key, '__newly-created__')}
               className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
             >
               {copiedId === '__newly-created__' ? t('enrollmentKeys.copied') : t('enrollmentKeys.copyKey')}

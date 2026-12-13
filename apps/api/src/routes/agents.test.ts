@@ -141,6 +141,7 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
+  runAfterDbContextCommit: vi.fn(),
   // #8053 W1a-1: DeferredCacheFills consults these.
   hasDbAccessContext: () => false,
   getCurrentDbAccessContext: () => ({ scope: 'system' }),

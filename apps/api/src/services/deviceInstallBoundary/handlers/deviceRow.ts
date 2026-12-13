@@ -51,6 +51,9 @@ export const INSTALL_BOUNDARY_RESET_COLUMNS = {
   desktopFenceProtocolVersion: 0,
   consentPromptProtocolVersion: 0,
   workloadInventoryProtocolVersion: 0,
+  // #13240 W04: the new install reports its own. assistIdentityEnforcedAt is
+  // deliberately kept: once enforced, a device never falls back (spec §4).
+  assistPrincipalProtocolVersion: 0,
   backupReadProtocolVersion: null,
   backupIntegrityProtocolVersion: null,
   backupWriteProtocolVersion: null,

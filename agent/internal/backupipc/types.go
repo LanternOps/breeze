@@ -26,7 +26,7 @@ type BackupCapabilities struct {
 	SupportsHyperV      bool     `json:"supportsHyperv"`
 	SupportsSystemState bool     `json:"supportsSystemState"`
 	SupportsVault       bool     `json:"supportsVault"`
-	Providers           []string `json:"providers"` // s3, local, azure, gcs, b2
+	Providers           []string `json:"providers"` // local, s3
 }
 
 // ProtocolInfoFlag is the breeze-backup flag that prints ProtocolInfo as one
@@ -46,6 +46,12 @@ type ProtocolInfo struct {
 	// BackupWriteProtocolVersion is the brokered storage-write protocol the
 	// helper implements (0 = none).
 	BackupWriteProtocolVersion int `json:"backupWriteProtocolVersion"`
+	// BackupHypervCheckpointProtocolVersion is the Hyper-V checkpoint backup
+	// capability (0 = none; 1 = backs up with backupMethod "checkpoint" and
+	// restores hyperv_checkpoint snapshots). A separate field so the write
+	// protocol stays 2: an API that predates a write protocol reads it as 0
+	// and refuses every S3 backup (#13125 W06).
+	BackupHypervCheckpointProtocolVersion int `json:"backupHypervCheckpointProtocolVersion"`
 }
 
 // BackupCommandRequest is sent from the agent to the backup helper.

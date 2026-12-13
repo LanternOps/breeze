@@ -1,0 +1,95 @@
+---
+title: Beta and preview features
+description: What the Beta label means, what a hidden feature is, and how to turn one on for testing with BREEZE_PREVIEW_FEATURES.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+## The Beta label
+
+A feature marked **Beta** works and is supported, but it may still change, and it has not been tested on every configuration. The label appears beside the feature in the sidebar, in settings, on tabs, and in page headers.
+
+## Hidden features
+
+The feature maturity registry can mark a feature hidden. Each hidden feature has an ownership manifest in `packages/shared/src/featureOwnership/` that lists the surfaces it owns. Once that manifest is enforced, while the feature is hidden:
+
+- Its pages answer exactly like an unknown address: status 404, the "Page not found" page and title.
+- Its navigation entries are absent.
+- Its API routes answer 404, also to a caller that is not signed in when the routes exist only for that feature.
+- AI chat and the MCP server do not offer its tools.
+
+## Turning one on for testing
+
+Set `BREEZE_PREVIEW_FEATURES` to a comma-separated list of feature keys:
+
+```bash
+BREEZE_PREVIEW_FEATURES=first_key,second_key
+```
+
+The keys are defined in the feature maturity registry, `packages/shared/src/featureMaturity.ts`. Use the entries marked `'hidden'`. A key whose ownership manifest is not enforced changes nothing.
+
+For Docker Compose, put the variable in `.env`. Compose passes it to the API, the web app and, if you run one, the separate worker when it creates their containers, so recreate them for the change to take effect: `docker compose up -d api web`, and add `worker` only if you run the [worker split](/deploy/worker-split/). `docker compose restart` keeps the containers' old environment. The web app reads the variable at runtime, so a prebuilt web image follows it with no rebuild.
+
+For local development with `pnpm dev`, export the variable in the shell that starts it: the web server reads only its process environment, not a `.env` file.
+
+The web app needs the variable as well as the API: it answers a hidden feature's pages with "not found" unless its own environment lists the feature. A web service that does not receive the variable keeps every hidden page not found, even when the API previews the feature. If you maintain your own Compose file, add `BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}` to the `web` service's `environment` as well.
+
+<Aside type="caution">
+Previewing a hidden feature is unsupported. No help is offered for problems with a previewed feature.
+</Aside>
+
+The variable lifts only the hidden state. Permissions, MFA and the feature's other switches still apply.
+
+Unknown keys and keys that are not hidden are ignored, and the API logs a warning at boot. A key for a feature that no longer exists, because the feature graduated, is harmless: leave it or remove it.
+
+## Switching a preview on for one partner
+
+There are two ways to show a preview feature:
+
+- **The whole server.** Set `BREEZE_PREVIEW_FEATURES`, as described above. It applies to every partner and needs a restart of the API and web services.
+- **One partner.** Use the **Preview features** screen. It needs no restart.
+
+Only a platform administrator can use the screen. The administrator needs multi-factor authentication, and must give a written reason of 10 to 500 characters each time a preview is switched on or off. On a self-hosted install, an address listed in `BREEZE_PLATFORM_ADMINS` becomes a platform administrator. See [Environment Variables](/deploy/environment/) for the conditions.
+
+### Where it is
+
+Go to **Administration → Preview features**. Choose a partner. The table has these columns:
+
+| Column | Shows |
+|---|---|
+| **Feature** | The feature name and a short description. |
+| **Everyone** | **On (server)** when `BREEZE_PREVIEW_FEATURES` lists the feature, otherwise **Off**. |
+| **This partner** | A switch for the chosen partner, or **On for all** when the server already shows it. |
+| **Switched on** | Who switched it on, the date, and the reason. |
+
+Switching a preview on or off opens a dialog. It shows the warning "Unsupported preview: it may not work and may change", asks for the **Reason**, and has a **Switch on** or **Switch off** button. A **Where previews are on** list below the table shows, for each feature, how many partners have it.
+
+### Which features
+
+These features can be switched on for one partner today:
+
+- Device comparison
+- Session recording link
+- Asset circuits
+- Display picker (viewer)
+
+The other preview features can only be shown for the whole server, with `BREEZE_PREVIEW_FEATURES`. The screen shows **Not yet** in the **This partner** column for them, and **Server-wide only for now** in the **Where previews are on** list.
+
+### What the partner sees
+
+Device comparison, Session history (for the recording link) and Asset circuits show a **Beta** badge. The viewer's display picker has no badge. Under **Settings → Plan & features**, the partner sees a read-only **Preview features** list with the date each one was switched on. The reason is not shown to the partner.
+
+### What switching off does
+
+Switching a preview off deletes nothing.
+
+| Feature | When switched off |
+|---|---|
+| Asset circuits | Stored circuits and WAN roles stay. The card and routes disappear. |
+| Device comparison, session recording link, display picker | Nothing is stored. The control disappears on the next page load or viewer connect. |
+
+<Aside type="caution">
+A preview feature is not finished. It is unsupported and may change.
+</Aside>
+
+See also [Environment Variables](/deploy/environment/).

@@ -44,11 +44,13 @@ export type UserRiskSignalEvaluationResult = {
   skipped: boolean;
   appended: number;
   deduped: number;
+  /** Signals the insert refused because the user is not an active member of the org. */
+  refused: number;
   /** Signals whose append threw and were skipped (S4 — distinct from deduped). */
   failed: number;
   // NOTE: `candidates` are DETECTION counts (how many rows each query matched),
   // NOT persisted counts. The persisted total is `appended`; `appended + deduped
-  // + failed` should equal the sum of candidate counts.
+  // + refused + failed` should equal the sum of candidate counts.
   candidates: {
     offHoursMassScripts: number;
     remoteSessionBursts: number;
@@ -105,7 +107,7 @@ async function appendDedupedSignal(input: {
   details: Record<string, unknown>;
   occurredAt: Date;
   sinceIso: string;
-}): Promise<'appended' | 'deduped'> {
+}): Promise<'appended' | 'deduped' | 'refused'> {
   const fingerprint = String(input.details.fingerprint ?? '');
   if (fingerprint && await hasExistingSignal({
     orgId: input.orgId,
@@ -117,7 +119,7 @@ async function appendDedupedSignal(input: {
     return 'deduped';
   }
 
-  await appendUserRiskSignalEvent({
+  const eventId = await appendUserRiskSignalEvent({
     orgId: input.orgId,
     userId: input.userId,
     eventType: input.eventType,
@@ -127,7 +129,7 @@ async function appendDedupedSignal(input: {
     details: input.details,
     occurredAt: input.occurredAt,
   });
-  return 'appended';
+  return eventId ? 'appended' : 'refused';
 }
 
 export async function evaluateUserRiskSignalsForOrg(
@@ -141,6 +143,7 @@ export async function evaluateUserRiskSignalsForOrg(
       skipped: true,
       appended: 0,
       deduped: 0,
+      refused: 0,
       failed: 0,
       candidates: {
         offHoursMassScripts: 0,
@@ -232,14 +235,16 @@ export async function evaluateUserRiskSignalsForOrg(
 
   let appended = 0;
   let deduped = 0;
+  let refused = 0;
   let failed = 0;
   // S4: a single signal append failing must not abort evaluation of the rest of
   // the org's candidates. Count the failure and continue; the count is surfaced
   // in the result (and `appended` stays an honest persisted count).
-  const recordSignal = async (build: () => Promise<'appended' | 'deduped'>): Promise<void> => {
+  const recordSignal = async (build: () => Promise<'appended' | 'deduped' | 'refused'>): Promise<void> => {
     try {
       const result = await build();
       if (result === 'appended') appended += 1;
+      else if (result === 'refused') refused += 1;
       else deduped += 1;
     } catch (error) {
       failed += 1;
@@ -351,6 +356,7 @@ export async function evaluateUserRiskSignalsForOrg(
     skipped: false,
     appended,
     deduped,
+    refused,
     failed,
     candidates: {
       offHoursMassScripts: scriptRows.length,

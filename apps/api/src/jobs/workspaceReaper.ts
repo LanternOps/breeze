@@ -28,10 +28,11 @@ import { db, withSystemDbAccessContext } from '../db';
 import { aiRunWorkspaces } from '../db/schema/aiWorkspace';
 import type { AiWorkspaceBackend, AiWorkspaceRegion } from '../db/schema/aiWorkspace';
 import { getBullMQConnection } from '../services/redis';
-import { captureException } from '../services/sentry';
+import { captureException, captureMessage } from '../services/sentry';
 import { incWorkspaceDestroyFailed } from '../services/aiWorkspaceMetrics';
 import { getSandboxBackendByName } from '../services/workspace/sandboxBackend';
 import { calculateComputeCents } from '../services/aiComputePricing';
+import { MAX_DESTROY_ATTEMPTS, MAX_DESTROY_BACKOFF_MINUTES } from '../services/workspace/destroyRetryPolicy';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'workspace-reaper';
@@ -64,6 +65,7 @@ type ClaimedRow = {
   backend: AiWorkspaceBackend;
   provider_ref: string;
   region: AiWorkspaceRegion;
+  destroy_attempts: number;
 };
 
 let reaperQueue: Queue<ReaperJobData> | null = null;
@@ -101,7 +103,14 @@ export async function reapExpiredWorkspaces(): Promise<{ destroyed: number; fail
       FROM ai_run_workspaces
       WHERE status <> 'destroyed'
         AND (
-          (status <> 'destroying' AND deadline_at < now() - interval '120 seconds')
+          (status NOT IN ('destroying', 'destroy_failed') AND deadline_at < now() - interval '120 seconds')
+          -- A failed destroy: retried with exponential backoff from its last
+          -- claim, and never past the attempt ceiling.
+          OR (status = 'destroy_failed'
+              AND deadline_at < now() - interval '120 seconds'
+              AND destroy_attempts < ${MAX_DESTROY_ATTEMPTS}
+              AND COALESCE(destroying_since, '-infinity'::timestamptz)
+                  < now() - make_interval(mins => LEAST(power(2, destroy_attempts)::int, ${MAX_DESTROY_BACKOFF_MINUTES})))
           -- Stalled claim: the process that took this row died before it could
           -- destroy the sandbox. Nothing else would ever look at it again.
           OR (status = 'destroying'
@@ -115,7 +124,7 @@ export async function reapExpiredWorkspaces(): Promise<{ destroyed: number; fail
     SET status = 'destroying', destroying_since = now()
     FROM due
     WHERE w.id = due.id
-    RETURNING w.id, w.org_id, w.run_id, w.backend, w.provider_ref, w.region;
+    RETURNING w.id, w.org_id, w.run_id, w.backend, w.provider_ref, w.region, w.destroy_attempts;
   `));
 
   const rows = rowsOf(claimed);
@@ -169,10 +178,10 @@ export async function reapExpiredWorkspaces(): Promise<{ destroyed: number; fail
     } catch (err) {
       failed += 1;
       const message = err instanceof Error ? err.message : String(err);
-      // Spec §9: the row is marked destroy_failed and PAGED. The reaper picks
-      // it up again next minute (status <> 'destroyed'), which is the backoff.
+      // Spec §9: the row is marked destroy_failed and PAGED. The claim query
+      // retries it after an exponential backoff, up to MAX_DESTROY_ATTEMPTS.
       // Never rethrow: one stuck vendor row must not stop the rest draining.
-      await withSystemDbAccessContext(() => db
+      const recorded = await withSystemDbAccessContext(() => db
         .update(aiRunWorkspaces)
         .set({
           status: 'destroy_failed',
@@ -180,10 +189,23 @@ export async function reapExpiredWorkspaces(): Promise<{ destroyed: number; fail
           lastError: message.slice(0, 2000),
         })
         .where(eq(aiRunWorkspaces.id, row.id)),
-      ).catch((updateErr) => {
-        console.error('[WorkspaceReaper] Failed to record destroy_failed:', updateErr);
+      ).then(() => true, (updateErr: unknown) => {
+        // The row stays `destroying` with its attempt count unchanged, so the
+        // stalled-claim branch claims it again: it is not given up on.
+        console.error(
+          `[WorkspaceReaper] attempt not recorded for workspace ${row.id}; the stalled-claim sweep will retry it:`,
+          updateErr,
+        );
+        return false;
       });
       incWorkspaceDestroyFailed({ backend: row.backend, region: row.region });
+      if (recorded && row.destroy_attempts + 1 >= MAX_DESTROY_ATTEMPTS) {
+        // Last attempt: the reaper will not claim this row again.
+        captureMessage(
+          `[WorkspaceReaper] giving up on workspace ${row.id} after ${MAX_DESTROY_ATTEMPTS} failed destroy attempts; its provider deadline still stops it`,
+          { eventCode: 'workspace_destroy_abandoned', level: 'error', tags: { backend: row.backend, region: row.region } },
+        );
+      }
       console.error(
         `[WorkspaceReaper] destroy failed for workspace ${row.id} (${row.backend}/${row.provider_ref}):`,
         err,
@@ -290,3 +312,5 @@ export async function shutdownWorkspaceReaper(): Promise<void> {
     }
   }
 }
+
+export const __testOnly = { MAX_DESTROY_ATTEMPTS, MAX_DESTROY_BACKOFF_MINUTES };

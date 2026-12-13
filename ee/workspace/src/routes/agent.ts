@@ -168,6 +168,12 @@ export function createAgentRoutes(deps: AgentRouteDeps): Hono<WorkspaceAgentRout
     if (agent.isPreAssignment === true) {
       return c.json({ error: 'device pending assignment', code: 'DEVICE_PENDING_ASSIGNMENT' }, 403);
     }
+    // Crawling, share credentials and change events are the main agent's
+    // work. The host gateway already refuses every other role on extension
+    // agent paths; this sub-app refuses them again on its own.
+    if (agent.role !== 'agent') {
+      return c.json({ error: 'agent credential required' }, 403);
+    }
     await next();
   });
 

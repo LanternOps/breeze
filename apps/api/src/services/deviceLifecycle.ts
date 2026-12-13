@@ -157,6 +157,16 @@ interface LockedRow {
  * one too) is a plain no-op on a lock this transaction already holds.
  */
 async function lockDevice(tx: Tx, deviceId: string): Promise<LockedRow> {
+  const row = await lockDeviceRow(tx, deviceId);
+  if (!row) throw new DeviceLifecycleError('NOT_FOUND', 'Device not found');
+  if (row.status !== 'decommissioned') {
+    throw new DeviceLifecycleError('NOT_REMOVED', 'Device is not removed');
+  }
+  return row;
+}
+
+/** The devices row FOR UPDATE under the bounded lock wait; undefined when it is gone. */
+async function lockDeviceRow(tx: Tx, deviceId: string): Promise<LockedRow | undefined> {
   const priorMs = await tightenLockTimeout(tx, DEVICE_LIFECYCLE_LOCK_TIMEOUT_MS);
   const restoreTo = lockTimeoutWasChanged(priorMs, DEVICE_LIFECYCLE_LOCK_TIMEOUT_MS)
     ? priorMs
@@ -173,12 +183,7 @@ async function lockDevice(tx: Tx, deviceId: string): Promise<LockedRow> {
     await tx.execute(sql`select set_config('lock_timeout', ${`${restoreTo}ms`}, true)`);
   }
 
-  const row = Array.isArray(rows) ? rows[0] : undefined;
-  if (!row) throw new DeviceLifecycleError('NOT_FOUND', 'Device not found');
-  if (row.status !== 'decommissioned') {
-    throw new DeviceLifecycleError('NOT_REMOVED', 'Device is not removed');
-  }
-  return row;
+  return Array.isArray(rows) ? rows[0] : undefined;
 }
 
 /**
@@ -397,6 +402,29 @@ export async function hasProtectedBackupSnapshots(tx: Tx, deviceId: string): Pro
     await tx.execute(sql`select set_config('lock_timeout', ${`${priorMs}ms`}, true)`);
   }
   return policyHold !== null;
+}
+
+export type EphemeralPurgeOutcome = 'purged' | 'gone' | 'not_ephemeral' | 'backup_protected';
+
+/**
+ * The unattended purge of an ephemeral (Quick Support) device, for the
+ * Quick Support reaper. Like purgeRemovedDevice, its first statement is the
+ * devices row FOR UPDATE: the ephemeral flag and the backup holds are read
+ * under that lock, so neither can change between the check and the cascade.
+ * Unlike it, the row need not be decommissioned (a support device is purged
+ * once its session is over, whatever the end wrote to the row), and nothing
+ * is thrown: the caller logs each refusal.
+ *
+ * Must run inside a system DB context whose transaction `tx` belongs to (see
+ * hasProtectedBackupSnapshots).
+ */
+export async function purgeEphemeralDevice(tx: Tx, deviceId: string): Promise<EphemeralPurgeOutcome> {
+  const row = await lockDeviceRow(tx, deviceId);
+  if (!row) return 'gone';
+  if (row.is_ephemeral !== true) return 'not_ephemeral';
+  if (await hasProtectedBackupSnapshots(tx, deviceId)) return 'backup_protected';
+  await deleteDeviceCascade(tx, deviceId);
+  return 'purged';
 }
 
 /**

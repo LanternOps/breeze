@@ -20,6 +20,7 @@ import type { AuthContext } from '../../middleware/auth';
 import type { UserPermissions } from '../permissions';
 import { queueCommandForExecution, type QueueCommandForExecutionResult } from '../commandQueue';
 import { CommandTypes } from '../commandTypes';
+import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../tenantWorkEligibility';
 import { agentSupportsChat } from '../commandMinVersion';
 import { buildHelperConfigUpdate } from '../helperSettings';
 import {
@@ -70,7 +71,15 @@ export type ChatErrorCode =
 export type ChatFailure = {
   ok: false;
   status: 403 | 404 | 409 | 429 | 503;
-  body: { error: ChatErrorCode; retryAfterSeconds?: number; conversationId?: string; message?: ChatMessageView; conversation?: ConversationView };
+  body: {
+    error: ChatErrorCode;
+    retryAfterSeconds?: number;
+    conversationId?: string;
+    message?: ChatMessageView;
+    conversation?: ConversationView;
+    /** Set on a `queue_failed` because the device's organization or partner is not active. */
+    code?: typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE;
+  };
 };
 
 export interface ChatDeps {
@@ -126,6 +135,11 @@ function dispatchErrorCode(res: QueueCommandForExecutionResult): ChatErrorCode {
 
 function dispatchFailure(code: ChatErrorCode): ChatFailure['status'] {
   return code === 'no_permission' ? 403 : 409;
+}
+
+/** The extra response field for a dispatch refused because the tenant is not active; the persisted code stays as is. */
+function tenantInactiveCode(res: QueueCommandForExecutionResult): Pick<ChatFailure['body'], 'code'> {
+  return isTenantInactiveRefusal(res) ? { code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE } : {};
 }
 
 export const bodySha256 = (body: string) => createHash('sha256').update(body).digest('hex');
@@ -281,6 +295,7 @@ export async function openEndpointChat(caller: ChatCaller, input: EndpointChatOp
     return fail(dispatchFailure(code), {
       error: code,
       conversation: conversationView({ ...conversation, status: 'failed', errorCode: code }, auth.user.name ?? null),
+      ...tenantInactiveCode(res),
     });
   }
   try {
@@ -384,7 +399,11 @@ export async function sendEndpointChatMessage(
     const code = dispatchErrorCode(res);
     console.warn('[endpoint-chat] chat_message refused', { conversationId: conv.id, deviceId: conv.deviceId, code });
     const failed = await setMessageError(message.id, code);
-    return fail(dispatchFailure(code), { error: code, message: messageView(failed ?? { ...message, errorCode: code }, auth.user.name ?? null) });
+    return fail(dispatchFailure(code), {
+      error: code,
+      message: messageView(failed ?? { ...message, errorCode: code }, auth.user.name ?? null),
+      ...tenantInactiveCode(res),
+    });
   }
   try {
     await setMessageCommand(message.id, res.command.id);

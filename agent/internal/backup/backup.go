@@ -2250,6 +2250,11 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 
 // extractVolumes returns unique volume roots from a list of paths.
 // e.g., ["C:\\Users\\data", "C:\\Logs", "D:\\Backups"] -> ["C:", "D:"]
+//
+// On Windows volumes compare by volumeKey and the first spelling seen is
+// kept: `C:` and `c:` are one volume, and asking VSS to add it twice fails
+// the whole snapshot set (#13803). shadowRootForVolume matches every
+// spelling back to it with the same rule.
 func extractVolumes(paths []string) []string {
 	seen := make(map[string]struct{})
 	var volumes []string
@@ -2258,12 +2263,57 @@ func extractVolumes(paths []string) []string {
 		if vol == "" {
 			continue
 		}
-		if _, ok := seen[vol]; !ok {
-			seen[vol] = struct{}{}
+		key := volumeKey(vol)
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			volumes = append(volumes, vol)
 		}
 	}
 	return volumes
+}
+
+// volumeKey is the one rule deciding whether two volume names are the same
+// volume, used both to build the VSS volume list (extractVolumes) and to look
+// a root up in the session's shadow map (shadowRootForVolume). Keeping it to
+// one function matters: a dedupe that merged two names the lookup then told
+// apart would leave the second reading the live volume. Case-insensitive on
+// Windows, exact elsewhere.
+func volumeKey(vol string) string {
+	if runtime.GOOS != "windows" {
+		return vol
+	}
+	return foldVolumeKey(vol)
+}
+
+// foldVolumeKey upper-cases ASCII letters only. Drive letters are ASCII, and
+// leaving other letters alone means no two names are merged on the strength
+// of a Unicode case mapping that Windows itself might not apply. Pure, so it
+// is tested on every platform.
+func foldVolumeKey(vol string) string {
+	b := []byte(vol)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
+// shadowRootForVolume looks vol up in a VSS session's volume -> shadow map,
+// which is keyed on the spelling extractVolumes kept. On Windows a root in
+// another case (`c:\` against `C:`) still finds it (#13803); a miss reads
+// the live volume, reported only by the live-read warning.
+func shadowRootForVolume(shadowPaths map[string]string, vol string) (string, bool) {
+	if shadow, ok := shadowPaths[vol]; ok {
+		return shadow, true
+	}
+	key := volumeKey(vol)
+	for k, shadow := range shadowPaths {
+		if volumeKey(k) == key {
+			return shadow, true
+		}
+	}
+	return "", false
 }
 
 // noStagingIdx is the stagingIdx sentinel for a run with no system-state
@@ -2371,7 +2421,7 @@ func rewritePathsForVSS(paths []string, shadowPaths map[string]string, stagingId
 	var unmapped []int
 	for i, p := range paths {
 		vol := filepath.VolumeName(p)
-		shadow, ok := shadowPaths[vol]
+		shadow, ok := shadowRootForVolume(shadowPaths, vol)
 		// A drive-relative path (`C:foo`, relative to C:'s current
 		// directory) has no separator after the volume; appending it to the
 		// device root would name a different device. Leave it live and

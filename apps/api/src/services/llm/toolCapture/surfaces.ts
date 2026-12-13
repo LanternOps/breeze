@@ -1,5 +1,7 @@
 import { BREEZE_MCP_TOOL_NAMES, listChatSurfaceToolNames } from '../../aiAgentSdkTools';
 import { getHelperAllowedMcpToolNames, getHelperAllowedTools, type HelperPermissionLevel } from '../../helperToolFilter';
+import { createProposeRequestTool } from '../../assistRequests/proposeTool';
+import { HELPER_CAPTURE_FIXTURE } from './promptFixtures';
 import { resolveRunProfileLimits, resolveRunToolExposure } from '../../aiAgents/runLoop';
 import { outcomeToolsForRun, type OutcomeToolName } from '../../aiAgents/outcomeTools';
 import { buildAgentToolCatalog } from '../../aiAgents/agentToolCatalog';
@@ -7,7 +9,7 @@ import { SCRIPT_BUILDER_MCP_TOOL_NAMES } from '../../scriptBuilderTools';
 import { AI_AGENT_LIMIT_DEFAULTS, type AiAgentRunProfile } from '@breeze/shared';
 
 export type CaptureSurfaceId =
-  | 'chat' | 'helper-basic' | 'helper-standard' | 'helper-extended' | 'agent-full' | 'script-builder'
+  | 'chat' | `helper-${HelperPermissionLevel}` | `helper-${HelperPermissionLevel}-requests` | 'agent-full' | 'script-builder'
   | 'agent-full-remediation' | 'agent-analysis' | 'agent-full-whole-catalog';
 
 /** The agent-profile surfaces the agent golden set (#7428) runs on. */
@@ -21,6 +23,7 @@ export interface CaptureSurface {
   /** Exactly what the surface passes as query() allowedTools. */
   allowedTools: readonly string[];
   helperPermissionLevel?: HelperPermissionLevel;
+  helperRequestProposal?: ReturnType<typeof createProposeRequestTool>;
   /** Exactly what the surface passes as createBreezeMcpServer options.onlyTools; undefined = whole registry. */
   onlyTools?: ReadonlySet<string>;
   /** The surface's `getOrCreate` `toolSearch` opt-in; the policy still decides per host (aiToolSearchPolicy.ts). */
@@ -42,17 +45,23 @@ export interface CaptureSurface {
 }
 
 /** Keep the prompt permission and SDK allowlist on the same level. */
-function helperSurface(level: HelperPermissionLevel): CaptureSurface {
+function helperSurface(level: HelperPermissionLevel, requestsAvailable = HELPER_CAPTURE_FIXTURE.requestsAvailable): CaptureSurface {
   return {
-    id: `helper-${level}`,
+    id: requestsAvailable ? `helper-${level}-requests` : `helper-${level}`,
     helperPermissionLevel: level,
-    allowedTools: getHelperAllowedMcpToolNames(level),
+    allowedTools: getHelperAllowedMcpToolNames(level, requestsAvailable),
+    helperRequestProposal: requestsAvailable ? createProposeRequestTool(
+      'capture-session',
+      () => false,
+      () => { throw new Error('Tool capture must only measure the proposal schema'); },
+      () => false,
+    ) : undefined,
     onlyTools: new Set(getHelperAllowedTools(level)),
     toolSearch: false,
     server: 'breeze',
     mcpServerName: 'breeze',
     includePartialMessages: true,
-    source: 'routes/helper/index.ts:100-121 (helperMcpServerFactory); services/helperToolFilter.ts:22-80',
+    source: 'routes/helper/index.ts:116 (helperMcpServerFactory); services/helperToolFilter.ts:89 (getHelperAllowedTools)',
   };
 }
 
@@ -144,6 +153,9 @@ export const CAPTURE_SURFACES: Readonly<Record<CaptureSurfaceId, CaptureSurface>
   'helper-basic': helperSurface('basic'),
   'helper-standard': helperSurface('standard'),
   'helper-extended': helperSurface('extended'),
+  'helper-basic-requests': helperSurface('basic', true),
+  'helper-standard-requests': helperSurface('standard', true),
+  'helper-extended-requests': helperSurface('extended', true),
   'agent-full': {
     id: 'agent-full',
     allowedTools: [...new Set(AGENT_FULL_EXPOSURE.exposedNames)],

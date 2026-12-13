@@ -22,6 +22,8 @@ import { systemConnectionHealthAdminRoutes } from './systemConnectionHealth';
 import { systemHealthAdminRoutes } from './systemHealth';
 import { adminAutopayRolloutRoutes } from './autopayRollout';
 import { entitlementsAdminRoutes } from './entitlements';
+import { previewFeaturesAdminRoutes } from './previewFeatures';
+import { partnersAdminRoutes } from './partners';
 import { wispAdminRoutes } from './wisp';
 
 export const adminRoutes = new Hono();
@@ -89,6 +91,11 @@ adminRoutes.route('/monitor-conversion', adminMonitorConversionRoutes);
 // fact, so a partner can never self-grant — platform-admin only (gate above),
 // with requireMfa() on the mutating verbs inside the router.
 adminRoutes.route('/', entitlementsAdminRoutes);
+// Preview features per partner (#13604): only a platform administrator switches a
+// preview on or off for a partner (platform-admin check above, requireMfa() on writes).
+adminRoutes.route('/', previewFeaturesAdminRoutes);
+// Partner search for admin pickers (#13604): read-only, platform-admin check above.
+adminRoutes.route('/', partnersAdminRoutes);
 
 // Wisp W07 Task 9 (#10141): read-only cross-partner Wisp overview (grants per
 // partner, today's assessments / specialists / spend, paused reasons).

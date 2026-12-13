@@ -4,6 +4,7 @@
  */
 
 import { navigateTo } from './navigation';
+import { ssrClientHeaders } from './ssrClient';
 // Invoice-domain enum SSOT lives in @breeze/shared (billing-enums.ts). Imported
 // into local scope for the InvoiceSummary/InvoiceDetail types below and re-exported
 // (type-only, erased at build) so '@/lib/api' consumers are unaffected.
@@ -148,6 +149,8 @@ export function buildServerForwardHeaders(request: Request): Headers {
   // caller is a trusted proxy (it is not).
   if (forwardedHost) headers.set('x-forwarded-host', forwardedHost);
   if (forwardedProto) headers.set('x-forwarded-proto', forwardedProto);
+  // The end client, so the API charges this call to it (lib/ssrClient.ts).
+  for (const [name, value] of Object.entries(ssrClientHeaders(request))) headers.set(name, value);
 
   return headers;
 }
@@ -402,6 +405,8 @@ export interface TicketComment {
    * there. 'requester' is the customer's own reply, which has no portal login.
    */
   originalAuthorKind?: 'staff' | 'requester' | null;
+  /** A reviewed AI reply (W07): the portal names the AI author instead of "Your IT team". */
+  isAiReply?: boolean;
   content: string;
   createdAt: string;
   /** Absent on a reply the customer just posted locally. */

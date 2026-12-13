@@ -33,6 +33,13 @@ const { routeAuth } = vi.hoisted(() => ({
   routeAuth: { current: null as Record<string, unknown> | null },
 }));
 
+// The generic key mint routes refuse an org Breeze manages; these tests
+// target ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock("../services/partnerTrust", () => ({ evaluateCapability, requireCapability }));
 vi.mock("../config/partnerTrustMode", () => ({ partnerTrustMode }));
 
@@ -3151,5 +3158,98 @@ describe("POST / - partner cap enforcement (fix round 1, #2776)", () => {
 
     expect(res.status).toBe(201);
     expect(assertTtlWithinCapMock).toHaveBeenCalledWith(orgId, undefined);
+  });
+});
+
+describe("installers derived from a key in an org Breeze manages", () => {
+  let app: Hono;
+  let issueSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.PUBLIC_API_URL = "https://api.example.com";
+    app = new Hono();
+    app.route("/enrollment-keys", enrollmentKeyRoutes);
+    issueSpy = vi
+      .spyOn(installerBootstrapTokenIssuance, "issueBootstrapTokenForKey")
+      .mockResolvedValue({
+        id: "token-row-uuid-1",
+        token: "ABC1234567",
+        expiresAt: new Date(Date.now() + 3_600_000),
+        parentKeyName: "Test Key",
+      });
+  });
+
+  afterEach(() => {
+    issueSpy.mockRestore();
+  });
+
+  function mockParent(row: Record<string, unknown>) {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }),
+      }),
+    } as any);
+  }
+
+  const managedBody = {
+    error: "The Quick Support organization is managed by Breeze and cannot be changed here",
+    code: "ORG_PROTECTED",
+  };
+
+  const routes: Array<[string, () => Response | Promise<Response>]> = [
+    [
+      "POST /:id/installer-link",
+      () =>
+        app.request(`/enrollment-keys/${KEY_ID}/installer-link`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ platform: "windows" }),
+        }),
+    ],
+    [
+      "GET /:id/installer/windows",
+      () => app.request(`/enrollment-keys/${KEY_ID}/installer/windows`, { headers: { authorization: "Bearer jwt" } }),
+    ],
+    [
+      "GET /:id/installer/macos",
+      () => app.request(`/enrollment-keys/${KEY_ID}/installer/macos`, { headers: { authorization: "Bearer jwt" } }),
+    ],
+    [
+      "POST /:id/bootstrap-token",
+      () =>
+        app.request(`/enrollment-keys/${KEY_ID}/bootstrap-token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ maxUsage: 5 }),
+        }),
+    ],
+  ];
+
+  describe.each(routes)("%s", (_label, send) => {
+    it("returns 409 when the parent key's org is managed by Breeze", async () => {
+      const { managedOrgRefusal } = await import("../services/unassignedPool/protectedOrg");
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(managedBody as any);
+      mockParent(makeKeyRow({ supportSessionId: null }));
+
+      const res = await send();
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toEqual(managedBody);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(issueSpy).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 when the parent key belongs to a support session", async () => {
+      mockParent(makeKeyRow({ supportSessionId: randomUUID() }));
+
+      const res = await send();
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toEqual(managedBody);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(issueSpy).not.toHaveBeenCalled();
+    });
   });
 });

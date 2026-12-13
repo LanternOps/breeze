@@ -44,6 +44,15 @@ describe('TicketFeed requester attribution', () => {
     expect(screen.getByTestId('ticket-comment-edit-tech')).toBeInTheDocument();
   });
 
+  it('shows an Assist comment on the requester side', () => {
+    render(<TicketFeed
+      comments={[makeComment({ id: 'assist', authorType: 'assist', userId: null })]}
+      onEditComment={vi.fn()} canManageComment={() => true}
+    />);
+    expect(screen.getByTestId('ticket-comment-requester-assist')).toHaveTextContent('Requester');
+    expect(screen.queryByTestId('ticket-comment-edit-assist')).toBeNull();
+  });
+
   it('reveals Edit/Delete on hover and keyboard focus, and keeps them visible on touch', () => {
     render(
       <TicketFeed
@@ -510,5 +519,20 @@ describe('TicketFeed — comments moved by a merge (#8972)', () => {
   it('falls back to "from a merged ticket" while the number is unresolved', () => {
     render(<TicketFeed comments={[makeComment({ id: 'moved-2', mergedFromTicketId: 'tk-unknown' })]} />);
     expect(screen.getByTestId('ticket-comment-merged-from-moved-2')).toHaveTextContent('from a merged ticket');
+  });
+});
+
+describe('TicketFeed AI reply badge', () => {
+  it('staff feed shows approved by', () => {
+    render(
+      <TicketFeed
+        comments={[
+          makeComment({ id: 'ai-1', authorName: 'Breeze', userId: null, authorType: 'ai_agent', originPrincipalKind: 'ai_agent', replyApprovedByName: 'Tess Tech' }),
+          makeComment({ id: 'human-1', authorName: 'Sam', replyApprovedByName: null }),
+        ]}
+      />
+    );
+    expect(screen.getByTestId('ticket-feed-ai-reply-badge')).toHaveTextContent('AI assistant · approved by Tess Tech');
+    expect(screen.getAllByTestId('ticket-feed-ai-reply-badge')).toHaveLength(1);
   });
 });

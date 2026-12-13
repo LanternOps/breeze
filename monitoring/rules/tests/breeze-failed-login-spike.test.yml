@@ -1,0 +1,25 @@
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'breeze_failed_logins_total{job="breeze-api",tenant="outage",reason="refresh_store_unavailable"}'
+        values: '0+20x12'
+      - series: 'breeze_failed_logins_total{job="breeze-api",tenant="outage",reason="invalid_password"}'
+        values: '0+2x12'
+      - series: 'breeze_failed_logins_total{job="breeze-api",tenant="sign-in",reason="invalid_password"}'
+        values: '0+12x12'
+    promql_expr_test:
+      - eval_time: 12m
+        expr: ALERTS{alertname="FailedLoginSpike",alertstate="firing"}
+        exp_samples:
+          - labels: 'ALERTS{alertname="FailedLoginSpike",alertstate="firing",severity="warning",tenant="sign-in"}'
+            value: 1
+      - eval_time: 12m
+        expr: breeze:failed_logins:increase5m{reason="refresh_store_unavailable"}
+        exp_samples:
+          - labels: 'breeze:failed_logins:increase5m{reason="refresh_store_unavailable",tenant="outage"}'
+            value: 100

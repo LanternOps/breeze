@@ -93,7 +93,7 @@ export const COLUMN_LABELS: Record<ColumnId, string> = {
   lastSeen: 'Last Seen',
   agentVersion: 'Agent Version',
   watchdogVersion: 'Watchdog Version',
-  helperVersion: 'Helper Version',
+  helperVersion: 'Assist version',
   serverUrl: 'Server',
   wanIp: 'WAN IP',
   lanIp: 'LAN IP',

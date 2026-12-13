@@ -51,6 +51,7 @@ import {
 import { WORKLOAD_RUNTIMES, WORKLOAD_STATES, ACTOR_TYPES, assignPolicySchema, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, QUOTE_ACCEPT_ON_BEHALF_METHODS, currencyCodeSchema, monitorKindSchema, ticketLinkTypeSchema, ticketTypeSchema } from '@breeze/shared';
 import {
   backupProfileSelectionsSchema,
+  onlyRetryablePatternCheckIssues,
   proposeScriptInputSchema,
   ringAutoApproveSchema,
   ringAppRulesSchema,
@@ -159,7 +160,7 @@ export const deliveryToolShape = {
   severity: z.enum(['critical','high','medium','low','info']).optional(), kind: monitorKindSchema.optional(),
   siteId: uuid.optional(), monitorId: uuid.optional(), data: z.record(z.string(), z.unknown()).optional(),
 };
-const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 const routingPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 /**
  * ioc_hunt (#6263 W05, #6268): one flat shape over seven actions; the
@@ -2211,7 +2212,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   list_ticket_routing_rules: z.object({ orgId: uuid.optional(), limit: z.number().int().min(0).max(200).optional() }),
   test_ticket_routing_rule: z.object({
     orgId: uuid,
-    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']),
+    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']),
     subject: z.string().min(1).max(255),
     requesterEmail: z.string().max(320).nullable(),
     categoryId: uuid.optional(),
@@ -2578,20 +2579,6 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     { message: 'name, type, and config are required for create' },
   ),
 
-  manage_saved_filters: z.object({
-    action: z.enum(['list', 'get', 'create', 'delete']),
-    filterId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    description: z.string().max(2000).optional(),
-    conditions: z.record(z.string(), z.unknown()).optional(),
-  }).refine(
-    (d) => !['get', 'delete'].includes(d.action) || !!d.filterId,
-    { message: 'filterId is required for get/delete actions' },
-  ).refine(
-    (d) => d.action !== 'create' || (!!d.name && !!d.conditions),
-    { message: 'name and conditions are required for create' },
-  ),
-
   query_custom_fields: z.object({
     action: z.enum(['list_definitions', 'get_device_values']),
     deviceId: uuid.optional(),
@@ -2860,6 +2847,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   ...m365ToolSchemas,
 };
 
+/** The answer for an input refused only because pattern checks were busy (retryable). */
+export const PATTERN_CHECK_BUSY_MESSAGE = 'Pattern checks are busy. Try again in a moment with the same input.';
+
 /**
  * Validate tool input against the registered schema.
  * Returns { success: true } if valid, or { success: false, error } with details.
@@ -2891,6 +2881,12 @@ export function validateToolInput(
   const zodIssues = result.success
     ? []
     : result.error.issues.filter((i) => !(i.code === 'unrecognized_keys' && unknownKeysCovered(unknown, i.path, i.keys)));
+
+  // A pattern check refused only because the shared per-turn probe budget was
+  // spent says nothing about the input: the same call can pass in a moment.
+  if (unknown.length === 0 && onlyRetryablePatternCheckIssues(zodIssues)) {
+    return { success: false, error: PATTERN_CHECK_BUSY_MESSAGE };
+  }
 
   // Object-level refinements (e.g. "install requires patchIds and deviceIds")
   // carry an empty `path`, so prefixing every message with `${path}: ` yields a

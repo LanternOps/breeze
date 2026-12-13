@@ -2,19 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { rateLimiter } from '../services/rate-limit';
 
-const { redisState } = vi.hoisted(() => {
-  // A minimal SET NX EX / DEL store standing in for Redis in the webhook replay guard.
-  const store = new Map<string, string>();
-  const client = {
-    set: vi.fn(async (key: string, value: string, ..._args: unknown[]) => {
-      if (store.has(key)) return null;
-      store.set(key, value);
-      return 'OK';
-    }),
-    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
-  };
-  return { redisState: { store, client, available: true } };
-});
+import { createWebhookReplayRedis } from '../__tests__/fixtures/webhookReplayRedis';
+
+let redisState = { ...createWebhookReplayRedis(), available: true };
 
 vi.mock('../services/redis', () => ({
   getRedis: vi.fn(() => (redisState.available ? redisState.client : null)),
@@ -245,8 +235,7 @@ describe('huntress routes', () => {
     vi.clearAllMocks();
     vi.mocked(writeOrActiveIndexConflict).mockReset();
     vi.mocked(writeOrActiveIndexConflict).mockImplementation(async (_c: string, fn: () => Promise<unknown>) => fn() as any);
-    redisState.store.clear();
-    redisState.available = true;
+    redisState = { ...createWebhookReplayRedis(), available: true };
     vi.mocked(rateLimiter).mockResolvedValue({ allowed: true } as any);
     permissionGate.deny = false;
     mfaGate.deny = false;
@@ -914,6 +903,29 @@ describe('huntress routes', () => {
         expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
       });
 
+      it('processes the retry after a timed-out reservation reaches Redis', async () => {
+        const headers = standardWebhookHeaders(INCIDENT_BODY);
+        redisState.timeOutNextReservation();
+        expect((await deliver(headers)).status).toBe(503);
+        redisState.flush();
+        expect(redisState.store.has(MSG_KEY)).toBe(false);
+
+        const retry = await deliver(headers);
+        expect(retry.status).toBe(200);
+        expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
+        const [first, second] = redisState.client.set.mock.calls;
+        expect(second![1]).not.toBe(first![1]);
+      });
+
+      it('preserves the current holder when a competing reservation times out', async () => {
+        redisState.store.set(MSG_KEY, 'current-holder');
+        redisState.timeOutNextReservation();
+        expect((await deliver(standardWebhookHeaders(INCIDENT_BODY))).status).toBe(503);
+        expect(redisState.client.eval).toHaveBeenCalledTimes(1);
+        expect(redisState.store.get(MSG_KEY)).toBe('current-holder');
+        expect(ingestHuntressWebhookPayload).not.toHaveBeenCalled();
+      });
+
       it('releases the reservation when ingestion fails, so the retry is accepted', async () => {
         const headers = standardWebhookHeaders(INCIDENT_BODY);
         vi.mocked(ingestHuntressWebhookPayload).mockRejectedValueOnce(new Error('db blip'));
@@ -922,7 +934,7 @@ describe('huntress routes', () => {
         try {
           const failed = await deliver(headers);
           expect(failed.status).toBe(500);
-          expect(redisState.client.del).toHaveBeenCalledWith(MSG_KEY);
+          expect(redisState.client.eval).toHaveBeenCalledWith(expect.any(String), 1, MSG_KEY, redisState.client.set.mock.calls[0]![1]);
           expect(redisState.store.has(MSG_KEY)).toBe(false);
         } finally {
           error.mockRestore();
@@ -1060,6 +1072,74 @@ describe('huntress routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ accepted: true, integrationId: WEBHOOK_INTEGRATION_ID });
       expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('GET /incidents device link', () => {
+    // A stored device link is shown only while that device is in the incident's own organization: the device
+    // is joined on both its id and the incident's org, and the id returned is the joined device's, not the
+    // stored column. (This file's schema mock names columns by bare strings, so the compiled join carries
+    // them as parameters.)
+    it('joins the device on the incident org and returns the joined device id', async () => {
+      const captured: { projection?: Record<string, unknown>; join?: unknown } = {};
+      vi.mocked(db.select).mockImplementationOnce(((projection: Record<string, unknown>) => {
+        captured.projection = projection;
+        return {
+          from: vi.fn(() => ({
+            leftJoin: vi.fn((_table: unknown, on: unknown) => {
+              captured.join = on;
+              return {
+                where: vi.fn(() => ({
+                  orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => []) })) })),
+                })),
+              };
+            }),
+          })),
+        };
+      }) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async () => [{ count: 0 }]) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set());
+
+      const res = await app.request('/huntress/incidents');
+
+      expect(res.status).toBe(200);
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const join = new PgDialect().sqlToQuery(captured.join as never);
+      // devices.id = incident.deviceId AND devices.orgId = incident.orgId
+      expect(join.params).toEqual(['deviceId', 'id', 'orgId', 'orgId']);
+      expect(captured.projection?.deviceId).toBe('id');
+    });
+    // The count query does not join devices, so the deviceId filter itself must require the device to be in
+    // the incident's org: a stored link to a device that has since moved to another org must not match.
+    it('matches the deviceId filter only against a device in the incident org', async () => {
+      const captured: { where?: unknown; countWhere?: unknown } = {};
+      vi.mocked(db.select).mockImplementationOnce((() => ({
+        from: vi.fn(() => ({
+          leftJoin: vi.fn(() => ({
+            where: vi.fn((w: unknown) => {
+              captured.where = w;
+              return { orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => []) })) })) };
+            }),
+          })),
+        })),
+      })) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async (w: unknown) => { captured.countWhere = w; return [{ count: 0 }]; }) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set());
+
+      const res = await app.request('/huntress/incidents?deviceId=22222222-2222-2222-2222-222222222222');
+
+      expect(res.status).toBe(200);
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const where = new PgDialect().sqlToQuery(captured.countWhere as never);
+      expect(where.sql).toMatch(/exists \(select 1 from \$\d+ where \$\d+ = \$\d+ and \$\d+ = \$\d+\)/);
+      // devices.id = incident.deviceId AND devices.orgId = incident.orgId
+      const at = where.params.indexOf('22222222-2222-2222-2222-222222222222');
+      expect(where.params.slice(at + 2, at + 6)).toEqual(['id', 'deviceId', 'orgId', 'orgId']);
+      expect(captured.where).toBe(captured.countWhere);
     });
   });
 

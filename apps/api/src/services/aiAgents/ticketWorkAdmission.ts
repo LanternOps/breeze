@@ -147,8 +147,7 @@ export function decideTicketWorkAdmission(f: TicketWorkFacts): TicketWorkAdmissi
     ground = 'requester_single_device';
   }
   if (ground === null) {
-    // no_ground is reachable only for a link C5 calls trusted that no ground
-    // applies to: device_link_source 'alert' on a ticket that is not an alert's.
+    // An Assist device link establishes device identity. Admission still requires a ground above.
     return refuse(isTrustedDeviceLink(ticket) ? 'no_ground' : 'device_link_untrusted');
   }
 

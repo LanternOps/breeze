@@ -6,6 +6,8 @@ import localeFixture from '../fixtures/prompt-catalog/locale-negotiation.json';
 import sanitizeFixture from '../fixtures/prompt-catalog/identity-name-sanitize.json';
 import {
   PROMPT_IDENTITY_PROTOCOL_VERSION,
+  PROMPT_IDENTITY_SUPPORT_VERSION,
+  PROMPT_IDENTITY_TRAY_ICON_VERSION,
   promptIdentityBlockSchema,
   PROMPT_CATALOG,
   PROMPT_LOCALES,
@@ -60,6 +62,39 @@ describe('prompt catalog files', () => {
     expect(agentFiles).toEqual(catalogFiles);
     for (const file of catalogFiles) {
       expect(readFileSync(join(AGENT_CATALOG_DIR, file))).toEqual(readFileSync(join(CATALOG_DIR, file)));
+    }
+  });
+
+  it('carries the Assist tray and first-run notice strings (#13240 W03)', () => {
+    const common = PROMPT_CATALOG.common.messages as Record<string, Record<string, string>>;
+    for (const key of [
+      'tray.sendRequest',
+      'tray.myRequests',
+      'tray.thisComputer',
+      'tray.tooltipNamed',
+      'notify.firstRun.title',
+      'notify.firstRun.titleGeneric',
+      'notify.firstRun.body',
+    ]) {
+      expect(Object.keys(common[key] ?? {}), key).toEqual([...PROMPT_LOCALES]);
+    }
+    expect(common['tray.myRequests']!.en).toBe('My requests ({count})');
+    expect(common['tray.tooltipNamed']!.en).toBe('{name} Support');
+    expect(common['notify.firstRun.title']!.en).toBe('{name} Support is on this computer');
+  });
+
+  it('carries the request reply notice strings (#13240 W08)', () => {
+    const common = PROMPT_CATALOG.common.messages as Record<string, Record<string, string>>;
+    for (const key of ['notify.requestReply.title', 'notify.requestReply.titleGeneric', 'notify.requestReply.body']) {
+      expect(Object.keys(common[key] ?? {}), key).toEqual([...PROMPT_LOCALES]);
+    }
+    expect(common['notify.requestReply.title']!.en).toBe('{name} replied to your request.');
+    expect(common['notify.requestReply.body']!.en).toBe('Open your requests from the tray to read the reply.');
+    // The title names the partner and nothing else; the generic title and the body take no parameter.
+    for (const locale of PROMPT_LOCALES) {
+      expect(common['notify.requestReply.title']![locale]!.match(/\{\w+\}/g), locale).toEqual(['{name}']);
+      expect(common['notify.requestReply.titleGeneric']![locale], locale).not.toMatch(/\{/);
+      expect(common['notify.requestReply.body']![locale], locale).not.toMatch(/\{/);
     }
   });
 
@@ -174,11 +209,12 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
   const FIXTURE_DIR = join(__dirname, '../fixtures/prompt-catalog');
   const blockFixtures = readdirSync(FIXTURE_DIR).filter((f) => f.startsWith('heartbeat-identity.')).sort();
 
-  it('ships the set, minimal and cleared fixtures the agent decodes', () => {
+  it('ships the set, minimal, support and cleared fixtures the agent decodes', () => {
     expect(blockFixtures).toEqual([
       'heartbeat-identity.cleared.json',
       'heartbeat-identity.minimal.json',
       'heartbeat-identity.set.json',
+      'heartbeat-identity.support.json',
     ]);
   });
 
@@ -202,6 +238,11 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
     ['a short scopeId', { ...valid, scopeId: 'abc' }],
     ['an upper-case scopeId', { ...valid, scopeId: '0F1E2D3C4B5A69788796A5B4C3D2E1F0' }],
     ['a named colour', { ...valid, primaryColor: 'red' }],
+    ['a tray icon over 64 KiB', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 65_537 } }],
+    ['a zero-byte tray icon', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 0 } }],
+    ['an uppercase tray icon digest', { ...valid, trayIcon: { sha256: 'AB'.repeat(32), bytes: 42 } }],
+    ['a short tray icon digest', { ...valid, trayIcon: { sha256: 'a'.repeat(63), bytes: 42 } }],
+    ['inline tray icon bytes', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 1, data: 'AA==' } }],
     ['an svg logo', { ...valid, logo: { sha256: 'a'.repeat(64), mime: 'image/svg+xml', bytes: 10 } }],
     ['a logo over 256 KB', { ...valid, logo: { sha256: 'a'.repeat(64), mime: 'image/png', bytes: 262_145 } }],
     ['extra keys on cleared', { state: 'cleared', scopeId: valid.scopeId }],
@@ -214,6 +255,17 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
     ['logo bytes inline (the heartbeat carries metadata only)', { ...valid, logo: { sha256: 'a'.repeat(64), mime: 'image/png', bytes: 1, data: 'AA==' } }],
     ['a name that is not NFKC-folded', { ...valid, partnerName: '\uff2dicrosoft' }],
     ['a reserved brand partner name (#10325)', { ...valid, partnerName: 'Microsoft Support' }],
+    ['a support phone over 50 characters', { ...valid, support: { phone: '1'.repeat(51) } }],
+    ['an empty support phone', { ...valid, support: { phone: '' } }],
+    ['a support email that is not an email', { ...valid, support: { email: 'not-an-email' } }],
+    ['an extra key in support', { ...valid, support: { phone: '555', fax: '1' } }],
+    ['15 support hours entries', { ...valid, support: { hours: { timezone: 'UTC', days: Array.from({ length: 15 }, () => ({ day: 1, open: '08:00', close: '17:00' })) } } }],
+    ['a support hours day of 0', { ...valid, support: { hours: { timezone: 'UTC', days: [{ day: 0, open: '08:00', close: '17:00' }] } } }],
+    ['a support hours day of 8', { ...valid, support: { hours: { timezone: 'UTC', days: [{ day: 8, open: '08:00', close: '17:00' }] } } }],
+    ['a support open time of 24:00', { ...valid, support: { hours: { timezone: 'UTC', days: [{ day: 1, open: '24:00', close: '17:00' }] } } }],
+    ['a support close time without leading zero', { ...valid, support: { hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '5:00' }] } } }],
+    ['a support close time with bad minutes', { ...valid, support: { hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '17:60' }] } } }],
+    ['a support hours timezone over 64 characters', { ...valid, support: { hours: { timezone: 'A'.repeat(65), days: [] } } }],
   ])('refuses %s', (_label, block) => {
     expect(promptIdentityBlockSchema.safeParse(block).success).toBe(false);
   });
@@ -226,8 +278,20 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
     expect(promptIdentityBlockSchema.safeParse({ ...valid, partnerName: '\u{1F680}'.repeat(120) }).success).toBe(true);
   });
 
+  it('accepts 14 support hours entries and a 50-character phone', () => {
+    const days = Array.from({ length: 14 }, () => ({ day: 1, open: '00:00', close: '23:59' }));
+    expect(promptIdentityBlockSchema.safeParse({ ...valid, support: { phone: '1'.repeat(50), hours: { timezone: 'UTC', days } } }).success).toBe(true);
+  });
+
+  it('accepts tray icon metadata at the byte limit', () => {
+    const block = { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 65_536 } };
+    expect(promptIdentityBlockSchema.parse(block)).toEqual(block);
+  });
+
   it('pins the capability version the agent advertises', () => {
     expect(PROMPT_IDENTITY_PROTOCOL_VERSION).toBe(1);
+    expect(PROMPT_IDENTITY_SUPPORT_VERSION).toBe(1);
+    expect(PROMPT_IDENTITY_TRAY_ICON_VERSION).toBe(1);
   });
 });
 

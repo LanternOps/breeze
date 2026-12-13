@@ -1,6 +1,6 @@
 /**
- * device_filesystem_snapshots retention (#4342 W1). REPORT-ONLY until
- * FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE=true (see retentionTarget.ts).
+ * device_filesystem_snapshots retention (#4342 W1). ENFORCING by default;
+ * FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE=false makes it report-only (see retentionTarget.ts).
  *
  * One row per disk-usage scan (largest files/dirs, temp and download
  * findings as jsonb, ~200 KB a row), never removed. A daily sweep deletes
@@ -22,6 +22,8 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   resolveRetentionDays,
   retentionEnforceFromEnv,
@@ -42,7 +44,7 @@ const DEFAULT_RETENTION_DAYS = resolveRetentionDays(
 );
 const BATCH_SIZE = parsePositiveIntEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_BATCH_SIZE', 100);
 const MAX_BATCHES = parsePositiveIntEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_MAX_BATCHES', 50);
-const ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE', false);
+const ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE', true);
 
 export const FILESYSTEM_SNAPSHOT_RETENTION_TARGET: RetentionTarget = {
   metricName: 'filesystem_snapshot_retention',
@@ -83,9 +85,9 @@ export async function runFilesystemSnapshotRetention(
     return await runRetentionTarget(
       FILESYSTEM_SNAPSHOT_RETENTION_TARGET,
       {
-        retentionDays: resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, LOG_PREFIX),
-        batchSize: Math.max(1, job.batchSize ?? BATCH_SIZE),
-        maxBatches: Math.max(1, job.maxBatches ?? MAX_BATCHES),
+        retentionDays: jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS),
+        batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+        maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
         enforce: ENFORCE && !job.forceReport,
       },
       { logPrefix: LOG_PREFIX, label: 'filesystemSnapshotRetention', enforceVar: ENFORCE_VAR },

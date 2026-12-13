@@ -4,6 +4,7 @@ import type { AiAgentGraduationDto, AiAgentGraduationRowDto } from '@breeze/shar
 import ApprovalsInbox from './ApprovalsInbox';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
+import { AssertionChallengeError } from '../../stores/authenticator';
 
 const intentApprovalsMock = vi.hoisted(() => ({
   decide: vi.fn(),
@@ -192,6 +193,27 @@ describe('ApprovalsInbox', () => {
     expect(screen.queryByTestId('approver-assurance-default-notice')).toBeNull();
   });
 
+  it('links a ticket-originated row to its ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: { id: 'ticket-9', number: 'T-0042' } }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    const link = await screen.findByTestId('approval-ticket-link');
+    expect(link).toHaveAttribute('href', '/tickets/ticket-9');
+    expect(link).toHaveTextContent('T-0042');
+  });
+
+  it('renders no ticket link when the row has no ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: null }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    expect(screen.queryByTestId('approval-ticket-link')).toBeNull();
+  });
+
   it('renders pending approval details', async () => {
     render(<ApprovalsInbox />);
 
@@ -335,7 +357,7 @@ describe('ApprovalsInbox', () => {
         'four_eyes',
         // The inbox shows its own "Approved {action} for {org}" toast, so the
         // helper's generic one must be suppressed (#9658: two toasts per click).
-        { silentSuccess: true, mfaRequiredMessage: expect.any(String) },
+        { silentSuccess: true, mfaRequiredMessage: expect.any(String), reauthRequiredMessage: expect.any(String) },
       ),
     );
   });
@@ -448,7 +470,9 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
-  it('surfaces a reauth_required 401 inline as a verification failure too', async () => {
+  // #13133: reauth_required is not a failed scan — retrying the scan can never
+  // clear it. It asks for the critical re-auth (ApprovalsInbox.reauth.test.tsx).
+  it('surfaces a reauth_required 401 inline as a request for the critical re-auth, not a scan failure', async () => {
     intentApprovalsMock.decide.mockRejectedValue(
       new ActionError('Verification failed', 401, undefined, { error: 'reauth_required' }),
     );
@@ -458,7 +482,8 @@ describe('ApprovalsInbox', () => {
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
 
     const error = await screen.findByTestId('approval-error-approval-1');
-    expect(error).toHaveTextContent(/verification/i);
+    expect(error).toHaveTextContent(/critical request/i);
+    expect(error).not.toHaveTextContent(/canceled or failed/i);
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
@@ -520,6 +545,35 @@ describe('ApprovalsInbox', () => {
       expect(navigateToMock).not.toHaveBeenCalled();
     },
   );
+
+  // #13572: approve runs the verification ceremony first, and its challenge
+  // for a request whose target was removed answers the decide route's 410.
+  // Through the real decide helper, the card says the target was removed,
+  // never that verification failed.
+  it('says the target was removed when the approve\'s challenge is refused with target_removed', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/intentApprovals')>('@/lib/intentApprovals');
+    intentApprovalsMock.decide.mockImplementation((...args: unknown[]) =>
+      (actual.decideIntentApproval as (...a: unknown[]) => Promise<unknown>)(...args),
+    );
+    authenticatorMock.getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError('Expired', 410, 'Expired', undefined, undefined, {
+        error: 'Expired',
+        finalStatus: 'expired',
+        reason: 'target_removed',
+      }),
+    );
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+
+    const error = await screen.findByTestId('approval-error-approval-1');
+    expect(error).toHaveTextContent('The device, session or request this approval was for has been removed.');
+    expect(error).not.toHaveTextContent(/verification/i);
+    // Nothing was POSTed: the approve cannot succeed.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/approval-1/approve'))).toBe(false);
+    expect(navigateToMock).not.toHaveBeenCalled();
+  });
 
   it('does not say the target was removed for an ordinary 410 expiry', async () => {
     intentApprovalsMock.decide.mockRejectedValue(
@@ -606,7 +660,7 @@ describe('ApprovalsInbox', () => {
     // The approver-device notice reads /authenticator/policy once on mount;
     // it is not part of the approvals poll, so count approvals calls only.
     const approvalsCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => !String(url).includes('/authenticator/policy')).length;
+      fetchMock.mock.calls.filter(([url]) => !/\/authenticator\/policy|\/me\/approver-devices/.test(String(url))).length;
     await act(async () => {});
     expect(approvalsCalls()).toBe(2);
 
@@ -1315,7 +1369,9 @@ describe('ApprovalsInbox — "Approve and always allow"', () => {
     await waitFor(() => expect(promoteCalls()).toHaveLength(1));
     // The row's scope rides along: a supervised card must not be pushed onto
     // the four-eyes passkey path by the always-allow flow.
-    expect(intentApprovalsMock.decide).toHaveBeenCalledWith('ap-a', 'approve', undefined, 'supervised');
+    expect(intentApprovalsMock.decide).toHaveBeenCalledWith('ap-a', 'approve', undefined, 'supervised', {
+      reauthRequiredMessage: expect.any(String),
+    });
 
     const decideOrder = intentApprovalsMock.decide.mock.invocationCallOrder[0];
     const promoteCallIndex = fetchMock.mock.calls.findIndex(([url]) =>
@@ -2261,5 +2317,22 @@ describe('ApprovalsInbox deny reason disclosure (#8928)', () => {
 
     fireEvent.click(screen.getByTestId('approval-deny-approval-1'));
     expect(screen.queryByTestId('approval-deny-reason-hint-approval-1')).toBeNull();
+  });
+});
+
+describe('ApprovalsInbox long unbroken text', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('wraps the action label and the impact text instead of cutting them at the card edge', async () => {
+    const longLabel = `Create dynamic device group ${'x'.repeat(300)}`;
+    const longSummary = `Its members are the devices that match this rule: Hostname matches pattern "${'^a'.repeat(400)}"`;
+    routeFetch([{ ...pendingApproval, actionLabel: longLabel, riskSummary: longSummary }]);
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    expect(screen.getByText(longLabel)).toHaveClass('break-words');
+    expect(screen.getByText(longSummary)).toHaveClass('break-words');
   });
 });

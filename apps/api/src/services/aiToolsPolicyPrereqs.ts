@@ -35,6 +35,7 @@ import {
   remediationOptionsArmsAutoInstall,
 } from './aiToolsSoftwarePolicyAudit';
 import { managedSoftwarePolicyRefusal } from './securityAgents/managedSoftwarePolicyGuard';
+import { willChangePamGovernedExecutableRules } from './softwarePolicyExecutableRulesDecision';
 import { sanitizeThrownToolError } from './aiToolErrors';
 import { validateS3Details } from '../routes/backup/schemas';
 import {
@@ -51,6 +52,7 @@ import {
   schedulePeripheralPolicyDevices,
 } from '../jobs/peripheralJobs';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import type { ToolExecutionContext } from './toolExecutionContext';
 
 /**
@@ -588,7 +590,11 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         const access = softwarePolicyWhere(auth);
         if (access) conditions.push(access);
 
-        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1);
+        // Locked for the rest of the tool call's transaction: the checks below
+        // and the executable[] carried into the write all judge this exact
+        // row, so a concurrent executable-rule change waits instead of being
+        // overwritten.
+        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
         if (!existing) return JSON.stringify({ error: 'Software policy not found or access denied' });
 
         // Partner-wide templates are readable partner-wide but administrable
@@ -606,6 +612,26 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: AI_AUTO_INSTALL_REFUSAL_MESSAGE });
         }
 
+        // The HTTP route's PAM-authority check (#5480), judged over the
+        // post-write state: switching the mode of a policy carrying
+        // rules.executable[], or setting such a policy active again, needs
+        // pam.manage_policy + MFA from the person behind the session. This
+        // tool cannot express executable[] rules; a rules replacement keeps
+        // the stored ones (below), so they are untouched here.
+        const existingRules = (existing.rules ?? {}) as { executable?: unknown[] };
+        const execStored = { mode: existing.mode, executable: existingRules.executable, isActive: existing.isActive };
+        const execPatch = {
+          mode: typeof input.mode === 'string' ? input.mode : undefined,
+          executable: undefined,
+          isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+        };
+        if (willChangePamGovernedExecutableRules(execStored, execPatch)) {
+          // Loaded on use: the permission lookup pulls the schema barrel.
+          const { aiCallerExecutableRulesRefusal } = await import('./softwarePolicyExecutableRulesAuthorization');
+          const execRulesRefusal = await aiCallerExecutableRulesRefusal(auth, execStored, execPatch);
+          if (execRulesRefusal) return JSON.stringify({ error: execRulesRefusal });
+        }
+
         const updates: Record<string, unknown> = {
           updatedAt: new Date(),
           // Site-ceiling gate contract §3: this AI-tool write bypasses
@@ -615,7 +641,11 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (typeof input.name === 'string') updates.name = input.name;
         if (typeof input.description === 'string') updates.description = input.description;
         if (typeof input.mode === 'string') updates.mode = input.mode;
-        if (input.rules) updates.rules = input.rules;
+        if (input.rules) {
+          updates.rules = Array.isArray(existingRules.executable) && existingRules.executable.length > 0
+            ? { ...(input.rules as Record<string, unknown>), executable: existingRules.executable }
+            : input.rules;
+        }
         if (typeof input.enforceMode === 'boolean') updates.enforceMode = input.enforceMode;
         if (input.remediationOptions) updates.remediationOptions = input.remediationOptions;
         if (typeof input.isActive === 'boolean') updates.isActive = input.isActive;
@@ -1085,6 +1115,9 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         const resolvedConfigOrg = resolveWritableToolOrgId(auth, typeof input.orgId === 'string' && input.orgId ? input.orgId : undefined);
         if (!resolvedConfigOrg.orgId) return JSON.stringify({ error: resolvedConfigOrg.error ?? 'Organization context required' });
         const orgId = resolvedConfigOrg.orgId;
+        // Neither Breeze-managed org (holding, Quick Support) takes configuration.
+        const managedOrg = await managedOrgRefusal(orgId);
+        if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
         if (!input.name) return JSON.stringify({ error: 'name is required' });
         if (!input.type) return JSON.stringify({ error: 'type is required (file, system_image, database, application)' });
         if (!input.provider) return JSON.stringify({ error: 'provider is required (s3 or local)' });
@@ -1148,6 +1181,10 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // state, and a concurrent change waits for this one to commit.
         const [existing] = await db.select().from(backupConfigs).where(and(...conditions)).limit(1).for('update');
         if (!existing) return JSON.stringify({ error: 'Backup config not found or access denied' });
+        // Neither Breeze-managed org takes configuration, on update as on
+        // create (same refusal as the HTTP route).
+        const managedOrg = await managedOrgRefusal(existing.orgId);
+        if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
 
         const updates: Record<string, unknown> = {
           updatedAt: new Date(),

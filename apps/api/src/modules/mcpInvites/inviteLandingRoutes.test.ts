@@ -292,3 +292,43 @@ describe('GET /i/:shortCode/download/:os', () => {
     expect(res.status).toBe(500);
   });
 });
+
+// #13820: a link scanner or prefetch that sends HEAD must not redeem the
+// invite, spend its signing budget, or mark it clicked.
+describe('HEAD on invite routes', () => {
+  beforeEach(() => {
+    peekShortCodeMock.mockResolvedValue({ id: 'key-1', orgId: 'org-1', siteId: 'site-1' });
+  });
+
+  it('HEAD /i/:shortCode/download/:os redeems nothing and builds nothing', async () => {
+    const res = await buildApp().request('/i/abc1234567/download/win', { method: 'HEAD' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/zip');
+    expect(redeemShortCodeMock).not.toHaveBeenCalled();
+    expect(checkInstallerSignSpendMock).not.toHaveBeenCalled();
+    expect(fetchRegularMsiMock).not.toHaveBeenCalled();
+    expect(buildWindowsInstallerZipMock).not.toHaveBeenCalled();
+    expect(enforcePublicInstallerIpRateLimitMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('HEAD /i/:shortCode/download/:os answers 404 for a used-up code', async () => {
+    peekShortCodeMock.mockResolvedValue(null);
+    const res = await buildApp().request('/i/abc1234567/download/mac', { method: 'HEAD' });
+    expect(res.status).toBe(404);
+    expect(redeemShortCodeMock).not.toHaveBeenCalled();
+  });
+
+  it('HEAD /i/:shortCode/download/:os answers 404 when the trust gate refuses distribution', async () => {
+    anonymousInstallerDistributionAllowedMock.mockResolvedValueOnce(false);
+    const res = await buildApp().request('/i/abc1234567/download/win', { method: 'HEAD' });
+    expect(res.status).toBe(404);
+    expect(peekShortCodeMock).toHaveBeenCalledWith('abc1234567');
+    expect(redeemShortCodeMock).not.toHaveBeenCalled();
+  });
+
+  it('HEAD /i/:shortCode does not mark the invite clicked', async () => {
+    const res = await buildApp().request('/i/abc1234567', { method: 'HEAD' });
+    expect(res.status).toBe(200);
+    expect(dbUpdateMock).not.toHaveBeenCalled();
+  });
+});

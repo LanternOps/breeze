@@ -261,6 +261,10 @@ async function seedSlaConfig(orgId: string) {
       name: `sla-${randomUUID().slice(0, 8)}`,
       rpoTargetMinutes: 60,
       rtoTargetMinutes: 120,
+      // An empty scope measures nothing (#12335); give the config a target so it is measured.
+      targetDevices: [randomUUID()],
+      // A config counts as measured only after the SLA worker has evaluated it (#13573).
+      lastEvaluatedAt: new Date(),
     })
     .returning();
   return row!;

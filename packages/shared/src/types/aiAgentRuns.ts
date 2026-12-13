@@ -295,9 +295,10 @@ export interface AiAgentRunLedgerEntryDto {
 /**
  * The safe projection of one linked `action_intents` row. Deliberately omits
  * `arguments` (raw tool input the intent would execute) and every other
- * content/target-summary column — this is a status-and-provenance summary
- * for the trace view to link onward to `/approvals`, not the intent detail
- * itself.
+ * content/target-summary column of the intent — this is a status-and-provenance
+ * summary for the trace view to link onward to `/approvals`, not the intent
+ * detail itself. The caller's own approval row adds its label and impact text,
+ * which the caller already reads in the Approvals inbox.
  */
 export interface AiAgentRunIntentSummaryDto {
   id: string;
@@ -313,6 +314,12 @@ export interface AiAgentRunIntentSummaryDto {
   actionLabel: string | null;
   /** W2 #11085 — that row's id, the handle the approve/deny client takes; null alongside actionLabel. */
   approvalRequestId: string | null;
+  /**
+   * That row's impact text, the same text the Approvals inbox shows for it,
+   * so the run card shows what a step does before it can be approved; null
+   * alongside actionLabel.
+   */
+  riskSummary: string | null;
 }
 
 /**

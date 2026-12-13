@@ -97,6 +97,15 @@ export function activeVpnProviders(vpns: VpnPresence[] | null | undefined): VpnP
 }
 
 /**
+ * True when an inactive row only means "the client is running": it was seen by
+ * its service or process, so the agent never observed the tunnel down (#12588).
+ * Such rows must not be labelled "Disconnected".
+ */
+export function isVpnTunnelStateUnknown(vpn: VpnPresence): boolean {
+  return !vpn.active && (vpn.detectionSource === 'service' || vpn.detectionSource === 'process');
+}
+
+/**
  * One-line tooltip for a single VPN: "WireGuard · wg0 · 10.8.0.2 · host.tailnet.ts.net".
  * An inactive VPN has no interface or IPs, so it reduces to the provider label
  * plus the caller-supplied state suffix.

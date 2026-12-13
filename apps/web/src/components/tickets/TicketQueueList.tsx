@@ -3,8 +3,9 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import SlaChip from './SlaChip';
+import WantsPersonChip from './WantsPersonChip';
 import TicketTypeChip from './TicketTypeChip';
-import { NEUTRAL_CHIP_TEXT, nameInitials, statusConfig, priorityConfig, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
+import { NEUTRAL_CHIP_TEXT, TICKET_ROW_CHIP_CLASS, nameInitials, statusConfig, priorityConfig, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
 import { type TicketConfig } from '../../lib/ticketConfigApi';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
@@ -56,10 +57,11 @@ function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus
 }
 
 /** A row's "deviates from the default" chips: priority unless Normal, type
- *  unless Incident, status unless Open, plus the merged, imported and checklist marks.
+ *  unless Incident, status unless Open, plus the wants-a-person, merged, imported
+ *  and checklist marks.
  *  Defaults carry no information on a board of mostly-default rows. */
 function RowChips({ ticket, config, t }: { ticket: TicketSummary; config: TicketConfig | null; t: TFunction }) {
-  const chip = 'inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-medium';
+  const chip = TICKET_ROW_CHIP_CLASS;
   const type = ticket.ticketType ?? 'incident';
   return (
     <>
@@ -79,6 +81,7 @@ function RowChips({ ticket, config, t }: { ticket: TicketSummary; config: Ticket
       {type !== 'incident' && (
         <TicketTypeChip type={type} testId={`ticket-type-chip-${ticket.id}`} className="shrink-0 whitespace-nowrap" />
       )}
+      {ticket.assist?.wantsPerson && <WantsPersonChip testId={`ticket-row-wants-person-${ticket.id}`} />}
       {ticket.mergedIntoTicketId && (
         // #8972: a merged tombstone, listed only under "Show merged".
         <span className={cn(chip, 'border-primary/30 bg-primary/10 text-primary-ink')} data-testid={`ticket-row-merged-${ticket.id}`}>

@@ -430,11 +430,15 @@ function getEffectiveApprovalBadge(
         // The Install gate counts a manual approval for ANY ring (tracked
         // follow-up), the evaluator only this device's ring — so the row's
         // Install button can be enabled under this badge. Explain why.
-        title: patch.approvalStatus === 'approved'
-          ? t('devicePatchStatusTab.approval.otherRingApprovalTitle', { ring })
-          : effective.reason === 'no_ring_resolved'
-            ? t('devicePatchStatusTab.approval.needsApprovalNoRingTitle')
-            : t('devicePatchStatusTab.approval.needsApprovalRingTitle', { ring }),
+        // A row waiting for its device's next scan says so even with a manual
+        // approval: scheduled installs may be waiting for that scan.
+        title: effective.reason === 'awaiting_device_report'
+          ? t('devicePatchStatusTab.approval.needsApprovalDeviceReportTitle')
+          : patch.approvalStatus === 'approved'
+            ? t('devicePatchStatusTab.approval.otherRingApprovalTitle', { ring })
+            : effective.reason === 'no_ring_resolved'
+              ? t('devicePatchStatusTab.approval.needsApprovalNoRingTitle')
+              : t('devicePatchStatusTab.approval.needsApprovalRingTitle', { ring }),
       };
   }
 }

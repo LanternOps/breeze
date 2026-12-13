@@ -109,6 +109,7 @@ export function normalizePatch(raw: Record<string, unknown>, index: number): Pat
     cveIds,
     packageId: typeof raw.packageId === 'string' && raw.packageId.trim() ? raw.packageId : null,
     firstSeenAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : undefined,
+    category: typeof raw.category === 'string' && raw.category.trim() ? raw.category : null,
     installFailure: readInstallFailure(raw.installFailure),
     // #8728: only GET /patches supplies it; the ring list leaves it undefined.
     outstandingDeviceCount: typeof raw.outstandingDeviceCount === 'number' ? raw.outstandingDeviceCount : undefined,

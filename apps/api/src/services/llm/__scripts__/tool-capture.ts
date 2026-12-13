@@ -6,7 +6,7 @@
  * Usage:
  *   DATABASE_URL=postgresql://unused:unused@127.0.0.1:5432/unused ANTHROPIC_API_KEY=… \
  *   pnpm --filter @breeze/api ai:tool-capture -- \
- *     --surface chat|helper-basic|helper-standard|helper-extended|agent-full|script-builder|all
+ *     --surface <ID|all>             e.g. helper-basic or helper-basic-requests
  *     [--tool-search default|on|off]  default: default; proxy requires on or off
  *     [--proxy]                      record tools/defer_loading/system bytes
  *     [--turns 1|2]                  default: 1; 2 resumes to measure cache reads

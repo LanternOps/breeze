@@ -64,6 +64,8 @@ func TestBuildCheckpointProbeScript_SelectsByExactNameAndReportsFacts(t *testing
 		"writeBytesPerSec = $writeRates",
 		"Remove-TypeData System.Array",
 		"ConvertTo-Json -Compress -Depth",
+		"Get-VMSnapshot -VM $vm",
+		"checkpoints = $checkpoints.Count",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("probe script lacks %q", want)
@@ -148,7 +150,7 @@ const probeVMID = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 
 func TestParseCheckpointProbe(t *testing.T) {
 	full := `WARNING: something chatty
-{"vmId":"` + probeVMID + `","name":"APP01","state":"Running","checkpointType":"Production","replicationMode":"None","configurationVersion":"9.0","configurationFile":"D:\\VMs\\APP01\\Virtual Machines\\` + strings.ToUpper(probeVMID) + `.vmcx","guestOS":"Windows Server 2022 Datacenter","snapshotFileLocation":"D:\\VMs\\APP01","generation":2,"vtpm":true,"memoryAssigned":4294967296,"passThroughDisks":0,"sharedVhdx":0,"vhdSets":0,` +
+{"vmId":"` + probeVMID + `","name":"APP01","state":"Running","checkpointType":"Production","replicationMode":"None","configurationVersion":"9.0","configurationFile":"D:\\VMs\\APP01\\Virtual Machines\\` + strings.ToUpper(probeVMID) + `.vmcx","guestOS":"Windows Server 2022 Datacenter","snapshotFileLocation":"D:\\VMs\\APP01","generation":2,"vtpm":true,"memoryAssigned":4294967296,"checkpoints":0,"passThroughDisks":0,"sharedVhdx":0,"vhdSets":0,` +
 		`"disks":[{"path":"D:\\VMs\\APP01\\os_A.avhdx","chain":[{"path":"D:\\VMs\\APP01\\os_A.avhdx","fileSize":1000,"size":64424509440},{"path":"D:\\VMs\\base.vhdx","fileSize":5000,"size":64424509440}]},` +
 		`{"path":"D:\\VMs\\APP01\\data.avhdx","chain":[{"path":"D:\\VMs\\APP01\\data.avhdx","fileSize":300,"size":107374182400},{"path":"d:\\vms\\BASE.vhdx","fileSize":5000,"size":64424509440}]}],` +
 		`"writeBytesPerSec":{"D:\\VMs\\APP01\\os_A.avhdx":1048576.5,"D:\\VMs\\APP01\\data.avhdx":0}}`
@@ -177,7 +179,7 @@ func TestParseCheckpointProbe(t *testing.T) {
 		t.Fatalf("parsed probe:\n got %#v\nwant %#v", got, want)
 	}
 
-	base := `"vmId":"` + probeVMID + `","name":"APP01","state":"Off","checkpointType":"ProductionOnly","replicationMode":"None","configurationVersion":"10.0","configurationFile":"C:\\x.vmcx","guestOS":"","snapshotFileLocation":"C:\\","generation":1,"vtpm":false,"memoryAssigned":0,"passThroughDisks":0,"sharedVhdx":0,"vhdSets":0`
+	base := `"vmId":"` + probeVMID + `","name":"APP01","state":"Off","checkpointType":"ProductionOnly","replicationMode":"None","configurationVersion":"10.0","configurationFile":"C:\\x.vmcx","guestOS":"","snapshotFileLocation":"C:\\","generation":1,"vtpm":false,"memoryAssigned":0,"checkpoints":0,"passThroughDisks":0,"sharedVhdx":0,"vhdSets":0`
 
 	t.Run("write rate null is nil", func(t *testing.T) {
 		p, err := parseCheckpointProbe(`{` + base + `,"disks":[{"path":"C:\\a.vhdx","chain":[{"path":"C:\\a.vhdx","fileSize":1,"size":2}]}],"writeBytesPerSec":null}`)
@@ -229,6 +231,15 @@ func TestParseCheckpointProbe(t *testing.T) {
 			t.Fatalf("Disks = %#v; want none", p.Disks)
 		}
 	})
+	t.Run("checkpoint count parsed", func(t *testing.T) {
+		p, err := parseCheckpointProbe(strings.Replace(`{`+base+`,"disks":[]}`, `"checkpoints":0`, `"checkpoints":3`, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Checkpoints != 3 {
+			t.Fatalf("Checkpoints = %d; want 3", p.Checkpoints)
+		}
+	})
 	t.Run("not found", func(t *testing.T) {
 		_, err := parseCheckpointProbe(`{"vmSelection":"not_found","vmCount":0}`)
 		if !errors.Is(err, ErrVMNotFound) {
@@ -254,6 +265,10 @@ func TestParseCheckpointProbe(t *testing.T) {
 		{"negative file size", `{` + base + `,"disks":[{"path":"C:\\a.vhdx","chain":[{"path":"C:\\a.vhdx","fileSize":-1,"size":2}]}]}`},
 		{"empty chain", `{` + base + `,"disks":[{"path":"C:\\a.vhdx","chain":[]}]}`},
 		{"chain does not start at the disk", `{` + base + `,"disks":[{"path":"C:\\a.vhdx","chain":[{"path":"C:\\b.vhdx","fileSize":1,"size":2}]}]}`},
+		// The checkpoint count decides a refusal: it must be reported.
+		{"missing checkpoint count", strings.Replace(`{`+base+`,"disks":[]}`, `"checkpoints":0,`, ``, 1)},
+		{"null checkpoint count", strings.Replace(`{`+base+`,"disks":[]}`, `"checkpoints":0`, `"checkpoints":null`, 1)},
+		{"negative checkpoint count", strings.Replace(`{`+base+`,"disks":[]}`, `"checkpoints":0`, `"checkpoints":-1`, 1)},
 		{"negative write rate", `{` + base + `,"disks":[{"path":"C:\\a.vhdx","chain":[{"path":"C:\\a.vhdx","fileSize":1,"size":2}]}],"writeBytesPerSec":{"C:\\a.vhdx":-3}}`},
 	} {
 		t.Run(bad.name, func(t *testing.T) {
@@ -300,7 +315,16 @@ func TestCheckpointRefusal(t *testing.T) {
 		disabled    = `hyperv_checkpoint_unsupported: checkpoints are disabled for VM "APP01". Enable production checkpoints for it in Hyper-V Manager, or back it up with the export method.`
 		state       = `hyperv_checkpoint_unsupported: VM "APP01" is %s; a checkpoint backup needs it Running or Off. Start or shut down the VM, or back it up with the export method.`
 		xml         = `hyperv_checkpoint_unsupported: VM "APP01" uses configuration version %s, which stores its configuration as XML; checkpoint backups need version 6.2 or later. Upgrade its configuration version, or back it up with the export method.`
+		hasCps      = `hyperv_checkpoint_unsupported: VM "APP01" has %d checkpoint(s). A checkpoint backup of a VM that has its own checkpoints could not be restored, so none was taken. Delete the VM's checkpoints in Hyper-V Manager, or back it up with the export method.`
+		cpDisk      = `hyperv_checkpoint_unsupported: VM "APP01" runs on the checkpoint disk file %q although Hyper-V lists no checkpoint for it (a hidden checkpoint of another backup product, or a merge that has not finished). A checkpoint backup of it could not be restored, so none was taken. Let the merge finish or remove the other product's checkpoint, or back it up with the export method.`
 	)
+	chain := func(paths ...string) []ProbeDisk {
+		d := ProbeDisk{Path: paths[0]}
+		for _, p := range paths {
+			d.Chain = append(d.Chain, ProbeVHD{Path: p})
+		}
+		return []ProbeDisk{d}
+	}
 	with := func(f func(*CheckpointProbe)) CheckpointProbe {
 		p := supportedProbe("Running")
 		f(&p)
@@ -321,6 +345,21 @@ func TestCheckpointRefusal(t *testing.T) {
 		{"version 254.0 supported", with(func(p *CheckpointProbe) { p.ConfigurationVersion = "254.0" }), ""},
 		{"vmcx extension any case", with(func(p *CheckpointProbe) { p.ConfigurationFile = `D:\X.VMCX` }), ""},
 		{"lowercase state and mode", with(func(p *CheckpointProbe) { p.State = "running"; p.ReplicationMode = "none" }), ""},
+		// A disk that is a differencing child of a base image, with no
+		// checkpoint, restores (W06 lab): it is supported.
+		{"differencing disk without checkpoint supported", with(func(p *CheckpointProbe) { p.Disks = chain(`D:\VMs\APP01\os.vhdx`, `D:\Base\base.vhdx`) }), ""},
+
+		{"has checkpoints", with(func(p *CheckpointProbe) { p.Checkpoints = 2 }), fmt.Sprintf(hasCps, 2)},
+		{"has one checkpoint and runs on its avhdx", with(func(p *CheckpointProbe) {
+			p.Checkpoints = 1
+			p.Disks = chain(`D:\VMs\APP01\os_8B2C.avhdx`, `D:\VMs\APP01\os.vhdx`)
+		}), fmt.Sprintf(hasCps, 1)},
+		{"hidden checkpoint: avhdx in the chain, none listed", with(func(p *CheckpointProbe) {
+			p.Disks = chain(`D:\VMs\APP01\os_8B2C.AVHDX`, `D:\VMs\APP01\os.vhdx`)
+		}), fmt.Sprintf(cpDisk, `D:\VMs\APP01\os_8B2C.AVHDX`)},
+		{"avhd ancestor in the chain", with(func(p *CheckpointProbe) {
+			p.Disks = chain(`D:\VMs\APP01\os.vhd`, `D:\VMs\APP01\old_1.avhd`, `D:\VMs\base.vhd`)
+		}), fmt.Sprintf(cpDisk, `D:\VMs\APP01\old_1.avhd`)},
 
 		{"pass-through", with(func(p *CheckpointProbe) { p.PassThroughDisks = 2 }), fmt.Sprintf(passThrough, 2)},
 		{"shared VHDX", with(func(p *CheckpointProbe) { p.SharedVHDX = 1 }), shared},
@@ -346,6 +385,7 @@ func TestCheckpointRefusal(t *testing.T) {
 		{"replica wins over disabled", with(func(p *CheckpointProbe) { p.ReplicationMode = "Primary"; p.CheckpointType = "Disabled" }), fmt.Sprintf(replica, "Primary")},
 		{"disabled wins over state", func() CheckpointProbe { p := supportedProbe("Paused"); p.CheckpointType = "Disabled"; return p }(), disabled},
 		{"state wins over xml", func() CheckpointProbe { p := supportedProbe("Saved"); p.ConfigurationVersion = "5.0"; return p }(), fmt.Sprintf(state, "Saved")},
+		{"xml wins over checkpoints", with(func(p *CheckpointProbe) { p.ConfigurationVersion = "5.0"; p.Checkpoints = 1 }), fmt.Sprintf(xml, "5.0")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := CheckpointRefusal(tc.p)

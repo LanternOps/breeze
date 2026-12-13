@@ -234,6 +234,12 @@ const triggersFields = z.object({
   // gate. Same binary-safety-gate shape (default false, org-row-only merge —
   // see AiAgentTriggers.ticketWorkRuns's docstring).
   ticketWorkRuns: z.boolean(),
+  // AI-run helpdesk loop W07 (#4176, W00 C7) — how the helpdesk agent's
+  // customer replies go out. `draft` (default): a technician sends them.
+  // `review`: a technician approves, and the reply is sent as the AI
+  // assistant. Org-row-only merge, like ticketAutonomousWrites. `auto` is not
+  // a value (W08 is review plus a graduated class).
+  ticketReplyMode: z.enum(['draft', 'review']),
 });
 export const aiAgentTriggersPatchSchema = triggersFields.partial();
 /**
@@ -253,6 +259,7 @@ export const aiAgentTriggersSchema = aiAgentTriggersPatchSchema.transform((v) =>
   anomalyEnabled: false,
   ticketAutonomousWrites: false,
   ticketWorkRuns: false,
+  ticketReplyMode: 'draft' as const,
   ...v,
 }));
 

@@ -168,8 +168,6 @@ export function registerDeviceInventoryTools(aiTools: Map<string, AiTool>): void
             limit: clampLimit(input.limit, 25, 100),
             includeAutomated: false,
             withTotal: false,
-            // W13-D4 (review): never match on fields the tool hides.
-            searchDetails: false,
           },
         );
         return bounded({

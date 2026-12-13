@@ -73,9 +73,19 @@ vi.mock('../services/alertConditions', () => ({
   interpolateTemplate: vi.fn(),
 }));
 
+vi.mock('./deviceGroupJobs', () => ({
+  previousDeviceStatus: vi.fn(() => ({ previousStatusField: true })),
+  requestDeviceGroupReevaluation: vi.fn(),
+  requestStatusTransitionReevaluation: vi.fn(),
+}));
+
+import { requestStatusTransitionReevaluation } from './deviceGroupJobs';
+
 import {
   createOfflineWorker,
+  getOfflineQueue,
   offlineTransitionId,
+  processDetectOffline,
   processMarkOffline,
   resolveOfflineWorkerConcurrency,
   scheduleOfflineJobs,
@@ -100,18 +110,109 @@ describe('processMarkOffline timestamp precision', () => {
         expect(query.sql).toContain('"devices"."id" = $1');
         expect(query.sql).toContain('"devices"."org_id" = $2');
         expect(query.sql).toContain('"devices"."status" in ($3, $4)');
-        expect(query.params).toEqual([deviceId, orgId, 'online', 'updating', observedLastSeenAt]);
-        return { returning: vi.fn(async () => [device]) };
+        expect(query.params).toEqual([deviceId, orgId, 'online', 'updating', observedLastSeenAt, 5]);
+        return { returning: vi.fn(async () => [{ ...device, previousStatus: 'updating' }]) };
       });
       vi.mocked(db.update).mockReturnValue({ set: vi.fn(() => ({ where })) } as never);
+      vi.mocked(requestStatusTransitionReevaluation).mockClear();
 
       await expect(processMarkOffline({
         type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId,
       })).resolves.toEqual({ transitioned: true, alertCreated: false });
       expect(where).toHaveBeenCalledOnce();
       expect(persistOfflineTransition).toHaveBeenCalledWith(device, transitionId, observedLastSeenAt);
+      // The previous status comes back from the same UPDATE.
+      expect(requestStatusTransitionReevaluation).toHaveBeenCalledWith({
+        deviceId, orgId, from: 'updating', to: 'offline',
+      });
     },
   );
+});
+
+describe('processMarkOffline staleness at write time', () => {
+  const deviceId = '00000000-0000-4000-8000-000000000001';
+  const orgId = '10000000-0000-4000-8000-000000000001';
+  const observedLastSeenAt = '2026-09-16T10:00:00.000Z';
+  const transitionId = offlineTransitionId(orgId, deviceId, observedLastSeenAt);
+
+  afterEach(() => {
+    vi.mocked(persistOfflineTransition).mockClear();
+  });
+
+  it('flips the device only while last_seen_at is still older than the offline threshold in the same write', async () => {
+    let compiled: { sql: string; params: unknown[] } | undefined;
+    const where = vi.fn((predicate: SQL) => {
+      compiled = new PgDialect().sqlToQuery(predicate);
+      return { returning: vi.fn(async () => [{ id: deviceId, orgId, status: 'offline' }]) };
+    });
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn(() => ({ where })) } as never);
+
+    await processMarkOffline({ type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId });
+
+    expect(compiled?.sql).toContain(`"devices"."last_seen_at" < now() - $6::int * interval '1 minute'`);
+    expect(compiled?.params[5]).toBe(5);
+  });
+
+  it('re-checks staleness against the threshold the job carries, not only the floor', async () => {
+    let compiled: { sql: string; params: unknown[] } | undefined;
+    const where = vi.fn((predicate: SQL) => {
+      compiled = new PgDialect().sqlToQuery(predicate);
+      return { returning: vi.fn(async () => []) };
+    });
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn(() => ({ where })) } as never);
+    mockObservationRead([]);
+
+    await processMarkOffline({ type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId, thresholdMinutes: 10 });
+
+    expect(compiled?.sql).toContain(`"devices"."last_seen_at" < now() - $6::int * interval '1 minute'`);
+    expect(compiled?.params[5]).toBe(10);
+  });
+
+  it.each([0, 4, 4.5, Number.NaN])('refuses a mark-offline job carrying a threshold of %s minutes before any write', async (thresholdMinutes) => {
+    vi.mocked(db.update).mockClear();
+    await expect(processMarkOffline({ type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId, thresholdMinutes }))
+      .rejects.toThrow(/threshold/i);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  /** The re-read of the device after a write that matched no row; `rows` is what it finds. */
+  function mockObservationRead(rows: unknown[]) {
+    let compiled: { sql: string; params: unknown[] } | undefined;
+    const chain = {
+      from: () => chain,
+      where: (predicate: SQL) => { compiled = new PgDialect().sqlToQuery(predicate); return chain; },
+      limit: async () => rows,
+    };
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockReturnValue(chain as never);
+    return () => compiled;
+  }
+
+  it('records no transition and no effects when the guarded write matches no row (device seen again)', async () => {
+    const where = vi.fn(() => ({ returning: vi.fn(async () => []) }));
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn(() => ({ where })) } as never);
+    mockObservationRead([]);
+
+    await expect(processMarkOffline({ type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId }))
+      .resolves.toEqual({ transitioned: false, alertCreated: false });
+    expect(persistOfflineTransition).not.toHaveBeenCalled();
+  });
+
+  // The sweep picks devices by the worker's clock and the write re-checks by the database's. When the device has
+  // not been seen since the observation but the database clock does not yet put it past the threshold, the job
+  // fails, so its retries and then the release of its job id let the observation be admitted again.
+  it('fails the job when the observation is unchanged but not yet past the threshold by the database clock', async () => {
+    const where = vi.fn(() => ({ returning: vi.fn(async () => []) }));
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn(() => ({ where })) } as never);
+    const readPredicate = mockObservationRead([{ id: deviceId }]);
+
+    await expect(processMarkOffline({ type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId }))
+      .rejects.toThrow(/not yet past the offline threshold/);
+    expect(persistOfflineTransition).not.toHaveBeenCalled();
+    const read = readPredicate();
+    expect(read?.sql).toContain(`date_trunc('milliseconds', "devices"."last_seen_at") = $5`);
+    expect(read?.params).toEqual([deviceId, orgId, 'online', 'updating', observedLastSeenAt]);
+  });
 });
 
 describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
@@ -136,10 +237,14 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
       from: () => ({ where: () => ({ limit: selectLimit }) }),
     } as never);
 
-    const updateWhere = vi.fn(() => ({ returning: vi.fn(async () => [device]) }));
+    const updateWhere = vi.fn(() => ({ returning: vi.fn(async () => [{ ...device, previousStatus: 'online' }]) }));
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: updateWhere }) } as never);
+    vi.mocked(requestStatusTransitionReevaluation).mockClear();
 
     await expect(transitionDeviceOffline(agentId, ['online'])).resolves.toEqual({ transitioned: true });
+    expect(requestStatusTransitionReevaluation).toHaveBeenCalledWith({
+      deviceId, orgId, from: 'online', to: 'offline',
+    });
 
     // The bug (#6503): the old WS close/error handlers wrote status='offline'
     // directly via a bare update and NEVER called persistOfflineTransition, so
@@ -176,8 +281,10 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
     } as never);
     const updateCallsBefore = vi.mocked(db.update).mock.calls.length;
 
+    vi.mocked(requestStatusTransitionReevaluation).mockClear();
     await expect(transitionDeviceOffline('agent-not-online', ['online'])).resolves.toEqual({ transitioned: false });
     expect(persistOfflineTransition).not.toHaveBeenCalled();
+    expect(requestStatusTransitionReevaluation).not.toHaveBeenCalled();
     expect(vi.mocked(db.update).mock.calls.length).toBe(updateCallsBefore);
   });
 });
@@ -268,5 +375,93 @@ describe('offline detector scheduling and worker bounds', () => {
     createOfflineWorker();
 
     expect(workerOptions.at(-1)).toEqual(expect.objectContaining({ concurrency: 20 }));
+  });
+});
+
+describe('detect-offline threshold and cutoff bounds', () => {
+  const NOW = new Date('2026-03-31T12:00:00.000Z');
+
+  function emptySelectChain() {
+    const chain = {
+      from: () => chain,
+      where: () => chain,
+      orderBy: () => chain,
+      limit: async () => [],
+    };
+    return chain;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockImplementation(() => emptySelectChain() as never);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([0, 1, 4, -5, 4.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'refuses a job threshold of %s minutes before reading any device',
+    async (thresholdMinutes) => {
+      await expect(processDetectOffline({ type: 'detect-offline', thresholdMinutes }))
+        .rejects.toThrow(/threshold/i);
+      expect(db.select).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['in the future', new Date(NOW.getTime() + 60_000).toISOString()],
+    ['equal to now', NOW.toISOString()],
+    ['newer than the minimum threshold', new Date(NOW.getTime() - 60_000).toISOString()],
+  ])('refuses a cutoff %s before reading any device', async (_label, cutoffAt) => {
+    await expect(processDetectOffline({ type: 'detect-offline', cutoffAt }))
+      .rejects.toThrow(/cutoff/i);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('runs the scheduled sweep with the default threshold', async () => {
+    await expect(processDetectOffline({ type: 'detect-offline' }))
+      .resolves.toMatchObject({ detected: 0, skipped: 0 });
+    expect(db.select).toHaveBeenCalledOnce();
+  });
+
+  it('hands its threshold to each mark-offline job it queues', async () => {
+    const row = {
+      id: '00000000-0000-4000-8000-000000000001', orgId: '10000000-0000-4000-8000-000000000001',
+      hostname: 'h', displayName: null, lastSeenAt: new Date(NOW.getTime() - 20 * 60_000),
+    };
+    let served = false;
+    vi.mocked(db.select).mockImplementation(() => {
+      const chain = {
+        from: () => chain, where: () => chain, orderBy: () => chain,
+        limit: async () => { if (served) return []; served = true; return [row]; },
+      };
+      return chain as never;
+    });
+    const addBulk = vi.mocked(getOfflineQueue().addBulk);
+    addBulk.mockClear();
+
+    await processDetectOffline({ type: 'detect-offline', thresholdMinutes: 10 });
+
+    const queued = addBulk.mock.calls.flatMap((call) => call[0] as Array<{ name: string; data: Record<string, unknown> }>)
+      .filter((job) => job.name === 'mark-offline');
+    expect(queued).toEqual([expect.objectContaining({
+      data: expect.objectContaining({ type: 'mark-offline', deviceId: row.id, thresholdMinutes: 10 }),
+    })]);
+  });
+
+  it('accepts a threshold above the minimum and a continuation cutoff from an earlier sweep', async () => {
+    await expect(processDetectOffline({ type: 'detect-offline', thresholdMinutes: 10 }))
+      .resolves.toMatchObject({ detected: 0 });
+    await expect(processDetectOffline({
+      type: 'detect-offline',
+      thresholdMinutes: 5,
+      sweepId: 'sweep-1',
+      cutoffAt: new Date(NOW.getTime() - 6 * 60_000).toISOString(),
+      cursor: '00000000-0000-4000-8000-000000000001',
+    })).resolves.toMatchObject({ detected: 0 });
+    expect(db.select).toHaveBeenCalledTimes(2);
   });
 });

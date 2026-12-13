@@ -17,6 +17,7 @@
  *     (spec §3.6), through `mergeAgentPolicies` and `checkAgentGuardrails`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import {
   AGENT_PICKER_FLOW_ENTRIES_MAX,
   ALERT_SEVERITIES,
@@ -49,6 +50,11 @@ function mutatingOperations(catalog: AgentToolCatalogDto): CatalogOperation[] {
     tool.operations.filter((op) => !op.readOnly).map((op) => ({ tool, key: op.key, action: op.action })));
 }
 
+// This classification covers every registered tool. Tools owned by a hidden feature (feature
+// maturity registry) leave the catalog until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+const PREVIEW_ALL = HIDDEN_FEATURE_KEYS.join(',');
+vi.stubEnv('BREEZE_PREVIEW_FEATURES', PREVIEW_ALL);
 const catalog = buildAgentToolCatalog();
 const catalogKeys = mutatingOperations(catalog).map((op) => op.key);
 
@@ -347,7 +353,10 @@ function sixCases(op: CatalogOperation) {
 const GATED_BEFORE_ALLOWLIST: Readonly<Record<string, string>> = {};
 
 describe('an operation the agent was not given is denied by the allowlist, in every partner/organization combination (#13236 W1, T1.4)', () => {
-  beforeEach(() => { vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true'); });
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', PREVIEW_ALL);
+  });
   afterEach(() => { vi.unstubAllEnvs(); });
 
   const operations = mutatingOperations(catalog);

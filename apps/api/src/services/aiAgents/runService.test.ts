@@ -860,6 +860,30 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
     expect(checkBudget).toHaveBeenCalledWith(ORG_ID, 'partner_key');
   });
 
+  describe('prompt version stamping (AI helpdesk loop W07)', () => {
+    it('stamps a top-level promptVersion on the run row', async () => {
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input({ promptVersion: 'triage-1' }))).toMatchObject({ created: true });
+      expect(dbMockState.insertValues[0]).toMatchObject({ promptVersion: 'triage-1' });
+    });
+
+    it('task.promptVersion still wins over the top-level promptVersion', async () => {
+      seedAdmissionReads();
+      const result = await createAndEnqueueAgentRun(input({
+        promptVersion: 'triage-1',
+        task: { taskId: 'task-1', taskStepKey: 'step-1', attemptOrdinal: 1, agentId: AGENT_ID, promptVersion: 'task-v9' },
+      }));
+      expect(result).toMatchObject({ created: true });
+      expect(dbMockState.insertValues[0]).toMatchObject({ promptVersion: 'task-v9' });
+    });
+
+    it('leaves promptVersion null when neither is given', async () => {
+      seedAdmissionReads();
+      await createAndEnqueueAgentRun(input());
+      expect(dbMockState.insertValues[0]).toMatchObject({ promptVersion: null });
+    });
+  });
+
   describe('agent model (AI model registry W03, Task 12)', () => {
     it('admission resolves the agent model first: funding feeds checkBudget and the run row', async () => {
       seedAdmissionReads();
@@ -1970,6 +1994,36 @@ describe('transitionRunStatus — compute reservation release (execution plane W
     }];
     await transitionRunStatus(RUN_ID, 'queued', 'failed', { errorCode: 'enqueue_failed' });
     expect(settleComputeCents).toHaveBeenCalledWith(ORG_ID, RUN_ID, 0, 'platform');
+  });
+
+  describe('#13285: a run that did not finish its review never persists "no_action"', () => {
+    const row = {
+      id: RUN_ID, orgId: ORG_ID, agentId: AGENT_ID, errorCode: 'sdk_error', outcome: {},
+      profile: 'full', computeReservedCents: 0, startedAt: STARTED,
+    };
+
+    it('drops runVerdict:no_action when the run ends failed', async () => {
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'failed', {
+        errorCode: 'sdk_error', outcome: { runVerdict: 'no_action', toolExecutionCount: 0 },
+      });
+      const written = dbMockState.updateSets.at(-1)?.outcome as Record<string, unknown>;
+      expect(written).toEqual({ toolExecutionCount: 0 });
+    });
+
+    it('drops it for a cancelled run too', async () => {
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'cancelled', { outcome: { runVerdict: 'no_action' } });
+      expect(dbMockState.updateSets.at(-1)?.outcome).toEqual({});
+    });
+
+    it('keeps no_action on a completed run and needs_attention on a failed one', async () => {
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'completed', { outcome: { runVerdict: 'no_action' } });
+      expect(dbMockState.updateSets.at(-1)?.outcome).toEqual({ runVerdict: 'no_action' });
+      await transitionRunStatus(RUN_ID, 'running', 'failed', { outcome: { runVerdict: 'needs_attention' } });
+      expect(dbMockState.updateSets.at(-1)?.outcome).toEqual({ runVerdict: 'needs_attention' });
+    });
   });
 
   it('does NOT settle on a non-terminal transition', async () => {

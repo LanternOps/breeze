@@ -47,6 +47,7 @@ export type BodyLimitRule =
   | 'flow-webhook'
   | 'yara-test-sample'
   | 'wisp-thread-attachment'
+  | 'agent-enroll'
   // Route-level limits TIGHTER than the global default, so `bodyLimitForPath`
   // never returns them — the route's own gate is the one that answers. They
   // share this namespace so all body-limit 413s group on one tag.
@@ -63,7 +64,13 @@ export interface BodyLimitPolicy {
   rule: BodyLimitRule;
   maxSize: number;
   error: string;
+  code?: 'too_large';
 }
+
+export const ASSIST_SCREENSHOT_BODY_LIMIT: BodyLimitPolicy = {
+  rule: 'ticket-attachment', maxSize: 10 * 1024 * 1024,
+  error: 'Attachment too large (max 10 MiB)', code: 'too_large',
+};
 
 export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // EDR vendor push webhook (W03 PR-B): unauthenticated ingress whose body is
@@ -78,6 +85,14 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // this module is deliberately free of imports.
   if (/^\/api\/v1\/webhooks\/flows\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path)) {
     return { rule: 'flow-webhook', maxSize: 262_144, error: 'Request body too large' };
+  }
+  // Agent enrollment: answered before any credential is checked, so the body
+  // is capped at what an honest enrollment can be. With every string of
+  // enrollSchema at its bound and 100 network interfaces the body is about
+  // 119 KiB (pinned by routes/agents/enrollBodyLimit.test.ts); a real one is
+  // ~2 KiB.
+  if (path === '/api/v1/agents/enroll') {
+    return { rule: 'agent-enroll', maxSize: 128 * 1024, error: 'Request body too large' };
   }
   // Dev-push uploads agent binaries (~20MB); skip the default 1MB limit.
   if (path.startsWith('/api/v1/dev/push')) {
@@ -105,6 +120,10 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
       maxSize: 512 * 1024 * 1024,
       error: 'Package too large (max 500MB)',
     };
+  }
+  // Raw Assist screenshots share the 10 MiB ticket attachment cap.
+  if (/^\/api\/v1\/helper\/requests\/[^/]+\/attachments$/.test(path)) {
+    return ASSIST_SCREENSHOT_BODY_LIMIT;
   }
   // Ticket comment attachments (W08 #3902): one multipart file per request,
   // capped at 10 MiB by TICKET_ATTACHMENT_LIMITS.maxBytes and by the

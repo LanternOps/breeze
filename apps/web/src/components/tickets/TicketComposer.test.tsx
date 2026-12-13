@@ -129,6 +129,21 @@ describe('TicketComposer', () => {
 
   // An internal note restored as a public reply would email the requester
   // the moment Send is pressed: the draft keeps its mode with its text.
+  // The composer zone's Join live line reads the mode (#13240 W08).
+  it('reports its mode through onModeChange on mount with a restored internal draft, and on every toggle', () => {
+    const { unmount } = render(<TicketComposer requesterName="Pat" onSend={onSend} draftKey="tk-draft-mode" />);
+    fireEvent.click(screen.getByTestId('ticket-composer-tab-internal'));
+    fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'Escalate' } });
+    unmount();
+
+    const onModeChange = vi.fn();
+    render(<TicketComposer requesterName="Pat" onSend={onSend} draftKey="tk-draft-mode" onModeChange={onModeChange} />);
+    expect(onModeChange.mock.calls).toEqual([['internal']]);
+    fireEvent.click(screen.getByTestId('ticket-composer-tab-reply'));
+    fireEvent.click(screen.getByTestId('ticket-composer-tab-internal'));
+    expect(onModeChange.mock.calls).toEqual([['internal'], ['reply'], ['internal']]);
+  });
+
   it('restores an internal-note draft in internal mode, never as a reply', () => {
     const { unmount } = render(<TicketComposer requesterName="Pat" onSend={onSend} draftKey="tk-draft-internal" />);
     fireEvent.click(screen.getByTestId('ticket-composer-tab-internal'));

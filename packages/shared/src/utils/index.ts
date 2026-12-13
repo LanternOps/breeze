@@ -61,6 +61,7 @@ export * from './backupReparseSkips';
 export * from './backupFailureCategory';
 export * from './backupJobAccounting';
 export * from './backupFileIndexNote';
+export * from './backupSkippedOccurrence';
 export * from './restoreTargetRoot';
 export * from './identityAccess';
 export * from './threatDetection';

@@ -14,7 +14,7 @@ export async function insertFormula(input: Record<string, unknown>): Promise<unk
   const { rows, cols } = addressDims(address);
   assertCellCap(rows, cols, `Formula fill of ${address}`);
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, address);
+    const sheet = await resolveSheet(context, sheetName, address, optionalString(input, 'sheetId'));
     const range = sheet.getRange(stripSheet(address));
     range.formulas = Array.from({ length: rows }, () => Array.from({ length: cols }, () => formula));
     range.load('address');

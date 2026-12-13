@@ -50,7 +50,12 @@ export async function postScriptExecute(
     }),
     errorFallback,
     // Not 403: a trust-probation denial must still reach TrustProbationBanner.
-    suppressErrorToast: (status) => status !== 403,
+    // A partner-group 403 is shown inline (describeScriptExecuteError) instead:
+    // the toast would carry the code's generic copy, which is wrong here.
+    // A requester-authority 403 (#13624) is shown inline too: its `errors:`
+    // copy is the message, and the toast would only repeat it.
+    suppressErrorToast: (status, code) =>
+      status !== 403 || code === 'PARTNER_GROUP_TARGET_UNSUPPORTED' || code === 'REQUESTER_NO_SCRIPT_AUTHORITY',
     onUnauthorized: () => { void navigateTo('/login', { replace: true }); },
   });
 }
@@ -103,6 +108,17 @@ export function describeScriptExecuteError(
   if (err.code === 'GROUP_NOT_FOUND') {
     const ids = Array.isArray(body.groupIds) ? body.groupIds.filter((id): id is string => typeof id === 'string') : [];
     return t('scripts:scriptExecutionModal.groups.errors.groupNotFound', { count: ids.length || 1 });
+  }
+
+  // runAction swaps in the errors-namespace copy for this code, which says only
+  // configuration policies may target partner groups. For a script run a
+  // partner user with access to every organization may, so say what applies
+  // here, in the user's language: 403 is a partner user without access to all
+  // organizations, 400 is any caller this run does not offer partner groups to.
+  if (err.code === 'PARTNER_GROUP_TARGET_UNSUPPORTED') {
+    return err.status === 403
+      ? t('scripts:scriptExecutionModal.groups.errors.partnerGroupNeedsAllOrgs')
+      : t('scripts:scriptExecutionModal.groups.errors.partnerGroupNotForThisRun');
   }
 
   if (err.code === 'NO_TARGETS') {

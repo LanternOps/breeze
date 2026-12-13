@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Each db.select() call takes the next queued outcome. The chain is thenable
 // at every step, so `.where()` (awaited directly) and `.limit()` both resolve.
@@ -7,7 +7,7 @@ const queue: Array<{ rows?: unknown[]; error?: Error }> = [];
 function chain(outcome: { rows?: unknown[]; error?: Error }) {
   const settle = () => (outcome.error ? Promise.reject(outcome.error) : Promise.resolve(outcome.rows ?? []));
   const node: Record<string, unknown> = {};
-  for (const method of ['from', 'where', 'innerJoin', 'limit', 'orderBy']) {
+  for (const method of ['from', 'where', 'innerJoin', 'limit', 'orderBy', 'for']) {
     node[method] = vi.fn(() => node);
   }
   node.then = (onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) =>
@@ -16,6 +16,8 @@ function chain(outcome: { rows?: unknown[]; error?: Error }) {
 }
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => work(),
+  withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
   db: {
     select: vi.fn(() => chain(queue.shift() ?? { rows: [] })),
   },
@@ -42,10 +44,28 @@ vi.mock('./configPolicyOwnership', () => ({
   policyOwnershipCondition: vi.fn(() => ({})),
 }));
 
+const revoke = vi.hoisted(() => vi.fn());
+vi.mock('./helperPrincipalTokens', () => ({ revokePrincipalTokens: revoke }));
+
 const redis = { get: vi.fn(), set: vi.fn() };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redis) }));
 
-import { buildHelperConfigUpdate, helperSettingsFromRows } from './helperSettings';
+// The real resolver by default; a test can make it throw once.
+vi.mock('./portalUrl', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./portalUrl')>();
+  return { portalBase: vi.fn(() => actual.portalBase()) };
+});
+
+import { buildHelperConfigUpdate, helperSettingsFromRows, withAssistPortalDefault, type HelperSettings } from './helperSettings';
+import { portalBase } from './portalUrl';
+
+/** Only the given URL decides portalBase(): no other candidate is set. */
+function stubPortalEnv(appUrl: string) {
+  vi.stubEnv('PUBLIC_PORTAL_URL', '');
+  vi.stubEnv('DASHBOARD_URL', '');
+  vi.stubEnv('PORTAL_BASE_PATH', '');
+  vi.stubEnv('PUBLIC_APP_URL', appUrl);
+}
 
 /** No helper policy link matches, so the legacy org flag decides. */
 function queueNoPolicyMatch() {
@@ -63,6 +83,36 @@ describe('buildHelperConfigUpdate', () => {
     queue.length = 0;
     redis.get.mockResolvedValue(null);
     redis.set.mockResolvedValue('OK');
+  });
+
+  it.each([false, true])('revokes only for whole-Assist disable (enabled=%s, assistantEnabled=false)', async enabled => {
+    queueNoPolicyMatch();
+    queue[3] = { rows: [{ level: 'device', assignmentPriority: 0, inlineSettings: { enabled, assistantEnabled: false } }] };
+    queue.push({ rows: [{ id: 'dev-1' }] });
+    await buildHelperConfigUpdate('dev-1', 'org-1');
+    if (enabled) expect(revoke).not.toHaveBeenCalled();
+    else expect(revoke).toHaveBeenCalledWith('dev-1', { reason: 'assist_disabled' });
+  });
+
+  it('resolves a disabled cache miss without a device row lock or credential write when revocation is disabled', async () => {
+    queueNoPolicyMatch();
+    const lockRow = { rows: [{ id: 'dev-1' }] };
+    queue.push(lockRow);
+    const settings = await buildHelperConfigUpdate('dev-1', 'org-1', {
+      revokeOnDisable: false, loadOrgHelperSettings: async () => ({ enabled: false }),
+    });
+    expect(settings.enabled).toBe(false);
+    expect(queue).toEqual([lockRow]);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it('read-only settings probes leave credential writes to heartbeat and credential checks', async () => {
+    queueNoPolicyMatch();
+    const settings = await buildHelperConfigUpdate('dev-1', 'org-1', {
+      skipCacheRead: true, skipCacheWrite: true, loadOrgHelperSettings: async () => ({ enabled: false }),
+    });
+    expect(settings.enabled).toBe(false);
+    expect(revoke).not.toHaveBeenCalled();
   });
 
   it('uses the org flag when no policy matches, and caches the result', async () => {
@@ -109,6 +159,58 @@ describe('buildHelperConfigUpdate', () => {
   });
 });
 
+describe('withAssistPortalDefault (Assist "Open Breeze Portal")', () => {
+  const BASE: HelperSettings = { enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true };
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('sends the customer portal base when no policy sets a portal link', () => {
+    stubPortalEnv('https://app.example.test');
+    expect(withAssistPortalDefault(BASE)).toEqual({ ...BASE, portalUrl: 'https://app.example.test/portal' });
+  });
+
+  it('keeps a policy-set portal link', () => {
+    stubPortalEnv('https://app.example.test');
+    const settings = { ...BASE, portalUrl: 'https://support.example.test' };
+    expect(withAssistPortalDefault(settings)).toEqual(settings);
+  });
+
+  it('sends no link when the portal base is not https (the app would refuse it)', () => {
+    stubPortalEnv('http://app.example.test');
+    expect(withAssistPortalDefault(BASE)).toEqual(BASE);
+    expect('portalUrl' in withAssistPortalDefault(BASE)).toBe(false);
+  });
+
+  it('sends no link and does not throw when the portal base cannot be built', () => {
+    stubPortalEnv('https://app.example.test');
+    vi.mocked(portalBase).mockImplementationOnce(() => { throw new Error('no host'); });
+    expect(withAssistPortalDefault(BASE)).toEqual(BASE);
+  });
+
+  it('defaults a cached settings object that predates the default, without changing it', () => {
+    stubPortalEnv('https://app.example.test');
+    const cached = { ...BASE };
+    expect(withAssistPortalDefault(cached).portalUrl).toBe('https://app.example.test/portal');
+    expect(cached).toEqual(BASE);
+  });
+
+  it('the device cache never stores the default', async () => {
+    stubPortalEnv('https://app.example.test');
+    queue.length = 0;
+    redis.get.mockResolvedValue(null);
+    redis.set.mockResolvedValue('OK');
+    queueNoPolicyMatch();
+    queue.push({ rows: [{ settings: { helper: { enabled: true } } }] });
+
+    const settings = await buildHelperConfigUpdate('dev-1', 'org-1');
+
+    expect(settings.portalUrl).toBeUndefined();
+    const written = redis.set.mock.calls.find(([key]) => key === 'helper:settings:v2:device:dev-1');
+    expect(written).toBeDefined();
+    expect(JSON.stringify(written)).not.toContain('example.test/portal');
+  });
+});
+
 describe('endpointMessaging rollout flag (#8741)', () => {
   const row = (inlineSettings: unknown) => [{ level: 'organization', assignmentPriority: 0, inlineSettings }];
 
@@ -142,5 +244,44 @@ describe('endpointMessaging.allowUserReply chat toggle (#8743)', () => {
   it('treats a present but non-boolean value as off (fail closed)', () => {
     expect(helperSettingsFromRows(row({ endpointMessaging: { enabled: true, allowUserReply: 'yes' } }))?.endpointMessaging?.allowUserReply)
       .toBe(false);
+  });
+});
+
+describe('Assist policy fields (#13240 W02)', () => {
+  const ASSIST = {
+    assistantEnabled: false,
+    firstTab: 'requests',
+    firstRunNotice: true,
+    customLinks: [{ label: 'Status', url: 'https://status.example.test' }],
+  };
+
+  it('helperSettingsFromRows resolves the four new fields by level then priority', () => {
+    const resolved = helperSettingsFromRows([
+      { level: 'partner', assignmentPriority: 0, inlineSettings: { enabled: true, assistantEnabled: true, firstTab: 'computer' } },
+      { level: 'organization', assignmentPriority: 5, inlineSettings: { enabled: true, firstTab: 'assistant' } },
+      { level: 'organization', assignmentPriority: 1, inlineSettings: { enabled: true, ...ASSIST } },
+    ]);
+    expect(resolved).toMatchObject(ASSIST);
+  });
+
+  it('defaults when the winning policy is silent: assistant on, Home first, no notice, no links', () => {
+    expect(helperSettingsFromRows([{ level: 'organization', assignmentPriority: 0, inlineSettings: { enabled: true } }]))
+      .toMatchObject({ assistantEnabled: true, firstTab: 'home', firstRunNotice: false, customLinks: [] });
+  });
+
+  it('drops stored values Assist must not receive (wrong types, unknown tab, unsafe or excess links)', () => {
+    const links = Array.from({ length: 9 }, (_, i) => ({ label: `L${i}`, url: `https://example.test/${i}` }));
+    const resolved = helperSettingsFromRows([{
+      level: 'organization',
+      assignmentPriority: 0,
+      inlineSettings: {
+        assistantEnabled: 'no',
+        firstTab: 'files',
+        firstRunNotice: 'yes',
+        customLinks: [{ label: 'Bad', url: 'javascript:alert(1)' }, { label: 'Old', url: 'http://example.test' }, ...links],
+      },
+    }]);
+    expect(resolved).toMatchObject({ assistantEnabled: true, firstTab: 'home', firstRunNotice: false });
+    expect(resolved?.customLinks).toEqual(links.slice(0, 8));
   });
 });

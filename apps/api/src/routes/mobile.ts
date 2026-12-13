@@ -37,8 +37,8 @@ import { dispatchWake } from '../services/wakeOnLan';
 import { executeScriptOnDevices } from '../services/scriptExecution';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { emitAlertStateFeedback } from '../services/mlFeedbackEmitters';
-import { readMobileDeviceId } from '../services/mobileDeviceBinding';
-import { planMobileDeviceId, saltDeviceId } from '../services/mobileDeviceIdentity';
+import { resolveMobileInstallationId } from '../services/mobileDeviceBinding';
+import { planMobileDeviceId, saltDeviceId, unregisterMobileDevices } from '../services/mobileDeviceIdentity';
 import { captureMessage } from '../services/sentry';
 import { createReportThrottle } from '../utils/reportThrottle';
 import { isPgUniqueViolation } from '../utils/pgErrors';
@@ -51,6 +51,7 @@ import {
   assertCommandDeliverable,
   ParkedDeviceCommandRefusedError,
 } from '../services/unassignedPool/deliveryEligibility';
+import { assertDeviceTenantAcceptsCommand, TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 import { trustDenyBody } from '../services/partnerTrust';
 // Shared with the web device routes rather than re-declared locally. This file
 // used to carry a byte-identical private copy, which is precisely why the #2968
@@ -545,10 +546,7 @@ mobileRoutes.post(
     // register its row under install Y, so the middleware's lookup on X misses
     // forever — the same inert control this issue is about, re-opened by the
     // very client it constrains (SR-001: the header is forgeable).
-    const installationId =
-      typeof auth.token?.mdid === 'string' && auth.token.mdid.length > 0
-        ? auth.token.mdid
-        : readMobileDeviceId(c);
+    const installationId = resolveMobileInstallationId(c, auth.token);
     const legacyDeviceId = derivePushDeviceId(auth.user.id, platform, token);
     const plan = await planMobileDeviceId({
       userId: auth.user.id,
@@ -756,21 +754,18 @@ mobileRoutes.post(
     const auth = c.get('auth');
     const { token } = c.req.valid('json');
 
-    const removed = await db
-      .delete(mobileDevices)
-      .where(
-        and(
-          eq(mobileDevices.userId, auth.user.id),
-          or(eq(mobileDevices.fcmToken, token), eq(mobileDevices.apnsToken, token))
-        )
-      )
-      .returning();
+    const { removed, retainedBlocked } = await unregisterMobileDevices(
+      and(
+        eq(mobileDevices.userId, auth.user.id),
+        or(eq(mobileDevices.fcmToken, token), eq(mobileDevices.apnsToken, token))
+      )!
+    );
 
     writeRouteAudit(c, {
       orgId: auth.orgId,
       action: 'mobile.push.unregister',
       resourceType: 'mobile_device',
-      details: { removedCount: removed.length }
+      details: { removedCount: removed.length, retainedBlockedCount: retainedBlocked.length }
     });
 
     return c.json({ success: true });
@@ -785,6 +780,21 @@ mobileRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const data = c.req.valid('json');
+    // Key the row on the same installation id the blocked-device check looks
+    // up (signed claim, then the pre-binding header). The body id is never a
+    // key: every released app sends the installation header, so a caller
+    // that carries neither is refused rather than keyed on a value the block
+    // check would never look up.
+    const deviceId = resolveMobileInstallationId(c, auth.token);
+    if (!deviceId) {
+      return c.json(
+        {
+          error: 'This request did not identify the app installation. Update the Breeze app and sign in again.',
+          code: 'installation_id_required',
+        },
+        400
+      );
+    }
     const fcmToken = data.platform === 'android' ? data.fcmToken : null;
     const apnsToken = data.platform === 'ios' ? data.apnsToken : null;
     const now = new Date();
@@ -808,7 +818,7 @@ mobileRoutes.post(
     const [existing] = await db
       .select({ status: mobileDevices.status, userId: mobileDevices.userId })
       .from(mobileDevices)
-      .where(eq(mobileDevices.deviceId, data.deviceId))
+      .where(eq(mobileDevices.deviceId, deviceId))
       .limit(1);
     if (existing && existing.userId !== auth.user.id) {
       return c.json(
@@ -827,8 +837,8 @@ mobileRoutes.post(
     // `deviceId` is accepted up to the full 255 chars, so a naive
     // `${id}-${ts}` overflows the column and 500s (22001).
     const insertDeviceId = existing?.status === 'blocked'
-      ? saltDeviceId(data.deviceId, now.getTime())
-      : data.deviceId;
+      ? saltDeviceId(deviceId, now.getTime())
+      : deviceId;
 
     const [device] = await db
       .insert(mobileDevices)
@@ -944,17 +954,14 @@ mobileRoutes.delete(
     const auth = c.get('auth');
     const deviceId = c.req.param('id')!;
 
-    const [deleted] = await db
-      .delete(mobileDevices)
-      .where(
-        and(
-          eq(mobileDevices.id, deviceId),
-          eq(mobileDevices.userId, auth.user.id)
-        )
-      )
-      .returning();
+    // A blocked device is kept as a blocked marker rather than deleted, so
+    // the block still applies if the phone registers again.
+    const { removed, retainedBlocked } = await unregisterMobileDevices(
+      and(eq(mobileDevices.id, deviceId), eq(mobileDevices.userId, auth.user.id))!
+    );
+    const unregistered = removed[0] ?? retainedBlocked[0];
 
-    if (!deleted) {
+    if (!unregistered) {
       return c.json({ error: 'Mobile device not found' }, 404);
     }
 
@@ -962,8 +969,9 @@ mobileRoutes.delete(
       orgId: auth.orgId,
       action: 'mobile.device.unregister',
       resourceType: 'mobile_device',
-      resourceId: deleted.id,
-      resourceName: deleted.deviceId
+      resourceId: unregistered.id,
+      resourceName: unregistered.deviceId,
+      ...(retainedBlocked.length > 0 ? { details: { retainedBlocked: true } } : {})
     });
 
     return c.json({ success: true });
@@ -1553,7 +1561,7 @@ mobileRoutes.post(
     });
 
     if (!result.ok) {
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error, ...('code' in result ? { code: result.code } : {}) }, result.status);
     }
 
     const admission = result.admission.targets.find(
@@ -1662,6 +1670,8 @@ async function runNonScriptQuickAction(
   try {
     // A device parked in a holding org receives lifecycle removal only.
     await assertCommandDeliverable(db, { deviceId: device.id, commandType: action });
+    // A device of a tenant that is not active receives removal and teardown only.
+    await assertDeviceTenantAcceptsCommand({ deviceId: device.id, commandType: action });
     await assertDeviceExecuteAllowed(device.id, action, auth.user.id);
     cmdResult = await db
       .insert(deviceCommands)
@@ -1674,7 +1684,7 @@ async function runNonScriptQuickAction(
       })
       .returning();
   } catch (e) {
-    if (e instanceof ParkedDeviceCommandRefusedError) {
+    if (e instanceof ParkedDeviceCommandRefusedError || e instanceof TenantInactiveCommandRefusedError) {
       return c.json({ error: e.message, code: e.code }, 409);
     }
     if (e instanceof TrustDeniedError) {

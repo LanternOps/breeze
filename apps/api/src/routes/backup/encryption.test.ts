@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { encryptionRoutes } from './encryption';
 
@@ -114,6 +114,52 @@ describe('encryption routes', () => {
     app = new Hono();
     app.use('*', authMiddleware);
     app.route('/backup/encryption', encryptionRoutes);
+    // The encryption-key list is a hidden feature (backup_client_encryption); these cases preview it.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_client_encryption');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  describe('while backup_client_encryption is hidden', () => {
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    });
+
+    it('GET /keys answers like a missing path and reads nothing', async () => {
+      const res = await app.request('/backup/encryption/keys', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Not Found', path: '/backup/encryption/keys' });
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    it('POST /keys answers like a missing path and writes nothing', async () => {
+      const res = await app.request('/backup/encryption/keys', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Primary key', keyType: 'aes_256', publicKeyPem: '-----BEGIN PUBLIC KEY-----' }),
+      });
+      expect(res.status).toBe(404);
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('rotate and delete answer like a missing path', async () => {
+      const rotate = await app.request(`/backup/encryption/keys/${KEY_ID}/rotate`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const remove = await app.request(`/backup/encryption/keys/${KEY_ID}`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(rotate.status).toBe(404);
+      expect(remove.status).toBe(404);
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(transactionMock).not.toHaveBeenCalled();
+    });
   });
 
   it('returns an empty key list', async () => {

@@ -39,7 +39,8 @@ vi.mock('../toolSources/resolver', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../toolSources/resolver')>();
   return { ...actual, resolveTenantToolsForOwner: vi.fn(async () => []) };
 });
-vi.mock('./ownedReferences', () => ({
+vi.mock('./ownedReferences', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ownedReferences')>()),
   findOwnedScriptIds: vi.fn(async () => new Set()),
   findOwnedDeviceGroupIds: vi.fn(async () => new Set()),
   findOwnedDeviceIds: vi.fn(async () => new Set()),

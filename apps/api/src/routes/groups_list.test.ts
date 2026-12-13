@@ -247,6 +247,79 @@ describe('groups routes', () => {
       expect(body.total).toBe(2);
     });
 
+    describe('createdByMe (#13184 W3b)', () => {
+      const OTHER_USER = 'user-456';
+      const PARTNER_GROUP_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+      function signIn(userId: string, principal: Record<string, unknown> = { kind: 'user_session' }) {
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', {
+            principal,
+            user: { id: userId, email: 'test@example.com', name: 'Test User' },
+            scope: 'organization',
+            orgId: ORG_ID,
+            partnerId: null,
+            accessibleOrgIds: [ORG_ID],
+            canAccessOrg: (orgId: string) => orgId === ORG_ID
+          });
+          return next();
+        });
+      }
+
+      async function listAs(userId: string, principal?: Record<string, unknown>) {
+        signIn(userId, principal);
+        const groups = [
+          makeGroup({ createdBy: 'user-123' }),
+          makeGroup({ id: GROUP_ID_2, name: 'Second Group', createdBy: OTHER_USER }),
+          makeGroup({ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd01', name: 'No creator', createdBy: null }),
+          // A partner group the org session sees redacted, created by this user's id.
+          makeGroup({ id: PARTNER_GROUP_ID, orgId: null, partnerId: PARTNER_ID, name: 'Partner', createdBy: 'user-123' }),
+        ];
+        vi.mocked(db.select)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(groups) })
+            })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ groupBy: vi.fn().mockResolvedValue([]) })
+            })
+          } as any)
+          .mockReturnValueOnce(mockPolicySelect([]) as any);
+        const res = await app.request('/groups', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        return Object.fromEntries(body.data.map((g: any) => [g.name, g]));
+      }
+
+      it('is true only for the groups the signed-in user created', async () => {
+        const byName = await listAs('user-123');
+        expect(byName['Test Group'].createdByMe).toBe(true);
+        expect(byName['Second Group'].createdByMe).toBe(false);
+        expect(byName['No creator'].createdByMe).toBe(false);
+      });
+
+      it('flips for a second user reading the same groups', async () => {
+        const byName = await listAs(OTHER_USER);
+        expect(byName['Test Group'].createdByMe).toBe(false);
+        expect(byName['Second Group'].createdByMe).toBe(true);
+      });
+
+      it('is false for a redacted partner group, and never returns the creator id', async () => {
+        const byName = await listAs('user-123');
+        expect(byName['Partner'].createdByMe).toBe(false);
+        for (const group of Object.values(byName) as any[]) {
+          expect(group).not.toHaveProperty('createdBy');
+        }
+      });
+
+      it('is false for an API-key caller whose key was minted by the creator', async () => {
+        const byName = await listAs('user-123', { kind: 'api_key', apiKeyId: 'key-1' });
+        expect(byName['Test Group'].createdByMe).toBe(false);
+      });
+    });
+
     it('should include policy information when group has policy assigned', async () => {
       const groups = [makeGroup()];
       vi.mocked(db.select)

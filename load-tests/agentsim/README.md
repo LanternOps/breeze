@@ -248,7 +248,7 @@ starts every stream at a random phase, which is the steady state.
 
 `run.sh --help` lists them. The ones that matter: `--agents`, `--ramp`
 (agents/s), `--duration`, `--warmup` (after the ramp, before the window opens),
-`--cadence name=dur,...` (`0` disables), `--start warm|cold`, `--ws=false`,
+`--cadence-profile current|legacy` (default `current`: a v0.123+ agent waits the `pollIntervalSeconds` the server returns after a `crawl-config` 200, polls `unifi-collectors` every 15 min ±25 % when it has no collectors, and wakes on the heartbeat's `unifi_collectors_assigned` hint; `legacy`: the older fixed 60 s `crawl-config` and 30 s `unifi-collectors`; the report's expected rate follows the profile), `--cadence name=dur,...` (`0` disables; applied on top of the profile), `--start warm|cold`, `--ws=false`,
 `--retries`, `--commands-per-minute`. Secrets come from the environment
 (`AGENTSIM_ENROLLMENT_KEY`, `BREEZE_AGENT_ENROLLMENT_SECRET`,
 `AGENTSIM_ADMIN_PASSWORD`), never from committed files.

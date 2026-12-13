@@ -117,7 +117,10 @@
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
     "featureTabs": {
+      "featureHidden": "Bu seçenek bu sunucuda kullanılamıyor.",
       "automationTab": {
+        "executeRequired": "Komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar bu ilkenin ulaştığı her cihazda işlem yapar; bu nedenle bunları eklemek veya değiştirmek devices:execute iznini ve MFA'yı gerektirir. Yine de bunları yeniden adlandırabilir, devre dışı bırakabilir veya kaldırabilir, yalnızca bildirim gönderen ya da uyarı oluşturan otomasyonları düzenleyebilirsiniz. Bu değişikliği kaydetmesi için bu izne sahip birinden isteyin.",
+        "revertExecuteRequired": "Üst ilkeye sıfırlamak, üst ilkenin komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını bu ilkenin ulaştığı cihazlara uygular. Bunun için devices:execute izni ve MFA gerekir. Sıfırlamayı yapması için bu izne sahip birinden isteyin.",
         "schedule": "Program",
         "event": "Etkinlik",
         "manual": "Kılavuz",
@@ -172,6 +175,8 @@
         "selectAChannel": "Bir kanal seçin...",
         "selectSoftware": "Yazılımı seçin...",
         "installsTheLatestVersionOfTheSelected": "Seçilen yazılımın en son sürümünü yükler; zaten buna sahip olan cihazları atlar.",
+        "actionFieldRequired": "{{field}} gereklidir",
+        "actionsRequired": "En az bir eylem ekleyin.",
         "onFailure": "Arıza Durumunda",
         "untitledAutomation": "Başlıksız Otomasyon",
         "schedule2": "program",
@@ -187,7 +192,9 @@
         "unnamedChannel": "İsimsiz Kanal",
         "deploySoftware2": "deploy_software",
         "software": "Yazılım",
-        "unnamedSoftware": "İsimsiz Yazılım"
+        "unnamedSoftware": "İsimsiz Yazılım",
+        "runHistory": "Çalıştırma geçmişi",
+        "allRuns": "Tüm çalıştırmalar"
       },
       "backupTab": {
         "daily": "Günlük",
@@ -230,6 +237,14 @@
         "allDiscoveredVMsAreBackedUpAutomatically": "Keşfedilen tüm VM'ler otomatik olarak yedeklenir. Aşağıdaki belirli olanları hariç tutun.",
         "backupsAreStoredInTheConfiguredStorage": "Yedeklemeler yapılandırılmış depolama hedefinde saklanır. Aracı, dosyaları yerel olarak hazırlar ve otomatik olarak yükler.",
         "consistencyType": "Tutarlılık Türü",
+        "hypervMethod": "Yedekleme yöntemi",
+        "hypervMethodExport": "Dışa aktarma (VM'yi önce yerel olarak kopyalar)",
+        "hypervMethodCheckpoint": "Denetim noktası (yerel kopya yok)",
+        "hypervMethodHelp": "Denetim noktası, bir üretim denetim noktası oluşturur ve VM'nin disklerini bulundukları yerden yükler. Bazı VM'ler bunu kullanamaz (doğrudan erişimli veya paylaşılan diskler, Hyper-V Replica); bu yedeklemeler nedeniyle birlikte başarısız olur.",
+        "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
+        "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
+        "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
+        "hypervConsistencyExportHelp": "Uygulamayla tutarlı, konuğu yedekleme tümleştirme hizmeti (Windows'ta Birim Gölge Kopyası, Linux'ta hv_vss_daemon) aracılığıyla durgun hale getirir ve sanal makineyi belleği olmadan kopyalar. Konuk durgun hale getirilemezse veya sanal makine Kaydedildi ya da Duraklatıldı durumundaysa, yedekleme başka bir moda geçmek yerine nedenini belirterek başarısız olur. Kilitlenme tutarlı, çalışan bir sanal makineyi kopya için kaydeder ve ardından yeniden başlatır.",
         "stagingLocation": "Hazırlama konumu",
         "stagingLocationHelp": "İsteğe bağlı. Hyper-V ana bilgisayarının her VM'nin geçici kopyasını yüklemeden önce tuttuğu yer. Breeze'in yeterli alanı olan yerel bir birim seçmesi için boş bırakın. D:\\BackupStaging gibi yerel bir yol kullanın; ağ yolları desteklenmez. Konumda yeterli alan yoksa yedekleme başka bir yerde hazırlanmak yerine başarısız olur.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -311,12 +326,12 @@
         "yearly": "Yıllık",
         "weeklyBackupDay": "Haftalık yedekleme günü",
         "snapshotProtection": "Anlık Görüntü Koruması",
-        "theseSettingsStampFutureSnapshotsAtCreation": "Bu ayarlar, gelecekteki anlık görüntüleri oluşturma sırasında damgalar. Yasal bekletme, geçerli yedekleme politikaları arasında ihtiyatlı bir şekilde birleşir ve en uzun değişmezlik aralığı kazanır. Uygulama koruması, sağlayıcı tarafından zorlanan WORM açıkça doğrulanmadığı sürece Breeze temizleme işleri tarafından uygulanır.",
+        "legalHoldCoversExistingAndFutureSnapshots": "Yasal bekletme, bu politikanın uygulandığı cihazların mevcut ve gelecekteki tüm anlık görüntülerini kapsar ve geçerli yedekleme politikaları arasında ihtiyatlı bir şekilde birleşir. Bir bekletme etkinken oluşturulan anlık görüntüler, bekletme kaldırıldıktan sonra da onu korur. Her yeni anlık görüntü, değişmezlik aralığını oluşturulduğu anda alır ve en uzun aralık kazanır. Uygulama koruması, sağlayıcı tarafından zorlanan WORM açıkça doğrulanmadığı sürece Breeze temizleme işleri tarafından uygulanır.",
         "providerImmutabilityIsConfiguredButTheSelected": "Sağlayıcı değişmezliği yapılandırıldı, ancak seçilen depolama yapılandırması şu anda doğrulanmış nesne kilidi desteğine sahip değil.",
         "retestConfig": "Yapılandırmayı yeniden test edin",
         "saveWithApplicationProtection": "Uygulama korumasıyla kaydedin",
         "legalHoldReason": "Yasal bekletme nedeni",
-        "reasonForPreservingFutureSnapshots": "Gelecekteki anlık görüntüleri saklamanın nedeni",
+        "legalHoldReasonPlaceholder": "Bu anlık görüntülerin neden saklandığı",
         "immutability": "Değişmezlik",
         "applicationLevelProtection": "Uygulama düzeyinde koruma",
         "providerEnforcedWORM": "Sağlayıcı tarafından uygulanan WORM",
@@ -375,7 +390,7 @@
         "gfsYearlyRetention": "gfsYıllık Tutma",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Yasal Bekletme",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Bir operatör açık bir şekilde bekletmeyi kaldırıncaya kadar saklama temizleme işleminin gelecekteki anlık görüntüleri silmesini önleyin.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Bir operatör bekletmeyi açıkça kaldırana kadar saklama temizliğinin bu cihazların mevcut ve gelecekteki anlık görüntülerini silmesini önleyin.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "değişmezlikModu",
@@ -635,18 +650,42 @@
         "enableDeployBreezeAssistToDevicesAbove": "Bu seçenekleri uygulamak için yukarıdaki \"Breeze Assist'i cihazlara dağıt\" seçeneğini etkinleştirin.",
         "openBreezePortal": "Breeze Portal'yi açın",
         "opensTheWebPortalInTheUser": "Kullanıcının tarayıcısında web portalını açar.",
-        "deviceInfo": "Cihaz Bilgisi",
-        "showsDeviceHostnameOSStatusAndLast": "Cihazın ana bilgisayar adını, işletim sistemini, durumunu ve son check-in'i gösterir.",
-        "requestSupport": "Destek İste",
-        "opensTheBreezeAssistChatWindowFor": "Yapay zeka destekli destek için Breeze Destek sohbet penceresini açar.",
+        "computerTabSwitch": "Bu bilgisayar sekmesi",
+        "computerTabSwitchHelp": "Assist içinde bu bilgisayarın adını, IP adreslerini ve seri numarasını gösteren Bu bilgisayar sekmesini ve Assist simgesinin menüsünde Bu bilgisayar öğesini gösterir.",
+        "requestsSwitch": "Assist içinde Talepler",
+        "requestsSwitchHelp": "Assist simgesinin menüsüne Talep gönder öğesini ekler. Talepler kullanılabiliyorsa talep formunu açar; aksi halde Asistan sekmesini açar.",
         "customPortalURL": "Özel Portal URL'si",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (varsayılan olarak sunucu URL'sidir)",
         "leaveBlankToUseTheDefaultBreeze": "Varsayılan Breeze sunucu URL'sini kullanmak için boş bırakın.\nRD Oturumu Ana Bilgisayarlarında ",
-        "lifecycleMode": "Yardımcı yaşam döngüsü",
+        "lifecycleMode": "Assist yaşam döngüsü",
         "lifecycleModeAuto": "Otomatik (RDS ana bilgisayarlarında isteğe bağlı)",
         "lifecycleModeAlwaysOn": "Her zaman açık (oturum başına yardımcı)",
         "lifecycleModeOnDemand": "Talep üzerine (hedeflendiğinde ortaya çıkar)",
         "lifecycleModeHelp": "İsteğe bağlı, RD Oturumu Ana Bilgisayarlarını sıfır boşta yardımcı durumunda tutar ve bir teknisyen bir oturumu hedeflediğinde bir yardımcı oluşturur. Aracının yerel yapılandırma dosyasındaki açık bir ayar bu politikayı geçersiz kılar.",
+        "assistantSwitch": "Asistan",
+        "assistantSwitchHelp": "Assist'in Asistan sekmesindeki Breeze AI. Kapatırsanız Assist, Bu bilgisayar sekmesi ve iletişim kartınız kalır.",
+        "firstTab": "İlk açılan sekme",
+        "firstTabHelp": "Bu sekme bir cihazda kullanılamıyorsa Assist Ana sayfa ile açılır.",
+        "firstTabHome": "Ana sayfa",
+        "firstTabAssistant": "Asistan",
+        "firstTabRequests": "Talepler",
+        "firstTabComputer": "Bu bilgisayar",
+        "firstRunNotice": "İlk çalıştırma bildirimi",
+        "firstRunNoticeHelp": "Her kişinin ilk başlatmasında, desteği kimin sağladığını ve Assist’in sistem tepsisinde olduğunu belirten tek seferlik bir bildirim gösterir. Assist’i açmaz.",
+        "customLinks": "Özel bağlantılar",
+        "customLinksHelp": "Assist simgesinin menüsünde en fazla 8 bağlantı. Bağlantılar varsayılan tarayıcıda açılır ve https:// ile başlamalıdır.",
+        "customLinkLabelNumbered": "{{n}}. bağlantının etiketi",
+        "customLinkUrlNumbered": "{{n}}. bağlantının adresi",
+        "customLinkLabelPlaceholder": "Durum sayfası",
+        "customLinkLabelRequired": "Bir etiket girin.",
+        "customLinkLabelTooLong": "En fazla {{max}} karakter kullanın.",
+        "customLinkLabelInvisible": "Etiketteki denetim ve görünmez karakterleri kaldırın.",
+        "customLinkUrlRule": "Ana bilgisayar adı içeren; kullanıcı adı, parola, boşluk, tırnak işareti veya < > { } | ^ ` karakterleri içermeyen bir https:// adresi kullanın.",
+        "addCustomLink": "Bağlantı ekle",
+        "removeCustomLinkNamed": "{{label}} kaldır",
+        "removeCustomLinkNumbered": "{{n}}. bağlantıyı kaldır",
+        "customLinksCount": "{{n}} / {{max}} bağlantı",
+        "customLinksFull": "Assist en fazla {{max}} bağlantı gösterir. Başka bir bağlantı eklemek için birini kaldırın.",
         "enabled": "etkin",
         "showOpenPortal": "showOpenPortal",
         "showDeviceInfo": "showDeviceInfo",
@@ -656,8 +695,8 @@
         "endpointMessagingHelp": "Teknisyenlerin cihazdaki kişiye mesaj göndermesini sağlar.",
         "allowUserReply": "Kullanıcının yanıtlarına izin ver",
         "allowUserReplyHelp": "Cihazdaki kişinin, teknisyenin başlattığı bir sohbette yanıt vermesine izin verir. Kapalıyken sohbetler tek yönlüdür.",
-        "brandingTitle": "Helper markalaması",
-        "brandingHelp": "Helper'da gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
+        "brandingTitle": "Assist markalaması",
+        "brandingHelp": "Assist'te gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
         "brandingDisplayName": "Görünen ad",
         "brandingCompanyName": "Şirket adı",
         "brandingWelcomeTitle": "Karşılama başlığı",
@@ -672,7 +711,7 @@
         "brandingErrorTooLong": "En fazla {{max}} karakter kullanın.",
         "brandingErrorControl": "Kontrol veya görünmez biçimlendirme karakterlerini kaldırın.",
         "brandingErrorColor": "#RRGGBB biçiminde bir renk kullanın, örneğin #1A3C8F.",
-        "brandingErrorContrast": "Bu renk Helper arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
+        "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
       },
       "inlineEntityPicker": {
         "search": "Ara...",
@@ -766,7 +805,8 @@
         "theAgentObservesUACConsentPromptsAnd": "Temsilci, UAC onay istemlerini gözlemler ve bunları PAM incelemesi için yükseltme talepleri olarak kaydeder. Yakalama varsayılan olarak kapalıdır; bir cihazın kapsamını PAM'e dahil etmek için burada etkinleştirin.",
         "approvalRulesLiveInThePAMConsole": "Onay kuralları PAM konsolunda mevcuttur",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "Bu politika yalnızca cihazların yükseltme istemlerini yakalayıp yakalamadığını kontrol eder. Kararlar (otomatik onaylama, reddetme, onay gerektir), istek kuyruğu ve denetim geçmişi,",
-        "privilegedAccessConsole": "Ayrıcalıklı Erişim konsolu"
+        "privilegedAccessConsole": "Ayrıcalıklı Erişim konsolu",
+        "requiresManagePolicy": "Bu ayarları yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir."
       },
       "patchTab": {
         "daily": "Günlük",
@@ -949,7 +989,7 @@
         "promptNotify": "Bildir — bağlantı bildirimini gösterir",
         "promptConsent": "İzin gerektir — kullanıcının onaylaması gerekir",
         "consentUnavailable": "Kimse yanıt veremezse",
-        "consentUnavailableHelp": "Kimse oturum açmamışsa, onay istemi gösterilemiyorsa (örneğin Breeze Assist çalışmıyor veya yanıt vermiyorsa) ya da oturum açmış kullanıcı 30 saniye içinde yanıt vermezse geçerlidir.",
+        "consentUnavailableHelp": "Kimse oturum açmamışsa veya oturum açmış kullanıcı 30 saniye içinde yanıt vermezse geçerlidir. Varsayılan Engelle'dir; Devam Et'i yalnızca bir oturumun yanıt olmadan başlaması gereken yerlerde seçin. Biri oturum açmış ancak istem ona gösterilemiyorsa (örneğin Breeze Assist çalışmıyorsa), bu ayardan bağımsız olarak oturum reddedilir.",
         "consentVncNote": "VNC onay isteyemez; bu nedenle onay gerektiren cihazlarda VNC oturumları reddedilir. Bunun yerine uzak masaüstü görüntüleyicisini kullanın.",
         "unavailableProceed": "Oturuma devam edin",
         "unavailableBlock": "Oturumu engelle",
@@ -1363,6 +1403,7 @@
         "hpCmslConsentExplainer": "HP garanti verileri, HP'nin Client Management Script Library aracı kullanılarak cihaz üzerinde okunur. Bu kutuyu işaretlemek HP lisansını bu müşteri adına kabul eder ve HP, IP adresi dahil olmak üzere cihazdan teknik bilgi toplayabilir. İşaretlenmezse HP cihazları mevcut garanti durumlarını korur.",
         "hpCmslNoAcceptanceRecordedYet": "Henüz kayıtlı bir kabul yok. Bu kutu işaretliyken kaydettiğinizde kullanıcınız ve sunucu saati kaydedilir.",
         "hpCmslAcceptedByOn": "{{date}} tarihinde {{user}} tarafından kabul edildi",
+        "hpCmslAcceptedOn": "{{date}} tarihinde kabul edildi",
         "hpCmslTermsChangedSaveAgain": "HP, bu kabulden bu yana lisans koşullarını değiştirdi. Yeniden kabul etmek için tekrar kaydedin.",
         "hpCmslInheritanceReplacesTheWholeLink": "Bu ilke, devralınan garanti ayarlarının tamamını değiştirir; alan alan birleştirme yoktur. Cihaz üzerinde toplama kapalıyken kaydedilmesi, bu ilkenin ulaştığı her cihazda HP garanti toplamayı durdurur."
       },
@@ -1497,6 +1538,7 @@
       "precedenceLegend": "Özellik başına en belirgin olan kazanır: Cihaz › Cihaz grubu › Site › Kuruluş › Tüm kuruluşlar. Daha yakın bir politika özelliğin tamamının yerini alır; birleştirilmez.",
       "reload": "Yeniden yükle",
       "zeroMatching": "Eşleşen cihaz yok (0). Bu değişiklikten sonra politika, görebildiğiniz hiçbir cihaza ulaşmaz.",
+      "selfReportedGroupWarningHeading": "Bu ilkenin bazı özellikleri bu cihaz grupları üzerinden farklı uygulanır",
       "counting": "Cihazlar sayılıyor…",
       "countUnavailable": "Bu değişikliğin etkilediği cihazlar sayılamadı.",
       "estimateNote": "Tahmin: tam sayım için çok fazla hedef var.",
@@ -1509,7 +1551,18 @@
       "applyWithDelta_one": "Uygula · {{added}} cihaz ekler, {{removed}} cihaz kaldırır",
       "applyWithDelta_other": "Uygula · {{added}} cihaz ekler, {{removed}} cihaz kaldırır",
       "applyWithEstimate_one": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır",
-      "applyWithEstimate_other": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır"
+      "applyWithEstimate_other": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır",
+      "selfReportedGroup": {
+        "intro": "\"{{group}}\" grubu, cihazın kendisinin bildirdiği bilgilere göre eşleşir ({{fields}}).",
+        "restrictOnly": "Bu grup üzerinden {{features}} bir cihazı yalnızca kısıtlayabilir: her ayar yalnızca cihazın başka şekilde aldığından daha sıkı olduğu yerde uygulanır.",
+        "helperCeiling": "Bu grup üzerinden Helper'ın yalnızca izin düzeyi uygulanır ve yalnızca cihazın başka şekilde aldığından daha düşük olduğu yerde.",
+        "notApplied": "{{features}} bu grup üzerinden cihazlara uygulanmaz.",
+        "advice": "Bu özelliklerin tam olarak uygulanması için grubu Breeze'in yönettiği bilgilere (konum, kuruluş, işletim sistemi) göre eşleştirin."
+      },
+      "brokenGroup": {
+        "intro": "\"{{group}}\" grubu düzeltilene kadar çalıştırılacak hiçbir cihaz seçmez.",
+        "otherFeatures": "İlkenin diğer özellikleri bu grup üzerinden uygulanmaya devam eder."
+      }
     },
     "targetPicker": {
       "levelGroupLabel": "Hedef düzeyi",
@@ -1624,6 +1677,7 @@
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
       "deactivateImpactChildren": "Buna dayanan politikalar ayarlarını korur: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda üretici güncellemelerini açar. Bunun için devices.execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
+      "activateAutomationExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını başlatır. Bunun için devices:execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
       "changeFailed": "Politika durumu değiştirilmedi.",
       "activatedToast": "Politika etkinleştirildi",
       "deactivatedToast": "Politika devre dışı bırakıldı",
@@ -1674,6 +1728,11 @@
       "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
       "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Yapılandırma sekmesini açın."
     },
+    "restricting": {
+      "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",
+      "line_other": "{{count}} cihazda kısıtlama olarak uygulanır",
+      "detail": "Bu cihazlara, cihazın kendi bildirdiği bilgilere göre eşleşen {{groups}} üzerinden ulaşır; bu yüzden burada ayarları yalnızca daha sıkı yapabilir: her cihaz bu ilkenin ve başka şekilde uygulanan ilkenin daha sıkı değerini alır."
+    },
     "copyPolicy": {
       "action": "Kopyala",
       "title": "Politikayı kopyala",
@@ -1686,11 +1745,13 @@
       "reasons": {
         "org_only_feature": "bu özelliği yalnızca tek bir kuruluşun yönettiği bir politika ayarlayabilir.",
         "linked_item_unavailable": "yeni sahibin kullanamayacağı bir öğe kullanıyor.",
-        "settings_not_valid": "kayıtlı ayarları artık güncel denetimlerden geçmiyor."
+        "settings_not_valid": "kayıtlı ayarları artık güncel denetimlerden geçmiyor.",
+        "protected_values_withheld": "MSP komutlarını, betik parametrelerini ve teslim ayarlarını gizli tutar, bu nedenle bu özellik kopyalanmaz."
       },
       "noticesHeading": "Bir değişiklikle kopyalandı",
       "notices": {
-        "consent_required": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya HP lisansını hiç kimse adına kabul etmez. Lisansı yeniden kabul etmek için kopyada bunu işaretleyin."
+        "consent_required": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya HP lisansını hiç kimse adına kabul etmez. Lisansı yeniden kabul etmek için kopyada bunu işaretleyin.",
+        "consent_required_not_offered": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya hiç kimse adına HP lisansını kabul etmez."
       },
       "confirm": "Politikayı kopyala",
       "copying": "Kopyalanıyor…",
@@ -1699,6 +1760,7 @@
       "previewFailed": "Nelerin kopyalanabileceği denetlenemedi. Tekrar deneyin.",
       "invalidParent": "Bu üst politika, seçtiğiniz sahip için kullanılamaz. Başka bir üst politika seçin ya da hiçbirini seçmeyin.",
       "executeRequired": "Bu politika, cihazlara yazılım yükleyen veya dosya taşıyan özellikleri açtığı için kopyalamak devices:execute iznini gerektirir.",
+      "automationExecuteRequired": "Bu politika veya seçtiğiniz üst politika, komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar içerdiği için kopyalamak devices:execute iznini ve MFA'yı gerektirir.",
       "mfaRequired": "Bu politikayı kopyalamak için kimliğinizi MFA ile doğrulayın.",
       "copyToOrganization": "Tek bir kuruluşa kopyala",
       "changeWithCopy": "Farklı bir sahip veya üst politika ile kopyala",
@@ -2119,7 +2181,8 @@
       "deployingTo": "Şuraya dağıtılıyor",
       "customer": "Müşteri",
       "allTargetsBelongToThisCustomer": "Seçilen tüm hedefler bu müşteriye aittir.",
-      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin."
+      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin.",
+      "savedWithNotes": "Kaydedildi. Sunucudan notlar: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",
@@ -2315,7 +2378,8 @@
       "policyWouldNotApply": "\"{{policy}}\" bu kuruluştaki hiçbir cihaza uygulanmayacağı için hiçbir şey değiştirilmedi. Her cihaz tek bir yazılım ilkesini izler ve tüm cihazlarda {{winners}} geçerlidir. Yapılandırma İlkeleri bölümünde {{configPolicy}} atamasını değiştirin veya kaldırın, ardından tekrar deneyin.",
       "policyWouldNotApplySameMode": "\"{{policy}}\" bu kuruluştaki hiçbir cihaza uygulanmayacağı için hiçbir şey değiştirilmedi. Her cihaz tek bir yazılım ilkesini izler ve tüm cihazlarda {{winners}} geçerlidir. Bunun yerine başlığı Yazılım İlkeleri bölümünde {{winner}} ilkesine ekleyin.",
       "theWinningConfigPolicy": "geçerli yapılandırma ilkesi",
-      "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir."
+      "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
+      "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Yazılım envanteri getirilemedi",

@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   rows: [] as unknown[][],
   selects: 0,
   store: new Map<string, string>(),
+  afterCommit: [] as Array<() => unknown>,
   context: undefined as unknown,
   resolveMonitors: vi.fn(),
 }));
@@ -23,16 +24,21 @@ vi.mock('../../db', () => {
     m.selects++;
     const rows = m.rows.shift() ?? [];
     const q: any = { then: (a: any, b: any) => Promise.resolve(rows).then(a, b) };
-    for (const k of ['from', 'where', 'limit', 'innerJoin', 'leftJoin', 'orderBy']) q[k] = () => q;
+    for (const k of ['from', 'where', 'limit', 'innerJoin', 'leftJoin', 'orderBy', 'for']) q[k] = () => q;
     return q;
   };
   return {
-    db: { select: query, execute: vi.fn().mockResolvedValue([]) },
+    db: {
+      select: query,
+      update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }),
+      execute: vi.fn().mockResolvedValue([]),
+    },
     getCurrentDbAccessContext: () => m.context,
     runOutsideDbContext: (f: any) => f(),
     withSystemDbAccessContext: (f: any) => f(),
     withDbAccessContext: (_c: any, f: any) => f(),
     withDbTransaction: (f: any) => f(),
+    runAfterDbContextCommit: (_label: string, work: () => unknown) => { m.afterCommit.push(work); },
   };
 });
 vi.mock('../../services/redis', () => ({
@@ -79,6 +85,7 @@ beforeEach(() => {
   m.rows = [];
   m.selects = 0;
   m.store.clear();
+  m.afterCommit.length = 0;
   m.context = undefined;
   m.resolveMonitors.mockReset().mockResolvedValue({ kind: 'resolved', monitors: [] });
 });
@@ -136,8 +143,13 @@ describe('#8257 device-keyed policy caches are bound to the device org', () => {
 
     expect(await readCachedHelperSettings(DEVICE, ORG_B)).toBeNull();
 
-    m.rows = [...hierarchyRows(ORG_B, []), [{ settings: { helper: { enabled: false } } }]];
+    m.rows = [...hierarchyRows(ORG_B, []), [{ settings: { helper: { enabled: false } } }], [{ id: DEVICE }]];
     expect((await buildHelperConfigUpdate(DEVICE, ORG_B)).enabled).toBe(false);
+    expect(await readCachedHelperSettings(DEVICE, ORG_B)).toBeNull();
+    expect(m.afterCommit).toHaveLength(1);
+    await m.afterCommit[0]!();
+    expect(await readCachedHelperSettings(DEVICE, ORG_B)).toMatchObject({ enabled: false });
+    expect(await readCachedHelperSettings(DEVICE, ORG_A)).toBeNull();
   });
 
   it('monitoring: an entry cached for org A is served neither to the org B heartbeat nor to an org B display read', async () => {

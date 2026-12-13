@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { FILTER_FIELDS } from './filterFields';
 
 // The web catalog is a hand mirror of the API's built-in FILTER_FIELDS
-// (`apps/api/src/services/filterEngine.ts`, the source of truth that
+// (`apps/api/src/services/filterFieldCatalog.ts`, the source of truth that
 // `validateFilter` enforces). Importing the API module here would drag in its
 // DB layer, so the API side is read as source, the same way
 // `lib/executionRefusedFields.test.ts` pins the refused-field list (#8611).
 function apiCatalog(): Map<string, string> {
-  const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterEngine.ts'), 'utf8');
+  const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterFieldCatalog.ts'), 'utf8');
   const block = source.match(/export const FILTER_FIELDS: FilterFieldDefinition\[\] = \[([\s\S]*?)\n\];/);
   expect(block).not.toBeNull();
   const fields = new Map<string, string>();
@@ -57,7 +57,7 @@ describe('web filter catalog mirrors the API built-in catalog', () => {
       expect(ops).not.toContain('notEquals');
       expect(ops).not.toContain('notIn');
     }
-    const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterEngine.ts'), 'utf8');
+    const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterFieldCatalog.ts'), 'utf8');
     const apiLine = source.split('\n').find((l) => l.includes("key: 'groupId'"))!;
     expect(apiLine).toContain("'notEquals'");
     expect(apiLine).toContain("'notIn'");

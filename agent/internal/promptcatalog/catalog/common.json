@@ -110,6 +110,106 @@
       "it-IT": "Problema con la sessione remota {sessionId}:",
       "pt-BR": "Problema com a sessão remota {sessionId}:",
       "tr-TR": "Uzak oturumla ilgili sorun ({sessionId}):"
+    },
+    "tray.sendRequest": {
+      "en": "Send a request",
+      "de-DE": "Anfrage senden",
+      "es-419": "Enviar una solicitud",
+      "fr-FR": "Envoyer une demande",
+      "fr-CA": "Envoyer une demande",
+      "it-IT": "Invia una richiesta",
+      "pt-BR": "Enviar uma solicitação",
+      "tr-TR": "Talep gönder"
+    },
+    "tray.myRequests": {
+      "en": "My requests ({count})",
+      "de-DE": "Meine Anfragen ({count})",
+      "es-419": "Mis solicitudes ({count})",
+      "fr-FR": "Mes demandes ({count})",
+      "fr-CA": "Mes demandes ({count})",
+      "it-IT": "Le mie richieste ({count})",
+      "pt-BR": "Minhas solicitações ({count})",
+      "tr-TR": "Taleplerim ({count})"
+    },
+    "tray.thisComputer": {
+      "en": "This computer",
+      "de-DE": "Dieser Computer",
+      "es-419": "Esta computadora",
+      "fr-FR": "Cet ordinateur",
+      "fr-CA": "Cet ordinateur",
+      "it-IT": "Questo computer",
+      "pt-BR": "Este computador",
+      "tr-TR": "Bu bilgisayar"
+    },
+    "tray.tooltipNamed": {
+      "en": "{name} Support",
+      "de-DE": "{name} Support",
+      "es-419": "Soporte de {name}",
+      "fr-FR": "Assistance {name}",
+      "fr-CA": "Soutien {name}",
+      "it-IT": "Assistenza {name}",
+      "pt-BR": "Suporte {name}",
+      "tr-TR": "{name} Destek"
+    },
+    "notify.firstRun.title": {
+      "en": "{name} Support is on this computer",
+      "de-DE": "{name} Support ist auf diesem Computer",
+      "es-419": "El soporte de {name} está en esta computadora",
+      "fr-FR": "L'assistance {name} est sur cet ordinateur",
+      "fr-CA": "Le soutien {name} est sur cet ordinateur",
+      "it-IT": "L'assistenza {name} è su questo computer",
+      "pt-BR": "O suporte {name} está neste computador",
+      "tr-TR": "{name} Destek bu bilgisayarda"
+    },
+    "notify.firstRun.titleGeneric": {
+      "en": "Breeze Assist is on this computer",
+      "de-DE": "Breeze Assist ist auf diesem Computer",
+      "es-419": "Breeze Assist está en esta computadora",
+      "fr-FR": "Breeze Assist est sur cet ordinateur",
+      "fr-CA": "Breeze Assist est sur cet ordinateur",
+      "it-IT": "Breeze Assist è su questo computer",
+      "pt-BR": "O Breeze Assist está neste computador",
+      "tr-TR": "Breeze Assist bu bilgisayarda"
+    },
+    "notify.firstRun.body": {
+      "en": "Open it from the tray when you need help.",
+      "de-DE": "Öffnen Sie es über den Infobereich, wenn Sie Hilfe benötigen.",
+      "es-419": "Ábralo desde la bandeja del sistema cuando necesite ayuda.",
+      "fr-FR": "Ouvrez-le depuis la zone de notification quand vous avez besoin d'aide.",
+      "fr-CA": "Ouvrez-le à partir de la zone de notification lorsque vous avez besoin d'aide.",
+      "it-IT": "Aprilo dall'area di notifica quando hai bisogno di aiuto.",
+      "pt-BR": "Abra pela bandeja do sistema quando precisar de ajuda.",
+      "tr-TR": "Yardıma ihtiyacınız olduğunda sistem tepsisinden açın."
+    },
+    "notify.requestReply.title": {
+      "en": "{name} replied to your request.",
+      "de-DE": "{name} hat auf Ihre Anfrage geantwortet.",
+      "es-419": "{name} respondió a su solicitud.",
+      "fr-FR": "{name} a répondu à votre demande.",
+      "fr-CA": "{name} a répondu à votre demande.",
+      "it-IT": "{name} ha risposto alla tua richiesta.",
+      "pt-BR": "{name} respondeu à sua solicitação.",
+      "tr-TR": "{name} talebinizi yanıtladı."
+    },
+    "notify.requestReply.titleGeneric": {
+      "en": "Your IT support team replied to your request.",
+      "de-DE": "Ihr IT-Support-Team hat auf Ihre Anfrage geantwortet.",
+      "es-419": "Su equipo de soporte de TI respondió a su solicitud.",
+      "fr-FR": "Votre équipe d'assistance informatique a répondu à votre demande.",
+      "fr-CA": "Votre équipe de soutien informatique a répondu à votre demande.",
+      "it-IT": "Il tuo team di assistenza IT ha risposto alla tua richiesta.",
+      "pt-BR": "Sua equipe de suporte de TI respondeu à sua solicitação.",
+      "tr-TR": "BT destek ekibiniz talebinizi yanıtladı."
+    },
+    "notify.requestReply.body": {
+      "en": "Open your requests from the tray to read the reply.",
+      "de-DE": "Öffnen Sie Ihre Anfragen über den Infobereich, um die Antwort zu lesen.",
+      "es-419": "Abra sus solicitudes desde la bandeja del sistema para leer la respuesta.",
+      "fr-FR": "Ouvrez vos demandes depuis la zone de notification pour lire la réponse.",
+      "fr-CA": "Ouvrez vos demandes à partir de la zone de notification pour lire la réponse.",
+      "it-IT": "Apri le tue richieste dall'area di notifica per leggere la risposta.",
+      "pt-BR": "Abra suas solicitações pela bandeja do sistema para ler a resposta.",
+      "tr-TR": "Yanıtı okumak için taleplerinizi sistem tepsisinden açın."
     }
   }
 }

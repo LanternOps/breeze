@@ -8,8 +8,9 @@
  *  - configuration_policies: the requested policies, or (WHERE names
  *    parent_policy_id) their children;
  *  - config_policy_assignments: the rows of the policies in the IN list;
- *  - devices / device_group_memberships: the candidate devices of ONE target
- *    (the target id is the first WHERE param in every resolver branch);
+ *  - devices: the candidate devices of ONE target (the target id is the
+ *    first WHERE param in every resolver branch; for a device group, the
+ *    member ids the shared reader read from device_group_memberships);
  *  - devices selected as { id, orgId }: the org lookup over the union.
  * RLS, the real SQL and the caller's context are exercised by
  * configPolicyReach.integration.test.ts against Postgres.
@@ -36,7 +37,7 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   },
   mockResolveSafe: vi.fn(async (groupIds: string[]) => ({
     allowedGroupIds: groupIds,
-    refusedGroups: [] as Array<{ id: string; refusedFields: string[] }>,
+    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: 'refused_fields'; causeGroupId: string }>,
   })),
   mockAudit: vi.fn(),
   mockAccessCondition: vi.fn((): unknown => undefined),
@@ -46,6 +47,8 @@ vi.mock('../db', () => ({ db: { select: selectMock } }));
 
 vi.mock('./executionTargetGating', () => ({
   resolveExecutionSafeGroupIds: (ids: string[]) => mockResolveSafe(ids),
+  // The shared execution member reader (#13824) judges through this.
+  judgeExecutionTargetGroups: (ids: string[]) => mockResolveSafe(ids),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAudit(...args),
 }));
 
@@ -101,19 +104,21 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, l
   if (table === devices) {
     state.candidateSelects += 1;
     const target = params[0];
+    // A device group's members arrive as one array of ids.
+    const inTarget = (d: (typeof state.devices)[number]) =>
+      Array.isArray(target) ? target.includes(d.id) : [d.id, d.orgId, d.siteId, d.partnerId].includes(target as string);
     // The org clamp (an org-owned policy, or the org-level target itself).
     const orgClamped = sql.includes('"devices"."org_id"');
     return state.devices
-      .filter((d) => [d.id, d.orgId, d.siteId, d.partnerId].includes(target as string))
+      .filter(inTarget)
       .filter((d) => !orgClamped || params.includes(d.orgId))
       .map((d) => ({ id: d.id, deviceRole: d.deviceRole, osType: d.osType }));
   }
   if (table === deviceGroupMemberships) {
-    state.candidateSelects += 1;
-    const group = params[0] as string;
-    return state.devices
-      .filter((d) => d.groups.includes(group))
-      .map((d) => ({ id: d.id, deviceRole: d.deviceRole, osType: d.osType }));
+    // The shared reader's member read: (group, device) rows of the groups asked for.
+    return state.devices.flatMap((d) => d.groups
+      .filter((group) => params.includes(group))
+      .map((group) => ({ groupId: group, deviceId: d.id })));
   }
   throw new Error('unexpected table');
 }
@@ -268,16 +273,17 @@ describe('computePolicyReach', () => {
 
   it('reach never writes an audit row', async () => {
     // A group keyed on an agent-reported field: the scheduler audits it; reach must not.
-    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'] }] });
+    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
     state.devices = [device('d1', { groups: ['g1'] })];
     state.policies = [{ id: 'p1', orgId: ORG_A, partnerId: null }];
     state.assignments = [row('p1', 'device_group', 'g1')];
 
     const reach = await computePolicyReach(auth, ['p1']);
 
-    // Counted the way the scheduler resolves it ('resolve'), with no audit.
+    // Counted the way the scheduler resolves it ('resolve'), with no audit:
+    // nothing uses a verdict there, so the group is not judged.
     expect(reach.get('p1')?.direct).toBe(1);
-    expect(mockResolveSafe).toHaveBeenCalled();
+    expect(mockResolveSafe).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
@@ -450,7 +456,8 @@ describe('expandAssignmentsToDevices', () => {
     expect([...out.deviceIds]).toEqual(['d1']);
     expect(out.complete).toBe(false);
     expect(budget.remaining).toBe(0);
-    expect(mockResolveSafe).toHaveBeenCalledTimes(1);
+    // Charged two, a bound: the branch reads only the members.
+    expect(mockResolveSafe).not.toHaveBeenCalled();
     expect(state.candidateSelects).toBe(1);
   });
 });
@@ -672,7 +679,7 @@ describe('computeAssignmentDelta (the staged Apply dry run, #12466)', () => {
 
   it('never writes an audit row', async () => {
     state.devices = [device('d1', { groups: ['g1'] })];
-    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'] }] });
+    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
 
     await computeAssignmentDelta(auth, owner, [], [r('device_group', 'g1')]);
 

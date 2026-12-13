@@ -731,6 +731,16 @@ describe('AiAgentForm — disable confirmation', () => {
     expect((dialog as HTMLElement).innerHTML).toContain('bg-warning/10');
     expect((dialog as HTMLElement).innerHTML).not.toContain('bg-destructive/10');
   });
+
+  it('says queued and running runs stop, as switching an agent off does (#13286)', async () => {
+    mockEndpoints();
+    renderForm({ agent: makeAgent() });
+
+    fireEvent.click(await screen.findByTestId('ai-agent-disable'));
+    const dialog = (await screen.findByTestId('ai-agent-disable-confirm')).closest('[role="dialog"]') as HTMLElement;
+    expect(dialog).toHaveTextContent('Queued and running runs are stopped.');
+    expect(dialog).not.toHaveTextContent('continues to its time limit');
+  });
 });
 
 describe('AiAgentForm — model select (W05)', () => {

@@ -100,6 +100,7 @@ import { ParkedDeviceCommandRefusedError } from '../unassignedPool/deliveryEligi
 import { captureException } from '../sentry';
 import { wispOperationLockKey } from './effectIdentity';
 import { evaluateWispUnattended, WISP_UNATTENDED_OP_KEY, type WispUnattendedConsent } from './unattendedEligibility';
+import { TenantInactiveCommandRefusedError } from '../tenantWorkEligibility';
 
 /** The command an unattended restart sends: the same type and payload the `manage_services` handler sends. */
 const COMMAND_TYPE = 'restart_service';
@@ -209,13 +210,14 @@ export async function bindAttempt(intentId: string, commandId: string): Promise<
   return bound.length === 1;
 }
 
-function withdrawalReasonOf(err: unknown): WispWithdrawalReason | null {
+export function wispWithdrawalReasonOfError(err: unknown): WispWithdrawalReason | null {
   if (err instanceof WispWithdrawal) return err.reason;
   // The remote-tools policy, a parked device and the raw-isolation refusal are
   // refusals of the command before it exists, never faults.
   if (
     err instanceof RemoteToolsDisabledByPolicyError
     || err instanceof ParkedDeviceCommandRefusedError
+    || err instanceof TenantInactiveCommandRefusedError
     || err instanceof RawNetworkIsolationCommandError
   ) {
     return 'release:other';
@@ -358,7 +360,7 @@ async function claimOnL(intentId: string): Promise<ClaimResult> {
     // still usable, so the attempt is withdrawn and committed with L whether
     // this was a refusal or a fault (B19, C11); if L is not usable, the
     // withdrawal throws and L rolls back whole for the retry.
-    const reason = withdrawalReasonOf(err);
+    const reason = wispWithdrawalReasonOfError(err);
     if (reason === null) {
       console.error(`[wispUnattendedDelivery] the claim of intent ${intentId} failed inside its nested transaction; withdrawing it`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));

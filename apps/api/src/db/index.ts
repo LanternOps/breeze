@@ -42,8 +42,14 @@ import {
 } from './poolAdmission';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
+import { countDbContext } from './dbContextCounts';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
 import { getRequestStatementBudgetMs, runDetachedFromRequest } from './requestStatementBudget';
+import {
+  installProcessAutoPrepareAdmission,
+  resolveAutoPrepareConfig,
+  stopAutoPrepareLog,
+} from './autoPrepare';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
@@ -145,7 +151,17 @@ export async function assertRequestDatabaseRoleSafe(): Promise<RequestDatabaseRo
 // for every table (~570) each time it constructs a `PgDatabase` — on every
 // transaction and savepoint — and no production code uses `db.query.*` /
 // `tx.query.*`. Use the core builder (`db.select().from(...)`) instead.
-const baseDb = drizzle(client);
+//
+// #13913: DB_AUTO_PREPARE=on passes an admission callback (db/autoPrepare.ts)
+// that the patched drizzle adapter consults at execution, here and in every
+// transaction and savepoint session it opens. Off (the default) calls
+// drizzle exactly as before. This is the only drizzle instance given one: the
+// audit-admin pool (auditAdminPool.ts) and the raw migration / extension
+// clients never see it (autoPrepareScope.test.ts).
+const autoPrepareAdmission = installProcessAutoPrepareAdmission(resolveAutoPrepareConfig());
+const baseDb = autoPrepareAdmission.callback
+  ? drizzle(client, { autoPrepare: autoPrepareAdmission.callback })
+  : drizzle(client);
 const dbContextStorage = new AsyncLocalStorage<typeof baseDb>();
 // Parallel store holding the DbAccessContext METADATA (scope + allowlists) for
 // the active request transaction. Kept separate from dbContextStorage (which
@@ -684,6 +700,7 @@ function runInPoolSlot<T>(
           (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
         )
         .finally(() => {
+          dbContextMemos.set(pending, null);
           for (const task of pending.splice(0)) {
             if (task.commitOnly && !committed) continue;
             startAfterContextExitTask(task);
@@ -1006,6 +1023,9 @@ export async function withDbAccessContext<T>(
       // held too long is a different fault, already reported by the #1105
       // tripwire underneath.
       deadline.disarm();
+      // #13611: a new top-level transaction is open (a joined context returned
+      // earlier). Synchronous and non-throwing.
+      countDbContext(context.label, context.scope);
 
       // Timed from HERE, not from function entry: the hold being measured is the
       // one on a pooled connection, which only starts once the transaction owns
@@ -1301,6 +1321,7 @@ export async function withArchivedOrgReadContext<T>(
       await executor.execute(sql`SET TRANSACTION READ ONLY`);
       await applyAccessContextGucs(executor, context, deadline, statementTimeoutMs);
       deadline.disarm();
+      countDbContext(context.label, context.scope); // #13611
 
       const startedAt = warnMs > 0 ? Date.now() : 0;
       try {
@@ -1412,10 +1433,12 @@ export function getCurrentDbAccessContext(): DbAccessContext | undefined {
   return dbContextMetaStorage.getStore();
 }
 
-// Keyed by the outermost context's deferral list: one list per outermost
-// context, shared by joined inner contexts and savepoints, and new for every
-// top-level transaction. The WeakMap lets a settled context's memos go.
-const dbContextMemos = new WeakMap<AfterContextExitTask[], Map<symbol, Map<string, unknown>>>();
+// Keyed by the outermost context's deferral list (one per outermost context,
+// shared by joined inner contexts and savepoints, new for every top-level
+// transaction), then by the active DbAccessContext object, so a scope change
+// inside one transaction gets its own maps. `null` once the context settled.
+type DbContextMemos = WeakMap<DbAccessContext, Map<symbol, Map<string, unknown>>>;
+const dbContextMemos = new WeakMap<AfterContextExitTask[], DbContextMemos | null>();
 
 /**
  * A map that belongs to the OUTERMOST DB context in this async
@@ -1428,27 +1451,30 @@ const dbContextMemos = new WeakMap<AfterContextExitTask[], Map<symbol, Map<strin
  * `namespace` keeps unrelated callers apart. A caller that changes the state
  * its memo describes, inside the same context, must clear its own map.
  *
- * WHAT MAY BE STORED: only values that are the same for every caller scope.
- * The scope can change inside one outermost context (withResolvedDbAccessContext
- * starts in system scope and narrows to the tenant on the same context), and
- * both phases share this map. So a memoised value must never depend on the
- * caller's org, partner, site or user, and must never be rows read under RLS:
- * that would hand one scope's answer to another. Put anything scope-dependent
- * in the key, or do not memoise it here. Use a module-private `Symbol()` as the
- * namespace, never `Symbol.for`, so two features cannot collide.
+ * The map also belongs to the active access context: when the scope changes
+ * inside one outermost context (withResolvedDbAccessContext narrowing from
+ * system to the tenant, or withSystemReadInReadOnlyTransaction), the new scope
+ * gets its own map, so one scope's answer is never handed to another. Use a
+ * module-private `Symbol()` as the namespace, never `Symbol.for`, so two
+ * features cannot collide.
  *
- * The map is released when the settled context is garbage collected, not at the
- * moment the context exits: a continuation that outlives the request can still
- * read it, but it is that same request's map.
+ * Released when the outermost transaction settles: a continuation that
+ * outlives it gets undefined.
  */
 export function getDbContextMemo<V>(namespace: symbol): Map<string, V> | undefined {
-  if (!dbContextStorage.getStore()) return undefined;
-  const owner = afterContextExitStorage.getStore();
-  if (!owner) return undefined;
-  let byNamespace = dbContextMemos.get(owner);
+  const owner = dbContextStorage.getStore() ? afterContextExitStorage.getStore() : undefined;
+  const scope = dbContextMetaStorage.getStore();
+  if (!owner || !scope) return undefined;
+  let byScope = dbContextMemos.get(owner);
+  if (byScope === null) return undefined;
+  if (!byScope) {
+    byScope = new WeakMap();
+    dbContextMemos.set(owner, byScope);
+  }
+  let byNamespace = byScope.get(scope);
   if (!byNamespace) {
     byNamespace = new Map();
-    dbContextMemos.set(owner, byNamespace);
+    byScope.set(scope, byNamespace);
   }
   let memo = byNamespace.get(namespace);
   if (!memo) {
@@ -1781,6 +1807,7 @@ export async function closeDb(): Promise<void> {
   // No reclaim passes against a pool that is shutting down (#8143). stop() is
   // idempotent; a later abandonment would re-arm it, as before close.
   abandonedSlotReclaimScheduler.stop();
+  stopAutoPrepareLog();
   // Drain the dedicated audit-admin pool (#915) alongside the main pool so a
   // graceful shutdown doesn't leak its connection.
   await Promise.all([client.end(), closeAuditAdminPoolInternal()]);

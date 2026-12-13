@@ -66,8 +66,12 @@ const switchPoll = (): SnmpMetricResult[] => [
   metric('1.3.6.1.2.1.2.2.1.16', '1', 8192, '2026-12-03T10:00:00.000Z'),
 ];
 
-function run(metrics: SnmpMetricResult[], receivedAt: Date) {
-  return processPollResults({ type: 'process-poll-results', deviceId: snmpDeviceId, protocol: 2, metrics }, receivedAt);
+// Each result answers the poll the device is waiting on, as the poll worker
+// records it when it sends one.
+async function run(metrics: SnmpMetricResult[], receivedAt: Date) {
+  const pollId = `snmp-${snmpDeviceId}-${randomUUID()}`;
+  await (getTestDb() as any).execute(sql`UPDATE snmp_devices SET pending_poll_id = ${pollId} WHERE id = ${snmpDeviceId}`);
+  return processPollResults({ type: 'process-poll-results', deviceId: snmpDeviceId, pollId, protocol: 2, metrics }, receivedAt);
 }
 
 const KEY_COLUMN: Record<string, string> = { snmp_devices: 'id', snmp_metrics: 'device_id' };

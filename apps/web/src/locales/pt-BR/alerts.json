@@ -999,5 +999,13 @@
     "label": "Assunto",
     "backupWorkload": "Carga de backup",
     "topologySite": "Site de topologia"
+  },
+  "alertResolution": {
+    "automatically": "Automaticamente",
+    "reason": {
+      "condition_cleared": "A condição foi normalizada.",
+      "source_retired": "O monitor não se aplica mais a este dispositivo.",
+      "expired": "O alerta expirou."
+    }
   }
 }

@@ -1,0 +1,14 @@
+-- #9900 A1a: a configuration-policy schedule slot that deliberately does not
+-- run (inactive policy, no target devices, every device in a suppressing
+-- maintenance window) is recorded with a terminal `skipped` status and a
+-- reason, instead of `completed` with zero devices.
+--
+-- On its own because a value added by ALTER TYPE ... ADD VALUE cannot be used
+-- until the transaction that added it commits, and autoMigrate runs each file
+-- in one transaction. The columns that go with it live in
+-- 2027-02-17-100100-automation-runs-skip-reason.sql and the retention index
+-- that names it in 2027-02-17-100150-automation-runs-terminal-index-skipped.sql.
+--
+-- Appended last: the Drizzle enum (db/schema/automations.ts) mirrors this
+-- enum's order, and drift is order-sensitive.
+ALTER TYPE automation_run_status ADD VALUE IF NOT EXISTS 'skipped';

@@ -107,7 +107,12 @@ export interface ReachBudget {
   remaining: number;
 }
 
-/** What one resolver expansion costs: the device-group branch reads the gating first. */
+/**
+ * The most one resolver expansion costs. Reach counts a refused group's
+ * members and audits nothing, so the device-group branch does not judge the
+ * group and reads only its members; it is still charged two, a bound rather
+ * than an exact count.
+ */
 function expansionStatementCost(level: string): number {
   return level === 'device_group' ? 2 : 1;
 }

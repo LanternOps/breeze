@@ -61,6 +61,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { extractRowCount } from '../db/rowCount';
 import { buildRepoint, keyExpr } from './orgMergeExecutors';
+import { expireEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { moveBindings, resolveBindingMerge } from './callerVerification/merge';
 import { expireUnactuatedElevationRequests } from './pamDeviceMoveGuard';
 import { learnedNetworkFoldDropCount, resolveLearnedNetworks } from './learnedNetworks/orgMerge';
@@ -1283,19 +1284,47 @@ const mergeApiKeys: CustomMergeExecutor = async (loser, survivor) => {
   };
 };
 
+const TOKEN_EXPIRY_NOTE = (n: number) =>
+  `installer_bootstrap_tokens: expired ${n} installer token belonging to the merged-away org — an installer downloaded for it must not enroll devices into the survivor; download a new installer if needed`;
+
+// enrollment_keys runs first in the walk (it is the parent table). It expires
+// the loser's installer bootstrap tokens AND keys through the shared
+// expireEnrollmentCredentialsForOrgIds, tokens first, under the same parent-key
+// row lock an installer redemption holds, so a redemption in flight cannot
+// commit a child key that this misses and the repoint below then moves into
+// the survivor as a live key. The repoint runs after, so the predicate keys on
+// the loser and the survivor's own credentials are never touched.
 const mergeEnrollmentKeys: CustomMergeExecutor = async (loser, survivor) => {
-  const expired = await run(sql`
-    UPDATE enrollment_keys
-       SET expires_at = now()
-     WHERE org_id = ${uuid(loser)}
-       AND (expires_at IS NULL OR expires_at > now())`);
+  const { enrollmentKeysExpired, installerTokensExpired } = await expireEnrollmentCredentialsForOrgIds([loser]);
   const moved = await run(buildRepoint('enrollment_keys', loser, survivor));
+  const notes: string[] = [];
+  if (enrollmentKeysExpired > 0) {
+    notes.push(`enrollment_keys: expired ${enrollmentKeysExpired} enrollment key belonging to the merged-away org — a still-valid key must not be able to enroll devices into the survivor; mint a new one if needed`);
+  }
+  if (installerTokensExpired > 0) notes.push(TOKEN_EXPIRY_NOTE(installerTokensExpired));
+  return { moved, dropped: 0, notes };
+};
+
+// installer_bootstrap_tokens — the same rule as enrollment_keys, for the same
+// reason. Redemption deliberately ignores the parent key's expiry and mints a
+// fresh child key in the token's org_id, so a repointed live token would enroll
+// devices into the survivor. mergeEnrollmentKeys has already expired the
+// loser's tokens; this expiry is the backstop for one minted since, and it
+// runs BEFORE the repoint, keyed on the loser. Every unexpired token goes,
+// exhausted ones included: a cancelled install refunds a slot, which would
+// reopen an exhausted token in the survivor. The new expiry is computed in SQL
+// so the `expires_at > created_at` CHECK holds for a token minted moments ago.
+const mergeInstallerBootstrapTokens: CustomMergeExecutor = async (loser, survivor) => {
+  const expired = await run(sql`
+    UPDATE installer_bootstrap_tokens
+       SET expires_at = GREATEST(now(), created_at + interval '1 millisecond')
+     WHERE org_id = ${uuid(loser)}
+       AND expires_at > now()`);
+  const moved = await run(buildRepoint('installer_bootstrap_tokens', loser, survivor));
   return {
     moved,
     dropped: 0,
-    notes: expired > 0
-      ? [`enrollment_keys: expired ${expired} enrollment key belonging to the merged-away org — a still-valid key must not be able to enroll devices into the survivor; mint a new one if needed`]
-      : [],
+    notes: expired > 0 ? [TOKEN_EXPIRY_NOTE(expired)] : [],
   };
 };
 
@@ -2185,6 +2214,7 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   organization_users: mergeOrganizationUsers,
   api_keys: mergeApiKeys,
   enrollment_keys: mergeEnrollmentKeys,
+  installer_bootstrap_tokens: mergeInstallerBootstrapTokens,
   discovered_assets: moveDiscoveredAssets,
   learned_networks: moveLearnedNetworks,
   plugin_installations: mergePluginInstallations,
@@ -2268,7 +2298,8 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
  * loss column is `wouldDrop` sees `api_keys: 4 rows, 0 dropped` and reasonably
  * concludes the merge is non-destructive for their integrations, when in fact
  * all four are about to stop authenticating. Each predicate MUST stay identical
- * to its executor's above (`mergeApiKeys`, `mergeEnrollmentKeys`).
+ * to its executor's above (`mergeApiKeys`, `mergeEnrollmentKeys`,
+ * `mergeInstallerBootstrapTokens`).
  */
 export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string) => SQL>> = {
   api_keys: (loser) => sql`
@@ -2279,6 +2310,10 @@ export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string)
     SELECT count(*)::int AS n FROM enrollment_keys
      WHERE org_id = ${uuid(loser)}
        AND (expires_at IS NULL OR expires_at > now())`,
+  installer_bootstrap_tokens: (loser) => sql`
+    SELECT count(*)::int AS n FROM installer_bootstrap_tokens
+     WHERE org_id = ${uuid(loser)}
+       AND expires_at > now()`,
   // Mirrors fenceAiOperatorTasks' WHERE exactly. Fencing is neither a drop nor
   // a repoint, but it IS an irreversible stop of live automation, so it belongs
   // in the preview beside the other revocations rather than nowhere.

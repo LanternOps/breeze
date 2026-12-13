@@ -185,7 +185,8 @@
       "orgRule": "Organization rule: {{name}}",
       "partnerDefault": "Partner default: {{name}}",
       "orgDefault": "Organization default: {{name}}",
-      "noRow": "No delivery row is configured.",
+      "everythingElse": "Everything else",
+      "inboxOnly": "Inbox only",
       "monitorOverride": "Monitor override",
       "escalation": "Escalates via {{name}}",
       "withoutSite": "No site selected; site-specific routing rows are excluded.",
@@ -383,6 +384,11 @@
   },
   "deploy": {
     "title": "Deploy monitor",
+    "monitor": "Monitor to deploy",
+    "selectMonitor": "Select a monitor",
+    "noMonitorsForPartnerGroup": "No monitor can watch this group. A partner-wide group takes only partner-wide monitors, and there are none.",
+    "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
+    "partnerWideMonitorsHidden": "Partner-wide monitors are not listed: deploying one takes full partner access.",
     "existingPolicy": "Attach to an existing configuration policy",
     "newPolicy": "Create a policy for",
     "levels": {
@@ -403,7 +409,8 @@
       "loadGroups": "Couldn't load device groups.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
-      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one."
+      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
+      "loadMonitors": "Couldn't load monitors."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
     "organizationGroups": "Organization groups"

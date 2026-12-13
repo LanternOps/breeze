@@ -451,7 +451,11 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       // the only signal that the customer wrote it.
       originalAuthorKind: ticketComments.originalAuthorKind,
       content: ticketComments.content,
-      createdAt: ticketComments.createdAt
+      createdAt: ticketComments.createdAt,
+      // A reviewed AI reply (W07): the portal labels it "AI assistant" instead
+      // of "Your IT team". Both halves are required: the kind alone also marks
+      // AI-authored rows that were never sent through the review path.
+      isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
     .where(and(
@@ -680,12 +684,23 @@ ticketRoutes.patch(
     // NOTE: audit_logs.actor_id has NO FK to users(id) — it is a plain NOT NULL
     // uuid column. Passing a portal user id here is safe; the service audit row
     // is supplementary (authoritative trail is writePortalAudit below).
-    const updated = await editTicketComment(
-      commentId,
-      body,
-      { kind: 'portal_user' as const, portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email },
-      { canManageAny: true, expectedTicketId: id }
-    );
+    //
+    // The service checks the window again under the ticket lock: a support
+    // reply that landed after the check above refuses the edit the same way.
+    let updated: Awaited<ReturnType<typeof editTicketComment>>;
+    try {
+      updated = await editTicketComment(
+        commentId,
+        body,
+        { kind: 'portal_user' as const, portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email },
+        { canManageAny: true, expectedTicketId: id }
+      );
+    } catch (err) {
+      if (err instanceof TicketServiceError && err.code === 'STAFF_REPLIED') {
+        return c.json({ error: 'This reply can no longer be edited — support has already responded.' }, 409);
+      }
+      throw err;
+    }
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
@@ -720,12 +735,20 @@ ticketRoutes.delete(
       return c.json({ error: 'Ticket not found' }, 404); // not_author / not_found
     }
 
-    // Same audit_logs.actor_id FK caveat as PATCH above — no FK, portal id is safe.
-    await deleteTicketComment(
-      commentId,
-      { kind: 'portal_user' as const, portalUserId: auth.user.id },
-      { canManageAny: true, expectedTicketId: id }
-    );
+    // Same audit_logs.actor_id FK caveat as PATCH above — no FK, portal id is
+    // safe. The service checks the window again under the ticket lock.
+    try {
+      await deleteTicketComment(
+        commentId,
+        { kind: 'portal_user' as const, portalUserId: auth.user.id },
+        { canManageAny: true, expectedTicketId: id }
+      );
+    } catch (err) {
+      if (err instanceof TicketServiceError && err.code === 'STAFF_REPLIED') {
+        return c.json({ error: 'This reply can no longer be deleted — support has already responded.' }, 409);
+      }
+      throw err;
+    }
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,

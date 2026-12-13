@@ -305,7 +305,7 @@ A request moves through one of the following **statuses**:
 
 <Steps>
 
-1. A client — an AI assistant, MCP client, the Breeze Helper, or the Breeze agent intercepting a Windows UAC prompt — initiates an action that requires approval. Breeze creates a pending approval request and pushes a notification to the user's trusted devices. (For a UAC elevation, the request shows the agent as the requesting client and the device hostname as the requesting machine.)
+1. A client — an AI assistant, MCP client, Breeze Assist, or the Breeze agent intercepting a Windows UAC prompt — initiates an action that requires approval. Breeze creates a pending approval request and pushes a notification to the user's trusted devices. (For a UAC elevation, the request shows the agent as the requesting client and the device hostname as the requesting machine.)
 
 2. The user opens the notification. The approval screen shows the requesting client, the requesting machine (when known), a plain-language description of the action, and the risk tier.
 
@@ -422,7 +422,7 @@ All sensitive data is stored using Expo SecureStore:
 | `breeze_user` | Serialized user object (id, email, name, role) |
 | `breeze_biometric_enabled` | Biometric preference flag (`"true"` / `"false"`) |
 
-On logout, `clearAuthData()` removes both the token and user data from SecureStore. The logout flow also calls `POST /api/v1/auth/logout` to invalidate the server-side session, but local data is cleared regardless of whether that request succeeds.
+On logout, `clearAuthData()` removes the token, user data and other account-scoped records from SecureStore. The phone's approver device registration is kept and recorded against the user who registered it: the same user signing back in keeps using it without registering a new key, and when anyone else signs in on the phone it is cleared before use and that user registers their own. A registration made by an app version that did not record the user is checked against the signed-in user's own approver devices on first use: it is kept when that list includes it, and otherwise cleared, after which signing out and back in registers the phone again. The logout flow also calls `POST /api/v1/auth/logout` to invalidate the server-side session, but local data is cleared regardless of whether that request succeeds.
 
 ### Password Management
 
@@ -470,7 +470,9 @@ The `POST /devices` endpoint accepts:
 }
 ```
 
-Device registration uses upsert behavior -- if a device with the same `deviceId` already exists, its token and metadata are updated.
+Device registration uses upsert behavior -- if a device with the same id already exists, its token and metadata are updated. The row is keyed on the installation id bound to the signed-in session (sent by the app as `X-Breeze-Mobile-Device-Id`), not on the body `deviceId`. Registration needs a current app: a request that carries no installation id is refused with `400` and the code `installation_id_required`.
+
+Unregistering a device (`DELETE /devices/:id` or `POST /notifications/unregister`) removes it. A device that has been blocked is kept as blocked, with its push tokens cleared, so the block still applies if the phone registers again.
 
 ### Alert Operations
 

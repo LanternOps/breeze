@@ -9,6 +9,9 @@ vi.mock('../../stores/auth', () => ({
     ok: true,
     json: async () => ({ data: [] }),
   })),
+  // New group needs devices.write (lib/permissions reads the user's grants).
+  useAuthStore: (selector: (state: { user: { permissions: unknown[] } }) => unknown) =>
+    selector({ user: { permissions: [{ resource: 'devices', action: 'write' }] } }),
 }));
 
 vi.mock('../../stores/orgStore', () => ({
@@ -25,8 +28,8 @@ vi.mock('../shared/Toast', () => ({
   showToast: vi.fn(),
 }));
 
-vi.mock('./SavedViewsMenu', () => ({
-  SavedViewsMenu: () => null,
+vi.mock('./DeviceGroupMenu', () => ({
+  DeviceGroupMenu: () => null,
 }));
 
 describe('DeviceFilterToolbar — device search', () => {
@@ -145,29 +148,12 @@ describe('DeviceFilterToolbar — quick-chip overflow cue (#9037)', () => {
   });
 });
 
-// "Add filter → New group…" used to open a separate create modal that made an
-// empty static group, applied no filter, and 400'd in All-organizations view
-// (#9865). It is now a link to the Device Groups page create flow.
-describe('DeviceFilterToolbar — New group shortcut (#9865)', () => {
-  it('links "New group…" to the Device Groups page create flow', () => {
-    render(
-      <DeviceFilterToolbar
-        value={null}
-        onChange={vi.fn()}
-        listFilters={{ search: '' }}
-        onListFiltersChange={vi.fn()}
-        createGroupHref="/devices/groups#create"
-      />
-    );
-
-    fireEvent.click(screen.getByTestId('filter-more-button'));
-    const link = screen.getByTestId('filter-add-new-group');
-    expect(link.tagName).toBe('A');
-    expect(link).toHaveAttribute('href', '/devices/groups#create');
-    expect(link).toHaveTextContent('New group…');
-  });
-
-  it('omits the shortcut when no create link is given', () => {
+// "Add filter → New group…" opens the shared group dialog in place
+// (#13184 W3b; DeviceFilterToolbar.saveAsGroup.test.tsx covers the dialog).
+// An inline create modal once made empty static groups with no org owner
+// (#9865); the shared dialog has the owner and org pickers.
+describe('DeviceFilterToolbar — New group shortcut', () => {
+  it('is an in-place action, not a link to another page', () => {
     render(
       <DeviceFilterToolbar
         value={null}
@@ -178,6 +164,8 @@ describe('DeviceFilterToolbar — New group shortcut (#9865)', () => {
     );
 
     fireEvent.click(screen.getByTestId('filter-more-button'));
-    expect(screen.queryByTestId('filter-add-new-group')).not.toBeInTheDocument();
+    const shortcut = screen.getByTestId('filter-add-new-group');
+    expect(shortcut.tagName).toBe('BUTTON');
+    expect(shortcut).not.toHaveAttribute('href');
   });
 });

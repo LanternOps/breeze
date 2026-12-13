@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   listPortalRuns: vi.fn(),
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     c.set('auth', {

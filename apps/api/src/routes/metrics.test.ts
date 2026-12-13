@@ -123,6 +123,7 @@ import {
 } from './metrics';
 import {
   recordAgentEnrollment,
+  recordAuthRateLimited,
   recordCommandDispatch,
   recordFailedLogin,
 } from '../services/anomalyMetrics';
@@ -1588,6 +1589,31 @@ describe('metrics routes', () => {
     ).toBe(true);
   });
 
+  it('counts limited sign-up and verify-email requests apart from failed logins', async () => {
+    recordAuthRateLimited('signup');
+    recordAuthRateLimited('verify_email');
+    recordAuthRateLimited('verify_email');
+
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 1')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 2')).toBe(true);
+    expect(body).not.toMatch(/breeze_failed_logins_total\{[^}]*reason="rate_limited_(signup|verify_email)"/);
+  });
+
+  it('the limited-request counter starts at zero for each route', async () => {
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 0')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 0')).toBe(true);
+  });
+
   it('redacts the tenant label on anomaly counters in production', async () => {
     const prevNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
@@ -2038,6 +2064,29 @@ describe('backup storage-session and helper-capability metrics', () => {
       { labels: { event: 'hydration', outcome: 'manifest_missing' }, value: 1 },
     ]));
     for (const s of series) expect(Object.keys(s.labels).sort()).toEqual(['event', 'outcome']);
+  });
+
+  it('counts snapshot index publishes by format and observes the delta ratio without ids (#12741)', async () => {
+    const { recordSnapshotFileIndex, recordSnapshotIndexDeltaRatio } = await import('../services/backupMetrics');
+    recordSnapshotFileIndex('publish', 'rows', 300);
+    recordSnapshotFileIndex('publish', 'delta', 7);
+    recordSnapshotFileIndex('publish', 'delta', 3);
+    recordSnapshotFileIndex('publish', 'checkpoint', 300);
+    recordSnapshotIndexDeltaRatio(0.01);
+    recordSnapshotIndexDeltaRatio(0.04);
+
+    const series = await seriesOf('breeze_backup_snapshot_file_index_total');
+    expect(series).toEqual(expect.arrayContaining([
+      { labels: { event: 'publish', outcome: 'rows' }, value: 300 },
+      { labels: { event: 'publish', outcome: 'delta' }, value: 10 },
+      { labels: { event: 'publish', outcome: 'checkpoint' }, value: 300 },
+    ]));
+
+    const ratio = await seriesOf('breeze_backup_snapshot_index_delta_ratio');
+    // The bucket bound is the only label: a ratio carries no org, device or snapshot.
+    for (const v of ratio) expect(Object.keys(v.labels).filter((k) => k !== 'le')).toEqual([]);
+    expect(ratio.find((v) => v.labels.le === 0.01)?.value).toBe(1);
+    expect(ratio.find((v) => v.labels.le === 0.05)?.value).toBe(2);
   });
 
   it('counts restore integrity expectations by command type, status and reason', async () => {

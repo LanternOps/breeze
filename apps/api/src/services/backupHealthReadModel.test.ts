@@ -84,6 +84,8 @@ vi.mock('drizzle-orm', () => ({
   or: (...c: unknown[]) => ({ op: 'or', conditions: c.filter(Boolean) }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   ne: (column: unknown, value: unknown) => ({ op: 'ne', column, value }),
+  gt: (column: unknown, value: unknown) => ({ op: 'gt', column, value }),
+  lt: (column: unknown, value: unknown) => ({ op: 'lt', column, value }),
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
   desc: (column: unknown) => ({ op: 'desc', column }),
   isNull: (column: unknown) => ({ op: 'isNull', column }),
@@ -98,6 +100,7 @@ vi.mock('drizzle-orm', () => ({
 
 import {
   BACKUP_HEALTH_MAX_BATCHES,
+  BACKUP_HEALTH_SCAN_BATCH,
   getFirstPartyCoverageForDevices,
   getProviderAttentionItems,
   getProviderCoverageForDevices,
@@ -179,6 +182,33 @@ beforeEach(() => {
   selectMock.mockReset();
   pendingData = [];
   selectMock.mockImplementation((columns?: Record<string, unknown>) => chainMock(columns));
+});
+
+describe('listBackupHealthRows — last test restore', () => {
+  const compiled = (node: any): string => (node?.strings ? [...node.strings].join('?') : '');
+
+  it('selects the newest real test restore per device, keyed on org and device', async () => {
+    queue([breezeRow()], []);
+    await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 10 }, now: NOW });
+    const columns = selectMock.mock.calls[mainCallIndex(0)]![0] as Record<string, any>;
+    for (const key of ['lastTestRestoreAt', 'lastTestRestoreStatus']) {
+      const text = compiled(columns[key]);
+      expect(text, key).toContain('from backup_verifications');
+      expect(text, key).toMatch(/bv\.org_id = \?/);
+      expect(text, key).toMatch(/bv\.device_id = \?/);
+      expect(text, key).toContain("bv.verification_type = 'test_restore'");
+      // A simulated run proves nothing about restorability.
+      expect(text, key).toContain("coalesce(bv.details->>'simulated', 'false') <> 'true'");
+    }
+    expect(compiled(columns.lastTestRestoreAt)).toContain('coalesce(bv.completed_at, bv.started_at)');
+    expect(compiled(columns.lastTestRestoreStatus)).toContain('order by coalesce(bv.completed_at, bv.started_at) desc nulls last');
+  });
+
+  it('projects the leg columns onto the row', async () => {
+    queue([breezeRow({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' })], []);
+    const out = await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 10 }, now: NOW });
+    expect(out.rows[0]).toMatchObject({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' });
+  });
 });
 
 describe('listBackupHealthRows — scope', () => {
@@ -525,6 +555,132 @@ describe('getProviderAttentionItems', () => {
     await getProviderAttentionItems(ORG_A, { allowedDeviceIds: [DEVICE_1], limit: 20, now: NOW });
     const conditions = flatConditions(whereArg(0));
     expect(conditions).toContainEqual(expect.objectContaining({ op: 'inArray', column: 'bpd.breeze_device_id', values: [DEVICE_1] }));
+  });
+});
+
+// #12677: the reader used to take `limit * 4` unordered rows and only THEN ask
+// which were critical, so a failed device past the 80th row never surfaced.
+describe('getProviderAttentionItems — finding every critical row', () => {
+  const rowId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  // 2026-09-15T11:00Z: one hour before NOW, so healthy by recency.
+  const healthy = (i: number) => providerRow({ id: rowId(i), lastSuccessAt: '2026-09-15T11:00:00.000Z' });
+  // Paused is `warning`, never critical, and is not a recent success, so the
+  // SQL pre-filter keeps it: the stand-in for "a page with nothing to show".
+  const paused = (i: number) => providerRow({ id: rowId(i), status: 'paused' });
+  const failed = (i: number) => providerRow({ id: rowId(i), status: 'failed', errorsCount: 1 });
+  const mainCallCount = () => selectMock.mock.results.filter((_, i) => !isSubqueryCall(i)).length;
+
+  it.each(['first', 'last'] as const)(
+    'returns the failed device when it sorts %s among 80 healthy rows (issue repro)',
+    async (position) => {
+      const rows = Array.from({ length: 80 }, (_, i) => healthy(i + 1));
+      if (position === 'first') rows.unshift(failed(0));
+      else rows.push(failed(81));
+      // A double that honours the SQL limit, as the issue's repro does. It does
+      // not apply WHERE, so the healthy rows still arrive and the classifier
+      // has to keep rejecting them.
+      selectMock.mockImplementationOnce(() => {
+        const chain = chainMock();
+        chain.limit.mockImplementation((limit: number) => Promise.resolve(rows.slice(0, limit)));
+        return chain;
+      });
+
+      const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+      expect(items.map((item) => item.id)).toEqual([`provider:${position === 'first' ? rowId(0) : rowId(81)}`]);
+    },
+  );
+
+  it('skips recent successes in SQL, keeps the org predicate, and reads in stable id order', async () => {
+    queue([]);
+    await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+
+    const where = whereArg(0);
+    expect(flatConditions(where)).toContainEqual({ op: 'eq', column: 'bpd.org_id', value: ORG_A });
+    // 48h before NOW, plus 1 ms: a row the classifier calls critical (>= 48h)
+    // is never filtered out, even with sub-millisecond Postgres precision.
+    expect(where.conditions).toContainEqual({
+      op: 'or',
+      conditions: [
+        { op: 'ne', column: 'bpd.status', value: 'completed' },
+        { op: 'isNull', column: 'bpd.last_success_at' },
+        { op: 'lt', column: 'bpd.last_success_at', value: new Date('2026-09-13T12:00:00.001Z') },
+      ],
+    });
+    const chain = selectMock.mock.results[mainCallIndex(0)]!.value;
+    expect(chain.orderBy).toHaveBeenCalledWith('bpd.id');
+    expect(chain.limit).toHaveBeenCalledWith(BACKUP_HEALTH_SCAN_BATCH);
+  });
+
+  it('reads the next page after a full page with nothing critical in it', async () => {
+    const firstPage = Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => paused(i));
+    queue(firstPage, [failed(BACKUP_HEALTH_SCAN_BATCH)]);
+
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+
+    expect(items.map((item) => item.id)).toEqual([`provider:${rowId(BACKUP_HEALTH_SCAN_BATCH)}`]);
+    expect(mainCallCount()).toBe(2);
+    expect(flatConditions(whereArg(0)).some((c) => c?.op === 'gt')).toBe(false);
+    expect(flatConditions(whereArg(1))).toContainEqual({ op: 'gt', column: 'bpd.id', value: rowId(BACKUP_HEALTH_SCAN_BATCH - 1) });
+  });
+
+  it('keeps the site restriction on every page', async () => {
+    const firstPage = Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => paused(i));
+    queue(firstPage, []);
+
+    await getProviderAttentionItems(ORG_A, { allowedDeviceIds: [DEVICE_1], limit: 20, now: NOW });
+
+    for (const n of [0, 1]) {
+      const conditions = flatConditions(whereArg(n));
+      expect(conditions).toContainEqual({ op: 'eq', column: 'bpd.org_id', value: ORG_A });
+      expect(conditions).toContainEqual(expect.objectContaining({ op: 'inArray', column: 'bpd.breeze_device_id', values: [DEVICE_1] }));
+    }
+  });
+
+  it('stops at the requested number of items, in the order the rows were read', async () => {
+    queue(Array.from({ length: 25 }, (_, i) => failed(i)));
+
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+
+    expect(items.map((item) => item.id)).toEqual(Array.from({ length: 20 }, (_, i) => `provider:${rowId(i)}`));
+    expect(mainCallCount()).toBe(1);
+  });
+
+  it('does not read the next page when the limit is reached on the last row of a full page', async () => {
+    queue(Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => failed(i)), [failed(BACKUP_HEALTH_SCAN_BATCH)]);
+
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+
+    expect(items).toHaveLength(20);
+    expect(mainCallCount()).toBe(1);
+  });
+
+  it('reads at most BACKUP_HEALTH_MAX_BATCHES pages and says so when it gives up', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const pages = Array.from({ length: BACKUP_HEALTH_MAX_BATCHES + 1 }, (_, p) =>
+      Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => paused(p * BACKUP_HEALTH_SCAN_BATCH + i)),
+    );
+    queue(...pages);
+
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+
+    expect(items).toEqual([]);
+    expect(mainCallCount()).toBe(BACKUP_HEALTH_MAX_BATCHES);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain(`[backupHealthReadModel] provider attention scan for org ${ORG_A} stopped after`);
+    warn.mockRestore();
+  });
+
+  it('ends the scan on a short page without another read or a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A second dataset is queued so an extra read would visibly consume it.
+    queue([paused(0)], [failed(1)]);
+
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+
+    expect(items).toEqual([]);
+    expect(mainCallCount()).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

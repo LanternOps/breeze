@@ -1,7 +1,7 @@
 /**
  * Observation retention (#11737): agent health and software inventory
- * observation history. REPORT-ONLY per target until its own
- * `<NAME>_RETENTION_ENFORCE=true` (see `retentionTarget.ts`).
+ * observation history. ENFORCING by default; each target's own
+ * `<NAME>_RETENTION_ENFORCE=false` makes it report-only (see `retentionTarget.ts`).
  *
  * WHAT GROWS
  * ----------
@@ -61,7 +61,12 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
 import { getBullMQConnection } from '../services/redis';
-import { parsePositiveIntEnv, resolveRetentionDays, retentionEnforceFromEnv } from './retentionBatch';
+import {
+  jobBatchBound,
+  parsePositiveIntEnv,
+  resolveRetentionDays,
+  retentionEnforceFromEnv,
+} from './retentionBatch';
 import {
   runRetentionTargets,
   type RetentionKnobs,
@@ -133,7 +138,7 @@ const ENTRIES: ReadonlyArray<ObservationRetentionEntry> = [
       ),
       batchSize: parsePositiveIntEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_BATCH_SIZE', 5000),
       maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_MAX_BATCHES', 200),
-      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', false),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', true),
     },
   },
   {
@@ -146,7 +151,7 @@ const ENTRIES: ReadonlyArray<ObservationRetentionEntry> = [
       ),
       batchSize: parsePositiveIntEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE', 500),
       maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES', 100),
-      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', false),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', true),
     },
   },
 ];
@@ -188,8 +193,8 @@ export async function runObservationRetention(
   for (const entry of ENTRIES) {
     const knobs: RetentionKnobs = {
       retentionDays: entry.knobs.retentionDays,
-      batchSize: Math.max(1, Math.trunc(job.batchSize ?? entry.knobs.batchSize)),
-      maxBatches: Math.max(1, Math.trunc(job.maxBatches ?? entry.knobs.maxBatches)),
+      batchSize: jobBatchBound(job.batchSize, entry.knobs.batchSize),
+      maxBatches: jobBatchBound(job.maxBatches, entry.knobs.maxBatches),
       enforce: entry.knobs.enforce && job.forceReport !== true,
     };
     const [r] = await runRetentionTargets(

@@ -6,6 +6,7 @@ import '@/lib/i18n';
 import { Dialog } from '../shared/Dialog';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { useStableT } from '@/lib/i18n/useStableT';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type Props = {
   isOpen: boolean;
@@ -133,6 +134,9 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">
                         {s.signInScreen ? t('sessionPicker.signInScreen') : s.username}
+                        {s.signInScreen && (
+                          <span className="ml-2 inline-flex"><MaturityBadge feature="remote_prelogin" variant="tag" /></span>
+                        )}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {s.signInScreen
@@ -160,7 +164,10 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
           >
             <LogIn className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{t('sessionPicker.signInScreen')}</p>
+              <p className="font-medium">
+                {t('sessionPicker.signInScreen')}
+                <span className="ml-2 inline-flex"><MaturityBadge feature="remote_prelogin" variant="tag" /></span>
+              </p>
               <p className="mt-0.5 text-xs text-muted-foreground">{t('sessionPicker.signInScreenHint')}</p>
             </div>
           </button>

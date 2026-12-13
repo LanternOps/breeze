@@ -65,6 +65,12 @@ describe('mayHavePartnerWideEffect', () => {
     expect(mayHavePartnerWideEffect('manage_ai_agent_schedules', null)).toBe(false);
   });
 
+  it('names every tenant deletion: it removes the whole partner', () => {
+    expect(mayHavePartnerWideEffect('delete_tenant', { tenant_id: PARTNER, confirmation_phrase: 'x' })).toBe(true);
+    expect(mayHavePartnerWideEffect('delete_tenant', {})).toBe(true);
+    expect(mayHavePartnerWideEffect('delete_tenant', null)).toBe(true);
+  });
+
   it('leaves actions whose effect stays in one org alone', () => {
     expect(mayHavePartnerWideEffect('manage_org_portal_settings', { action: 'set_sensitive_access' })).toBe(false);
     expect(mayHavePartnerWideEffect('manage_fleet_designs', { action: 'apply' })).toBe(false);
@@ -106,6 +112,13 @@ describe('intentRequiresPartnerAxisApprover', () => {
       expect(h.reads).toBe(0);
     },
   );
+
+  it('always requires the partner axis for a tenant deletion, with no read', async () => {
+    await expect(intentRequiresPartnerAxisApprover({
+      actionName: 'delete_tenant', arguments: { tenant_id: PARTNER }, orgId: ORG,
+    })).resolves.toBe(true);
+    expect(h.reads).toBe(0);
+  });
 
   it('reads nothing for an action outside the registry', async () => {
     await expect(intentRequiresPartnerAxisApprover({ actionName: 'run_script', arguments: {}, orgId: ORG })).resolves.toBe(false);

@@ -1,9 +1,15 @@
 ---
 title: Plugins
 description: Extend Breeze with installable plugins for integrations, automations, reporting, collectors, notifications, and UI customisation.
+sidebar:
+  hidden: true
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Deprecated">
+  The `/api/v1/plugins/*` catalog endpoints are deprecated and will not be removed before 22 December 2026; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). There is no per-organization plugin catalog replacement. Built-in [Extensions](/features/extensions/) are enabled by deployment configuration.
+</Aside>
 
 Plugins extend Breeze with additional capabilities without modifying the core platform. Each plugin is published to a central catalog, installed per-organization, and managed through a dedicated set of API endpoints mounted at `/plugins`.
 

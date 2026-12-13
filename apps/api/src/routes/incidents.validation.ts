@@ -14,15 +14,18 @@ export const uuidParamSchema = z.object({
   id: z.string().guid(),
 });
 
+/** A uuid in canonical lowercase form, so stored ids compare equal to `uuid::text`. */
+const canonicalUuid = z.string().guid().transform((id) => id.toLowerCase());
+
 export const createIncidentSchema = z.object({
   orgId: z.string().guid().optional(),
   title: z.string().min(3).max(500),
   classification: z.string().min(2).max(40),
   severity: incidentSeveritySchema,
   summary: z.string().max(10_000).optional(),
-  relatedAlerts: z.array(z.string().guid()).max(1000).optional(),
-  affectedDevices: z.array(z.string().guid()).max(5000).optional(),
-  assignedTo: z.string().guid().optional(),
+  relatedAlerts: z.array(canonicalUuid).max(1000).optional(),
+  affectedDevices: z.array(canonicalUuid).max(5000).optional(),
+  assignedTo: canonicalUuid.optional(),
   detectedAt: z.string().datetime({ offset: true }).optional(),
   status: z.enum(['detected', 'analyzing']).optional(),
   sourceType: z.enum(['huntress_incident', 's1_threat', 'edr_detection']).optional(),

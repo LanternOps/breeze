@@ -19,6 +19,7 @@
  * source` and their frozen labels: issued history is unchanged.
  */
 import { sql } from 'drizzle-orm';
+import { noteAssistStaffActivity } from '../assistRequests/activity';
 import { ticketLinkLabel, type TicketLinkType } from '@breeze/shared';
 import type { DbExecutor } from '../ticketRowLock';
 import { TICKET_LINK_LIMIT } from '../ticketLinkService';
@@ -29,6 +30,7 @@ export const MERGED_TABLES = [
   'time_entries',
   'ticket_parts',
   'ticket_alert_links',
+  'assist_requests',
   'ticket_attachments',
   'ticket_email_links',
   'ticket_checklist_items',
@@ -92,12 +94,13 @@ export async function repointTicketChildren(
   // set only when null, so a comment merged twice keeps its EARLIEST origin.
   // Neither column is in breeze_ticket_comments_touch_parent_feed's column
   // list, so moved comments do not touch either ticket's feed stamp.
-  counts.ticket_comments = await affected(tx, sql`
+  const movedComments = await rows<{ visible: boolean }>(tx, sql`
     UPDATE ticket_comments
        SET ticket_id = ${dstId}::uuid,
            merged_from_ticket_id = COALESCE(merged_from_ticket_id, ${srcId}::uuid)
      WHERE ticket_id = ${srcId}::uuid
-    RETURNING 1`);
+    RETURNING is_public AND deleted_at IS NULL AND comment_type = 'comment' AS visible`);
+  counts.ticket_comments = movedComments.length;
 
   // TICKET_CHILD_ORG_REWRITE_LOCK_ORDER from here on.
   counts.time_entries = await affected(tx, sql`
@@ -121,6 +124,26 @@ export async function repointTicketChildren(
     RETURNING 1`);
 
   // ticket_outbox stays on the tombstone (history).
+
+  // Transfer a pending handoff from the live source before folding it.
+  // Reading the live flag also preserves a technician's earlier clear.
+  await tx.execute(sql`
+    UPDATE assist_requests AS target SET wants_person = true
+      FROM assist_requests AS source
+     WHERE target.ticket_id = ${dstId}::uuid AND source.ticket_id = ${srcId}::uuid
+       AND target.org_id = ${orgId}::uuid AND source.org_id = target.org_id
+       AND source.folded_into_request_id IS NULL AND target.folded_into_request_id IS NULL
+       AND source.wants_person AND NOT target.wants_person`);
+
+  // Keep each request on its original ticket and point the whole chain directly at the survivor.
+  counts.assist_requests = await affected(tx, sql`
+    UPDATE assist_requests AS r SET folded_into_request_id = target.id
+      FROM assist_requests AS source, assist_requests AS target
+     WHERE source.ticket_id = ${srcId}::uuid AND target.ticket_id = ${dstId}::uuid
+       AND (r.id = source.id OR r.folded_into_request_id = source.id)
+    RETURNING 1`);
+
+  if (movedComments.some((c) => c.visible)) await noteAssistStaffActivity(tx, dstId);
 
   // comment_id follows its (already moved) comment.
   counts.ticket_attachments = await affected(tx, sql`

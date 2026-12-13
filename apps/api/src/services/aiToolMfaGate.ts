@@ -115,8 +115,6 @@ export const MFA_GATED_TOOL_ACTIONS: Readonly<Record<string, '*' | readonly stri
   manage_deployments: Object.freeze(['pause', 'resume']),
   // PATCH /devices/:id (the tags field).
   manage_tags: Object.freeze(['add', 'remove']),
-  // POST /filters and DELETE /filters/:id.
-  manage_saved_filters: Object.freeze(['create', 'delete']),
   // POST /monitor-definitions/:id/devices/:deviceId/reset.
   reset_monitor_escalation: '*',
   // POST /flows/runs/:runId/cancel.

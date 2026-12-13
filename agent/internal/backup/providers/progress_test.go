@@ -64,27 +64,3 @@ func TestLocalProvider_DownloadContext_ReportsProgress(t *testing.T) {
 		}
 	}
 }
-
-// The Azure SDK reports a running total; the callback must receive deltas
-// that add up to it, and a repeated or smaller total must add nothing.
-func TestAzureDownloadFileOptions_ReportsDeltas(t *testing.T) {
-	if azureDownloadFileOptions(context.Background()) != nil {
-		t.Fatal("want nil options (SDK default) when nobody watches progress")
-	}
-	var got atomic.Int64
-	var calls atomic.Int32
-	ctx := WithDownloadProgress(context.Background(), func(n int64) {
-		got.Add(n)
-		calls.Add(1)
-	})
-	opts := azureDownloadFileOptions(ctx)
-	if opts == nil || opts.Progress == nil {
-		t.Fatal("want a Progress callback when progress is watched")
-	}
-	for _, total := range []int64{100, 250, 250, 1000} {
-		opts.Progress(total)
-	}
-	if got.Load() != 1000 || calls.Load() != 3 {
-		t.Fatalf("sum=%d calls=%d, want 1000 over 3 calls", got.Load(), calls.Load())
-	}
-}

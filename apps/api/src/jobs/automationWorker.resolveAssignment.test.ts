@@ -1,5 +1,5 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
 // Unit coverage for automationWorker's config-policy assignment device
 // resolution (#2286) — the automation-run sibling of the patch-scheduler
@@ -18,11 +18,12 @@ vi.mock('../db', () => ({
 // Thin schema stub — the worker imports many tables but the unit under test
 // only references them as opaque column handles passed to the mocked db chain.
 vi.mock('../db/schema', () => ({
+  configPolicyAssignments: { configPolicyId: 'cpas.configPolicyId', level: 'cpas.level', targetId: 'cpas.targetId' },
   automations: {},
   configPolicyAutomations: {},
   configPolicyEffectiveFeatureLinks: {},
   configurationPolicies: {},
-  devices: { id: 'devices.id', orgId: 'devices.orgId', siteId: 'devices.siteId' },
+  devices: { id: 'devices.id', orgId: 'devices.orgId', siteId: 'devices.siteId', isEphemeral: 'devices.isEphemeral' },
   deviceGroupMemberships: {
     deviceId: 'deviceGroupMemberships.deviceId',
     groupId: 'deviceGroupMemberships.groupId',
@@ -44,8 +45,10 @@ vi.mock('../services/automationRuntime', () => ({
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
+  recordConfigPolicyAutomationRun: vi.fn(async () => ({ runId: '99999999-9999-4999-8999-999999999999', reused: false })),
+  recordConfigPolicyAutomationRunNotStarted: vi.fn(async () => null),
   formatScheduleTriggerKey: vi.fn(),
-  isCronDue: vi.fn(),
+  isCronDue: vi.fn(() => true),
   normalizeAutomationTrigger: vi.fn(),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
@@ -68,24 +71,36 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }))
 
 // Execution-target field-provenance tiering: `resolveDeviceIdsForAssignment`'s
 // `device_group` branch — the resolver that feeds `processTriggerConfigPolicySchedule`
-// — now gates through the shared execution-target field-provenance helper
-// before resolving membership, the same sibling gate patchSchedulerWorker.ts
-// already carries. Mocked as a pass-through by default so the existing tests
-// above (which pin the exact join/where SQL of the membership query itself)
-// are unaffected; the gating behavior is covered by a dedicated suite below.
-const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[]) => ({
-  allowedGroupIds: groupIds,
+// — reads the group through the shared execution member reader (#13824), which
+// judges the group and returns the devices it runs on. Mocked to run every
+// requested group on `dev-a` by default; the reader's own semantics are covered
+// in services/executionGroupMembers.test.ts.
+const mockReadExecutionGroupMembers = vi.fn(async (groupIds: string[], _options?: unknown) => ({
+  groups: groupIds.map((groupId) => ({ groupId, source: 'members' as 'members' | 'admissions', deviceIds: ['dev-a'], notAdmitted: 0 })),
   refusedGroups: [] as Array<{ id: string; refusedFields: string[] }>,
+}));
+vi.mock('../services/executionGroupMembers', () => ({
+  readExecutionGroupMembers: (...args: [string[], unknown?]) => mockReadExecutionGroupMembers(...args),
 }));
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('../services/executionTargetGating', () => ({
-  resolveExecutionSafeGroupIds: (...args: [string[]]) => mockResolveExecutionSafeGroupIds(...args),
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAuditRefusedExecutionGroups(...args),
 }));
 
 import { __testOnly } from './automationWorker';
 import { db } from '../db';
-import { organizations, devices, deviceGroups, deviceGroupMemberships } from '../db/schema';
+import { organizations, devices, deviceGroups } from '../db/schema';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T10:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 const { resolveDeviceIdsForAssignment, processTriggerConfigPolicySchedule } = __testOnly;
 
@@ -183,49 +198,44 @@ describe('automationWorker resolveDeviceIdsForAssignment — partner re-clamp (#
     const chain: any = {
       from: vi.fn(() => chain),
       innerJoin: vi.fn(() => chain),
-      where: vi.fn(() => Promise.resolve([{ deviceId: 'dev-a' }])),
+      where: vi.fn(() => Promise.resolve([{ id: 'dev-a' }])),
     };
     vi.mocked(db.select).mockReturnValueOnce(chain);
 
     const ids = await resolveDeviceIdsForAssignment('device_group', 'group-x', null, 'partner-123');
 
     expect(ids).toEqual(['dev-a']);
-    // Three joins: organizations for the partner re-clamp, deviceGroups and
-    // devices for the #3182 tightened membership -> group -> device chain
-    // (each carrying its own org-equality condition, not just an id match) —
-    // plus the pre-existing Quick Support ephemeral exclusion on devices.
-    expect(chain.innerJoin).toHaveBeenCalledTimes(3);
+    // The reader's devices, selected from devices: organizations for the
+    // partner re-clamp, then the group with its owner checked against the
+    // device's org (#3182).
+    expect(chain.from).toHaveBeenCalledWith(devices);
+    expect(chain.innerJoin).toHaveBeenCalledTimes(2);
     expect(chain.innerJoin.mock.calls[0][0]).toBe(organizations);
     expect(chain.innerJoin.mock.calls[1][0]).toBe(deviceGroups);
-    expect(chain.innerJoin.mock.calls[2][0]).toBe(devices);
     const owner = collectSqlLeafStrings(chain.innerJoin.mock.calls[1][1]);
+    expect(owner).toContain('group-x');
     expect(owner).toContain(deviceGroups.partnerId);
     const ownerSql = new PgDialect().sqlToQuery(chain.innerJoin.mock.calls[1][1]).sql;
     expect(ownerSql).toContain('IS NULL AND');
     expect(ownerSql).toContain('(SELECT');
     expect(owner).toContain(organizations.partnerId);
-    expect(owner).toContain(deviceGroupMemberships.orgId);
+    expect(owner).toContain(devices.orgId);
     const whereArgs = collectSqlLeafStrings(chain.where.mock.calls[0][0]);
-    expect(whereArgs).toContain('group-x');
     expect(whereArgs).toContain('partner-123');
+    expect(whereArgs).toContain(devices.isEphemeral);
+    expect(new PgDialect().sqlToQuery(chain.where.mock.calls[0][0]).params).toEqual(expect.arrayContaining([['dev-a'], false]));
   });
 
-  it('#3182 — device_group join conditions tie deviceGroups/devices org_id to the membership row, not just id (tightened join, org-owned branch)', async () => {
+  it('#3182 — device_group owner check ties the group to the org the device sits in (org-owned branch)', async () => {
     // Structurally parallel to the partner-clamp test above, but exercises the
     // OTHER device_group branch (policyOrgId set, no partner re-clamp) so there
-    // are exactly two joins to inspect. A membership row could — pre-#3182
-    // composite FK — name a group in a different org than the membership
-    // itself, letting a cross-org device slip through a bare id join. Asserting
-    // on the actual join predicates (not just table identity) means this test
-    // fails if the `eq(deviceGroups.orgId, deviceGroupMemberships.orgId)` /
-    // `eq(devices.orgId, deviceGroupMemberships.orgId)` conditions are ever
-    // reverted back to a bare id-equality join.
+    // is exactly one join to inspect. An org group must share the device's
+    // org; a partner group must belong to that org's partner.
     const chain: any = {
       from: vi.fn(() => chain),
       innerJoin: vi.fn(() => chain),
-      // Empty result simulates what a real DB would return once the tightened
-      // join filters out a membership row whose group/device sit in a
-      // different org than the membership itself.
+      // Empty result simulates what a real DB would return once the owner
+      // check filters out a device whose org does not own the group.
       where: vi.fn(() => Promise.resolve([])),
     };
     vi.mocked(db.select).mockReturnValueOnce(chain);
@@ -233,21 +243,19 @@ describe('automationWorker resolveDeviceIdsForAssignment — partner re-clamp (#
     const ids = await resolveDeviceIdsForAssignment('device_group', 'group-x', 'org-y', null);
 
     expect(ids).toEqual([]);
-    expect(chain.innerJoin).toHaveBeenCalledTimes(2);
+    expect(chain.innerJoin).toHaveBeenCalledTimes(1);
     expect(chain.innerJoin.mock.calls[0][0]).toBe(deviceGroups);
-    expect(chain.innerJoin.mock.calls[1][0]).toBe(devices);
 
     const groupJoinArgs = collectSqlLeafStrings(chain.innerJoin.mock.calls[0][1]);
-    expect(groupJoinArgs).toContain(deviceGroupMemberships.groupId);
     expect(groupJoinArgs).toContain(deviceGroups.id);
+    expect(groupJoinArgs).toContain('group-x');
     expect(groupJoinArgs).toContain(deviceGroups.orgId);
-    expect(groupJoinArgs).toContain(deviceGroupMemberships.orgId);
+    expect(groupJoinArgs).toContain(devices.orgId);
 
-    const deviceJoinArgs = collectSqlLeafStrings(chain.innerJoin.mock.calls[1][1]);
-    expect(deviceJoinArgs).toContain(deviceGroupMemberships.deviceId);
-    expect(deviceJoinArgs).toContain(devices.id);
-    expect(deviceJoinArgs).toContain(devices.orgId);
-    expect(deviceJoinArgs).toContain(deviceGroupMemberships.orgId);
+    const whereArgs = collectSqlLeafStrings(chain.where.mock.calls[0][0]);
+    expect(whereArgs).toContain(devices.orgId);
+    expect(whereArgs).toContain('org-y');
+    expect(whereArgs).toContain(devices.isEphemeral);
   });
 
   it('re-clamps a DEVICE-level SUBSET assignment on a partner-owned library policy to the policy partner', async () => {
@@ -315,9 +323,9 @@ describe('automationWorker resolveDeviceIdsForAssignment — partner re-clamp (#
     warn.mockRestore();
   });
 
-  it('refuses a device_group assignment whose rules reference an execution-refused field, without querying membership', async () => {
-    mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({
-      allowedGroupIds: [],
+  it('refuses a device_group assignment whose rules reference an execution-refused field, without querying devices', async () => {
+    mockReadExecutionGroupMembers.mockResolvedValueOnce({
+      groups: [],
       refusedGroups: [{ id: 'group-x', refusedFields: ['hostname'] }],
     });
 
@@ -328,8 +336,117 @@ describe('automationWorker resolveDeviceIdsForAssignment — partner re-clamp (#
       'org-y',
       'automation_schedule.execution_target_refused_agent_reported_fields',
       [{ id: 'group-x', refusedFields: ['hostname'] }],
+      { partnerId: null },
     );
-    // No membership query — the group was refused before resolution.
+    // No device query — the group was refused before resolution.
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('attributes the refusal audit of a partner-wide policy to its partner (#13521)', async () => {
+    const refused = [{ id: 'group-x', refusedFields: ['hostname'] }];
+    mockReadExecutionGroupMembers.mockResolvedValueOnce({ groups: [], refusedGroups: refused });
+
+    await resolveDeviceIdsForAssignment('device_group', 'group-x', null, 'partner-p');
+
+    expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
+      null,
+      'automation_schedule.execution_target_refused_agent_reported_fields',
+      refused,
+      { partnerId: 'partner-p' },
+    );
+  });
+});
+
+// #13824: an automation run grants a capability, so a device_group assignment
+// runs on the devices of the groups the shared execution member reader returns
+// (accepted groups' stored members; a reviewed group's admitted devices once
+// reviewed groups run), never on a refused group's stored members.
+describe('automationWorker resolveDeviceIdsForAssignment — device_group through the shared member reader', () => {
+  beforeEach(() => {
+    vi.mocked(db.select).mockReset();
+    mockReadExecutionGroupMembers.mockClear();
+    mockAuditRefusedExecutionGroups.mockClear();
+  });
+
+  function deviceChain(rows: Array<{ id: string }>) {
+    const chain: any = {
+      from: vi.fn(() => chain),
+      innerJoin: vi.fn(() => chain),
+      where: vi.fn(() => Promise.resolve(rows)),
+    };
+    vi.mocked(db.select).mockReturnValueOnce(chain);
+    return chain;
+  }
+
+  it('capability: runs on the reader\'s execution groups, sharing the run\'s scan', async () => {
+    mockReadExecutionGroupMembers.mockResolvedValueOnce({
+      groups: [{ groupId: 'group-x', source: 'members', deviceIds: ['dev-a', 'dev-b'], notAdmitted: 0 }],
+      refusedGroups: [],
+    });
+    const chain = deviceChain([{ id: 'dev-a' }, { id: 'dev-b' }]);
+    const scan = { rows: new Map(), notFound: new Set(), pending: new Map() } as any;
+
+    const ids = await resolveDeviceIdsForAssignment('device_group', 'group-x', 'org-y', null, scan);
+
+    expect(ids).toEqual(['dev-a', 'dev-b']);
+    expect(mockReadExecutionGroupMembers).toHaveBeenCalledTimes(1);
+    expect(mockReadExecutionGroupMembers).toHaveBeenCalledWith(['group-x'], { scan });
+    expect((mockReadExecutionGroupMembers.mock.calls[0]?.[1] as { scan: unknown }).scan).toBe(scan);
+    expect(chain.from).toHaveBeenCalledWith(devices);
+    // The reader's ids travel as ONE array parameter, with the Quick Support
+    // exclusion and the policy org clamp.
+    const where = new PgDialect().sqlToQuery(chain.where.mock.calls[0][0]);
+    expect(where.sql).toContain('= ANY(');
+    expect(where.sql).toContain('::uuid[]');
+    expect(where.params).toEqual(expect.arrayContaining([['dev-a', 'dev-b'], false, 'org-y']));
+    expect(where.params).toContain(devices.isEphemeral);
+  });
+
+  it('capability: a reviewed group\'s admitted devices keep the owner check, clamp and ephemeral filter', async () => {
+    mockReadExecutionGroupMembers.mockResolvedValueOnce({
+      groups: [{ groupId: 'group-r', source: 'admissions', deviceIds: ['dev-c'], notAdmitted: 2 }],
+      refusedGroups: [],
+    });
+    const chain = deviceChain([{ id: 'dev-c' }]);
+
+    const ids = await resolveDeviceIdsForAssignment('device_group', 'group-r', null, 'partner-123');
+
+    expect(ids).toEqual(['dev-c']);
+    expect(chain.innerJoin.mock.calls.map((call: unknown[]) => call[0])).toEqual([organizations, deviceGroups]);
+    const owner = collectSqlLeafStrings(chain.innerJoin.mock.calls[1][1]);
+    expect(owner).toContain('group-r');
+    expect(owner).toContain(devices.orgId);
+    const where = new PgDialect().sqlToQuery(chain.where.mock.calls[0][0]);
+    expect(where.params).toEqual(expect.arrayContaining([['dev-c'], false, 'partner-123']));
+  });
+
+  it('a group the reader runs on no device resolves [] without a device query', async () => {
+    mockReadExecutionGroupMembers.mockResolvedValueOnce({
+      groups: [{ groupId: 'group-x', source: 'members', deviceIds: [], notAdmitted: 0 }],
+      refusedGroups: [],
+    });
+
+    const ids = await resolveDeviceIdsForAssignment('device_group', 'group-x', 'org-y', null);
+
+    expect(ids).toEqual([]);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(mockAuditRefusedExecutionGroups).not.toHaveBeenCalled();
+  });
+
+  it('audits the reader\'s refusals with the automation schedule action', async () => {
+    const refused = [{ id: 'group-x', refusedFields: ['tags'] }];
+    mockReadExecutionGroupMembers.mockResolvedValueOnce({ groups: [], refusedGroups: refused });
+
+    const ids = await resolveDeviceIdsForAssignment('device_group', 'group-x', 'org-y', null);
+
+    expect(ids).toEqual([]);
+    expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledTimes(1);
+    expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
+      'org-y',
+      'automation_schedule.execution_target_refused_agent_reported_fields',
+      refused,
+      { partnerId: null },
+    );
     expect(db.select).not.toHaveBeenCalled();
   });
 });
@@ -342,7 +459,8 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
   const jobData = {
     type: 'trigger-config-policy-schedule',
     configPolicyAutomationId: 'cp-auto-1',
-    slotKey: '2026-01-01T10:00',
+    slotKey: '202601011000',
+    scanAt: '2026-01-01T10:00:00.000Z',
     // #5080: the assigned policy travels with the dispatch; the run-time clamp
     // reads ownership by THIS id instead of reverse-mapping the feature link.
     configPolicyId: 'policy-x',
@@ -355,7 +473,7 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
     const cpChain: any = {
       from: vi.fn(() => cpChain),
       where: vi.fn(() => cpChain),
-      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1' }])),
+      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1', triggerType: 'schedule', cronExpression: '0 10 * * *', timezone: 'UTC' }])),
     };
     // Chain 2: policy-owner load by assigned id — empty (policy deleted between
     // enqueue and run; race window only, given FK cascades).
@@ -382,7 +500,7 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
     const cpChain: any = {
       from: vi.fn(() => cpChain),
       where: vi.fn(() => cpChain),
-      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1' }])),
+      limit: vi.fn(() => Promise.resolve([{ id: 'cp-auto-1', featureLinkId: 'fl-1', triggerType: 'schedule', cronExpression: '0 10 * * *', timezone: 'UTC' }])),
     };
     // Partner-owned library policy: orgId null, partnerId set.
     const ownerChain: any = {
@@ -409,6 +527,7 @@ describe('processTriggerConfigPolicySchedule — run-time policy-owner load (#22
       .mockReturnValueOnce(cpChain)
       .mockReturnValueOnce(ownerChain)
       .mockReturnValueOnce(effectiveChain)
+      .mockReturnValueOnce({ from: vi.fn(function (this: unknown) { return this; }), where: vi.fn(() => Promise.resolve([{ level: 'organization', targetId: 'org-x' }])) } as any)
       .mockReturnValueOnce(resolveChain);
 
     const result = await processTriggerConfigPolicySchedule(jobData);

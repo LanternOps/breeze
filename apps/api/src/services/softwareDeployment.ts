@@ -27,6 +27,7 @@ import { loadTenantVariableScope, resolveForOrg } from './tenantVariableResoluti
 import { getPresignedUrl, isS3Configured, isS3NotFound } from './s3Storage';
 import { deliveryTtlMs } from './commandOfflinePolicy';
 import { dispatchDeviceCommand } from './dispatchDeviceCommand';
+import { TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
 import {
   buildRestorePointRequest,
   discardRestorePointRequest,
@@ -179,10 +180,25 @@ export interface SoftwareInstallDispatchOutcome {
  * command row already exists (e.g. the deployment-result link write).
  */
 export class SoftwareInstallDispatchRefusedError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The seam's refusal code (`dispatchDeviceCommand`), when the seam refused. */
+    readonly code?: string,
+  ) {
     super(message);
     this.name = 'SoftwareInstallDispatchRefusedError';
   }
+}
+
+/**
+ * The refusal code of an install that was refused before anything was sent:
+ * the seam's own code, or `tenant_inactive` when the command queue refused it
+ * for a tenant that is not active. Undefined for any other failure.
+ */
+function installRefusalCode(err: unknown): string | undefined {
+  if (err instanceof SoftwareInstallDispatchRefusedError) return err.code;
+  if (err instanceof TenantInactiveCommandRefusedError) return 'tenant_inactive';
+  return undefined;
 }
 
 export async function dispatchSoftwareInstallToDevice(
@@ -205,7 +221,10 @@ export async function dispatchSoftwareInstallToDevice(
   });
 
   if (!res.ok) {
-    throw new SoftwareInstallDispatchRefusedError(`software_install dispatch refused for device ${device.id}: ${res.error}`);
+    throw new SoftwareInstallDispatchRefusedError(
+      `software_install dispatch refused for device ${device.id}: ${res.error}`,
+      res.code,
+    );
   }
   // The push's claim-time eligibility cancelled the row before the result row
   // below is linked to it, so nothing else will terminalise that result: refuse
@@ -427,6 +446,8 @@ export interface SoftwareInstallFanoutDeviceResult {
   status: 'queued' | 'delivered' | 'failed';
   deviceCommandId: string | null;
   message?: string;
+  /** Set on a failed result whose install was refused before anything was sent (see `installRefusalCode`). */
+  refusalCode?: string;
 }
 
 function fanoutDeviceResult(
@@ -435,6 +456,7 @@ function fanoutDeviceResult(
   status: SoftwareInstallFanoutDeviceResult['status'],
   deviceCommandId: string | null,
   message?: string,
+  refusalCode?: string,
 ): SoftwareInstallFanoutDeviceResult | null {
   const deploymentResultId = input.deploymentResultIdsByDevice?.get(deviceId);
   if (!deploymentResultId) return null;
@@ -444,6 +466,7 @@ function fanoutDeviceResult(
     status,
     deviceCommandId,
     ...(message ? { message } : {}),
+    ...(refusalCode ? { refusalCode } : {}),
   };
 }
 
@@ -640,7 +663,7 @@ async function dispatchManagerInstalls(
             eq(deploymentResults.deviceId, device.id),
           ),
         );
-      const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage);
+      const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage, installRefusalCode(err));
       if (failedResult) deviceResults.push(failedResult);
       continue;
     }
@@ -1249,7 +1272,7 @@ export async function buildAndDispatchSoftwareInstalls(
             eq(deploymentResults.deviceId, device.id),
           ),
         );
-      const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage);
+      const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage, installRefusalCode(err));
       if (failedResult) deviceResults.push(failedResult);
       dispatchFailureCount++;
       continue;

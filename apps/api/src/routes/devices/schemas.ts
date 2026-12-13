@@ -458,7 +458,7 @@ export const bulkMaintenanceSchema = z.object({
 
 export const createGroupSchema = z.object({
   orgId: z.string().guid(),
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   siteId: z.string().guid().optional(),
   type: z.enum(['static', 'dynamic']),
   rules: z.any().optional(),

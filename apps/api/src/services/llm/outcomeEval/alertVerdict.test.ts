@@ -85,8 +85,9 @@ describe('verdict harness', () => {
   it('builds the production verdict prompts', () => {
     const { system, user } = buildVerdictCasePrompts(realCase);
     expect(system).toContain('## Mode: verdict');
-    expect(user).toContain('Alert: Low disk space on C:');
-    expect(user).toContain('Target device: FS-01 (windows, id 00000000-0000-4000-9000-000000000001)');
+    expect(user).toContain('Alert (data): "Low disk space on C:');
+    expect(user).toContain('Target device: windows, id 00000000-0000-4000-9000-000000000001');
+    expect(user).toContain('Hostname: "FS-01"');
   });
 
   it('answers alert reads from the case', () => {

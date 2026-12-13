@@ -39,6 +39,11 @@ import { SERVER_TIMEOUT_RESULT_STATUS } from '../../services/commandResultAccept
 import { captureException } from '../../services/sentry';
 import { isNetworkIsolationCommand, USE_NETWORK_ISOLATION_ROUTES } from '../../services/networkIsolation/bypass';
 import { wakeFailureStatus } from '../../services/wakeFailureStatus';
+import {
+  isTenantInactiveRefusal,
+  TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+  tenantInactiveRefusalResponse,
+} from '../../services/tenantWorkEligibility';
 
 export const commandsRoutes = new Hono();
 
@@ -184,6 +189,8 @@ commandsRoutes.post(
       | 'SITE_ACCESS_DENIED'
       | 'DECOMMISSIONED'
       | 'INSERT_FAILED'
+      // The device's organization or partner is not active.
+      | typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE
       // Created, then cancelled by the push's claim-time check before delivery.
       | 'CANCELLED'
       // #12321: the payload carried the server-only BitLocker-suspend key.
@@ -294,6 +301,8 @@ commandsRoutes.post(
             failed.push({ deviceId, code: res.error as TrustDenyCode, message: res.trust.reason });
           } else if (res.code === 'bitlocker_suspend_not_allowed') {
             failed.push({ deviceId, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED', message: res.error });
+          } else if (isTenantInactiveRefusal(res)) {
+            failed.push({ deviceId, code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE, message: res.error });
           } else {
             failed.push({
               deviceId,
@@ -655,6 +664,7 @@ commandsRoutes.post(
         if (res.code === 'bitlocker_suspend_not_allowed') {
           return c.json({ error: res.error, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' }, 400);
         }
+        if (isTenantInactiveRefusal(res)) return tenantInactiveRefusalResponse(c);
         return c.json({ error: res.error }, 500);
       }
       const command = res.command;
@@ -960,6 +970,7 @@ commandsRoutes.post(
           reason: res.trust.reason,
         }, false), 403);
       }
+      if (isTenantInactiveRefusal(res)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: res.error }, 500);
     }
     const command = res.command;
@@ -1091,13 +1102,14 @@ commandsRoutes.get(
 
 // POST /devices/:id/commands/:commandId/cancel — user cancel of a queued command (#5128 §G).
 //
-// Same permission as issuing one: cancelling is not a read. CAS on
+// Same permission and MFA gate as issuing one: cancelling is not a read. CAS on
 // status='pending' so a command the agent claimed a millisecond ago is a 409,
 // never a silent "cancelled" for work that is already running on the machine.
 commandsRoutes.post(
   '/:id/commands/:commandId/cancel',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
+  requireMfa(),
   async (c) => {
     const auth = c.get('auth');
     const deviceId = c.req.param('id')!;
@@ -1206,7 +1218,7 @@ export const MARK_FAILED_MIN_AGE_MS = 10 * 60 * 1000;
 // result arrives later it still overwrites this one. The held reboot is
 // released at its next claim, since the row no longer counts as in flight.
 //
-// Same permission as issuing or cancelling a command. CAS on the observed
+// Same permission and MFA gate as issuing or cancelling a command. CAS on the observed
 // (status='sent', executed_at) so a result landing between the read and the
 // write is a 409, never overwritten.
 //
@@ -1217,6 +1229,7 @@ commandsRoutes.post(
   '/:id/commands/:commandId/mark-failed',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
+  requireMfa(),
   async (c) => {
     const auth = c.get('auth');
     const deviceId = c.req.param('id')!;
