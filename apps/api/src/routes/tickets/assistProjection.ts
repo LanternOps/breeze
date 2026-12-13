@@ -3,11 +3,13 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, tickets as ticketsTable } from '../../db/schema';
 import { loadTicketRequestFamilies, type TicketFamilyScope, type TicketKey } from '../../services/assistRequests/family';
+import { startedBy } from '../../services/assistRequests/startedBy';
 import { requestHeadFrom } from '../../services/assistRequests/foldChain';
 
 /** Ticket-owned request fields and the conversation indicator for the caller's visible family. */
 export interface TicketAssistBlock {
   entryPoint: AssistRequestEntryPoint;
+  startedBy: ReturnType<typeof startedBy>;
   wantsPerson: boolean;
   blocking: boolean;
   ownerDisplayName: string | null;
@@ -40,6 +42,7 @@ export async function loadAssistBlocks(
     out.set(row.ticketId, {
       block: {
         entryPoint: row.entryPoint,
+        startedBy: startedBy(row.starterName),
         // The same rule as `wantsPersonCondition`: only a live (unfolded) row
         // wants a person; a folded row's request continues on another ticket.
         wantsPerson: row.wantsPerson && row.foldedIntoRequestId === null,

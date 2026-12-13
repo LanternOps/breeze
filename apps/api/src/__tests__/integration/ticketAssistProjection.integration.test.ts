@@ -115,7 +115,7 @@ describe('ticket routes: the Assist request block and continuedAs (#13240 W05)',
       const restricted = await detail(siteRestricted, t.id);
       expect(restricted.status).toBe(200);
       expect(restricted.body.data.assist).toEqual({
-        entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
+        entryPoint: 'form', startedBy: null, wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
         deviceHostname: null, contactHint: 'Teams, after 2pm', hasConversation: false,
       });
       expect((await detail(unrestricted, t.id)).body.data.assist.deviceHostname).toBe('HOST-A2');

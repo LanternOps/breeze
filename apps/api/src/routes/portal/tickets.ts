@@ -1,3 +1,5 @@
+import { startedBy, starterNameSql } from '../../services/assistRequests/startedBy';
+import { commentAuthorRoleSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
@@ -377,6 +379,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const [ticket] = await db
     .select({
       id: tickets.id,
+      starterName: starterNameSql(portalTicketReadAccess(auth.user)),
       ticketNumber: tickets.ticketNumber,
       internalNumber: tickets.internalNumber,
       subject: tickets.subject,
@@ -439,6 +442,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       id: ticketComments.id,
       authorName: ticketComments.authorName,
       authorType: ticketComments.authorType,
+      authorRole: commentAuthorRoleSql(ticketComments, tickets),
       // authorType 'email' alone does NOT mean "the customer wrote this": a
       // technician's own reply linked through the Outlook add-in is stored the
       // same way (routes/officeAddin/tickets.ts -> insertEmailAuthoredComment,
@@ -459,6 +463,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
+    .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
     .where(and(
       eq(ticketComments.ticketId, ticket.id),
       eq(ticketComments.isPublic, true),
@@ -509,6 +514,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const payload = {
     ticket: {
       ...ticketDto,
+      startedBy: startedBy(ticket.starterName),
       comments: commentsWithAttachments,
     },
   };
