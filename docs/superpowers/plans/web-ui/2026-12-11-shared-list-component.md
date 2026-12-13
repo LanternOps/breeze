@@ -394,7 +394,8 @@ spec) would overwrite a list written by C3 in another tab. `GET /users/me` alrea
 ### C4. Web contract types (W2-0)
 
 `apps/web/src/components/shared/list/types.ts`: `ListColumn<Row>` (spec §3.1, verbatim, plus
-`testId?: string`), `ObjectAction<Row>` (§3.4 verbatim), `ListContext { scope: 'all' | 'org'; orgId:
+`testId?: string`), `ObjectAction<Row, Q = unknown>` (§3.4, with `run: (targets: ActionTargets<Q>)`
+and `minTargets?: number`), `ListContext { scope: 'all' | 'org'; orgId:
 string | null; permissions: ReadonlySet<string> }`, `ListQueryState { filter; search; sort; page;
 pageSize; cls? }`, `Page<Row> { rows: Row[]; total: number | null; classCounts? }`,
 `ListSource<Row, Q> = { kind: 'server'; toServerQuery(state: ListQueryState): Q; load(q: Q, signal:
