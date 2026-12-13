@@ -3,7 +3,7 @@
  * text was switched to (or back from) the form that evaluates the caller's
  * tenant context once per statement.
  *
- * Created in SQL migration 2027-02-11-100000-org-access-statement-predicate.sql;
+ * Created in SQL migration 2027-02-17-130000-org-access-statement-predicate.sql;
  * declared here for the drift check only and never read or written by app
  * code. breeze_app holds NO privilege on it (migration + ensureAppRole.ts).
  */
