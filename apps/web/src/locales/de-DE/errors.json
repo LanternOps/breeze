@@ -44,6 +44,7 @@
   "GROUP_NOT_REVIEWED": "Die Mitglieder dieser Gruppe werden nicht geprüft, daher gibt es nichts zuzulassen.",
   "GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED": "Diese Änderung versetzt eine Gruppe in die Prüfung oder nimmt sie aus der Prüfung heraus. Bestätigen Sie sie, um zu speichern.",
   "REVIEW_EXIT_REQUIRES_PERSON": "Nur eine im Dashboard angemeldete Person kann eine Gruppe aus der Prüfung nehmen.",
+  "GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS": "Diese Änderung würde eine Gruppe, auf die Sie keinen Zugriff haben, in die Prüfung versetzen oder aus ihr herausnehmen, daher wurde nichts gespeichert. Bitten Sie eine Person mit Zugriff auf alle betroffenen Gruppen, sie vorzunehmen.",
   "SCAN_ALREADY_QUEUED": "Für dieses Gerät ist bereits ein Scan in der Warteschlange.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Dieser Kontakt existiert nicht mehr oder steht Ihnen nicht zur Verfügung.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Dieser Kontakt hat keine E-Mail-Adresse. Fügen Sie zuerst eine hinzu.",

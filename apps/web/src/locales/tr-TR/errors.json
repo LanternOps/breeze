@@ -44,6 +44,7 @@
   "GROUP_NOT_REVIEWED": "Bu grubun üyeleri incelenmiyor, bu nedenle kabul edilecek bir şey yok.",
   "GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED": "Bu değişiklik bir grubu incelemeye alıyor veya incelemeden çıkarıyor. Kaydetmek için onaylayın.",
   "REVIEW_EXIT_REQUIRES_PERSON": "Bir grubu incelemeden yalnızca panele giriş yapmış bir kişi çıkarabilir.",
+  "GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS": "Bu değişiklik, erişiminiz olmayan bir grubu incelemeye alır veya incelemeden çıkarır; bu yüzden hiçbir şey kaydedilmedi. Etkilenen tüm gruplara erişimi olan birinden bu değişikliği yapmasını isteyin.",
   "SCAN_ALREADY_QUEUED": "Bu cihaz için zaten kuyrukta bekleyen bir tarama var.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Bu kişi artık yok veya size açık değil.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Bu kişinin e-posta adresi yok. Önce bir adres ekleyin.",

@@ -44,6 +44,7 @@
   "GROUP_NOT_REVIEWED": "I membri di questo gruppo non sono in revisione, quindi non c'è nulla da ammettere.",
   "GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED": "Questa modifica sposta un gruppo dentro o fuori dalla revisione. Confermala per salvare.",
   "REVIEW_EXIT_REQUIRES_PERSON": "Solo una persona che ha effettuato l'accesso alla dashboard può togliere un gruppo dalla revisione.",
+  "GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS": "Questa modifica metterebbe in revisione o toglierebbe dalla revisione un gruppo a cui non hai accesso, quindi non è stato salvato nulla. Chiedi a qualcuno con accesso a tutti i gruppi interessati di farla.",
   "SCAN_ALREADY_QUEUED": "Per questo dispositivo è già in coda una scansione.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Questo contatto non esiste più o non è disponibile per te.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Questo contatto non ha un indirizzo e-mail. Aggiungine uno prima.",

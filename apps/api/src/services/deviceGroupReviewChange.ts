@@ -162,6 +162,17 @@ export const REVIEW_EXIT_REQUIRES_PERSON_BODY = {
   code: ERROR_CODES.REVIEW_EXIT_REQUIRES_PERSON,
 } as const;
 
+/**
+ * The save would move a group the caller cannot read and write into or out of
+ * review. The answer names no group and lists no change, consumer or count:
+ * someone with access to every affected group makes the change.
+ */
+export const REVIEW_CHANGE_OUTSIDE_ACCESS_BODY = {
+  error: 'This change would move a device group you do not have access to into or out of review, so nothing was saved. '
+    + 'Ask someone with access to every affected group to make it.',
+  code: ERROR_CODES.GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS,
+} as const;
+
 export function reviewRevisionChangedBody(groupId: string, currentRevision: number): Record<string, unknown> {
   return {
     error: 'A device group changed after you confirmed this change, so nothing was saved. Reload it and save again.',

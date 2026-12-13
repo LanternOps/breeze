@@ -86,6 +86,7 @@ import {
   clearGroupAdmissions,
   decideReviewChanges,
   readReviewSnapshot,
+  REVIEW_CHANGE_OUTSIDE_ACCESS_BODY,
   REVIEW_EXIT_REQUIRES_PERSON_BODY,
   reviewChangeBody,
   reviewChangesBetween,
@@ -520,7 +521,14 @@ function sameFields(left: readonly string[], right: readonly string[]): boolean 
 }
 
 export interface OrgGroupApplyOptions {
-  /** Whether a referencing group that fails to evaluate may be named in the refusal. */
+  /**
+   * Whether the caller may read and write a referencing group through the
+   * groups API (its site ceiling). A referencing group that fails to evaluate
+   * is named in the refusal only when it passes, and the save settles a review
+   * change on a referencing group only when it passes (#13824 C7). Omitted:
+   * no group is named and every referencing group may be settled, as for a
+   * caller with every site of the organization.
+   */
   groupVisible?: GroupVisible;
   /**
    * The group's `updatedAt` as the caller last read it (an ISO instant). When
@@ -549,15 +557,24 @@ function membershipMayChange(plan: OrgGroupUpdatePlan): boolean {
  * confirmed change starts the group's admissions afresh: entering review
  * starts with none, and leaving it ends them. Throws to refuse, so the
  * savepoint undoes the write.
+ *
+ * A change on a group the caller may not change (`mayChange`: a referencing
+ * group outside its sites) refuses the whole save before anything is listed
+ * or confirmed, so the answer names no such group and none of its admissions
+ * end.
  */
 async function settleReviewChanges(
   groupIds: readonly string[],
   owner: { orgId: string | null; partnerId: string | null },
   before: ReviewSnapshot,
   review: ReviewChangeOptions | undefined,
+  mayChange: (groupId: string) => boolean,
 ): Promise<AppliedReviewChange[]> {
   const after = await readReviewSnapshot(groupIds);
   const changes = reviewChangesBetween(groupIds, before.kinds, after.kinds);
+  if (changes.some((change) => !mayChange(change.groupId))) {
+    throw new ReviewChangeRefusedError({ status: 403, body: { ...REVIEW_CHANGE_OUTSIDE_ACCESS_BODY } });
+  }
   const decision = decideReviewChanges(changes, review?.confirm ?? [], before.revisions, review?.interactive ?? false);
   if (decision.kind === 'confirmation_required') {
     throw new ReviewChangeRefusedError({ status: 409, body: await reviewChangeBody(changes, before, after) });
@@ -599,6 +616,15 @@ export async function applyOrgGroupUpdate(
   // undoes the write too (an update is idempotent, so it is retryable).
   const graph = [group.id, ...plan.referencing.map((row) => row.id)];
   const watchReview = membershipMayChange(plan);
+  // The saved group passed the caller's checks before this call; a referencing
+  // group is the caller's to settle only within its site ceiling.
+  const referencingSites = new Map(plan.referencing.map((row) => [row.id.toLowerCase(), row.siteId]));
+  const mayChange = (groupId: string): boolean => {
+    const id = groupId.toLowerCase();
+    if (id === group.id.toLowerCase()) return true;
+    if (!referencingSites.has(id)) return false;
+    return options.groupVisible ? options.groupVisible({ siteId: referencingSites.get(id) ?? null }) : true;
+  };
   const saved = await answerSaveFailure(group.orgId, () => withDbTransactionIfHeld(async () => {
     // With no referencing group and nothing to compare, the saved row's own
     // UPDATE is the first lock. A save that may change whether a group is
@@ -628,7 +654,7 @@ export async function applyOrgGroupUpdate(
     if (updated.orgId === null) return { updated, prunedDeviceIds, endedAdmissions, reviewChanges: [] };
     const evaluated = await reconcileOrgGroupMembership({ ...updated, orgId: updated.orgId }, plan);
     const reviewChanges = reviewBefore
-      ? await settleReviewChanges(graph, { orgId: updated.orgId, partnerId: null }, reviewBefore, options.review)
+      ? await settleReviewChanges(graph, { orgId: updated.orgId, partnerId: null }, reviewBefore, options.review, mayChange)
       : [];
     // An evaluation stamped the row: answer with the stamp.
     return { updated: evaluated ? await readSavedGroup(updated) : updated, prunedDeviceIds, endedAdmissions, reviewChanges };
@@ -980,7 +1006,12 @@ export async function updatePartnerDeviceGroup(
         .where(expectedUpdatedAt === undefined ? eq(deviceGroups.id, group.id) : and(eq(deviceGroups.id, group.id), updatedAtMatches(expectedUpdatedAt)))
         .returning();
       if (!row || !reviewBefore) return { updated: row, reviewChanges: [] };
-      return { updated: row, reviewChanges: await settleReviewChanges([group.id], { orgId: null, partnerId: row.partnerId }, reviewBefore, review) };
+      // The graph is the saved group alone (a partner-wide rule references no
+      // group), and the caller passed partnerWriteRefusal for it.
+      return {
+        updated: row,
+        reviewChanges: await settleReviewChanges([group.id], { orgId: null, partnerId: row.partnerId }, reviewBefore, review, () => true),
+      };
     });
   } catch (error) {
     if (error instanceof ReviewChangeRefusedError) return { ok: false, refusal: error.refusal };

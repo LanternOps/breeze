@@ -110,6 +110,10 @@ export const ERROR_CODES = {
   GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED',
   // Taking a group out of review is confirmed by a person in an interactive session only.
   REVIEW_EXIT_REQUIRES_PERSON: 'REVIEW_EXIT_REQUIRES_PERSON',
+  // A group save would move a group the caller cannot read and write (another
+  // site's group that references the saved one) into or out of review; nothing
+  // was saved, and the answer names no group.
+  GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS: 'GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

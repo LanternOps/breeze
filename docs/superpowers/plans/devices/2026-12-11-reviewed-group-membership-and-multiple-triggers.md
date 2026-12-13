@@ -529,6 +529,12 @@ confirming `enter` from the assistant is A5's (its schema lives in a B1a-owned f
 non-interactive caller answers 403 `REVIEW_EXIT_REQUIRES_PERSON`; a stale confirmation revision answers
 409 `GROUP_REVISION_CHANGED`. Audit: `device_group.review.entered` / `.left`, and
 `device_group.admission.cleared` per organization with `{ requestId, count, cause }`, written after commit.
+**Site ceiling (shipped in A3a):** a save settles a review change only on groups the caller can write through the
+groups API (`groupSiteAllowed`, passed as `groupVisible`). When a referencing group outside the caller's sites (or
+an org-wide group, for a site-restricted caller) would change, the whole save answers 403
+`GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS` before any change is listed or confirmed: no group id, revision, count or
+consumer, and no admission of that group ends. A partner save's graph is the saved group alone (partner-wide rules
+reference no group, and org rules cannot reference a partner-wide group).
 
 `services/groupConsumers.ts` (new):
 `export function listGroupExecutionConsumers(groupId: string, limit = 50): Promise<{ consumers: GroupConsumer[]; total: number }>`,

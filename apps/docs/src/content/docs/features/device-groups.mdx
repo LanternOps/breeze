@@ -253,7 +253,7 @@ Each member record includes:
 
 ### Dynamic groups as execution targets
 
-**v0.133.0+.** A group whose rules match on a field the device reports about itself, or that references such a group, is a [reviewed group](#reviewed-groups) and runs on its admitted devices. The rest of this section describes the groups and fields it applies to; the skip and warning behaviour below no longer applies to the self-reported fields in the first row of the table. Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged.
+**Unreleased.** A group whose rules match on a field the device reports about itself, or that references such a group, is a [reviewed group](#reviewed-groups) and runs on its admitted devices. The rest of this section describes the groups and fields it applies to; the skip and warning behaviour below no longer applies to the self-reported fields in the first row of the table. Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged.
 
 **v0.118.0+.** A dynamic group whose rules match on a field the device reports about itself is not used to decide where something **runs**. Because the device sets these values itself, Breeze skips the group as an execution target. These fields are:
 
@@ -280,7 +280,7 @@ Each skip, and each remote-access or containment restriction, is recorded in the
 
 | The group is skipped when | `reason` in the audit entry | What to do |
 |---|---|---|
-| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | From v0.133.0 the group is not skipped: it is a [reviewed group](#reviewed-groups) and runs on the devices a person admits. Before v0.133.0, rebuild the rules on fields Breeze accepts for targeting (below). |
+| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | From the next release (unreleased) the group is not skipped: it is a [reviewed group](#reviewed-groups) and runs on the devices a person admits. On earlier releases, rebuild the rules on fields Breeze accepts for targeting (below). |
 | Its rules reference another group (**Device Group** with **is**, **is not**, **is one of** or **is not one of**) that is skipped for any reason in this table, at any depth | the referenced group's reason | Fix the referenced group, or remove the reference. |
 | Its rules cannot be read | `unreadable_rules` | Open the group and save its rules again. |
 | Its rules reference a group that no longer exists or belongs to another organization | `unavailable` | Remove the reference, or point it at a group of the same organization. |
@@ -336,6 +336,7 @@ A redacted partner-wide group shows `null`. The AI assistant's `manage_groups` `
 A save whose rule change moves a group into review, or out of it, needs a confirmation. `PATCH /api/v1/groups/:id` (and the legacy devices groups route) answers `409` with code `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` and, for each affected group, the direction (`enter` or `exit`), the group's `revision`, how many devices it runs on before and after (entering a review leaves 0 until devices are admitted), and the policies, automations and flows that use it. Send the save again with `confirmReviewChange: [{ groupId, direction, revision }]`.
 
 - Leaving review must be confirmed by a signed-in person. An API key or automation gets `403` `REVIEW_EXIT_REQUIRES_PERSON`. A confirmation with a stale `revision` answers `409` `GROUP_REVISION_CHANGED`.
+- A save may change the review state only of groups the caller can edit. When a group in a site the caller has no access to (or an organization-wide group, for a caller limited to some sites) references the saved group and would move into or out of review, the save answers `403` `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS`, names no group, and changes nothing. Someone with access to every affected group makes the change.
 - For an organization group, entering or leaving review clears its admissions (audited). For a partner-wide group, leaving review keeps its admissions for now.
 - The AI assistant's group update does not confirm a review change in this release: such a save is refused with the confirmation code.
 
@@ -551,6 +552,7 @@ A create whose membership evaluation fails writes no group and answers the error
 | `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time. Nothing was saved; send the same save again. |
 | `409` | `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` | The save moves a group into or out of [review](#saving-a-group-into-or-out-of-review). Send it again with `confirmReviewChange`. |
 | `403` | `REVIEW_EXIT_REQUIRES_PERSON` | A review exit confirmed by an API key or automation. |
+| `403` | `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS` | The save would move a group the caller cannot edit (in another site) into or out of review. Nothing was saved. |
 | `409` | `GROUP_CHANGED` | `PATCH /groups/:id` only: the request carried `expectedUpdatedAt` and the group was saved since that time. Nothing was saved; read the group again and make the change again. |
 | `422` | `filter_query_timeout` | A filter in the save ran out of time. |
 
