@@ -3023,7 +3023,8 @@
       "skipped": "{{skipped}} of {{selected}} selected will be skipped.",
       "mixedOrg": "The selection spans more than one organization.",
       "unavailable": "Bulk actions are unavailable until the list loads.",
-      "counting": "Counting eligible rows…"
+      "counting": "Counting eligible rows…",
+      "countFailed": "The eligible count could not be loaded. Clear the selection and choose it again."
     },
     "row": {
       "actionsHeader": "Row actions",
@@ -3079,6 +3080,7 @@
     },
     "preferences": {
       "saveFailed": "Your list settings could not be saved. They are kept in this browser."
-    }
+    },
+    "actionFailed": "The action could not be completed."
   }
 }

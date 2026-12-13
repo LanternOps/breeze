@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { handleActionError } from '../../../lib/runAction';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
 import type { ActionTargets, ObjectAction, RowFacts } from './types';
 
@@ -47,11 +48,13 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
   const run = (action: ObjectAction<Row, Q>) => {
     if (reasonFor(action, row) !== null) return;
     const targets: ActionTargets<Q> = { mode: 'ids', ids: [rowId], facts: getRowFacts ? [getRowFacts(row)] : [] };
-    // The action reports its own outcome (runAction or its dialog); a rejection
-    // that escapes it is logged rather than left unhandled.
+    // An ActionError was already toasted by runAction; anything else gets a toast here.
     void Promise.resolve()
       .then(() => action.run(targets))
-      .catch((err: unknown) => console.error(`[list] row action "${action.id}" failed`, err));
+      .catch((err: unknown) => {
+        console.error(`[list] row action "${action.id}" failed`, err);
+        handleActionError(err, t('list.actionFailed'));
+      });
   };
 
   const items: ActionMenuItem[] = inMenu.map((action) => {

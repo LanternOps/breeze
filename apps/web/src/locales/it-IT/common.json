@@ -3023,7 +3023,8 @@
       "skipped": "{{skipped}} delle {{selected}} righe selezionate verranno saltate.",
       "mixedOrg": "La selezione comprende più di un'organizzazione.",
       "unavailable": "Le azioni di massa non sono disponibili finché l'elenco non è caricato.",
-      "counting": "Conteggio delle righe idonee…"
+      "counting": "Conteggio delle righe idonee…",
+      "countFailed": "Impossibile caricare il numero di righe idonee. Cancella la selezione e sceglila di nuovo."
     },
     "row": {
       "actionsHeader": "Azioni riga",
@@ -3079,6 +3080,7 @@
     },
     "preferences": {
       "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser."
-    }
+    },
+    "actionFailed": "Impossibile completare l’azione."
   }
 }

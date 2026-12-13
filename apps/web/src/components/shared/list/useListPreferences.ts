@@ -129,7 +129,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const pending = useRef<ListPreferences | null>(null);
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
-  // First failed write toasts through runAction; later ones are quiet.
+  // The first failed write of a run toasts through runAction; later ones are quiet until a write succeeds.
   const hasFailed = useRef(false);
 
   const flush = useCallback(() => {
@@ -144,6 +144,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     const quiet = hasFailed.current;
     saveListPreferences(listId, prefs, quiet ? { quiet: true } : undefined).then(
       (saved) => {
+        hasFailed.current = false;
         const store = useAuthStore.getState();
         const current = (store.user?.preferences ?? {}) as Record<string, unknown>;
         const currentLists = isRecord(current.lists) ? current.lists : {};
@@ -151,8 +152,9 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
           preferences: { ...current, lists: { ...currentLists, [listId]: saved } } as UserPreferences,
         });
       },
-      () => {
+      (err: unknown) => {
         hasFailed.current = true;
+        console.warn(`[list] saving preferences for "${listId}" failed; kept in this browser`, err);
       },
     );
   }, []);

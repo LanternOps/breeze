@@ -2,6 +2,7 @@ import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as Re
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { i18n } from '../../../lib/i18n';
+import { handleActionError } from '../../../lib/runAction';
 import { formatNumber } from '../../../lib/i18n/format';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
 import type { MatchingCount, ObjectAction } from './types';
@@ -17,8 +18,12 @@ export interface BulkGate {
 
 export type BulkGateInput<Row> =
   | { mode: 'ids'; rows: ReadonlyMap<string, TickedRow<Row>> }
-  /** `count`: the server's preflight answer, 'pending' while it runs, null when the list has no preflight. */
-  | { mode: 'matching'; selected: number; count: MatchingCount | 'pending' | null };
+  /**
+   * `count`: the server's preflight answer; 'pending' while it runs;
+   * 'unavailable' when it failed or gave no answer for this action (the action
+   * stays disabled); null only when the list has no preflight at all.
+   */
+  | { mode: 'matching'; selected: number; count: MatchingCount | 'pending' | 'unavailable' | null };
 
 function capReason<Row, Q>(action: ObjectAction<Row, Q>, eligible: number): string | null {
   if (action.maxTargets !== undefined && eligible > action.maxTargets) {
@@ -49,6 +54,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
 
   const { selected, count } = input;
   if (count === 'pending') return { eligible: selected, selected, reason: i18n.t('common:list.bulk.counting') };
+  if (count === 'unavailable') return { eligible: 0, selected, reason: i18n.t('common:list.bulk.countFailed') };
   if (count === null) return { eligible: selected, selected, reason: capReason(action, selected) };
   const { eligible } = count;
   if (count.blockReason === 'mixedOrg') return { eligible, selected, reason: i18n.t('common:list.bulk.mixedOrg') };
@@ -109,8 +115,9 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
     try {
       await onRun(action);
     } catch (err) {
-      // The action reports its own outcome; one that escapes it is logged.
+      // An ActionError was already toasted by runAction; anything else gets a toast here.
       console.error(`[list] bulk action "${action.id}" failed`, err);
+      handleActionError(err, t('list.actionFailed'));
     } finally {
       const el = trigger();
       const active = document.activeElement;

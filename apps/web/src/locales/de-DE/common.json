@@ -3023,7 +3023,8 @@
       "skipped": "{{skipped}} von {{selected}} ausgewählten Zeilen werden übersprungen.",
       "mixedOrg": "Die Auswahl umfasst mehr als eine Organisation.",
       "unavailable": "Sammelaktionen sind erst verfügbar, wenn die Liste geladen ist.",
-      "counting": "Infrage kommende Zeilen werden gezählt…"
+      "counting": "Infrage kommende Zeilen werden gezählt…",
+      "countFailed": "Die Anzahl infrage kommender Zeilen konnte nicht geladen werden. Heben Sie die Auswahl auf und wählen Sie erneut."
     },
     "row": {
       "actionsHeader": "Zeilenaktionen",
@@ -3079,6 +3080,7 @@
     },
     "preferences": {
       "saveFailed": "Ihre Listeneinstellungen konnten nicht gespeichert werden. Sie bleiben in diesem Browser erhalten."
-    }
+    },
+    "actionFailed": "Die Aktion konnte nicht abgeschlossen werden."
   }
 }

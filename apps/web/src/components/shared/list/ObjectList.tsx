@@ -171,41 +171,49 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
     [actions, can],
   );
+  const bulkActionIds = bulkActions.map((a) => a.id).join('\u0000');
   const hasRowActions = useMemo(() => rowSurfaceActions(actions, can).length > 0, [actions, can]);
 
   // An all-matching selection asks the server how many rows each bulk action would take.
-  const [preflight, setPreflight] = useState<Record<string, MatchingCount> | 'pending' | null>(null);
+  const [preflight, setPreflight] = useState<Record<string, MatchingCount> | 'pending' | 'failed' | null>(null);
   const matchingKey =
     selection.selection.mode === 'matching'
       ? JSON.stringify([selection.selection.query, [...selection.selection.excluded]])
       : null;
   const preflightSeq = useRef(0);
+  const preflightInputs = useRef({ onMatchingPreflight, bulkActions });
+  preflightInputs.current = { onMatchingPreflight, bulkActions };
   useEffect(() => {
     const seq = ++preflightSeq.current;
-    if (matchingKey === null || !onMatchingPreflight || selection.selection.mode !== 'matching') {
+    const inputs = preflightInputs.current;
+    if (matchingKey === null || !inputs.onMatchingPreflight || selection.selection.mode !== 'matching') {
       setPreflight(null);
       return;
     }
     setPreflight('pending');
     const { query, excluded } = selection.selection;
-    onMatchingPreflight(bulkActions, query, [...excluded]).then(
+    inputs.onMatchingPreflight(inputs.bulkActions, query, [...excluded]).then(
       (counts) => {
         if (seq === preflightSeq.current) setPreflight(counts);
       },
       (err: unknown) => {
         if (seq !== preflightSeq.current) return;
         console.error('[list] counting the matching selection failed', err);
-        // Without counts, each action is held to its cap against the selected count.
-        setPreflight(null);
+        // Without counts no bulk action can be checked, so each stays disabled with the reason.
+        setPreflight('failed');
       },
     );
-    // `matchingKey` stands for the selection's query and exclusions.
+    // `matchingKey` stands for the selection's query and exclusions, `bulkActionIds` for the
+    // actions (a parent may pass a new array or handler on every render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matchingKey, onMatchingPreflight, bulkActions]);
+  }, [matchingKey, bulkActionIds, onMatchingPreflight !== undefined]);
 
   const gateInputFor = (action: ObjectAction<Row, Q>): BulkGateInput<Row> => {
     if (selection.selection.mode === 'ids') return { mode: 'ids', rows: selection.tickedRows() };
-    const count = preflight === 'pending' ? 'pending' : preflight?.[action.id] ?? null;
+    let count: MatchingCount | 'pending' | 'unavailable' | null = null;
+    if (preflight === 'pending') count = 'pending';
+    else if (preflight === 'failed') count = 'unavailable';
+    else if (preflight !== null) count = preflight[action.id] ?? 'unavailable';
     return { mode: 'matching', selected: selection.selectedCount, count };
   };
 

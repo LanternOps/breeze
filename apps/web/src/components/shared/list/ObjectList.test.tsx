@@ -284,6 +284,67 @@ describe('ObjectList: loading, states and paging', () => {
     expect(source.load).not.toHaveBeenCalled();
   });
 
+  it('a list that requires an organization loads once one is chosen', () => {
+    useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false } as never);
+    const { source } = serverSource();
+    renderList({ source, requiresOrg: true });
+    expect(screen.queryByTestId('fruit-list-state-org-required')).toBeNull();
+    expect(source.load).toHaveBeenCalledTimes(1);
+  });
+
+  it('never shows the rows of the previous organization while the new one loads', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false } as never);
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    expect(calls).toHaveLength(2);
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+  });
+
+  it('dims the table only for a refetch that runs past 300 ms', async () => {
+    vi.useFakeTimers();
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(screen.queryByRole('table')).toBeNull();
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    expect(table()).not.toHaveAttribute('aria-busy');
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    act(() => vi.advanceTimersByTime(299));
+    expect(table()).not.toHaveAttribute('aria-busy');
+    act(() => vi.advanceTimersByTime(1));
+    expect(table()).toHaveAttribute('aria-busy', 'true');
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    expect(table()).not.toHaveAttribute('aria-busy');
+  });
+
+  it('Retry counts the total again, so a refresh after a change is not stale', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    expect(calls[1]!.query.includeTotal).toBe(false);
+    await act(async () => {
+      calls[1]!.reject({ kind: 'network', message: 'down' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByTestId('fruit-list-state-retry'));
+    expect(calls[2]!.query.includeTotal).toBe(true);
+  });
+
+  it('the pager is a labelled navigation landmark with named icon buttons', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    const nav = screen.getByRole('navigation', { name: 'Pagination' });
+    for (const name of ['First page', 'Previous page', 'Next page', 'Last page']) {
+      expect(within(nav).getByRole('button', { name })).toBeInTheDocument();
+    }
+  });
+
   it('a static source with more rows than the page size warns once in development', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(60) } });
@@ -371,6 +432,62 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(onMatchingPreflight).toHaveBeenCalledWith([run], calls[0]!.query, []);
   });
 
+  it('when counting the matching selection fails, bulk actions stay disabled with the reason', async () => {
+    const { source, calls } = serverSource();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onMatchingPreflight = vi.fn().mockRejectedValue(new Error('down'));
+    renderList({ source, actions: [action({ id: 'Export' })], onMatchingPreflight });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fruit-list-bulk-action-Export')).toHaveAttribute(
+        'title',
+        'The eligible count could not be loaded. Clear the selection and choose it again.',
+      ),
+    );
+    expect(screen.getByTestId('fruit-list-bulk-action-Export')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('an action the count does not answer for stays disabled', async () => {
+    const { source, calls } = serverSource();
+    const onMatchingPreflight = vi.fn().mockResolvedValue({});
+    renderList({ source, actions: [action({ id: 'Export' })], onMatchingPreflight });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fruit-list-bulk-action-Export')).toHaveAttribute(
+        'title',
+        'The eligible count could not be loaded. Clear the selection and choose it again.',
+      ),
+    );
+  });
+
+  it('counts the matching selection once even when the parent passes new actions each render', async () => {
+    const { source, calls } = serverSource();
+    const onMatchingPreflight = vi.fn().mockResolvedValue({ Export: { eligible: 3214, overCap: false, blockReason: null } });
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Export' })], onMatchingPreflight });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    await waitFor(() => expect(onMatchingPreflight).toHaveBeenCalledTimes(1));
+    rerender(<ObjectList {...props} actions={[action({ id: 'Export' })]} onMatchingPreflight={(...a) => onMatchingPreflight(...a)} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onMatchingPreflight).toHaveBeenCalledTimes(1);
+  });
+
+  it('ticking a phone card selects the row', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Export' })] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-cards-card-select-f1'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    expect(within(table()).getByTestId('fruit-list-table-select-f1')).toBeChecked();
+  });
+
   it('a filter change clears the selection and announces it', async () => {
     const { source, calls } = serverSource();
     let api: ListToolbarApi | null = null;
@@ -423,5 +540,23 @@ describe('ObjectList: selection and the bulk bar', () => {
     act(() => rowLink('f0').focus());
     fireEvent.keyDown(rowLink('f0'), { key: 'ArrowDown' });
     expect(rowLink('f1')).toHaveFocus();
+  });
+
+  it('every control in the active row is a tab stop together, and none in the other rows', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Open', primary: true }), action({ id: 'Peel' })] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    const controls = (id: string) => [
+      within(table()).getByTestId(`fruit-list-table-select-${id}`),
+      within(screen.getByTestId(`fruit-list-table-row-${id}`)).getByRole('link'),
+      within(table()).getByTestId(`fruit-list-inline-Open-${id}`),
+      within(table()).getByTestId(`fruit-list-menu-${id}`),
+    ];
+    for (const el of controls('f0')) expect(el).toHaveAttribute('tabindex', '0');
+    for (const el of controls('f1')) expect(el).toHaveAttribute('tabindex', '-1');
+    act(() => controls('f0')[1]!.focus());
+    fireEvent.keyDown(controls('f0')[1]!, { key: 'ArrowDown' });
+    for (const el of controls('f1')) expect(el).toHaveAttribute('tabindex', '0');
+    for (const el of controls('f0')) expect(el).toHaveAttribute('tabindex', '-1');
   });
 });

@@ -3023,7 +3023,8 @@
       "skipped": "Seçili {{selected}} satırdan {{skipped}} tanesi atlanacak.",
       "mixedOrg": "Seçim birden fazla kuruluşu kapsıyor.",
       "unavailable": "Toplu eylemler liste yüklenene kadar kullanılamaz.",
-      "counting": "Uygun satırlar sayılıyor…"
+      "counting": "Uygun satırlar sayılıyor…",
+      "countFailed": "Uygun satır sayısı yüklenemedi. Seçimi temizleyip yeniden seçin."
     },
     "row": {
       "actionsHeader": "Satır eylemleri",
@@ -3079,6 +3080,7 @@
     },
     "preferences": {
       "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
-    }
+    },
+    "actionFailed": "İşlem tamamlanamadı."
   }
 }

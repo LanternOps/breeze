@@ -161,6 +161,18 @@ describe('useListPreferences', () => {
     expect(JSON.parse(localStorage.getItem(listPreferencesStorageKey('u1', 'devices'))!).pageSize).toBe(25);
   });
 
+  it('a successful write ends the quiet run, so the next failure toasts again', async () => {
+    saveListPreferences.mockRejectedValueOnce(new Error('down')).mockImplementationOnce((_id: string, prefs: unknown) => Promise.resolve(prefs)).mockRejectedValueOnce(new Error('down'));
+    const { result } = renderHook(() => useListPreferences(ARGS));
+    for (const size of [100, 25, 10] as const) {
+      act(() => result.current.setPageSize(size));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+    }
+    expect(saveListPreferences.mock.calls.map((call) => call[2])).toEqual([undefined, { quiet: true }, undefined]);
+  });
+
   it('moveColumn swaps among visible columns and no-ops at the ends', () => {
     const { result } = renderHook(() => useListPreferences(ARGS));
     act(() => result.current.toggleColumn('site')); // visible: name status os site

@@ -3023,7 +3023,8 @@
       "skipped": "{{skipped}} des {{selected}} lignes sélectionnées seront ignorées.",
       "mixedOrg": "La sélection couvre plusieurs organisations.",
       "unavailable": "Les actions groupées sont indisponibles tant que la liste n’est pas chargée.",
-      "counting": "Comptage des lignes admissibles…"
+      "counting": "Comptage des lignes admissibles…",
+      "countFailed": "Le nombre de lignes admissibles n’a pas pu être chargé. Effacez la sélection et refaites-la."
     },
     "row": {
       "actionsHeader": "Actions de ligne",
@@ -3079,6 +3080,7 @@
     },
     "preferences": {
       "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
-    }
+    },
+    "actionFailed": "L’action n’a pas pu être effectuée."
   }
 }

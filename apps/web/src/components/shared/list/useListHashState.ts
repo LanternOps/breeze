@@ -1,7 +1,7 @@
 // The list's transient state (filter, groups, search, sort, page, size, class)
 // lives in window.location.hash so a view is linkable and survives reloads.
 import { useCallback } from 'react';
-import { LIST_PAGE_SIZES, type FilterConditionGroup, type ListPageSize } from '@breeze/shared';
+import { LIST_PAGE_SIZES, filterConditionGroupSchema, type FilterConditionGroup, type ListPageSize } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
@@ -62,15 +62,8 @@ export function encodeListFilter(group: FilterConditionGroup | null): string {
 export function decodeListFilter(raw: string): FilterConditionGroup | null {
   if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(fromBase64Url(raw));
-    if (
-      parsed === null ||
-      typeof parsed !== 'object' ||
-      !Array.isArray((parsed as { conditions?: unknown }).conditions)
-    ) {
-      return null;
-    }
-    return parsed as FilterConditionGroup;
+    const parsed = filterConditionGroupSchema.safeParse(JSON.parse(fromBase64Url(raw)));
+    return parsed.success ? (parsed.data as FilterConditionGroup) : null;
   } catch {
     return null;
   }

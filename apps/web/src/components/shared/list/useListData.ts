@@ -27,9 +27,10 @@ function toLoadError(err: unknown): ListLoadError {
     if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
       return { kind: kind as ListLoadError['kind'], message: typeof message === 'string' ? message : '' };
     }
-    if (err instanceof Error) return { kind: 'network', message: err.message };
   }
-  return { kind: 'network', message: '' };
+  // Not a typed load error: a fault in the source itself, so keep a trace of it.
+  console.error('[list] the list source rejected with an unexpected error', err);
+  return { kind: 'network', message: err instanceof Error ? err.message : '' };
 }
 
 function isAbort(err: unknown): boolean {
@@ -101,7 +102,7 @@ export function useListData<Row, Q>({
 }): ListData<Row, Q> {
   const settled = useSettledState(state, enabled);
   const [reloadToken, setReloadToken] = useState(0);
-  const [result, setResult] = useState<{ rows: Row[]; total: number | null; query: Q | null } | null>(null);
+  const [result, setResult] = useState<{ rows: Row[]; total: number | null; query: Q | null; scopeKey: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ListLoadError | null>(null);
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
@@ -130,7 +131,7 @@ export function useListData<Row, Q>({
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query });
+        setResult({ rows: page.rows, total, query, scopeKey });
         setError(null);
         setLoading(false);
       },
@@ -176,18 +177,24 @@ export function useListData<Row, Q>({
     return { rows: rows.slice(start, start + state.pageSize), total: staticRows.length };
   }, [columns, staticRows, state.page, state.pageSize, state.sort]);
 
-  const retry = () => setReloadToken((n) => n + 1);
+  const retry = () => {
+    // A retry is also how a page refreshes after a change, so it counts again.
+    totalCache.current = null;
+    setReloadToken((n) => n + 1);
+  };
 
   if (staticPage) {
     return { rows: staticPage.rows, total: staticPage.total, loaded: true, loading: false, error: null, query: null, retry };
   }
+  // Rows of another organization scope are never shown as this one's.
+  const current = result !== null && result.scopeKey === scopeKey ? result : null;
   return {
-    rows: result?.rows ?? [],
-    total: result?.total ?? null,
-    loaded: result !== null,
+    rows: current?.rows ?? [],
+    total: current?.total ?? null,
+    loaded: current !== null,
     loading: enabled && loading,
     error,
-    query: result?.query ?? null,
+    query: current?.query ?? null,
     retry,
   };
 }

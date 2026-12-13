@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { BulkBar, gateBulkAction, type BulkBarProps, type BulkGate } from './BulkBar';
 import type { ObjectAction, RowFacts } from './types';
 import type { TickedRow } from './useListSelection';
+import { ActionError } from '../../../lib/runAction';
+
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('../Toast', () => ({ showToast }));
 
 interface Fruit {
   id: string;
@@ -80,6 +84,15 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
   it('in matching mode while the count is pending the action waits', () => {
     const run = action({ id: 'Run script', maxTargets: 500 });
     expect(gateBulkAction(run, { mode: 'matching', selected: 40, count: 'pending' }).reason).toBe('Counting eligible rows…');
+  });
+
+  it('in matching mode a failed or missing count keeps the action disabled', () => {
+    const run = action({ id: 'Export' });
+    expect(gateBulkAction(run, { mode: 'matching', selected: 40, count: 'unavailable' })).toEqual({
+      eligible: 0,
+      selected: 40,
+      reason: 'The eligible count could not be loaded. Clear the selection and choose it again.',
+    });
   });
 
   it('in matching mode without a preflight, only the cap is checked against the selected count', () => {
@@ -189,5 +202,20 @@ describe('BulkBar', () => {
     expect(bar.className).toMatch(/(^|\s)fixed(\s|$)/);
     expect(bar.className).toMatch(/bottom-0/);
     expect(bar.className).toMatch(/sm:static/);
+  });
+});
+
+describe('BulkBar: a failed action', () => {
+  it('toasts an unexpected failure and leaves an ActionError to runAction', async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    showToast.mockClear();
+    renderBar({ onRun: vi.fn().mockRejectedValueOnce(new TypeError('x')).mockRejectedValueOnce(new ActionError('Peel failed', 500)) });
+    await user.click(screen.getByTestId('fruit-bulk-action-Peel'));
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'The action could not be completed.', type: 'error' }));
+    await user.click(screen.getByTestId('fruit-bulk-action-Peel'));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(2));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 });

@@ -3,6 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RowActions } from './RowActions';
 import type { ObjectAction, RowFacts } from './types';
+import { ActionError } from '../../../lib/runAction';
+
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('../Toast', () => ({ showToast }));
 
 interface Fruit {
   id: string;
@@ -117,6 +121,20 @@ describe('RowActions', () => {
     await user.click(screen.getByTestId('fruit-menu-f1'));
     await user.click(screen.getByRole('menuitem', { name: 'peel' }));
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledWith({ message: 'The action could not be completed.', type: 'error' });
+    error.mockRestore();
+  });
+
+  it('does not toast again for an ActionError, which runAction already reported', async () => {
+    const user = userEvent.setup();
+    showToast.mockClear();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = action({ id: 'peel', run: vi.fn().mockRejectedValue(new ActionError('Peel failed', 500)) });
+    renderActions([failing]);
+    await user.click(screen.getByTestId('fruit-menu-f1'));
+    await user.click(screen.getByRole('menuitem', { name: 'peel' }));
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(showToast).not.toHaveBeenCalled();
     error.mockRestore();
   });
 });

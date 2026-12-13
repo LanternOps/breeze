@@ -43,6 +43,10 @@ describe('filter codec', () => {
       expect(decodeListFilter(raw)).toBeNull();
     }
   });
+  it('rejects a group whose conditions do not match the shared filter schema', () => {
+    const bad = encodeListFilter({ operator: 'AND', conditions: [{ nope: true }] } as unknown as FilterConditionGroup);
+    expect(decodeListFilter(bad)).toBeNull();
+  });
 });
 
 describe('parse / write', () => {

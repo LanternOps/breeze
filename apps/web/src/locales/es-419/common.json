@@ -3023,7 +3023,8 @@
       "skipped": "Se omitirán {{skipped}} de las {{selected}} seleccionadas.",
       "mixedOrg": "La selección abarca más de una organización.",
       "unavailable": "Las acciones masivas no están disponibles hasta que cargue la lista.",
-      "counting": "Contando las filas aptas…"
+      "counting": "Contando las filas aptas…",
+      "countFailed": "No se pudo cargar la cantidad de filas aptas. Borra la selección y vuelve a elegirla."
     },
     "row": {
       "actionsHeader": "Acciones de fila",
@@ -3079,6 +3080,7 @@
     },
     "preferences": {
       "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
-    }
+    },
+    "actionFailed": "No se pudo completar la acción."
   }
 }
