@@ -360,44 +360,75 @@ row that is only reviewable. A group whose rule references a reviewable group is
 
 ### C5. Shared member reader (A2b; switch-on in A3a)
 
-`services/executionGroupMembers.ts` (new):
+`services/executionGroupMembers.ts` (row reads in `services/executionGroupMemberRows.ts`, imported by the
+reader only):
 
 ```ts
 export interface ExecutionGroupMembers { groupId: string; source: 'members' | 'admissions'; deviceIds: string[]; notAdmitted: number }
 export interface ExecutionGroupReadResult { groups: ExecutionGroupMembers[]; refusedGroups: RefusedExecutionGroup[] }
 export function readExecutionGroupMembers(
   groupIds: string[],
-  options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null },
+  options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null; deviceIds?: readonly string[] },
 ): Promise<ExecutionGroupReadResult>;
+export interface DeviceExecutionGroups { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: RefusedExecutionGroup[] }
 export function executionGroupsForDevice(
   deviceId: string,
-  options: { scan?: ExecutionTargetScan; candidateGroupIds?: string[] },
-): Promise<{ storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: RefusedExecutionGroup[] }>;
+  options: { scope: 'device' | 'group'; scan?: ExecutionTargetScan; candidateGroupIds?: readonly string[]; executor?: DbExecutor },
+): Promise<DeviceExecutionGroups>;
+export function executionGroupsForDevices(deviceIds: readonly string[], options: /* as above */): Promise<Map<string, DeviceExecutionGroups>>;
+export function storedGroupIdsForDevice(s)(...);   // unjudged stored groups (hierarchy loads, restrictive reads)
+export function admittedGroupIdsForDevice(s)(...); // admitted groups in effect; none, and no read, while the switch is off
 export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a; tests override with __setReviewedGroupsExecuteForTest
 ```
 
-- Verdict and read in one call: the reader judges (through `resolveExecutionSafeGroupIds` internals and
-  the scan memo), then reads; if a group's `filter_revision` changed between the two it re-judges once,
-  then refuses with `unavailable`.
-- `source 'members'`: stored `device_group_memberships` rows, excluding decommissioned devices.
+- Verdict and read in one call: the reader judges through `judgeExecutionTargetGroups`
+  (`executionTargetGating.ts`, the body of `resolveExecutionSafeGroupIds`, which also returns the
+  reviewable refusals and the `filter_revision` each requested group was judged at) and the scan memo,
+  then reads. Group scope reads members after the judgement and the revisions after the members; device
+  scope reads the device's rows (with their groups' revisions) before the judgement. While reviewed
+  groups run, a requested group judged at another revision than it was read at (or deleted meanwhile)
+  is read and judged once more (a scan forgets its rows first); if it moved again it is refused as
+  `unavailable` for that call. While they do not run, each group is judged once and no revision is read,
+  as the callers did before. (A3a: that refusal is worded and classified like a group that was not found;
+  decide whether it needs its own reason before a caller filters "not found" refusals.)
+- `scope` is required for device scope and is the member check the caller used before
+  (`'device'`: the device's own rows; `'group'`: the whole group, shared through `scan`).
+  `executor` runs the row reads inside a caller's transaction (the effective-configuration preview).
+  `candidateGroupIds` limits the read and the judgement to those of the device's groups.
+- `source 'members'`: stored `device_group_memberships` rows **exactly as the callers read them before**,
+  decommissioned devices included. (A2b deviation: excluding decommissioned devices here would change
+  what policy evaluation resolves today, since it includes them for group targets as it does for site and
+  organization targets; the reader ships dark instead. Excluding them is a separate decision.)
 - `source 'admissions'` (only when `reviewedGroupsExecute()`): `admitted` rows joined to the device, the
   device not decommissioned, in the group's site when the group is site-bound, and for an org group in
   the group's org, for a partner group in an org of the group's partner. With the switch off a reviewable
-  group is a refusal exactly as today (same reason, same warnings, same audit action).
+  group is a refusal exactly as today (same reason, same warnings, same audit action), and no admission
+  row is read.
 - `notAdmitted`: for an admissions group, current members with no `admitted` row (proposals).
+- `deviceIds` (group scope): reads only those devices' rows, for a membership check; the group is still
+  judged whole, and such a read is not kept in the scan.
 - `executionGroupsForDevice` finds candidate groups in memberships **and** admissions (an admitted
   device the rule no longer matches has no membership row). It returns the stored set and the
   execution set separately: a feature that grants a capability chooses by `executionGroupIds`; a
   feature that restricts or protects keeps reading `storedGroupIds`, as it reads stored members today, so
-  an unadmitted member stays under a restrictive policy.
+  an unadmitted member stays under a restrictive policy. With the switch off `executionGroupIds` is
+  today's accepted stored groups and every stored group is either in it or refused.
 - Reviewed groups never enter the legacy `allowedGroupIds` of `resolveExecutionSafeGroupIds`, and inline
   conditions that reference one (including "is not in") stay refused.
 - **Flows:** for an ordinary group the reader keeps the live rule predicate the flows gate compiles
   today (`services/flows/fleetFilterGroupGate.ts:102`, with the run-org snapshot, pins and nested
   exclusions); for a reviewed root it reads admissions. A general switch of flows to stored membership
   is not part of this feature.
-- The scan memo (`ExecutionTargetScan`, `services/executionTargetGating.ts:95`) gains an admitted-rows
-  cache keyed by group id.
+- The scan memo (`ExecutionTargetScan`, `services/executionTargetGating.ts`) has an admitted-rows cache
+  keyed by group id (`admitted`), filled by whole-group reads only.
+- Moved in A2b, and each one's choice (named in its tests): automation winner, security agents,
+  containment permits, helper level, standalone maintenance windows, auto-remediation and compliance-scan
+  targets: capability (`executionGroupIds` / the reader's groups); containment and helper keep a refused
+  stored group's row as a restriction or ceiling; effective configuration: protective rows from
+  `storedGroupIds`, execution-gated rows from `executionGroupIds`; precedence reads the reached devices'
+  stored and admitted groups, and keeps its per-group verdict. Precedence's per-device answer with the
+  switch on also depends on `expandAssignmentsToDevices` (`configPolicyAssignmentDevices.ts`, G1g),
+  which A2c moves.
 
 ### C6. Admissions API and audit (A3a)
 

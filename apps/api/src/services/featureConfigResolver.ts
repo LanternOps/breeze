@@ -63,7 +63,14 @@ import type { TokenPayload } from './jwt';
 import type { DbExecutor } from './monitors/monitorCompiler';
 import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
-import { auditRefusedExecutionGroups, createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import { auditRefusedExecutionGroups, createExecutionTargetScan, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import {
+  admittedGroupIdsForDevice,
+  executionGroupsForDevice,
+  executionGroupsForDevices,
+  storedGroupIdsForDevice,
+  storedGroupIdsForDevices,
+} from './executionGroupMembers';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
@@ -153,11 +160,10 @@ export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor
     .where(eq(organizations.id, device.orgId))
     .limit(1);
 
-  // 3. Load device group memberships
-  const groupRows = await executor
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
+  // 3. The device's stored groups (memberships), unjudged: a capability-granting
+  // caller asks the shared member reader which of them, and of its admitted
+  // groups, may grant it something.
+  const groupIds = await storedGroupIdsForDevice(deviceId, executor);
 
   return {
     deviceId: device.id,
@@ -166,7 +172,7 @@ export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor
     // A device parked in its partner's holding org gets no partner-level
     // assignment: nothing partner-wide applies to it until it is assigned.
     partnerId: isUnassignedPoolOrgType(org?.type) ? null : org?.partnerId ?? null,
-    groupIds: groupRows.map((r) => r.groupId),
+    groupIds,
     deviceRole: device.deviceRole,
     osType: device.osType,
   };
@@ -451,20 +457,28 @@ function auditRefusedAutomationGroups(
  * needs `devices.write`, so retirement must not suppress broader automations.
  *
  * `automation` is execution_gated: a device group assignment is a candidate
- * only when the shared execution-target judge accepts the group, judged
- * whole (`scope: 'group'`), exactly as a scheduled run of that group
- * assignment judges it (`resolveDeviceIdsForAssignment`). A refused group's
- * assignment is not a candidate, so the next-ranked candidate wins; each
- * refused group that held a candidate is audited. The event fan-out, the
- * schedule path's per-device winner check and policy workflows all choose
- * through here, so they agree on the winner. `options.scan` shares the
- * whole-group reads across the devices of one pass.
+ * only when the group is one of the device's execution groups, judged whole
+ * (`scope: 'group'`) by the shared member reader (`executionGroupMembers.ts`),
+ * exactly as a scheduled run of that group assignment judges it
+ * (`resolveDeviceIdsForAssignment`). A refused group's assignment is not a
+ * candidate, so the next-ranked candidate wins; each refused group that held a
+ * candidate is audited. The event fan-out, the schedule path's per-device
+ * winner check and policy workflows all choose through here, so they agree on
+ * the winner. `options.scan` shares the whole-group reads across the devices
+ * of one pass.
  */
 export async function resolveAutomationAssignmentForDevice(
   deviceId: string, executor: DbExecutor = db, options: { scan?: ExecutionTargetScan } = {},
 ): Promise<ResolvedDeviceAutomations | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId, executor);
-  if (!hierarchy) return null;
+  const loaded = await loadDeviceHierarchy(deviceId, executor);
+  if (!loaded) return null;
+  // Automations grant a capability: a group a person admitted the device to
+  // is a candidate even when the rule no longer matches it (no stored row).
+  // None while reviewed groups do not run.
+  const admitted = await admittedGroupIdsForDevice(deviceId, executor);
+  const hierarchy = admitted.length > 0
+    ? { ...loaded, groupIds: [...new Set([...loaded.groupIds, ...admitted])] }
+    : loaded;
 
   // A row survives while it is live, or retired with a live monitor
   // conversion that carries its workflow (policyWorkflowApplies keys on them);
@@ -474,20 +488,21 @@ export async function resolveAutomationAssignmentForDevice(
   const survives = automationRowInEffect();
   const candidacy = automationLinkIsCandidate(configPolicyEffectiveFeatureLinks.id);
 
-  // Candidates are read for every stored group; the groups that carry one are
-  // judged, and a refused group's candidates are set aside and audited.
+  // Candidates are read for every group of the device; the groups that carry
+  // one are judged, and a candidate whose group is not an execution group is
+  // set aside, its refusal audited.
   const candidates = await listFeatureCandidates(hierarchy, 'automation', executor, candidacy);
   const groupTargets = [...new Set(candidates
     .filter((row) => row.assignmentLevel === 'device_group')
     .map((row) => row.assignmentTargetId.toLowerCase()))];
   const { scan } = options;
-  const { refusedGroups } = groupTargets.length > 0
-    ? await resolveExecutionSafeGroupIds(groupTargets, { members: { scope: 'group', ...(scan ? { scan } : {}) } })
-    : { refusedGroups: [] as RefusedExecutionGroup[] };
-  const refusedGroupIds = new Set(refusedGroups.map((group) => group.id.toLowerCase()));
+  const { executionGroupIds, refusedGroups } = groupTargets.length > 0
+    ? await executionGroupsForDevice(deviceId, { scope: 'group', candidateGroupIds: groupTargets, executor, ...(scan ? { scan } : {}) })
+    : { executionGroupIds: [] as string[], refusedGroups: [] as RefusedExecutionGroup[] };
+  const runs = new Set(executionGroupIds.map((id) => id.toLowerCase()));
   const fromRefusedGroup = (row: (typeof candidates)[number]) =>
-    row.assignmentLevel === 'device_group' && refusedGroupIds.has(row.assignmentTargetId.toLowerCase());
-  if (refusedGroupIds.size > 0) auditRefusedAutomationGroups(candidates.filter(fromRefusedGroup), refusedGroups);
+    row.assignmentLevel === 'device_group' && !runs.has(row.assignmentTargetId.toLowerCase());
+  if (refusedGroups.length > 0) auditRefusedAutomationGroups(candidates.filter(fromRefusedGroup), refusedGroups);
   const winner = candidates.find((row) => !fromRefusedGroup(row));
   if (!winner) return null;
 
@@ -1534,8 +1549,9 @@ export async function resolveSecurityAgentsLinkForDevice(
 ): Promise<ResolvedSecurityAgentsLink | null> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
-  const { allowedGroupIds } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
-  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
+  // Installs an agent: capability-granting, so only the device's execution groups target it.
+  const { executionGroupIds } = await executionGroupsForDevice(deviceId, { scope: 'device' });
+  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: executionGroupIds };
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -1674,23 +1690,12 @@ async function resolveFeatureLinkWinnerChunk(
     orgRows.map((org) => [org.id, isUnassignedPoolOrgType(org.type) ? null : org.partnerId ?? null] as const),
   );
 
-  const membershipRows = await db
-    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(inArray(deviceGroupMemberships.deviceId, deviceIds));
-  const allGroupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
-  const safeGroups = new Set(
-    opts.groups === 'all'
-      ? allGroupIds
-      : allGroupIds.length > 0 ? (await resolveExecutionSafeGroupIds(allGroupIds, { members: { scope: 'group', scan: opts.scan } })).allowedGroupIds : [],
-  );
-  const groupsByDevice = new Map<string, string[]>();
-  for (const m of membershipRows) {
-    if (!safeGroups.has(m.groupId)) continue;
-    const list = groupsByDevice.get(m.deviceId) ?? [];
-    list.push(m.groupId);
-    groupsByDevice.set(m.deviceId, list);
-  }
+  // 'all' (protective): every stored group. 'executionSafe' (capability-granting):
+  // the device's execution groups from the shared member reader, judged whole.
+  const groupsByDevice = opts.groups === 'all'
+    ? await storedGroupIdsForDevices(deviceIds)
+    : new Map([...await executionGroupsForDevices(deviceIds, { scope: 'group', scan: opts.scan })]
+      .map(([deviceId, groups]) => [deviceId, groups.executionGroupIds] as const));
 
   const partnerIds = Array.from(new Set(Array.from(partnerByOrg.values()).filter((p): p is string => !!p)));
   const ownership = partnerIds.length > 0
@@ -3816,8 +3821,10 @@ export async function resolveContainmentPolicy(
 ): Promise<ContainmentPolicy & { revision: string }> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return containmentPlatformDefault();
-  const { allowedGroupIds, refusedGroups: refusedMemberships } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
-  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
+  // Permits grant a capability: only execution groups supply the policy. A
+  // stored group that is not one is refused and may only restrict (below).
+  const { executionGroupIds, refusedGroups: refusedMemberships } = await executionGroupsForDevice(deviceId, { scope: 'device' });
+  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: executionGroupIds };
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
 
