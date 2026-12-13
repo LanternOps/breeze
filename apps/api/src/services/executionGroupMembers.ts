@@ -28,7 +28,9 @@
  */
 import { UNRESOLVABLE_EXECUTION_GROUP_FIELD, forgetScannedGroups, judgeExecutionTargetGroups } from './executionTargetGating';
 import type { ExecutionGroupJudgement, ExecutionTargetScan, RefusedExecutionGroup } from './executionTargetGating';
+import type { SQL } from 'drizzle-orm';
 import {
+  admittedMembersPredicate,
   countNotAdmitted,
   readAdmittedDeviceGroupRows,
   readAdmittedMemberRows,
@@ -183,6 +185,61 @@ export async function readExecutionGroupMembers(
     if (!reviewed.has(key(group.id)) && !unstable.has(key(group.id))) refusedGroups.push(group);
   }
   return { groups, refusedGroups };
+}
+
+export interface ProtectiveGroupMembers {
+  /** Each requested group's devices by lower-case group id, whatever its verdict. */
+  members: Map<string, string[]>;
+  /** The refusals an execution read would report, for the caller's audit; none unless `judge` was asked. */
+  refusedGroups: RefusedExecutionGroup[];
+}
+
+/**
+ * The devices each of `groupIds` covers for a protective feature (patch
+ * scheduling) or a count of what an assignment reaches: every stored member,
+ * whatever the group's verdict, as those callers read members before. While
+ * reviewed groups run, a reviewed group also covers its admitted devices in
+ * effect (an admitted device the rule no longer matches has no membership
+ * row), and is no refusal. `judge` returns the refusals for an audit; while
+ * reviewed groups run the groups are judged whatever `judge` says, to know
+ * which of them are reviewed, and while they do not run with no `judge`
+ * nothing is judged, as before.
+ */
+export async function readProtectiveGroupMembers(
+  groupIds: string[],
+  options: { judge: boolean; scan?: ExecutionTargetScan },
+): Promise<ProtectiveGroupMembers> {
+  const requested = [...new Map(groupIds.map((id) => [key(id), id])).values()];
+  if (requested.length === 0) return { members: new Map(), refusedGroups: [] };
+  const reviewedRun = reviewedGroupsExecute();
+  const judgement = options.judge || reviewedRun
+    ? await judgeExecutionTargetGroups(requested, { members: { scope: 'group', ...(options.scan ? { scan: options.scan } : {}) } })
+    : null;
+  const reviewed = reviewedRun && judgement ? judgement.reviewableGroupIds : [];
+  const reviewedKeys = new Set(reviewed.map(key));
+  const members = new Map(requested.map((id) => [key(id), [] as string[]]));
+  for (const [groupKey, deviceIds] of groupBy(await readGroupMemberRows(requested))) members.get(groupKey)?.push(...deviceIds);
+  if (reviewed.length > 0) {
+    for (const [groupKey, deviceIds] of groupBy(await readAdmittedMemberRows(reviewed))) {
+      const list = members.get(groupKey);
+      if (list) list.push(...deviceIds.filter((id) => !list.includes(id)));
+    }
+  }
+  const refusedGroups = options.judge && judgement
+    ? judgement.refusedGroups.filter((group) => !reviewedKeys.has(key(group.id)))
+    : [];
+  return { members, refusedGroups };
+}
+
+/**
+ * A predicate on `devices` for a caller that compiles membership into its own
+ * device statement (the flows gate): the device is admitted, in effect, to the
+ * reviewed group `groupId` of `orgId`. Only while reviewed groups run; before
+ * that a reviewed group is a refusal and asking is a mistake.
+ */
+export function reviewedGroupMembersPredicate(groupId: string, orgId: string): SQL {
+  if (!reviewedGroupsExecute()) throw new Error('reviewedGroupMembersPredicate: reviewed groups do not run');
+  return admittedMembersPredicate(groupId, orgId);
 }
 
 /** The admitted members of reviewed groups, from the scan when it already read them. */

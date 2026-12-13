@@ -10,6 +10,7 @@ const { judgeMock, rows } = vi.hoisted(() => ({
     readAdmittedMemberRows: vi.fn(),
     countNotAdmitted: vi.fn(),
     readGroupRevisions: vi.fn(),
+    admittedMembersPredicate: vi.fn(),
   },
 }));
 vi.mock('./executionTargetGating', async (importOriginal) => ({
@@ -25,6 +26,8 @@ import {
   executionGroupsForDevice,
   executionGroupsForDevices,
   readExecutionGroupMembers,
+  readProtectiveGroupMembers,
+  reviewedGroupMembersPredicate,
   reviewedGroupsExecute,
   storedGroupIdsForDevice,
 } from './executionGroupMembers';
@@ -388,5 +391,79 @@ describe('unjudged reads', () => {
     const result = await admittedGroupIdsForDevices([D(1), D(2)]);
     expect(rows.readAdmittedDeviceGroupRows).toHaveBeenCalledTimes(1);
     expect([...result]).toEqual([[D(1), []], [D(2), [G(2)]]]);
+  });
+});
+
+describe('readProtectiveGroupMembers', () => {
+  const stored = [
+    { groupId: G(1), deviceId: D(1) },
+    { groupId: G(2), deviceId: D(2) },
+    { groupId: G(3), deviceId: D(3) },
+  ];
+
+  it('without a judgement and with the switch off reads every group\'s stored members and judges nothing', async () => {
+    rows.readGroupMemberRows.mockResolvedValue(stored);
+    const result = await readProtectiveGroupMembers([G(1), G(2), G(3)], { judge: false });
+    expect(judgeMock).not.toHaveBeenCalled();
+    expect(rows.readAdmittedMemberRows).not.toHaveBeenCalled();
+    expect(rows.readGroupMemberRows).toHaveBeenCalledWith([G(1), G(2), G(3)]);
+    expect([...result.members]).toEqual([[G(1), [D(1)]], [G(2), [D(2)]], [G(3), [D(3)]]]);
+    expect(result.refusedGroups).toEqual([]);
+  });
+
+  it('with a judgement and the switch off returns today\'s refusals and still every refused group\'s stored members', async () => {
+    judgeMock.mockResolvedValue(mixed());
+    rows.readGroupMemberRows.mockResolvedValue(stored);
+    const scan = createExecutionTargetScan();
+    const result = await readProtectiveGroupMembers([G(1), G(2), G(3)], { judge: true, scan });
+    expect(judgeMock).toHaveBeenCalledWith([G(1), G(2), G(3)], { members: { scope: 'group', scan } });
+    expect(result.refusedGroups).toEqual([hostnameRefusal(G(2)), cycleRefusal(G(3))]);
+    expect([...result.members]).toEqual([[G(1), [D(1)]], [G(2), [D(2)]], [G(3), [D(3)]]]);
+    expect(rows.readAdmittedMemberRows).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on a reviewed group adds its admitted devices to its stored members and is no refusal; a hard refusal stays one', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    judgeMock.mockResolvedValue(mixed());
+    rows.readGroupMemberRows.mockResolvedValue(stored);
+    rows.readAdmittedMemberRows.mockResolvedValue([{ groupId: G(2), deviceId: D(9) }, { groupId: G(2), deviceId: D(2) }]);
+    const result = await readProtectiveGroupMembers([G(1), G(2), G(3)], { judge: true });
+    expect(rows.readAdmittedMemberRows).toHaveBeenCalledWith([G(2)]);
+    expect(result.members.get(G(2))).toEqual([D(2), D(9)]);
+    expect(result.members.get(G(1))).toEqual([D(1)]);
+    expect(result.refusedGroups).toEqual([cycleRefusal(G(3))]);
+  });
+
+  it('with the switch on judges even when the caller asked for no judgement, to know which groups are reviewed, and returns no refusal', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    judgeMock.mockResolvedValue(mixed());
+    rows.readGroupMemberRows.mockResolvedValue(stored);
+    rows.readAdmittedMemberRows.mockResolvedValue([{ groupId: G(2), deviceId: D(9) }]);
+    const result = await readProtectiveGroupMembers([G(1), G(2), G(3)], { judge: false });
+    expect(judgeMock).toHaveBeenCalledTimes(1);
+    expect(result.members.get(G(2))).toEqual([D(2), D(9)]);
+    expect(result.refusedGroups).toEqual([]);
+  });
+
+  it('reads nothing for no groups', async () => {
+    const result = await readProtectiveGroupMembers([], { judge: true });
+    expect(judgeMock).not.toHaveBeenCalled();
+    expect(rows.readGroupMemberRows).not.toHaveBeenCalled();
+    expect(result.members.size).toBe(0);
+  });
+});
+
+describe('reviewedGroupMembersPredicate', () => {
+  it('is the admitted-row predicate of the row module while reviewed groups run', () => {
+    const predicate = { sql: 'admitted' };
+    rows.admittedMembersPredicate.mockReturnValue(predicate);
+    __setReviewedGroupsExecuteForTest(true);
+    expect(reviewedGroupMembersPredicate(G(2), 'org-1')).toBe(predicate);
+    expect(rows.admittedMembersPredicate).toHaveBeenCalledWith(G(2), 'org-1');
+  });
+
+  it('throws while reviewed groups do not run: a reviewed group is a refusal then', () => {
+    expect(() => reviewedGroupMembersPredicate(G(2), 'org-1')).toThrow(/reviewed groups do not run/);
+    expect(rows.admittedMembersPredicate).not.toHaveBeenCalled();
   });
 });
