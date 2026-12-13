@@ -12,7 +12,6 @@ import {
   configPolicyAutomations,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   deviceGroups as deviceGroupsTable,
   devices,
   notificationChannels,
@@ -22,6 +21,7 @@ import {
 } from '../db/schema';
 import type { NotificationChannelWithConfig } from './notificationChannelConfig';
 import { resolveDeploymentTargets } from './deploymentEngine';
+import { storedGroupIdsForDevices } from './executionGroupMembers';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
 import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
@@ -1028,21 +1028,12 @@ async function resolveLegacyConditionTargets(
     .where(and(inArray(devices.orgId, orgIds), onlyDevice));
 
   const deviceIds = orgDevices.map((device) => device.id);
-  const groupMembers = deviceIds.length > 0
-    ? await db
-      .select({
-        deviceId: deviceGroupMemberships.deviceId,
-        groupId: deviceGroupMemberships.groupId,
-      })
-      .from(deviceGroupMemberships)
-      .where(inArray(deviceGroupMemberships.deviceId, deviceIds))
-    : [];
-
+  // Stored groups through the shared member reader. A `group` condition names
+  // only groups the condition check accepted (`automationRuntimeConditionGroups.ts`).
+  const storedGroups = deviceIds.length > 0 ? await storedGroupIdsForDevices(deviceIds) : new Map<string, string[]>();
   const groupsByDevice = new Map<string, Set<string>>();
-  for (const member of groupMembers) {
-    const bucket = groupsByDevice.get(member.deviceId) ?? new Set<string>();
-    bucket.add(member.groupId);
-    groupsByDevice.set(member.deviceId, bucket);
+  for (const [deviceId, groupIds] of storedGroups) {
+    if (groupIds.length > 0) groupsByDevice.set(deviceId, new Set(groupIds));
   }
 
   const matchesCondition = (
