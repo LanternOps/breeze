@@ -1,0 +1,222 @@
+import { useEffect, useRef } from 'react';
+import type { FocusEventHandler, JSX, KeyboardEventHandler, ReactNode, Ref } from 'react';
+import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
+import { ResponsiveTable } from '../ResponsiveTable';
+import { SortableTh } from '../SortableTh';
+import type { ColumnChooserItem } from './ColumnChooser';
+import type { ListRowSelection, ListSort } from './parts';
+import type { ListColumn, ListContext } from './types';
+
+/** Splits the registry into what the table draws and what the chooser lists. */
+export function resolveColumns<Row>(
+  columns: readonly ListColumn<Row>[],
+  order: readonly string[],
+  visibleIds: ReadonlySet<string>,
+  ctx: ListContext,
+): { shown: ListColumn<Row>[]; chooserItems: ColumnChooserItem[] } {
+  const byId = new Map(columns.map((c) => [c.id, c]));
+  // The user's order first, then any registry column the order does not name.
+  const ordered: ListColumn<Row>[] = [];
+  const seen = new Set<string>();
+  for (const id of order) {
+    const col = byId.get(id);
+    if (col && !seen.has(id)) {
+      ordered.push(col);
+      seen.add(id);
+    }
+  }
+  for (const col of columns) {
+    if (!seen.has(col.id)) {
+      ordered.push(col);
+      seen.add(col.id);
+    }
+  }
+
+  const shown: ListColumn<Row>[] = [];
+  const chooserItems: ColumnChooserItem[] = [];
+  for (const col of ordered) {
+    const availability = col.available ? col.available(ctx) : true;
+    if (availability === false) continue;
+    const reason = typeof availability === 'object' ? availability.reason : null;
+    chooserItems.push({
+      id: col.id,
+      label: col.label,
+      ...(col.locked ? { locked: true } : {}),
+      ...(reason !== null ? { unavailableReason: reason } : {}),
+    });
+    if (reason === null && (col.locked || visibleIds.has(col.id))) shown.push(col);
+  }
+  return { shown, chooserItems };
+}
+
+export interface ListTableProps<Row> {
+  /** Accessible name of the table. */
+  label: string;
+  /** Already resolved: shown, in order. */
+  columns: readonly ListColumn<Row>[];
+  rows: readonly Row[];
+  getRowId(row: Row): string;
+  sort: ListSort | null;
+  /** The caller flips the direction. */
+  onSort(key: string): void;
+  /** null = unknown. */
+  total: number | null;
+  /** Index of the first row of this page in the whole result: (page - 1) * pageSize. */
+  offset: number;
+  selection?: ListRowSelection<Row>;
+  /** A row's actions; null when the row has none to show (the cell stays, empty). */
+  renderRowActions?(row: Row, rowIndex: number): ReactNode;
+  /** The phone layout, passed straight to ResponsiveTable. */
+  cards: ReactNode;
+  /** A refetch is running. */
+  busy?: boolean;
+  tbodyRef?: Ref<HTMLTableSectionElement>;
+  onBodyKeyDown?: KeyboardEventHandler<HTMLTableSectionElement>;
+  onBodyFocus?: FocusEventHandler<HTMLTableSectionElement>;
+  variant?: 'card' | 'flat';
+  testId: string;
+}
+
+const checkboxClass = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
+
+export function ListTable<Row>({
+  label,
+  columns,
+  rows,
+  getRowId,
+  sort,
+  onSort,
+  total,
+  offset,
+  selection,
+  renderRowActions,
+  cards,
+  busy = false,
+  tbodyRef,
+  onBodyKeyDown,
+  onBodyFocus,
+  variant,
+  testId,
+}: ListTableProps<Row>): JSX.Element {
+  const { t } = useTranslation('common');
+  const pageBoxRef = useRef<HTMLInputElement>(null);
+  const pageState = selection?.pageState;
+  useEffect(() => {
+    if (pageBoxRef.current) pageBoxRef.current.indeterminate = pageState === 'some';
+  }, [pageState]);
+
+  // The cell that names the row: the title column, else the first column.
+  const nameColumnId = (columns.find((c) => c.card === 'title') ?? columns[0])?.id;
+
+  const table = (
+    <table
+      aria-label={label}
+      aria-rowcount={total === null ? -1 : total + 1}
+      aria-busy={busy ? true : undefined}
+      className="w-full"
+      data-testid={testId}
+    >
+      <thead>
+        <tr
+          aria-rowindex={1}
+          className="bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground"
+        >
+          {selection && (
+            <th scope="col" className="w-10 px-3 py-3">
+              <input
+                ref={pageBoxRef}
+                type="checkbox"
+                checked={selection.pageState === 'all'}
+                onChange={() => selection.onTogglePage()}
+                aria-label={t('list.selection.selectPage')}
+                data-testid={`${testId}-select-page`}
+                className={checkboxClass}
+              />
+            </th>
+          )}
+          {columns.map((col) =>
+            col.sortKey ? (
+              <SortableTh
+                key={col.id}
+                label={col.label}
+                sortKey={col.sortKey}
+                activeSort={sort?.key}
+                direction={sort?.dir ?? 'asc'}
+                onSort={onSort}
+                align={col.align}
+                namespace="common"
+                testId={`${testId}-sort-${col.id}`}
+              />
+            ) : (
+              <th
+                key={col.id}
+                scope="col"
+                className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
+              >
+                {col.label}
+              </th>
+            ),
+          )}
+          {renderRowActions && (
+            <th scope="col" className="px-3 py-3">
+              <span className="sr-only">{t('list.row.actionsHeader')}</span>
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody
+        ref={tbodyRef}
+        onKeyDown={onBodyKeyDown}
+        onFocus={onBodyFocus}
+        className={cn('divide-y', busy && 'opacity-60')}
+      >
+        {rows.map((row, i) => {
+          const id = getRowId(row);
+          const reason = selection?.selectableReason(row) ?? null;
+          const selected = selection?.isSelected(id) ?? false;
+          return (
+            <tr
+              key={id}
+              aria-rowindex={offset + i + 2}
+              data-row-index={i}
+              data-testid={`${testId}-row-${id}`}
+              className={cn('hover:bg-muted/40', selected && 'bg-primary/5')}
+            >
+              {selection && (
+                <td className="w-10 px-3 py-2 text-sm align-middle">
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    disabled={reason !== null}
+                    title={reason ?? undefined}
+                    // Controlled: the click handler owns the toggle so shiftKey is available.
+                    onChange={() => {}}
+                    onClick={(event) => selection.onToggleRow(row, event.shiftKey)}
+                    aria-label={t('list.selection.selectRow', { name: selection.rowLabel(row) })}
+                    data-testid={`${testId}-select-${id}`}
+                    className={checkboxClass}
+                  />
+                </td>
+              )}
+              {columns.map((col) => (
+                <td
+                  key={col.id}
+                  data-name-cell={col.id === nameColumnId ? '' : undefined}
+                  className={cn('px-3 py-2 text-sm tabular-nums align-middle', col.align === 'right' && 'text-right')}
+                >
+                  {col.cell(row)}
+                </td>
+              ))}
+              {renderRowActions && (
+                <td className="px-3 py-2 text-sm tabular-nums align-middle">{renderRowActions(row, i)}</td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  return <ResponsiveTable table={table} cards={cards} variant={variant} />;
+}
