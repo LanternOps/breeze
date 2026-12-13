@@ -46,6 +46,7 @@ describe('insertEmailAuthoredComment', () => {
   // ticket row's org and the stored comment's origin.
   it('announces the comment with the ticket row org and the stored origin', async () => {
     await insertEmailAuthoredComment({
+      authorRole: 'requester',
       ticketId: TICKET_ID,
       senderPortalUserId: null,
       authorName: 'Jane Known',
@@ -68,6 +69,7 @@ describe('insertEmailAuthoredComment', () => {
 
   it('announces nothing for the new-ticket attachments carrier', async () => {
     await insertEmailAuthoredComment({
+      authorRole: 'requester',
       ticketId: TICKET_ID,
       authorName: 'Jane Known',
       content: 'Attachments from the original email.',
@@ -82,6 +84,7 @@ describe('insertEmailAuthoredComment', () => {
   it('fails, so the caller transaction rolls back, when the ticket is not visible', async () => {
     selectLimitMock.mockResolvedValueOnce([]);
     await expect(insertEmailAuthoredComment({
+      authorRole: 'requester',
       ticketId: TICKET_ID,
       authorName: 'Jane Known',
       content: 'It is back.',

@@ -299,6 +299,16 @@ export function actorAuthorFields(actor: TicketActor): {
   }
 }
 
+function actorCommentRole(actor: TicketActor) {
+  switch (actor.kind) {
+    case 'ai_agent': return 'ai_assistant';
+    case 'system': return 'system';
+    case 'portal_user': return 'participant';
+    case 'user':
+    case 'service_principal': return 'technician';
+  }
+}
+
 /**
  * The `tickets.field_provenance` value an actor stamps on the fields it sets.
  * Provenance records whose AUTHORITY set a field (a person, an integration
@@ -602,6 +612,7 @@ export async function addCallerVerificationSystemComment(input: {
     return;
   }
   const [comment] = await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId: ticket.id,
     userId: null,
     portalUserId: null,
@@ -757,6 +768,7 @@ export async function revalidateTicketAssignee(
   if (!updated) throw new TicketServiceError('Ticket was modified concurrently', 409, 'CONCURRENT_MODIFICATION');
   const audit = actorAuditIdentity(actor);
   await connection.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'assignment',
@@ -1661,6 +1673,7 @@ export function routingNoteContent(outcome: Pick<RoutingOutcome, 'ruleName' | 'a
  */
 async function writeRoutingNote(ticketId: string, outcome: RoutingOutcome): Promise<void> {
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     userId: null,
     portalUserId: null,
@@ -1915,6 +1928,7 @@ export async function changeTicketStatus(
     const feedContent = sameStatusDraft ? appliedResolutionNote : customStatusName;
     if (feedContent) {
       await db.insert(ticketComments).values({
+        channel: 'console', authorRole: 'system',
         ticketId,
         ...actorAuthorFields(actor),
         commentType: 'status_change',
@@ -2063,6 +2077,7 @@ export async function changeTicketStatus(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'status_change',
@@ -2626,6 +2641,7 @@ export async function updateTicketFields(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -2740,6 +2756,7 @@ export async function assignTicket(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'assignment',
@@ -2982,7 +2999,12 @@ export async function addTicketComment(
     // no uploads to claim. Rejected up front rather than failing the claim.
     const uploaderId = attachmentIds.length > 0 ? humanUserId(actor, 'Attaching uploads') : null;
 
+    const channel = imported?.author.kind === 'requester' ? 'email' : 'console';
+    const authorRole = imported
+      ? (imported.author.kind === 'requester' ? 'requester' : 'technician')
+      : actorCommentRole(actor);
     const inserted = await tx.insert(ticketComments).values({
+      channel, authorRole,
       ticketId,
       ...actorAuthorFields(actor),
       commentType: input.isPublic ? 'comment' : 'internal',
@@ -3265,6 +3287,7 @@ export async function addAiTicketNote(input: {
     // the same discovery postProposalNote's header records, which flagged this
     // function as sharing the unguarded shape.
     const inserted = await db.transaction((tx) => tx.insert(ticketComments).values({
+      channel: 'console', authorRole: 'ai_assistant',
       ticketId,
       userId: null,
       portalUserId: null,
@@ -3404,6 +3427,7 @@ export async function postProposalNote(
   try {
     const inserted = await db.transaction((tx) =>
       tx.insert(ticketComments).values({
+        channel: 'console', authorRole: 'technician',
         ticketId,
         userId: humanUserId(actor, 'Posting a proposal note'),
         authorName: actor.name ?? null,
@@ -3778,6 +3802,7 @@ export async function sendTicketDraft(
   const body = content && content.trim().length > 0 ? content : draft.content;
 
   const inserted = await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'technician',
     ticketId,
     userId: humanUserId(actor, 'Sending an AI draft'),
     authorName: actor.name ?? null,
@@ -3942,6 +3967,7 @@ export async function linkAlertToTicket(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -3978,6 +4004,7 @@ export async function unlinkAlertFromTicket(ticketId: string, alertId: string, a
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -4832,6 +4859,7 @@ export async function moveTicketOrg(
     const strandedCount = guard?.accepted ? guard.unbilledTimeEntries + guard.unbilledParts : 0;
     // System feed entry on the moved ticket.
     await tx.insert(ticketComments).values({
+      channel: 'console', authorRole: 'system',
       ticketId,
       ...actorAuthorFields(actor),
       // Runs remain in the source org; never link this destination comment

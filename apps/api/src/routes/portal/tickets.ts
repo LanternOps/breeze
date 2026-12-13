@@ -22,6 +22,7 @@ import {
   validatePortalCookieCsrfRequest,
   writePortalAudit,
 } from './helpers';
+import { portalTicketOwnership } from './ticketOwnership';
 import { portalTicketReadAccess } from './ticketReadAccess';
 import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
@@ -578,6 +579,8 @@ ticketRoutes.post(
     const [comment] = await db
       .insert(ticketComments)
       .values({
+        channel: 'portal', authorRole: sql`(select case when ${portalTicketOwnership(auth.user)} then 'requester' else 'participant' end
+          from ${tickets} where ${tickets.id} = ${ticket.id})`,
         ticketId: ticket.id,
         portalUserId: auth.user.id,
         authorName: auth.user.name ?? auth.user.email,

@@ -159,7 +159,7 @@ describe('Assist staff activity', () => {
     await asTech(() => addTicketComment(ticketId, { isPublic: true, content: 'Checking now' }, actor));
     const comment = await seq(ticketId);
     expect(comment.staff).toBeGreaterThan(comment.read);
-    await withSystemDbAccessContext(() => insertEmailAuthoredComment({ ticketId, authorName: 'Email sender', content: 'Update' }));
+    await withSystemDbAccessContext(() => insertEmailAuthoredComment({ ticketId, authorRole: 'participant', authorName: 'Email sender', content: 'Update' }));
     const email = await seq(ticketId);
     expect(email.staff).toBeGreaterThan(comment.staff);
     await asTech(() => changeTicketStatus(ticketId, { status: 'open' }, {}, actor));

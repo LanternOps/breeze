@@ -277,6 +277,44 @@ describe('ticket-child writer registry (#8972 W0, spec §3.5)', () => {
     expect(orphans).toEqual([]);
   });
 
+  it('every ticket_comments insert sets channel and authorRole', () => {
+    const gaps: string[] = [];
+    let inserts = 0;
+    const check = ({ rel, sf }: ScannedFile) => {
+      const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && node.expression.name.text === 'values') {
+          const insert = node.expression.expression;
+          if (ts.isCallExpression(insert) && ts.isPropertyAccessExpression(insert.expression)
+            && insert.expression.name.text === 'insert' && insert.arguments[0]?.getText(sf) === 'ticketComments') {
+            inserts++;
+            const values = node.arguments[0];
+            const rows = values && ts.isArrayLiteralExpression(values) ? values.elements : [values];
+            for (const row of rows) {
+              const keys = row && ts.isObjectLiteralExpression(row)
+                ? row.properties.flatMap((p) => p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? [p.name.text] : [])
+                : [];
+              const missing = ['channel', 'authorRole'].filter((key) => !keys.includes(key));
+              if (missing.length) {
+                const line = sf.getLineAndCharacterOfPosition((row ?? insert).getStart(sf)).line + 1;
+                gaps.push(`${rel}:${line} missing ${missing.join(', ')}`);
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    };
+    for (const file of files) if (file.text.includes('ticketComments')) check(file);
+    for (const full of walk(path.resolve(SRC, '../../../ee'))) {
+      const raw = readFileSync(full, 'utf8');
+      if (raw.includes('ticketComments')) check(scanFile(full, raw));
+    }
+    expect(inserts).toBeGreaterThan(0);
+    expect(gaps).toEqual([]);
+  });
+
   it('every ticket-child writer is registered', () => {
     const missing = [...new Set(writes.map((w) => w.key))].filter((k) => !(k in TICKET_CHILD_WRITERS)).sort();
     expect(missing, 'classify each in services/ticketChildWriters.ts').toEqual([]);

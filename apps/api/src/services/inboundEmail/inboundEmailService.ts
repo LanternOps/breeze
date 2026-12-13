@@ -39,7 +39,7 @@ import {
 function isPolledProvider(p: string): p is PolledMailboxProvider {
   return (POLLED_MAILBOX_PROVIDERS as readonly string[]).includes(p);
 }
-import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type SenderResolver } from './threadMatcher';
+import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type MatchedTicket, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
 import { loopFactsOf } from './loopFacts';
@@ -496,7 +496,7 @@ export async function processInboundEmail(
       }
 
       // Append a public inbound comment, then reopen if resolved.
-      const commentId = await appendInboundComment(matched.id, matched.orgId, n, partnerId, senderResolver);
+      const commentId = await appendInboundComment(matched, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
       if (matched.status === 'resolved') {
         await reopenResolvedTicket(matched.id, partnerId);
@@ -1018,6 +1018,7 @@ async function createFromEmail(
   if (hasStoredAttachments(n)) {
     const { commentId } = await insertEmailAuthoredComment({
       ticketId: ticket.id,
+      authorRole: 'requester',
       senderPortalUserId: requester?.kind === 'portal' ? requester.portalUserId : null,
       authorName: n.fromName ?? n.from,
       content: 'Attachments from the original email.',
@@ -1149,8 +1150,7 @@ async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string
 }
 
 async function appendInboundComment(
-  ticketId: string,
-  ticketOrgId: string,
+  ticket: MatchedTicket,
   n: NormalizedInboundEmail,
   partnerId: string,
   senderResolver: SenderResolver
@@ -1162,9 +1162,13 @@ async function appendInboundComment(
   // who is not a known portal user.
   const sender = verdictNamesSender(n) ? await senderResolver.portalUser() : null;
   const authorName = sender?.name ?? n.fromName ?? n.from;
-  const senderContactId = await senderContactIdFor(n, ticketOrgId);
+  const ticketId = ticket.id;
+  const senderContactId = await senderContactIdFor(n, ticket.orgId);
+  const isRequester = (sender != null && sender.id === ticket.submittedBy)
+    || (senderContactId != null && senderContactId === ticket.requesterContactId);
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
+    authorRole: isRequester ? 'requester' : 'participant',
     senderPortalUserId: sender?.id ?? null,
     senderContactId,
     authorName,

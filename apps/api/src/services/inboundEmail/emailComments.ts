@@ -1,3 +1,4 @@
+import type { TicketAuthorRole } from '@breeze/shared';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets } from '../../db/schema';
@@ -8,6 +9,7 @@ import { assertTicketNotMerged } from '../ticketMerge/errors';
 
 export interface EmailCommentInput {
   ticketId: string;
+  authorRole: TicketAuthorRole;
   senderPortalUserId?: string | null;
   authorName: string; // stored portal-user name preferred over spoofable display name — caller resolves
   content: string;
@@ -43,6 +45,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   // #8972 W1: a merged tombstone is read-only (409 TICKET_MERGED), checked under the lock.
   assertTicketNotMerged(await lockTicketForWrite(db, ticketId));
   const inserted = await db.insert(ticketComments).values({
+    channel: 'email', authorRole: input.authorRole,
     ticketId,
     userId: null,
     portalUserId: senderPortalUserId ?? null,
