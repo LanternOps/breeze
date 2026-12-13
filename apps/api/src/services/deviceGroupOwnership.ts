@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@breeze/shared';
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deviceGroupMemberships, deviceGroups, organizations } from '../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
 
 /** Partner-owned definitions have no owning organization. */
@@ -18,6 +18,20 @@ export function groupOwnerMatchesMembershipOrg(): SQL {
     OR (${deviceGroups.orgId} IS NULL AND ${deviceGroups.partnerId} =
       (SELECT ${organizations.partnerId} FROM ${organizations}
        WHERE ${organizations.id} = ${deviceGroupMemberships.orgId})))`;
+}
+
+/**
+ * Owner predicate for a statement that selects from `devices` and joins
+ * `device_groups`: an org group shares the device's org, a partner group
+ * belongs to the partner of the device's org. For a caller that selects the
+ * devices the shared member reader returned (`executionGroupMembers.ts`). The
+ * scalar subquery keeps it independent of any organizations join around it.
+ */
+export function groupOwnerMatchesDeviceOrg(): SQL {
+  return sql`(${deviceGroups.orgId} = ${devices.orgId}
+    OR (${deviceGroups.orgId} IS NULL AND ${deviceGroups.partnerId} =
+      (SELECT ${organizations.partnerId} FROM ${organizations}
+       WHERE ${organizations.id} = ${devices.orgId})))`;
 }
 
 /**

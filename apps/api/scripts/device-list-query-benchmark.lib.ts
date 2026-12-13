@@ -15,6 +15,8 @@ export const DEVICE_LIST_BENCHMARK_TARGETS = Object.freeze({
     countOnly: 150,
     search: 300,
     concurrentFilter: 600,
+    /** W4a: the `software` projection with the three-condition filter, sorted by version. */
+    softwareProjection: 600,
   }),
   sortP95MsMax: 300,
   /** O1b (#13852 W3a1): run with `--classes`; network and manual assets seeded. */

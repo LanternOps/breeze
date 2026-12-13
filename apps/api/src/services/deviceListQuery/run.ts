@@ -51,7 +51,13 @@ import {
 import { invalidListQuery, listQueryTimeout } from './errors';
 import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
-import { DEVICE_LIST_PROJECTIONS } from './projections';
+import {
+  compileDeviceListProjections,
+  emptyProjections,
+  projectionColumns,
+  readProjections,
+  type CompiledDeviceListProjections,
+} from './projections/compile';
 import {
   agentRowColumns,
   agentRowJoins,
@@ -90,6 +96,7 @@ export interface CompiledDeviceListQuery {
   /** Class `agent` alone keeps the agent page statement and its order (custom fields too). */
   order: { kind: 'agent'; agent: DeviceListOrder } | { kind: 'union'; union: ClassUnionOrder };
   groupIds: string[];
+  projections: CompiledDeviceListProjections;
 }
 
 /** Everything checked and compiled before any statement: every 400 and 403 is raised here. */
@@ -98,22 +105,18 @@ export function compileDeviceListQuery(
   permissions: DeviceListPermissions,
   query: DeviceListQueryInput,
 ): CompiledDeviceListQuery {
-  (query.include ?? []).forEach((projection, index) => {
-    if (!Object.prototype.hasOwnProperty.call(DEVICE_LIST_PROJECTIONS, projection.name)) {
-      throw invalidListQuery(`Unknown projection: ${projection.name}`, ['include', index, 'name']);
-    }
-  });
-  if (query.filter) validateDeviceListFilter(query.filter);
+  const projections = compileDeviceListProjections(query.include);
+  if (query.filter) validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys()));
   const classes = classesOf(query.class);
   const order: CompiledDeviceListQuery['order'] = query.class === 'agent'
-    ? { kind: 'agent', agent: buildDeviceListOrder(query.sort) }
-    : { kind: 'union', union: buildClassUnionOrder(query.sort, classes) };
+    ? { kind: 'agent', agent: buildDeviceListOrder(query.sort, undefined, projections.sortKeys) }
+    : { kind: 'union', union: buildClassUnionOrder(query.sort, classes, projections.sortKeys) };
   const scope = deviceListScopeConditions(auth, permissions, query);
   const scopeGroupIds = [...new Set((query.scope.groupIds ?? []).map((id) => id.toLowerCase()))];
   const agent = and(
     ...scope,
     groupScopeCondition(scopeGroupIds),
-    query.filter ? compileDeviceListFilter(query.filter) : undefined,
+    query.filter ? compileDeviceListFilter(query.filter, projections.filterFields) : undefined,
     query.search ? deviceSearchCondition(query.search, 'list') : undefined,
   ) as SQL;
   return {
@@ -125,6 +128,7 @@ export function compileDeviceListQuery(
     },
     order,
     groupIds: requestedGroupIds(query.scope.groupIds, query.filter),
+    projections,
   };
 }
 
@@ -243,6 +247,11 @@ export async function assertCompiledGroupsReadable(
  * Reads 2 and 3: the rows of one window of the compiled query, in its order,
  * then the reachability of its network rows. The list reads one page; the
  * export (`export.ts`) reads its whole capped window the same way.
+ *
+ * Each included projection's value is read for the window's agent rows only
+ * (its lateral, in the statement that reads a row's fields). Network and
+ * manual rows have none of a projection's data (they have no inventory, patch
+ * or policy rows), so they carry the projection's empty value.
  */
 export async function readDeviceListRows(
   compiled: CompiledDeviceListQuery,
@@ -255,22 +264,47 @@ export async function readDeviceListRows(
 ): Promise<DeviceSummary[]> {
   const fields = new Set<DeviceListField>(query.fields ?? []);
   if (compiled.order.kind === 'agent') {
-    const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, window);
+    const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, compiled.projections, window);
     const rows = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement), statementMs);
-    return [...rows].map((row) => toAgentSummary(row, fields));
+    return [...rows].map((row) => withProjections(toAgentSummary(row, fields), readProjections(row, compiled.projections.names)));
   }
 
-  const statement = classUnionPageStatement({ classes: compiled.classes, where: compiled.where, order: compiled.order.union, fields, ...window });
+  const statement = classUnionPageStatement({
+    classes: compiled.classes,
+    where: compiled.where,
+    order: compiled.order.union,
+    fields,
+    projections: compiled.projections,
+    ...window,
+  });
   const rows = [...await boundedRead(deadline, clock, (tx) => tx.execute<{ cls: DeviceRowClass; row: Record<string, unknown> }>(statement), statementMs)];
   const networkIds = rows.filter((r) => r.cls === 'network').map((r) => String(r.row.id));
   const reachability = networkIds.length > 0
     ? await boundedRead(deadline, clock, (tx) => loadReachability(networkIds, new Date(clock()), tx), statementMs)
     : new Map();
+  const names = compiled.projections.names;
   return rows.map(({ cls, row }) => {
-    if (cls === 'agent') return toAgentSummary(row, fields);
-    if (cls === 'network') return toNetworkSummary(row, reachability.get(String(row.id)), fields);
-    return toManualSummary(row, fields);
+    if (cls === 'agent') return withProjections(toAgentSummary(row, fields), readProjections(row, names));
+    const empty = emptyProjections(names, compiled.projections.empty);
+    if (cls === 'network') return withProjections(toNetworkSummary(row, reachability.get(String(row.id)), fields), empty);
+    return withProjections(toManualSummary(row, fields), empty);
   });
+}
+
+function withProjections(summary: DeviceSummary, projections: Record<string, unknown> | undefined): DeviceSummary {
+  if (projections) summary.projections = projections;
+  return summary;
+}
+
+/**
+ * The compiled query without its projections' values: the same rows in the
+ * same order (a projection's filter conditions are already in the WHERE, and a
+ * projection sort keeps its lateral in the order), but no projection column or
+ * join in the statement that reads the rows. The export writes only its
+ * declared columns, so it reads no value it would not write.
+ */
+export function withoutProjectionValues(compiled: CompiledDeviceListQuery): CompiledDeviceListQuery {
+  return { ...compiled, projections: { ...compiled.projections, names: [], columns: [], joins: [] } };
 }
 
 /** Read 4: the count of every class (the class segment's counts) in one statement. */
@@ -291,13 +325,15 @@ export async function readClassCounts(
 
 /**
  * A window of agent devices in one statement: the inner select orders and
- * cuts the rows (only the joins a sort key can read), the outer one reads each
- * row's fields for those rows only.
+ * cuts the rows (only the joins a sort key can read, plus a projection's
+ * lateral when the sort is that projection's key), the outer one reads each
+ * row's fields, and each included projection's value, for those rows only.
  */
 function agentPageStatement(
   where: SQL,
   order: DeviceListOrder,
   fields: ReadonlySet<DeviceListField>,
+  projections: Pick<CompiledDeviceListProjections, 'columns' | 'joins'>,
   window: { limit: number; offset: number },
 ): SQL {
   const orderBy = sql.join(order.orderBy, sql`, `);
@@ -315,9 +351,10 @@ function agentPageStatement(
        ORDER BY ${orderBy}
        LIMIT ${window.limit} OFFSET ${window.offset}
     )
-    SELECT ${agentRowColumns(fields)}
+    SELECT ${agentRowColumns(fields)}${projectionColumns(projections)}
       FROM list_page
       JOIN ${devices} ON ${devices.id} = list_page.id
       ${agentRowJoins(fields)}
+      ${sql.join(projections.joins, sql` `)}
      ORDER BY list_page.rn`;
 }

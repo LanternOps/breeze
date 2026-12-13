@@ -220,6 +220,45 @@ describe('POST /devices/query/export', () => {
     expect(tx.statements.some((s) => /set_config\('jit'/i.test(s.sql))).toBe(true);
   });
 
+  it.each(['agent', 'all'] as const)(
+    "class %s: a projection in include filters and orders the file, but its value is never read or written",
+    async (cls) => {
+      read.impl = null;
+      const res = await post({
+        query: {
+          ...QUERY,
+          class: cls,
+          include: [{ name: 'software', args: { name: 'App' } }],
+          filter: { operator: 'AND', conditions: [{ field: 'software.app.installed', operator: 'equals', value: true }] },
+          sort: { key: 'software.app.version', dir: 'desc' },
+        },
+        columns: ['hostname'],
+      });
+      expect(res.status).toBe(200);
+      const reads = tx.statements.filter((s) => !s.sql.includes('set_config'));
+      expect(reads).toHaveLength(1);
+      const statement = reads[0]!.sql;
+      // The filter's self-contained condition and the sort's lateral are there ...
+      expect(statement).toContain('"software_inventory" si');
+      expect(statement).toContain('list_proj_software.version_key');
+      expect(statement.match(/LEFT JOIN LATERAL \(\s*SELECT count\(\*\) > 0 AS installed/g)).toHaveLength(1);
+      // ... but no projection column: the export reads no value it does not write.
+      expect(statement).not.toContain('proj_software"');
+      expect(await res.text()).toBe('"hostname"');
+      expect(vi.mocked(withFilterStatementTimeout).mock.calls.map((call) => call[1])).toEqual([{ timeoutMs: 10_000 }]);
+    },
+  );
+
+  it('a projection field is not an export column: 400', async () => {
+    const res = await post({
+      query: { ...QUERY, include: [{ name: 'software', args: { name: 'App' } }] },
+      columns: ['hostname', 'software.app.version'],
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['columns', 1] } });
+    expect(readDeviceListRows).not.toHaveBeenCalled();
+  });
+
   it('asks for the warranty field only when the warranty column is exported', async () => {
     stubRows([summary(1, { warrantyEndDate: '2027-03-31' })]);
     const res = await post({ query: QUERY, columns: ['hostname', 'warranty'] });

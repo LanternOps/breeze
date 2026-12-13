@@ -22,6 +22,11 @@
  *
  * The header row is the column ids in request order; values are raw (ISO 8601
  * timestamps as the summary holds them, plain numbers, an empty cell for null).
+ *
+ * A projection in `query.include` (feature #13852 W4a) narrows and orders the
+ * file exactly as it does the list (its filter fields and sort key), but its
+ * value is not a column id, so it is never written, and never read: the rows
+ * are read without the projections' columns and joins (`withoutProjectionValues`).
  */
 import { inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -41,6 +46,7 @@ import {
   compileDeviceListQuery,
   narrowBranches,
   readDeviceListRows,
+  withoutProjectionValues,
 } from './run';
 import type { DeviceListAuth, DeviceListPermissions } from './scope';
 
@@ -206,7 +212,7 @@ export async function runDeviceListExport(
   const columns = exportableColumns(body.columns);
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_EXPORT_DEADLINE_MS;
-  let compiled = compileDeviceListQuery(auth, permissions, body.query);
+  let compiled = withoutProjectionValues(compileDeviceListQuery(auth, permissions, body.query));
   if (body.rowIds) compiled = narrowBranches(compiled, rowIdConditions(body.rowIds));
 
   await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);

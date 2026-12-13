@@ -7,7 +7,7 @@
  * Every read runs in the ambient DB access context (or the executor given),
  * as the caller's own membership read did.
  */
-import { and, eq, inArray, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroupAdmissions, deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
 import type { DbExecutor } from './monitors/monitorCompiler';
@@ -152,6 +152,27 @@ export async function readAdmittedMemberRows(
       options.siteIds ? (options.siteIds.length === 0 ? sql`false` : inArray(devices.siteId, [...options.siteIds])) : undefined,
       options.deviceIds ? sql`${deviceGroupAdmissions.deviceId} = ANY(${uuidArray(options.deviceIds)})` : undefined,
     ));
+}
+
+/**
+ * A predicate on `devices` (correlated: the surrounding statement selects from
+ * `devices`): the device holds an `admitted` row in effect for `groupId`,
+ * recorded in `orgId`. For a caller that compiles group membership into its
+ * own device statement (the flows gate).
+ */
+export function admittedMembersPredicate(groupId: string, orgId: string): SQL {
+  return exists(db
+    .select({ one: sql`1` })
+    .from(deviceGroupAdmissions)
+    .innerJoin(deviceGroups, eq(deviceGroups.id, deviceGroupAdmissions.groupId))
+    .innerJoin(organizations, eq(organizations.id, devices.orgId))
+    .where(and(
+      eq(deviceGroupAdmissions.groupId, groupId),
+      eq(deviceGroupAdmissions.deviceId, devices.id),
+      eq(deviceGroupAdmissions.orgId, devices.orgId),
+      eq(deviceGroupAdmissions.orgId, orgId),
+      admissionInEffect(),
+    )));
 }
 
 /** Per group, the stored members with no `admitted` row: the rule's proposals. */

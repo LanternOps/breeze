@@ -26,15 +26,23 @@
  * several sources (`services/assetReachability.ts`), so there is no stored
  * value to filter or sort by: a status condition never matches a network row,
  * and a status sort puts network rows last. Manual rows are always `unknown`.
+ *
+ * A projection (`include`, `projections/`) reads data only agent devices have
+ * (software inventory, patches, policy results). Its lateral joins the agent
+ * branch alone; a network or manual row carries the projection's empty value
+ * (`run.ts`), a projection filter field fails its leaf like any field the
+ * class lacks, and a projection sort key is a typed blank there, so those rows
+ * sort last in both directions.
  */
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
-import type {
-  DeviceListQueryInput,
-  DeviceListSortDir,
-  DeviceListSortKey,
-  DeviceRowClass,
-  FilterCondition,
-  FilterConditionGroup,
+import {
+  DEVICE_LIST_PROJECTION_SORT_KEYS,
+  type DeviceListQueryInput,
+  type DeviceListSortDir,
+  type DeviceListSortKey,
+  type DeviceRowClass,
+  type FilterCondition,
+  type FilterConditionGroup,
 } from '@breeze/shared';
 import {
   deviceHardware,
@@ -48,6 +56,7 @@ import {
 } from '../../db/schema';
 import { applyOperator, escapeLikePattern } from '../filterEngine';
 import { invalidListQuery } from './errors';
+import { projectionColumns, type CompiledDeviceListProjections, type CompiledProjectionSortKey } from './projections/compile';
 import {
   agentRowColumns,
   agentRowJoins,
@@ -256,6 +265,8 @@ export interface ClassUnionOrder {
   /** The sort value of each class branch (null: the same for every row). */
   value: Partial<Record<DeviceRowClass, SQL>>;
   dir: DeviceListSortDir;
+  /** The agent branch's extra join its sort value reads (a projection's lateral). */
+  agentLateralJoin?: SQL;
 }
 
 /**
@@ -268,10 +279,17 @@ export interface ClassUnionOrder {
 export function buildClassUnionOrder(
   sort: { key: DeviceListSortKey; dir: DeviceListSortDir } | undefined,
   classes: readonly DeviceRowClass[],
+  projectionKeys: Readonly<Record<string, CompiledProjectionSortKey>> = {},
 ): ClassUnionOrder {
   const key: DeviceListSortKey = sort?.key ?? 'hostname';
   const dir = sort?.dir ?? 'asc';
   const label = classes.length > 1 ? 'class all' : `${classes[0]} rows`;
+  if (Object.prototype.hasOwnProperty.call(projectionKeys, key)) {
+    return projectionUnionOrder(key, dir, classes, projectionKeys[key]!, label);
+  }
+  if ((DEVICE_LIST_PROJECTION_SORT_KEYS as readonly string[]).includes(key)) {
+    throw invalidListQuery(`Sort key ${key} needs its projection in include`, ['sort', 'key']);
+  }
   const unionType = UNION_SORT_TYPES[key];
   if (classes.length > 1 && unionType === undefined) {
     throw invalidListQuery(`Sort key ${key} is not valid for ${label}`, ['sort', 'key']);
@@ -286,18 +304,40 @@ export function buildClassUnionOrder(
   return { value, dir };
 }
 
+/**
+ * A projection's sort key: the agent branch orders by the projection's value
+ * through its lateral; a network or manual branch has no value, so it carries
+ * a NULL of the key's type and sorts last in both directions.
+ */
+function projectionUnionOrder(
+  key: string,
+  dir: DeviceListSortDir,
+  classes: readonly DeviceRowClass[],
+  projectionKey: CompiledProjectionSortKey,
+  label: string,
+): ClassUnionOrder {
+  if (classes.length > 1 && !projectionKey.type) {
+    throw invalidListQuery(`Sort key ${key} is not valid for ${label}`, ['sort', 'key']);
+  }
+  const blank = projectionKey.type ? sql`NULL::${sql.raw(projectionKey.type)}` : sql`NULL`;
+  const value: Partial<Record<DeviceRowClass, SQL>> = {};
+  for (const cls of classes) value[cls] = cls === 'agent' ? projectionKey.expr : blank;
+  return classes.includes('agent') ? { value, dir, agentLateralJoin: projectionKey.lateralJoin } : { value, dir };
+}
+
 // ---------------------------------------------------------------------------
 // Statements
 
 /** The FROM clause of a branch's ordering select: the table and what its sort value reads. */
-function branchFrom(cls: DeviceRowClass): SQL {
+function branchFrom(cls: DeviceRowClass, order: ClassUnionOrder): SQL {
   if (cls === 'agent') {
     return sql`${devices}
         LEFT JOIN ${organizations} ON ${organizations.id} = ${devices.orgId}
         LEFT JOIN ${sites} ON ${sites.id} = ${devices.siteId}
         LEFT JOIN ${deviceHardware} ON ${deviceHardware.deviceId} = ${devices.id}
         LEFT JOIN ${deviceReliability} ON ${deviceReliability.deviceId} = ${devices.id}
-        LEFT JOIN ${deviceHardwareHealth} ON ${deviceHardwareHealth.deviceId} = ${devices.id}`;
+        LEFT JOIN ${deviceHardwareHealth} ON ${deviceHardwareHealth.deviceId} = ${devices.id}
+        ${order.agentLateralJoin ?? sql``}`;
   }
   const table = cls === 'network' ? discoveredAssets : manualAssets;
   return sql`${table}
@@ -307,10 +347,17 @@ function branchFrom(cls: DeviceRowClass): SQL {
 
 const idColumn = (cls: DeviceRowClass) => (cls === 'agent' ? devices.id : cls === 'network' ? discoveredAssets.id : manualAssets.id);
 
-/** One row's columns, read by id from `list_page` (a lateral subquery per class). */
-function rowSubquery(cls: DeviceRowClass, fields: ReadonlySet<DeviceListField>): SQL {
+type RowProjections = Pick<CompiledDeviceListProjections, 'columns' | 'joins'>;
+
+/**
+ * One row's columns, read by id from `list_page` (a lateral subquery per
+ * class). An agent row also reads each included projection's value; the other
+ * classes have none of a projection's data.
+ */
+function rowSubquery(cls: DeviceRowClass, fields: ReadonlySet<DeviceListField>, projections: RowProjections): SQL {
   if (cls === 'agent') {
-    return sql`SELECT ${agentRowColumns(fields)} FROM ${devices} ${agentRowJoins(fields)} WHERE ${devices.id} = list_page.id`;
+    return sql`SELECT ${agentRowColumns(fields)}${projectionColumns(projections)} FROM ${devices} ${agentRowJoins(fields)}
+      ${sql.join(projections.joins, sql` `)} WHERE ${devices.id} = list_page.id`;
   }
   const table = cls === 'network' ? discoveredAssets : manualAssets;
   const select = cls === 'network' ? networkRowSelect() : manualRowSelect();
@@ -322,6 +369,8 @@ export interface ClassUnionPage {
   where: Record<DeviceRowClass, SQL>;
   order: ClassUnionOrder;
   fields: ReadonlySet<DeviceListField>;
+  /** The included projections' columns and joins (none: no projection). */
+  projections?: RowProjections;
   limit: number;
   offset: number;
 }
@@ -338,12 +387,12 @@ export function classUnionPageStatement(page: ClassUnionPage): SQL {
   const orderBy = sql`list_rows.sort_value ${d}, list_rows.cls ${tie}, list_rows.id ${tie}`;
   const branches = page.classes.map((cls) => sql`
       SELECT ${cls}::text AS cls, ${idColumn(cls)} AS id, ${page.order.value[cls] ?? sql`NULL`} AS sort_value
-        FROM ${branchFrom(cls)}
+        FROM ${branchFrom(cls, page.order)}
        WHERE ${page.where[cls]}`);
   const rows = page.classes.map((cls) => sql`
     SELECT list_page.rn AS rn, list_page.cls AS cls, to_jsonb(list_row) AS row
       FROM list_page
-      CROSS JOIN LATERAL (${rowSubquery(cls, page.fields)}) list_row
+      CROSS JOIN LATERAL (${rowSubquery(cls, page.fields, page.projections ?? { columns: [], joins: [] })}) list_row
      WHERE list_page.cls = ${cls}`);
   return sql`
     WITH list_page AS (

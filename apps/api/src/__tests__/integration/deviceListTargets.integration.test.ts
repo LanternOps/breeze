@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
-import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, softwareInventory } from '../../db/schema';
 import { MAX_JUDGED_GROUPS } from '../../services/deviceGroupTargetJudge';
 import {
   insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller,
@@ -409,5 +409,42 @@ describe('POST /devices/query/targets: group references', () => {
     const partner = await partnerCaller(f.p1.id);
     const result = await resolve(partner, { query: listQuery({ filter: rules(leaf('groupId', [root])) }), action: 'run-script' });
     expect(result.deviceReportedFields).toEqual(['group:hidden']);
+  });
+});
+
+describe('POST /devices/query/targets: a projection in the query (W4a)', () => {
+  const include = [{ name: 'software', args: { name: 'App' } }];
+  const installed = { field: 'software.app.installed', operator: 'equals', value: true };
+
+  runDb('a projection filter field chooses the set, assets never match it, and it is listed as device-reported', async () => {
+    const f = await seedTwoPartners();
+    const [withApp, without] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
+    ]);
+    await getTestDb().insert(softwareInventory).values({ deviceId: withApp!, orgId: f.p1.orgA, name: 'App', version: '1.0' });
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    const query = listQuery({ class: 'all', include, filter: { operator: 'AND', conditions: [installed] }, sort: { key: 'software.app.version', dir: 'desc' } });
+
+    const result = await resolve(partner, { query, excluded: [], action: 'run-script' });
+    expect(result).toMatchObject({ eligibleIds: [withApp], eligibleCount: 1, skipped: {}, deviceReportedFields: ['software.app.installed'] });
+    expect(result.eligibleIds).not.toContain(without);
+    expect((await preflight(partner, { query, excluded: [], actions: ['run-script', 'delete-manual'] })).counts)
+      .toEqual({
+        'run-script': { eligible: 1, overCap: false, blockReason: null },
+        'delete-manual': { eligible: 0, overCap: false, blockReason: 'belowMin' },
+      });
+  });
+
+  runDb('a projection field without its projection in include is 400', async () => {
+    const f = await seedTwoPartners();
+    const partner = await partnerCaller(f.p1.id);
+    const res = await partner.post({
+      query: listQuery({ filter: { operator: 'AND', conditions: [installed] } }), excluded: [], action: 'run-script',
+    }, '/query/targets');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 0, 'field'] } });
   });
 });

@@ -8,8 +8,9 @@
  *  - configuration_policies: the requested policies, or (WHERE names
  *    parent_policy_id) their children;
  *  - config_policy_assignments: the rows of the policies in the IN list;
- *  - devices / device_group_memberships: the candidate devices of ONE target
- *    (the target id is the first WHERE param in every resolver branch);
+ *  - devices: the candidate devices of ONE target (the target id is the
+ *    first WHERE param in every resolver branch; for a device group, the
+ *    member ids the shared reader read from device_group_memberships);
  *  - devices selected as { id, orgId }: the org lookup over the union.
  * RLS, the real SQL and the caller's context are exercised by
  * configPolicyReach.integration.test.ts against Postgres.
@@ -46,6 +47,8 @@ vi.mock('../db', () => ({ db: { select: selectMock } }));
 
 vi.mock('./executionTargetGating', () => ({
   resolveExecutionSafeGroupIds: (ids: string[]) => mockResolveSafe(ids),
+  // The shared execution member reader (#13824) judges through this.
+  judgeExecutionTargetGroups: (ids: string[]) => mockResolveSafe(ids),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAudit(...args),
 }));
 
@@ -101,19 +104,21 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, l
   if (table === devices) {
     state.candidateSelects += 1;
     const target = params[0];
+    // A device group's members arrive as one array of ids.
+    const inTarget = (d: (typeof state.devices)[number]) =>
+      Array.isArray(target) ? target.includes(d.id) : [d.id, d.orgId, d.siteId, d.partnerId].includes(target as string);
     // The org clamp (an org-owned policy, or the org-level target itself).
     const orgClamped = sql.includes('"devices"."org_id"');
     return state.devices
-      .filter((d) => [d.id, d.orgId, d.siteId, d.partnerId].includes(target as string))
+      .filter(inTarget)
       .filter((d) => !orgClamped || params.includes(d.orgId))
       .map((d) => ({ id: d.id, deviceRole: d.deviceRole, osType: d.osType }));
   }
   if (table === deviceGroupMemberships) {
-    state.candidateSelects += 1;
-    const group = params[0] as string;
-    return state.devices
-      .filter((d) => d.groups.includes(group))
-      .map((d) => ({ id: d.id, deviceRole: d.deviceRole, osType: d.osType }));
+    // The shared reader's member read: (group, device) rows of the groups asked for.
+    return state.devices.flatMap((d) => d.groups
+      .filter((group) => params.includes(group))
+      .map((group) => ({ groupId: group, deviceId: d.id })));
   }
   throw new Error('unexpected table');
 }

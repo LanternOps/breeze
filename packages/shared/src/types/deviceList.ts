@@ -7,10 +7,30 @@ export type DeviceListSortDir = 'asc' | 'desc';
 export const DEVICE_LIST_PAGE_SIZES = [10, 25, 50, 100, 200] as const;
 export type DeviceListPageSize = (typeof DEVICE_LIST_PAGE_SIZES)[number];
 
-/** A request for a registered projection column; the registry is empty until W4a. */
+/** A request for a registered projection (`software`). */
 export interface DeviceListProjectionRequest {
   name: string;
   args?: unknown;
+}
+
+/**
+ * Args of the `software` projection. `vendor` absent matches any vendor; an
+ * empty string matches only installations that report no vendor. Name and
+ * vendor compare case-insensitively.
+ */
+export interface DeviceListSoftwareProjectionArgs {
+  name: string;
+  vendor?: string;
+}
+
+/** `projections.software` of a row: one application on one device. */
+export interface DeviceListSoftwareProjection {
+  /** At least one installation matches the name (and vendor). */
+  installed: boolean;
+  /** Distinct reported versions, highest first; installations with no version add none. */
+  versions: string[];
+  /** The latest inventory report of a matching installation (ISO 8601, UTC). */
+  lastSeen: string | null;
 }
 
 export interface DeviceListQuery {

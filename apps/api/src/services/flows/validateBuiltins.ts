@@ -314,7 +314,14 @@ export function fleetBuiltinReferences(name: string, input: Record<string, unkno
  * was not judged (the check ran out of time, or it is not this org's check) and
  * is refused.
  */
-export type FleetGroupChecks = ReadonlyMap<string, FleetFilterGroupVerdict['verdict']>;
+export type FleetGroupChecks = ReadonlyMap<string, FleetGroupCheck>;
+
+/**
+ * A verdict as one validation keeps it. `reviewed`: a reviewed group that runs
+ * on its admitted devices; a `fleetFilter` may name it, a legacy condition may
+ * not (inline conditions that reference a reviewed group stay refused).
+ */
+export type FleetGroupCheck = FleetFilterGroupVerdict['verdict'] | 'reviewed';
 
 const fleetGroupKey = (orgId: string, groupId: string): string => `${orgId}:${groupId.toLowerCase()}`;
 
@@ -332,14 +339,15 @@ export async function checkFleetFilterGroups(orgId: string, steps: ReadonlyArray
   if (ids.length === 0) return new Map();
   try {
     const judged = await withOwnedDeviceGroupReads(orgId, GROUP_CHECK_DOCUMENT_BUDGET_MS, (reads) => judgeFleetFilterGroups(orgId, ids, reads));
-    return new Map([...judged].map(([id, v]) => [fleetGroupKey(orgId, id), v.verdict]));
+    return new Map([...judged].map(([id, v]) => [fleetGroupKey(orgId, id), v.verdict === 'ok' && v.reviewed ? 'reviewed' : v.verdict]));
   } catch (error) {
     if (!(error instanceof FilterQueryTimeoutError)) throw error;
     return new Map();
   }
 }
 
-function fleetFilterGroupIssues(verdict: FleetFilterGroupVerdict['verdict'] | undefined, at: { stepId: string; pointer: string }): FlowIssue[] {
+function fleetFilterGroupIssues(check: FleetGroupCheck | undefined, path: string, at: { stepId: string; pointer: string }): FlowIssue[] {
+  const verdict = check === 'reviewed' ? (path === FLEET_FILTER_GROUP_PATH ? 'ok' : 'refused') : check;
   if (verdict === undefined) {
     return [issue('input_invalid', 'This device group could not be checked in time. Try again, or name the devices or another filter field.', at)];
   }
@@ -393,7 +401,7 @@ async function fleetIssues(step: FlowStep, base: string, ctx: BuiltinValidationC
       if (judgedGroups.length > 0) {
         const orgId = ctx.owner.orgId;
         const checks = ctx.fleetGroupChecks ?? await checkFleetFilterGroups(orgId, [step]);
-        for (const r of judgedGroups) out.push(...fleetFilterGroupIssues(checks.get(fleetGroupKey(orgId, r.value as string)), at(r.path)));
+        for (const r of judgedGroups) out.push(...fleetFilterGroupIssues(checks.get(fleetGroupKey(orgId, r.value as string)), r.path, at(r.path)));
       }
     }
   }

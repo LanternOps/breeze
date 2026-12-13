@@ -5,8 +5,10 @@
  * and more than 10,000 is refused before any CSV.
  */
 import './setup';
+import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { softwareInventory } from '../../db/schema';
 import {
   insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners,
 } from './deviceListQuery.fixtures';
@@ -105,4 +107,43 @@ describe('POST /devices/query/export', () => {
     expect(tooLarge.headers.get('content-type')).toMatch(/json/);
     expect(await tooLarge.json()).toMatchObject({ code: 'EXPORT_TOO_LARGE' });
   }, 120_000);
+});
+
+describe('POST /devices/query/export: a projection in the query (W4a)', () => {
+  runDb('the projection filters and orders the file; only the declared columns are written', async () => {
+    const f = await seedTwoPartners();
+    const [ten, two] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'ex-ten' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'ex-two' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'ex-none' },
+    ]);
+    await getTestDb().insert(softwareInventory).values([
+      { deviceId: ten!, orgId: f.p1.orgA, name: 'App', version: '10.0' },
+      { deviceId: two!, orgId: f.p1.orgA, name: 'App', version: '2.0' },
+    ]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'ex-net' }]);
+    const partner = await partnerCaller(f.p1.id);
+    const include = [{ name: 'software', args: { name: 'App' } }];
+
+    const filtered = await partner.post({
+      query: listQuery({
+        class: 'all', include,
+        filter: { operator: 'AND', conditions: [{ field: 'software.app.installed', operator: 'equals', value: true }] },
+        sort: { key: 'software.app.version', dir: 'asc' },
+      }),
+      columns: ['hostname', 'class'],
+    }, '/query/export');
+    expect(filtered.status).toBe(200);
+    expect(parseCsv(await filtered.text())).toEqual([['hostname', 'class'], ['ex-two', 'agent'], ['ex-ten', 'agent']]);
+
+    // Unfiltered, sorted by the projection: the asset and the agent without the app are last.
+    const sorted = await partner.post({
+      query: listQuery({ class: 'all', include, sort: { key: 'software.app.version', dir: 'desc' } }),
+      columns: ['hostname'],
+    }, '/query/export');
+    const [header, ...rows] = parseCsv(await sorted.text());
+    expect(header).toEqual(['hostname']);
+    expect(rows.slice(0, 2)).toEqual([['ex-ten'], ['ex-two']]);
+    expect(new Set(rows.slice(2).map((row) => row[0]))).toEqual(new Set(['ex-none', 'ex-net']));
+  });
 });

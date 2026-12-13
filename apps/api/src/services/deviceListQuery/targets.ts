@@ -22,9 +22,15 @@
  * applies its own checks, as for ticked rows.
  *
  * `deviceReportedFields` names the fields devices report about themselves
- * (`isExecutionRefusedFilterField`) that chose the set: from the filter, from
- * the search, and from the stored rules of every dynamic group the request
- * names, following the groups those rules reference. A group whose rules the
+ * (`isExecutionRefusedFilterField`, and a projection's filter fields declared
+ * `deviceReported`) that chose the set: from the filter, from the search, and
+ * from the stored rules of every dynamic group the request names, following
+ * the groups those rules reference.
+ *
+ * `query.include` is accepted: a projection's filter fields and sort key mean
+ * here what they mean on the list, so the set is the rows the user saw. Its
+ * value is never read (the statements select ids, organizations, sites and
+ * statuses only), and no projection column is returned. A group whose rules the
  * caller may not read (a partner group seen from an organization session, a
  * referenced group the caller cannot see) contributes `group:hidden`.
  */
@@ -203,7 +209,9 @@ export async function resolveMatchingTargets(
   const { id: actionId, limits } = matchingAction(request.action, ['action']);
   const compiled = compileDeviceListQuery(auth, permissions, request.query);
   await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
-  const deviceReportedFields = await readDeviceReportedFields(auth, request.query, deadline, clock);
+  const deviceReportedFields = await readDeviceReportedFields(
+    auth, request.query, compiled.projections.deviceReportedFields, deadline, clock,
+  );
 
   const statement = resolutionStatement(compiled, limits, normalizeExcluded(request.excluded));
   const rows = await boundedRead(deadline, clock, (tx) => tx.execute<{
@@ -287,6 +295,8 @@ function walkRules(rules: unknown): RuleWalk {
 async function readDeviceReportedFields(
   auth: DeviceListAuth,
   query: DeviceListQueryInput,
+  /** The included projections' filter fields whose values devices report. */
+  projectionReported: ReadonlySet<string>,
   deadline: number,
   clock: () => number,
 ): Promise<string[]> {
@@ -294,7 +304,13 @@ async function readDeviceReportedFields(
   const addRefused = (fields: readonly string[]) => {
     for (const field of fields) if (isExecutionRefusedFilterField(field)) reported.add(field);
   };
-  if (query.filter) addRefused(walkRules(query.filter).fields);
+  if (query.filter) {
+    const { fields } = walkRules(query.filter);
+    addRefused(fields);
+    // Only the request's own filter can name a projection field: stored group
+    // rules are checked against the catalog, which has none.
+    for (const field of fields) if (projectionReported.has(field)) reported.add(field);
+  }
   if (query.search) addRefused(LIST_SEARCH_FIELDS);
 
   let hidden = false;
