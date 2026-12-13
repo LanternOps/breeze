@@ -144,7 +144,8 @@ See [`baselines/README.md`](baselines/README.md).
 ## Lab caveats
 
 - The lab is `wt-stack` with dev images built from the checkout, one API container with `BREEZE_ROLE=all` (the API process also runs the BullMQ workers), admission mode `observe`, and `E2E_MODE` on. Absolute figures therefore overstate the production `api`-role cost. The baseline is a regression reference for this profile, not a production number.
-- The comparator refuses a stack profile or role mismatch.
+- The lab runs with automatic statement preparation on (`DB_AUTO_PREPARE=on`, KPI and storm runs). The product default is off. For a flag-off comparison, set `PERF_DB_AUTO_PREPARE=off` when you run `run-perf.sh`. A KPI run records the setting in `stack.json` as `autoPrepare`. A storm run does not record it.
+- The comparator refuses a stack profile or role mismatch. It does not compare `autoPrepare`, so check that field yourself when you compare two records.
 - For production figures use the Grafana dashboard (see the [observability stack docs](../../apps/docs/src/content/docs/monitoring/stack.mdx)).
 
 ## Tests

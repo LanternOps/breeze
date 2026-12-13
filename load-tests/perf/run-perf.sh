@@ -10,6 +10,7 @@
 # is passed through, and no KPI record is built.
 # Exit: 0 ok, 1 a step failed, 2 invalid run (refused .env, failed acceptance), 64 usage.
 # Lab values are exported in this shell only; nothing here is a code default.
+# PERF_DB_AUTO_PREPARE=off runs a flag-off comparison (the lab default is on).
 set -euo pipefail
 
 # --- Profiles (D12). The simulator's --duration is the whole run from the first
@@ -60,6 +61,9 @@ else
   profile_params "$PROFILE" || { echo "run-perf: unknown profile '$PROFILE'" >&2; usage; }
 fi
 case "$LABEL" in clean|inject) ;; *) echo "run-perf: --label must be clean or inject" >&2; usage ;; esac
+
+: "${PERF_DB_AUTO_PREPARE:=on}"
+case "$PERF_DB_AUTO_PREPARE" in on|off) ;; *) echo "run-perf: PERF_DB_AUTO_PREPARE must be on or off, got '$PERF_DB_AUTO_PREPARE'" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -154,6 +158,8 @@ chmod 600 "$ENV_FILE"
 
 # --- 2. Stack.
 export AGENT_ENROLL_RATE_LIMIT=5000 FORCE_HTTPS=false BREEZE_ADMISSION_MODE=observe
+# The shell value beats both compose env files; docker-compose.yml passes it to api.
+export DB_AUTO_PREPARE="$PERF_DB_AUTO_PREPARE"
 if [ -n "$STORM" ]; then
   # Gates are only meaningful with admission shedding live (README "Storm
   # scenarios"); a pinned caddy port keeps the simulator reachable across the
@@ -266,7 +272,9 @@ if [ -z "$CPU_MODEL" ] || [ -z "$CPUS" ] || [ -z "$MEM_GIB" ] || [ "$CPUS" = 0 ]
 fi
 jq -n --arg m "$CPU_MODEL" --argjson c "$CPUS" --argjson g "$MEM_GIB" --arg k "$KERNEL" --arg d "$DOCKER_VERSION" --argjson b "$GRADE" \
   '{cpuModel: $m, cpus: $c, memGiB: $g, kernel: $k, dockerVersion: $d, baselineGrade: $b}' >"$OUT/hardware.json"
-echo '{"profile":"wt-stack-dev","role":"all","admissionMode":"observe","e2eMode":true}' >"$OUT/stack.json"
+# autoPrepare is informational: the comparator checks only profile and role.
+printf '{"profile":"wt-stack-dev","role":"all","admissionMode":"observe","e2eMode":true,"autoPrepare":"%s"}\n' \
+  "$DB_AUTO_PREPARE" >"$OUT/stack.json"
 
 node "$HERE/cli.mjs" build --report "$OUT/agentsim.json" --samples "$OUT/samples.csv" --idle "$OUT/idle.csv" \
   --hardware "$OUT/hardware.json" --stack "$OUT/stack.json" \
