@@ -399,6 +399,64 @@ describe('POST /devices/query/targets: group references', () => {
     expect(result.deviceReportedFields).toEqual(['agentVersion', 'lastUser', 'software.installed']);
   });
 
+  runDb("a group outside a site-restricted caller's sites says nothing about itself on targets, query or export", async () => {
+    const f = await seedTwoPartners();
+    const [member] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'in-site' }]);
+    const [offSiteMember] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'off-site' }]);
+    const sited = async (siteId: string | null, conditions: unknown[], fieldsUsed: string[]) => {
+      const [row] = await getTestDb().insert(deviceGroups)
+        .values({ orgId: f.p1.orgA, siteId, name: `G ${randomUUID().slice(0, 6)}`, type: 'dynamic', filterConditions: rules(...conditions), filterFieldsUsed: fieldsUsed })
+        .returning({ id: deviceGroups.id });
+      return row!.id;
+    };
+    const offSite = await sited(f.p1.siteA2, [leaf('software.installed', 'Secret')], ['software.installed']);
+    const orgWide = await sited(null, [leaf('custom.secret_flag', 'yes')], ['custom.secret_flag']);
+    const allowedRef = await sited(f.p1.siteA1, [leaf('agentVersion')], ['agentVersion']);
+    const readable = await sited(f.p1.siteA1, [leaf('lastUser'), leaf('groupId', [offSite, orgWide, allowedRef])], ['lastUser', 'groupId']);
+    await getTestDb().insert(deviceGroupMemberships).values([
+      { deviceId: member!, groupId: readable, orgId: f.p1.orgA },
+      { deviceId: offSiteMember!, groupId: offSite, orgId: f.p1.orgA },
+    ]);
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const byReference = listQuery({ scope: { groupIds: [readable] } });
+
+    // Targets: the generic note for the groups outside the caller's sites; exact fields for the rest.
+    const viaReference = await resolve(siteUser, { query: byReference, action: 'run-script' });
+    expect(viaReference).toMatchObject({ eligibleIds: [member], deviceReportedFields: ['agentVersion', 'group:hidden', 'lastUser'] });
+    // The partner reads every rule: all of their fields.
+    expect((await resolve(await partnerCaller(f.p1.id), { query: byReference, action: 'run-script' })).deviceReportedFields)
+      .toEqual(['agentVersion', 'custom.secret_flag', 'lastUser', 'software.installed']);
+
+    // Query and export: the rows the caller may see, and nothing about the referenced groups.
+    const page = await siteUser.post(byReference);
+    expect(page.status).toBe(200);
+    const pageText = await page.text();
+    expect((JSON.parse(pageText) as { data: Array<{ id: string }> }).data.map((row) => row.id)).toEqual([member]);
+    const exported = await siteUser.post({ query: byReference, columns: ['hostname'] }, '/query/export');
+    expect(exported.status).toBe(200);
+    const exportText = await exported.text();
+    expect(exportText.split('\n')).toEqual(['"hostname"', '"in-site"']);
+    for (const text of [pageText, exportText]) {
+      for (const secret of [offSite, orgWide, 'software.installed', 'custom.secret_flag', 'off-site']) expect(text).not.toContain(secret);
+    }
+
+    // Named directly, either group answers exactly as a group id that does not exist, on all three endpoints.
+    const missing = randomUUID();
+    for (const [path, extra] of [[undefined, {}], ['/query/export', { columns: ['hostname'] }], ['/query/targets', { action: 'run-script' }]] as const) {
+      const send = (id: string) => path === undefined
+        ? siteUser.post(listQuery({ scope: { groupIds: [id] } }))
+        : siteUser.post({ query: listQuery({ scope: { groupIds: [id] } }), ...extra }, path);
+      const absent = await send(missing);
+      expect(absent.status).toBe(404);
+      const absentBody = await absent.json();
+      for (const id of [offSite, orgWide]) {
+        const res = await send(id);
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual(absentBody);
+      }
+    }
+  });
+
   runDb(`more than ${MAX_JUDGED_GROUPS} referenced groups reports group:hidden`, async () => {
     const f = await seedTwoPartners();
     await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);

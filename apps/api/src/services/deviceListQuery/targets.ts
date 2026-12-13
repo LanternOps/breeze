@@ -32,7 +32,8 @@
  * value is never read (the statements select ids, organizations, sites and
  * statuses only), and no projection column is returned. A group whose rules the
  * caller may not read (a partner group seen from an organization session, a
- * referenced group the caller cannot see) contributes `group:hidden`.
+ * referenced group the caller cannot see, or one outside a site-restricted
+ * caller's sites) contributes `group:hidden` and none of its fields.
  */
 import { inArray, sql, type SQL } from 'drizzle-orm';
 import {
@@ -43,6 +44,7 @@ import {
 } from '@breeze/shared';
 import { deviceGroups, devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { canListGroupMembers } from '../deviceGroupReadAccess';
+import { groupSiteAllowed } from '../groupSiteAccess';
 import { MAX_JUDGED_GROUPS } from '../deviceGroupTargetJudge';
 import { isExecutionRefusedFilterField } from '../filterEngine';
 import { invalidListQuery } from './errors';
@@ -210,7 +212,7 @@ export async function resolveMatchingTargets(
   const compiled = compileDeviceListQuery(auth, permissions, request.query);
   await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
   const deviceReportedFields = await readDeviceReportedFields(
-    auth, request.query, compiled.projections.deviceReportedFields, deadline, clock,
+    auth, permissions, request.query, compiled.projections.deviceReportedFields, deadline, clock,
   );
 
   const statement = resolutionStatement(compiled, limits, normalizeExcluded(request.excluded));
@@ -294,6 +296,7 @@ function walkRules(rules: unknown): RuleWalk {
  */
 async function readDeviceReportedFields(
   auth: DeviceListAuth,
+  permissions: DeviceListPermissions,
   query: DeviceListQueryInput,
   /** The included projections' filter fields whose values devices report. */
   projectionReported: ReadonlySet<string>,
@@ -328,6 +331,7 @@ async function readDeviceReportedFields(
         id: deviceGroups.id,
         orgId: deviceGroups.orgId,
         partnerId: deviceGroups.partnerId,
+        siteId: deviceGroups.siteId,
         type: deviceGroups.type,
         filterConditions: deviceGroups.filterConditions,
         filterFieldsUsed: deviceGroups.filterFieldsUsed,
@@ -338,8 +342,15 @@ async function readDeviceReportedFields(
     const next = new Set<string>();
     for (const id of ids) {
       const group = byId.get(id);
-      // Not visible, not readable, or a partner rule an organization session sees redacted.
-      if (!group || !(await canListGroupMembers(group, auth)) || (group.orgId === null && auth.scope !== 'partner' && auth.scope !== 'system')) {
+      // Not visible, not readable through the group routes (organization,
+      // partner and site axes, as `assertReadableGroups`), or a partner rule an
+      // organization session sees redacted.
+      if (
+        !group
+        || !(await canListGroupMembers(group, auth))
+        || !groupSiteAllowed(group, permissions)
+        || (group.orgId === null && auth.scope !== 'partner' && auth.scope !== 'system')
+      ) {
         hidden = true;
         continue;
       }
