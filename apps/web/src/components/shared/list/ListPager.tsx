@@ -63,8 +63,8 @@ export function ListPager({
 
   useEffect(() => {
     if (pastEnd && last !== null) onPageChange(last);
-    // Only the transition into "past the end" matters; the handler identity does not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `onPageChange` is left out on purpose: only the transition into "past the
+    // end" matters, and a parent may pass a new handler on every render.
   }, [pastEnd, last]);
 
   const empty = known && total === 0;

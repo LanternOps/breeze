@@ -142,8 +142,8 @@ export function useListData<Row, Q>({
       },
     );
     return () => controller.abort();
-    // `settled` is covered by `queryKey`; the source object may be rebuilt every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `settled` and `source` are left out on purpose: `queryKey` covers the part of
+    // `settled` the server sees, and the source object may be rebuilt every render.
   }, [enabled, queryKey, totalKey, scopeKey, reloadToken]);
 
   const staticRows = source.kind === 'static' ? source.rows : null;

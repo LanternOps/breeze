@@ -128,12 +128,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
   const sort: ListSort | null = hash.sort ?? prefs.preferences.sort ?? null;
 
-  const order = prefs.preferences.columns.map((c) => c.id);
   const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(
-    () => resolveColumns(columns, order, visibleSet, ctx),
-    // `order` is derived from the same preferences object as `visibleSet`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => resolveColumns(columns, prefs.preferences.columns.map((c) => c.id), visibleSet, ctx),
     [columns, prefs.preferences, visibleSet, ctx],
   );
   const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown]);
@@ -203,9 +200,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         setPreflight('failed');
       },
     );
-    // `matchingKey` stands for the selection's query and exclusions, `bulkActionIds` for the
-    // actions (a parent may pass a new array or handler on every render).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The dependencies are deliberately stand-ins: `matchingKey` for the selection's query and
+    // exclusions, `bulkActionIds` for the actions, and only whether a preflight handler exists
+    // (a parent may pass a new array or handler on every render).
   }, [matchingKey, bulkActionIds, onMatchingPreflight !== undefined]);
 
   const gateInputFor = (action: ObjectAction<Row, Q>): BulkGateInput<Row> => {
