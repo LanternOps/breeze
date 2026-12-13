@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { ZipArchive } from 'archiver';
-import type { Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import {
@@ -19,7 +19,9 @@ import {
   fetchVerifiedGithubReleaseArtifact,
   peekVerifiedGithubReleaseArtifact,
   probeSafeReleaseArtifact,
-  verifyReleaseArtifactBuffer,
+  readHashedArtifactBytes,
+  verifyHashedReleaseArtifact,
+  type HashedArtifactBytes,
   verifyReleaseArtifactManifestAsset,
   type VerifiedReleaseArtifact,
 } from './releaseArtifactManifest';
@@ -427,30 +429,6 @@ function helperInstallerManifestCandidates(helperBinaryDir: string): LocalManife
   return [own, localReleaseManifestPaths(helperBinaryDir)];
 }
 
-async function readBoundedStream(
-  stream: Readable,
-  expectedSize: number,
-  assetName: string,
-): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of stream as AsyncIterable<Buffer | Uint8Array | string>) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += bytes.length;
-    if (size > expectedSize) {
-      stream.destroy();
-      throw new Error(`Release artifact ${assetName} exceeded its signed size`);
-    }
-    chunks.push(bytes);
-  }
-  if (size !== expectedSize) {
-    throw new Error(
-      `Release artifact ${assetName} size mismatch: expected ${expectedSize}, got ${size}`,
-    );
-  }
-  return Buffer.concat(chunks, size);
-}
-
 function isEnoent(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
@@ -538,7 +516,8 @@ async function fetchVerifiedLocalArtifact(args: {
     throw new Error(`Release artifact ${args.assetName} is outside the allowed size range`);
   }
 
-  let buffer: Buffer | null = null;
+  // Both sources are hashed chunk by chunk as they are read (#13938).
+  let asset: HashedArtifactBytes | null = null;
   if (args.s3Key && isS3Configured()) {
     const remote = await getObjectStream(args.s3Key);
     if (remote.body) {
@@ -548,27 +527,27 @@ async function fetchVerifiedLocalArtifact(args: {
           `Release artifact ${args.assetName} content length does not match its signed size`,
         );
       }
-      buffer = await readBoundedStream(remote.body, selected.size, args.assetName);
+      asset = await readHashedArtifactBytes(remote.body, selected.size, args.assetName);
     }
   }
-  if (!buffer) {
+  if (!asset) {
     const diskStat = await stat(args.diskPath);
     if (diskStat.size !== selected.size || diskStat.size > MAX_MACOS_INSTALLER_BYTES) {
       throw new Error(`Release artifact ${args.assetName} disk size does not match its signed size`);
     }
-    buffer = await readFile(args.diskPath);
+    asset = await readHashedArtifactBytes(createReadStream(args.diskPath), selected.size, args.assetName);
   }
 
-  const verified = await verifyReleaseArtifactBuffer({
+  const verified = await verifyHashedReleaseArtifact({
     assetName: args.assetName,
-    assetBuffer: buffer,
+    asset,
     manifestBytes,
     signatureBytes,
     expectedPlatformTrust: args.expectedPlatformTrust,
     expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
-  return { buffer, verified };
+  return { buffer: asset.buffer, verified };
 }
 
 /**
