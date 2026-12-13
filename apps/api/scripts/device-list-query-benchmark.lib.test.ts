@@ -105,3 +105,22 @@ describe('percentile and args', () => {
     expect(() => parseDeviceListBenchmarkArgs(['--nope'])).toThrow();
   });
 });
+
+describe('evaluateDeviceListBenchmark: O1b class cases', () => {
+  const classes = () => ({ ...T.classesP95MsMax }) as Record<keyof typeof T.classesP95MsMax, number | null>;
+
+  it('passes at every class threshold and ignores the cases on a run without classes', () => {
+    expect(evaluateDeviceListBenchmark({ ...atThreshold(), classesP95Ms: classes() })).toEqual({ pass: true, misses: [] });
+    expect(evaluateDeviceListBenchmark(atThreshold()).pass).toBe(true);
+  });
+
+  it.each(Object.keys(T.classesP95MsMax))('fails %s one millisecond over, or not measured', key => {
+    const k = key as keyof typeof T.classesP95MsMax;
+    const over = classes();
+    over[k] = T.classesP95MsMax[k] + 1;
+    expect(evaluateDeviceListBenchmark({ ...atThreshold(), classesP95Ms: over }).misses).toEqual([expect.stringContaining(key)]);
+    const missing = classes();
+    missing[k] = null;
+    expect(evaluateDeviceListBenchmark({ ...atThreshold(), classesP95Ms: missing }).misses).toEqual([expect.stringContaining('not measured')]);
+  });
+});

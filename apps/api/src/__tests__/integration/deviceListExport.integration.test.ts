@@ -1,0 +1,91 @@
+/**
+ * `POST /devices/query/export` (feature #13852 W3a1, contract C7) against real
+ * Postgres as `breeze_app`, through the real auth middleware and request RLS
+ * context: the CSV holds the rows the list shows the caller, in its order,
+ * and more than 10,000 is refused before any CSV.
+ */
+import './setup';
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import {
+  insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners,
+} from './deviceListQuery.fixtures';
+
+const runDb = it.runIf(!!process.env.DATABASE_URL);
+
+function parseCsv(text: string): string[][] {
+  // The test rows hold no comma, quote or newline, so a line split is exact.
+  return text.split('\n').map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '')));
+}
+
+describe('POST /devices/query/export', () => {
+  runDb('writes the header and every row the list shows, in its order, for all classes', async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'b-agent' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'd-agent' },
+    ]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'a-net' }]);
+    await insertManualAssets([{ orgId: f.p1.orgB, siteId: f.p1.siteB1, name: 'c-manual' }]);
+    await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'other-partner' }]);
+    const partner = await partnerCaller(f.p1.id);
+
+    const res = await partner.post({
+      query: listQuery({ class: 'all', sort: { key: 'hostname', dir: 'asc' } }),
+      columns: ['hostname', 'class', 'lastSeen'],
+    }, '/query/export');
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toMatch(/^text\/csv/);
+    const [header, ...rows] = parseCsv(await res.text());
+    expect(header).toEqual(['hostname', 'class', 'lastSeen']);
+    expect(rows.map((row) => `${row[0]}:${row[1]}`)).toEqual(['a-net:network', 'b-agent:agent', 'c-manual:manual', 'd-agent:agent']);
+  });
+
+  runDb('rowIds outside the query scope are dropped, and a site-restricted user exports only the allowlist', async () => {
+    const f = await seedTwoPartners();
+    const [a1] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'in-site' }]);
+    const [a2] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'other-site' }]);
+    const [c1] = await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'other-partner' }]);
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+
+    const res = await siteUser.post({
+      query: listQuery(),
+      columns: ['hostname'],
+      rowIds: [`agent:${a1}`, `agent:${a2}`, `agent:${c1}`, `agent:${randomUUID()}`],
+    }, '/query/export');
+    expect(res.status).toBe(200);
+    expect(parseCsv(await res.text())).toEqual([['hostname'], ['in-site']]);
+
+    const all = await siteUser.post({ query: listQuery(), columns: ['hostname'] }, '/query/export');
+    expect(parseCsv(await all.text())).toEqual([['hostname'], ['in-site']]);
+  });
+
+  runDb('an organization outside the caller is 403 and a column that cannot be exported is 400', async () => {
+    const f = await seedTwoPartners();
+    const partner = await partnerCaller(f.p1.id);
+    const denied = await partner.post({ query: listQuery({ scope: { orgIds: [f.p2.orgC] } }), columns: ['hostname'] }, '/query/export');
+    expect(denied.status).toBe(403);
+    const refused = await partner.post({ query: listQuery(), columns: ['hostname', 'attention'] }, '/query/export');
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['columns', 1] } });
+  });
+
+  runDb('10,001 matching rows is 422 EXPORT_TOO_LARGE with no CSV, and 10,000 exports', async () => {
+    const f = await seedTwoPartners();
+    const rows = Array.from({ length: 10_000 }, () => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1 }));
+    for (let i = 0; i < rows.length; i += 2000) await insertDevices(rows.slice(i, i + 2000));
+    const partner = await partnerCaller(f.p1.id);
+    const body = { query: listQuery(), columns: ['hostname', 'organization', 'lastSeen'] };
+
+    const ok = await partner.post(body, '/query/export');
+    expect(ok.status).toBe(200);
+    expect((await ok.text()).split('\n')).toHaveLength(10_001);
+
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const tooLarge = await partner.post(body, '/query/export');
+    expect(tooLarge.status).toBe(422);
+    expect(tooLarge.headers.get('content-type')).toMatch(/json/);
+    expect(await tooLarge.json()).toMatchObject({ code: 'EXPORT_TOO_LARGE' });
+  }, 120_000);
+});

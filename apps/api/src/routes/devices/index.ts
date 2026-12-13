@@ -59,6 +59,8 @@ import { removalConfigRoutes } from './removalConfig';
 import { bulkLifecycleRoutes } from './bulkLifecycle';
 import { bulkSiteRoutes } from './bulkSite';
 import { deviceQueryRoutes } from './query';
+import { deviceQueryTargetsRoutes } from './queryTargets';
+import { deviceQueryExportRoutes } from './queryExport';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -164,6 +166,10 @@ deviceRoutes.route('/', bulkSiteRoutes);
 // POST /devices/query (#13852): the device list endpoint. Static `query` segment, so BEFORE core's
 // `/:id`. Pinned by bulkLifecycle.mountorder.test.ts.
 deviceRoutes.route('/', deviceQueryRoutes);
+// POST /devices/query/targets (#13852 W3a1): "select all matching" resolved for one bulk action.
+deviceRoutes.route('/', deviceQueryTargetsRoutes);
+// POST /devices/query/export (#13852 W3a1): the device list as CSV, at most 10,000 rows.
+deviceRoutes.route('/', deviceQueryExportRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
 // Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").

@@ -311,7 +311,11 @@ Compilation (`apps/api/src/services/deviceListQuery/`, create; one file per conc
   an empty allowlist is `sql\`false\``; without one, requested `siteIds` still narrow the result.
   Decommissioned unless `includeDecommissioned`. W3a1 applies the same function's org and site rules
   inside the network and manual branches (their routes do the same, reported `network.ts:191-244`,
-  `manualAssetOps.ts:203`).
+  `manualAssetOps.ts:203`). W3a1 as built: `orgAndSiteConditions` in `scope.ts` holds those rules for
+  all three branches; `classCounts` is returned on every request that reads a total, whatever its
+  class; a network row's status is its reachability (read for the page's network rows through
+  `loadReachability`, one more bounded read only when the page holds one), so a `status` condition
+  never matches a network row and a `status` sort puts network rows last.
 - `groups.ts` `resolveReadableGroups(auth, permissions, ids): Promise<ReadableGroup[]>`: one batched
   read of every group named in `scope.groupIds` **and** in any `groupId` condition of the filter,
   positive or negated, under the caller's RLS (the partner-wide SELECT branch on `device_groups`,
@@ -494,16 +498,17 @@ plus either `{ countOnly: true, actions: DeviceBulkActionId[] }` or `{ action: D
 { eligibleIds: string[];          // empty when overCap or blocked
   eligibleCount: number; maxTargets: number; overCap: boolean;
   blockReason: BlockReason | null;
-  skipped: Partial<Record<'notAgent' | 'status' | 'decommissioned' | 'excluded' | 'removed', number>>;
+  skipped: Partial<Record<'notAgent' | 'notManual' | 'status' | 'decommissioned' | 'excluded' | 'removed', number>>;
   moveFacts?: Array<{ id: string; siteId: string }>;   // move-site: the per-device expectedSiteId
   deviceReportedFields: string[];  // field ids; 'group:hidden' when a group's rule is not readable
 }
 ```
 
-An action with `matching: false` is 400 here. `deviceReportedFields` holds the fields of the effective
+An action with `matching: false` is 400 here. W3a1: a row whose class the action does not take is
+`notAgent` (agent actions) or `notManual` (`delete-manual`); nothing eligible is `belowMin`. `deviceReportedFields` holds the fields of the effective
 filter, of the stored rules of every referenced dynamic group (positive or negated, following nested
-references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and `hostname` when
-`search` is set, for which `isExecutionRefusedFilterField` is true (for example `software.installed`,
+references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and the list search's
+fields when `search` is set (`hostname`, `displayName`, `lastUser`), for which `isExecutionRefusedFilterField` is true (for example `software.installed`,
 verified `filterEngine.ts:141-145`). A partner group whose rule the caller may not read (rules are
 redacted for non-partner callers, verified `routes/groups.ts:360-365`) contributes `'group:hidden'`
 instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose

@@ -17,11 +17,19 @@ export const DEVICE_LIST_BENCHMARK_TARGETS = Object.freeze({
     concurrentFilter: 600,
   }),
   sortP95MsMax: 300,
+  /** O1b (#13852 W3a1): run with `--classes`; network and manual assets seeded. */
+  classesP95MsMax: Object.freeze({
+    classAllFirstPage: 300,
+    classAllLastPage: 300,
+    /** Targets resolution for run-script over 3,000 matching devices. */
+    targetsRunScript: 500,
+  }),
   /** 250 KB, page of 50, default columns. */
   responseBytesMax: 256_000,
 });
 
 export type DeviceListLatencyCase = keyof typeof DEVICE_LIST_BENCHMARK_TARGETS.latencyP95MsMax;
+export type DeviceListClassCase = keyof typeof DEVICE_LIST_BENCHMARK_TARGETS.classesP95MsMax;
 
 export interface DeviceListBenchmarkResults {
   latencyP95Ms: Record<DeviceListLatencyCase, number | null>;
@@ -31,6 +39,8 @@ export interface DeviceListBenchmarkResults {
   /** Statements for one request scoped to 1 org vs the same request over 300 orgs. */
   statementsOneOrg: number | null;
   statementsAllOrgs: number | null;
+  /** O1b cases; absent on a run without `--classes`, which then judges none of them. */
+  classesP95Ms?: Record<DeviceListClassCase, number | null>;
 }
 
 function over(value: number | null, ceiling: number): boolean {
@@ -54,6 +64,12 @@ export function evaluateDeviceListBenchmark(results: DeviceListBenchmarkResults)
   }
   if (over(results.responseBytes, DEVICE_LIST_BENCHMARK_TARGETS.responseBytesMax)) {
     misses.push(`responseBytes: ${show(results.responseBytes)} (required <= ${DEVICE_LIST_BENCHMARK_TARGETS.responseBytesMax})`);
+  }
+  if (results.classesP95Ms) {
+    for (const [name, ceiling] of Object.entries(DEVICE_LIST_BENCHMARK_TARGETS.classesP95MsMax)) {
+      const value = results.classesP95Ms[name as DeviceListClassCase] ?? null;
+      if (over(value, ceiling)) misses.push(`${name} p95: ${show(value)} ms (required <= ${ceiling} ms)`);
+    }
   }
   const { statementsOneOrg: one, statementsAllOrgs: all } = results;
   if (one === null || all === null || one !== all) {
@@ -87,7 +103,7 @@ export function percentile(values: readonly number[], p: number): number {
 }
 
 export interface DeviceListBenchmarkOptions {
-  /** Seed network/manual asset fixtures (O1b). Not implemented in W1a. */
+  /** Seed network and manual assets and run the O1b cases. */
   classes: boolean;
   keepData: boolean;
   cleanup: boolean;

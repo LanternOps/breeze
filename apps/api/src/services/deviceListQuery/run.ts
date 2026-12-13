@@ -169,14 +169,19 @@ export const LIST_READ_JIT_OFF = sql.raw(`SELECT set_config('jit', 'off', true)`
  * catalog check could not give up front. Every other error keeps its 500.
  * The catch sits outside the helper's savepoint, which has rolled back.
  */
-export async function boundedRead<T>(deadline: number, clock: () => number, run: (tx: FilterQueryTx) => Promise<T>): Promise<T> {
+export async function boundedRead<T>(
+  deadline: number,
+  clock: () => number,
+  run: (tx: FilterQueryTx) => Promise<T>,
+  statementMs: number = DEVICE_LIST_STATEMENT_TIMEOUT_MS,
+): Promise<T> {
   const remaining = Math.floor(deadline - clock());
   if (remaining < 1) throw listQueryTimeout();
   try {
     return await withFilterStatementTimeout(async (tx) => {
       await tx.execute(LIST_READ_JIT_OFF);
       return run(tx);
-    }, { timeoutMs: Math.min(DEVICE_LIST_STATEMENT_TIMEOUT_MS, remaining) });
+    }, { timeoutMs: Math.min(statementMs, remaining) });
   } catch (error) {
     if (error instanceof FilterQueryTimeoutError) throw listQueryTimeout(error);
     if (pgErrorCode(error)?.startsWith('22')) {
@@ -245,19 +250,21 @@ export async function readDeviceListRows(
   window: { limit: number; offset: number },
   deadline: number,
   clock: () => number,
+  /** Per-statement budget; the export reads a 10,001-row window under a larger one than a page. */
+  statementMs: number = DEVICE_LIST_STATEMENT_TIMEOUT_MS,
 ): Promise<DeviceSummary[]> {
   const fields = new Set<DeviceListField>(query.fields ?? []);
   if (compiled.order.kind === 'agent') {
     const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, window);
-    const rows = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement));
+    const rows = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement), statementMs);
     return [...rows].map((row) => toAgentSummary(row, fields));
   }
 
   const statement = classUnionPageStatement({ classes: compiled.classes, where: compiled.where, order: compiled.order.union, fields, ...window });
-  const rows = [...await boundedRead(deadline, clock, (tx) => tx.execute<{ cls: DeviceRowClass; row: Record<string, unknown> }>(statement))];
+  const rows = [...await boundedRead(deadline, clock, (tx) => tx.execute<{ cls: DeviceRowClass; row: Record<string, unknown> }>(statement), statementMs)];
   const networkIds = rows.filter((r) => r.cls === 'network').map((r) => String(r.row.id));
   const reachability = networkIds.length > 0
-    ? await boundedRead(deadline, clock, (tx) => loadReachability(networkIds, new Date(clock()), tx))
+    ? await boundedRead(deadline, clock, (tx) => loadReachability(networkIds, new Date(clock()), tx), statementMs)
     : new Map();
   return rows.map(({ cls, row }) => {
     if (cls === 'agent') return toAgentSummary(row, fields);
