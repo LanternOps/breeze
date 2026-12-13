@@ -5,6 +5,7 @@ import {
   automationSettingsActOnDevices,
   isEnabledDeviceActingAutomationItem,
 } from '../../services/automationDeviceActing';
+import { automationItemTriggerSignature } from '../../services/configPolicyAutomationTriggers';
 
 /**
  * Authorization for an `automation` feature-link settings write (Strix finding
@@ -20,12 +21,14 @@ import {
  * (`armsBeyond`): only a write that makes devices do something they were not
  * already doing is gated. Concretely, the write is gated when the result holds
  * an ENABLED automation with a device-acting action whose execution signature
- * (trigger type, cron, timezone, event type, on-failure and the whole action
- * list) is not already present, enabled, in the stored link. So:
+ * (its triggers, in both the legacy fields and the trigger list, its quiet
+ * period, on-failure and the whole action list) is not already present,
+ * enabled, in the stored link. So:
  *  - adding a device-acting action, or changing any action of an automation
  *    that has one, is gated;
- *  - changing the schedule, timezone, trigger, event or on-failure of an
- *    automation that has one is gated (it changes when or how commands run);
+ *  - changing the schedule, timezone, trigger, trigger list, event, quiet
+ *    period or on-failure of an automation that has one is gated (it changes
+ *    when or how often commands run);
  *  - enabling a disabled automation that has one is gated;
  *  - renaming or reordering one, editing an automation with no device-acting
  *    action, disabling one or removing one is not gated (removal and disabling
@@ -163,11 +166,16 @@ async function deviceActingSignatures(settings: unknown): Promise<Array<string |
       signatures.push(UNMATCHABLE);
       continue;
     }
+    // When it runs: the legacy trigger fields and the trigger list (#13837),
+    // as sent, so a change to either is a change; a `triggers` value that is
+    // not a list of schedules and events matches nothing.
+    const triggers = automationItemTriggerSignature(item);
+    if (!triggers) {
+      signatures.push(UNMATCHABLE);
+      continue;
+    }
     signatures.push(canonical({
-      triggerType: String(item.triggerType ?? 'schedule'),
-      cronExpression: typeof item.cronExpression === 'string' ? item.cronExpression : null,
-      timezone: typeof item.timezone === 'string' && item.timezone.length > 0 ? item.timezone : 'UTC',
-      eventType: typeof item.eventType === 'string' ? item.eventType : null,
+      ...triggers,
       onFailure: item.onFailure === 'continue' || item.onFailure === 'notify' ? item.onFailure : 'stop',
       actions,
     }));

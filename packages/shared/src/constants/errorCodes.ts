@@ -99,6 +99,19 @@ export const ERROR_CODES = {
   // A device group membership request names more devices than
   // `BULK_GROUP_MEMBERSHIP_CAP`; the answer is 400 and nothing was changed.
   TOO_MANY_DEVICES: 'TOO_MANY_DEVICES',
+  // A config-policy automation item names more triggers than it may hold
+  // (validators/automationTriggers.ts: in all, one per item until the worker
+  // runs every trigger, or of one kind); the answer is 400 and nothing was
+  // saved.
+  TRIGGER_LIMIT: 'TRIGGER_LIMIT',
+  // A trigger in an automation item's `triggers` list, or its
+  // `quietPeriodMinutes`, is not valid; the answer is 400 and names it.
+  TRIGGER_INVALID: 'TRIGGER_INVALID',
+  // An automation item sent both `triggers` and the legacy trigger fields
+  // (triggerType, cronExpression, timezone, eventType), disagreeing, and the
+  // save cannot tell which one the caller meant (both changed, neither
+  // changed, or a new item); the answer is 400. Send one of them.
+  TRIGGER_CONFLICT: 'TRIGGER_CONFLICT',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

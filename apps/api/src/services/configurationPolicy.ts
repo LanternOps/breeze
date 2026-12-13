@@ -5,7 +5,7 @@ import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
-import { armsBeyond, hasArmedCategory } from '@breeze/shared';
+import { armsBeyond, hasArmedCategory, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import { syncManagedSoftwarePolicy } from './securityAgents/managedPolicyGenerator';
@@ -16,6 +16,7 @@ import {
   configPolicyAssignments,
   configPolicyAlertRules,
   configPolicyAutomations,
+  configPolicyAutomationTriggers,
   configPolicyComplianceRules,
   configPolicyPatchSettings,
   configPolicyMaintenanceSettings,
@@ -101,6 +102,13 @@ import {
 import { getPolicyBaselineDefaults } from './policyBaselineDefaults';
 import type { AutomationAction } from './automationRuntime';
 import { automationRowInEffect } from './configPolicyAutomationRows';
+import {
+  readItemTriggers,
+  resolveItemTriggers,
+  type ConfigPolicyTrigger,
+  type LiveItemTriggers,
+  type StoredTriggerRow,
+} from './configPolicyAutomationTriggers';
 import {
   assertConfigPolicyCodeAuthoringAllowed,
   assertCodeHandoffAllowed,
@@ -1137,8 +1145,7 @@ async function decomposeInlineSettings(
       if (items.length > 0) {
         const VALID_ON_FAILURE = ['stop', 'continue', 'notify'] as const;
         type OnFailure = (typeof VALID_ON_FAILURE)[number];
-        await tx.insert(configPolicyAutomations).values(
-          items.map((item: Record<string, unknown>, idx: number) => ({
+        const values = items.map((item: Record<string, unknown>, idx: number) => ({
             featureLinkId: linkId,
             name: String(item.name ?? `Automation ${idx + 1}`),
             enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
@@ -1151,8 +1158,38 @@ async function decomposeInlineSettings(
             sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
             // Set by normalizeConfigPolicyAutomationSettings; absent, the column default mints one.
             ...(typeof item.itemKey === 'string' ? { itemKey: item.itemKey } : {}),
-          }))
-        );
+            ...(typeof item.quietPeriodMinutes === 'number' ? { quietPeriodMinutes: item.quietPeriodMinutes } : {}),
+          }));
+        // Each item's trigger list (normalizeConfigPolicyAutomationSettings
+        // resolved it and its keys), one row per trigger, under the row just
+        // inserted for the item.
+        const triggerLists = items.map((item: Record<string, unknown>) => (
+          Array.isArray(item.triggers) ? item.triggers as ConfigPolicyTrigger[] : []
+        ));
+        if (!triggerLists.some((list) => list.length > 0)) {
+          await tx.insert(configPolicyAutomations).values(values);
+        } else {
+          const inserted = await tx.insert(configPolicyAutomations).values(values)
+            .returning({ id: configPolicyAutomations.id, itemKey: configPolicyAutomations.itemKey });
+          // By item key, not position: RETURNING promises no row order.
+          const idByItemKey = new Map(inserted.map((row) => [row.itemKey, row.id]));
+          const automationIdFor = (item: Record<string, unknown>) => {
+            const id = typeof item.itemKey === 'string' ? idByItemKey.get(item.itemKey) : undefined;
+            if (!id) throw new Error('automation trigger rows: an item with triggers has no inserted row for its key');
+            return id;
+          };
+          const triggerRows = triggerLists.flatMap((list, idx) => list.map((trigger, sortOrder) => ({
+            automationId: automationIdFor(items[idx] as Record<string, unknown>),
+            featureLinkId: linkId,
+            triggerKey: trigger.id,
+            kind: trigger.kind,
+            cronExpression: trigger.kind === 'schedule' ? trigger.cron : null,
+            timezone: trigger.kind === 'schedule' ? trigger.timezone : null,
+            eventType: trigger.kind === 'event' ? trigger.eventType : null,
+            sortOrder,
+          })));
+          if (triggerRows.length > 0) await tx.insert(configPolicyAutomationTriggers).values(triggerRows);
+        }
       }
       break;
     }
@@ -1692,6 +1729,24 @@ async function assembleInlineSettings(
         // normalization must still fall back to their pre-backfill JSON mirror.
         return retired ? { items: [] } : null;
       }
+      const triggerRows = await executor
+        .select({
+          automationId: configPolicyAutomationTriggers.automationId,
+          triggerKey: configPolicyAutomationTriggers.triggerKey,
+          kind: configPolicyAutomationTriggers.kind,
+          cronExpression: configPolicyAutomationTriggers.cronExpression,
+          timezone: configPolicyAutomationTriggers.timezone,
+          eventType: configPolicyAutomationTriggers.eventType,
+          sortOrder: configPolicyAutomationTriggers.sortOrder,
+        })
+        .from(configPolicyAutomationTriggers)
+        .where(inArray(configPolicyAutomationTriggers.automationId, rows.map((r) => r.id)));
+      const triggersByAutomation = new Map<string, StoredTriggerRow[]>();
+      for (const row of triggerRows) {
+        const list = triggersByAutomation.get(row.automationId) ?? [];
+        list.push(row);
+        triggersByAutomation.set(row.automationId, list);
+      }
       return {
         items: rows.map((r) => ({
           name: r.name,
@@ -1704,6 +1759,10 @@ async function assembleInlineSettings(
           onFailure: r.onFailure,
           sortOrder: r.sortOrder,
           itemKey: r.itemKey,
+          quietPeriodMinutes: r.quietPeriodMinutes,
+          // Its trigger rows, else its legacy single trigger (a row an older
+          // replica re-inserted carries none).
+          triggers: readItemTriggers(triggersByAutomation.get(r.id) ?? [], r, r.itemKey),
         })),
       };
     }
@@ -1984,6 +2043,68 @@ async function assembleInlineSettings(
 
 const AUTOMATION_ITEM_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** A link's live item before a save rewrites it: its key and name, and its trigger state when read. */
+type LiveAutomationItem = { itemKey: string; name: string } & Partial<Omit<LiveItemTriggers, 'itemKey'>>;
+
+/**
+ * The link's live items with their trigger state: each item row joined to its
+ * trigger rows (none: the item reads as its legacy single trigger).
+ */
+async function readLiveAutomationItems(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  linkId: string,
+): Promise<LiveAutomationItem[]> {
+  const rows = await tx
+    .select({
+      itemKey: configPolicyAutomations.itemKey,
+      name: configPolicyAutomations.name,
+      triggerType: configPolicyAutomations.triggerType,
+      cronExpression: configPolicyAutomations.cronExpression,
+      timezone: configPolicyAutomations.timezone,
+      eventType: configPolicyAutomations.eventType,
+      quietPeriodMinutes: configPolicyAutomations.quietPeriodMinutes,
+      triggerKey: configPolicyAutomationTriggers.triggerKey,
+      triggerKind: configPolicyAutomationTriggers.kind,
+      triggerCron: configPolicyAutomationTriggers.cronExpression,
+      triggerTimezone: configPolicyAutomationTriggers.timezone,
+      triggerEventType: configPolicyAutomationTriggers.eventType,
+      triggerSortOrder: configPolicyAutomationTriggers.sortOrder,
+    })
+    .from(configPolicyAutomations)
+    .leftJoin(configPolicyAutomationTriggers, eq(configPolicyAutomationTriggers.automationId, configPolicyAutomations.id))
+    .where(and(eq(configPolicyAutomations.featureLinkId, linkId), isNull(configPolicyAutomations.retiredAt)));
+  const byKey = new Map<string, { row: (typeof rows)[number]; triggers: StoredTriggerRow[] }>();
+  for (const row of rows) {
+    const entry = byKey.get(row.itemKey) ?? { row, triggers: [] };
+    if (row.triggerKey && row.triggerKind) {
+      entry.triggers.push({
+        triggerKey: row.triggerKey,
+        kind: row.triggerKind,
+        cronExpression: row.triggerCron,
+        timezone: row.triggerTimezone,
+        eventType: row.triggerEventType,
+        sortOrder: row.triggerSortOrder ?? 0,
+      });
+    }
+    byKey.set(row.itemKey, entry);
+  }
+  return [...byKey.values()].map(({ row, triggers }) => {
+    const legacy = {
+      triggerType: row.triggerType,
+      cronExpression: row.cronExpression,
+      timezone: row.timezone,
+      eventType: row.eventType,
+    };
+    return {
+      itemKey: row.itemKey,
+      name: row.name,
+      legacy,
+      triggers: readItemTriggers(triggers, legacy, row.itemKey),
+      quietPeriodMinutes: row.quietPeriodMinutes,
+    };
+  });
+}
+
 /**
  * The single normalizer both save paths run; its output is the JSON mirror and
  * the decompose input, so mirror and rows carry the same `itemKey`. A save
@@ -2002,7 +2123,7 @@ const AUTOMATION_ITEM_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  */
 async function normalizeConfigPolicyAutomationSettings(
   settings: unknown,
-  options: { freshKeys?: boolean; liveItems?: ReadonlyArray<{ itemKey: string; name: string }> } = {},
+  options: { freshKeys?: boolean; liveItems?: ReadonlyArray<LiveAutomationItem> } = {},
 ): Promise<{
   settings: Record<string, unknown>;
   actions: AutomationAction[];
@@ -2040,6 +2161,17 @@ async function normalizeConfigPolicyAutomationSettings(
   const incomingNameCounts = countBy(names);
   const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
   const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const liveTriggersByKey = new Map<string, LiveItemTriggers>();
+  for (const live of options.liveItems ?? []) {
+    if (live.legacy) {
+      liveTriggersByKey.set(live.itemKey, {
+        itemKey: live.itemKey,
+        legacy: live.legacy,
+        triggers: live.triggers ?? [],
+        quietPeriodMinutes: live.quietPeriodMinutes ?? QUIET_PERIOD_MINUTES.default,
+      });
+    }
+  }
   const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
@@ -2053,11 +2185,18 @@ async function normalizeConfigPolicyAutomationSettings(
     }
     itemKey ??= randomUUID();
     usedKeys.add(itemKey);
+    // The item's trigger list and its keys, judged against the live item that
+    // has the same key (none for a new link or a new item).
+    const live = options.freshKeys ? undefined : liveTriggersByKey.get(itemKey);
+    const resolved = resolveItemTriggers(row, live, { label: `"${names[index]!}"` });
     return {
       ...row,
+      ...(resolved.legacy ?? {}),
       name: names[index]!,
       actions: normalizedActions,
       itemKey,
+      triggers: resolved.triggers,
+      quietPeriodMinutes: resolved.quietPeriodMinutes,
     };
   });
   return { settings: { ...source, items }, actions };
@@ -2782,14 +2921,11 @@ export async function updateFeatureLink(
     }
 
     if (existing.featureType === 'automation' && updates.inlineSettings !== undefined) {
-      // The live items' keys, which the items this save writes may keep (none
-      // to read for a save that empties the link).
+      // The live items' keys and trigger lists, which the items this save
+      // writes may keep (none to read for a save that empties the link).
       const incoming = (updates.inlineSettings as { items?: unknown } | null)?.items;
       const liveItems = Array.isArray(incoming) && incoming.length > 0
-        ? await tx
-          .select({ itemKey: configPolicyAutomations.itemKey, name: configPolicyAutomations.name })
-          .from(configPolicyAutomations)
-          .where(and(eq(configPolicyAutomations.featureLinkId, linkId), isNull(configPolicyAutomations.retiredAt)))
+        ? await readLiveAutomationItems(tx, linkId)
         : [];
       const normalized = await normalizeConfigPolicyAutomationSettings(updates.inlineSettings, { liveItems });
       updates.inlineSettings = normalized.settings;

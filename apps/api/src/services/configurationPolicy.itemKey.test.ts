@@ -49,6 +49,8 @@ function selectRows(rows: unknown[]) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
   chain.innerJoin = vi.fn(() => chain);
+  // The update's live-item read joins each item to its trigger rows (#13837).
+  chain.leftJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => {
     const result: any = Promise.resolve(rows);
     result.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
