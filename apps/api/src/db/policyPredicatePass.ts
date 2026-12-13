@@ -415,8 +415,8 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
         sqlstates: { ...sqlstates },
         cancelled,
       };
-      const { status: _status, ...fields } = outcome;
-      emit('log', 'summary', { durationMs: fields.durationMs, scope: 'listed', ...fields });
+      const { status: _status, durationMs, ...fields } = outcome;
+      emit('log', 'summary', { durationMs, scope: 'listed', ...fields });
       return outcome;
     } finally {
       if (locked) {
