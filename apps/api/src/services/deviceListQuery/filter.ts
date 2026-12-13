@@ -6,14 +6,14 @@
  * the recursive parse (`checkListFilterBounds`).
  *
  * A leaf field must be a catalogued filter field (`FILTER_FIELDS`), a
- * `custom.<key>`, or a field of a projection the request includes (none until
- * the projection registry gains entries).
+ * `custom.<key>`, or a field of a projection the request includes.
  */
-import type { SQL } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildGroupSQL, FilterValueError, getFieldDefinition, validateFilter } from '../filterEngine';
+import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, validateFilter } from '../filterEngine';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
+import type { ProjectionLeafCompiler } from './projections/compile';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -64,12 +64,54 @@ export function validateDeviceListFilter(
  * The filter as one SQL condition on `devices`. A value the compiler refuses
  * (`FilterValueError`) is a 400; any other compiler error is a fault of ours
  * and keeps its 500.
+ *
+ * `projectionFields` are the leaf compilers of the projections the request
+ * includes. A filter that uses none of them compiles through `buildGroupSQL`
+ * unchanged; one that does is walked here with the same AND/OR shape, each
+ * projection leaf compiled by its projection and every other leaf by
+ * `buildConditionSQL`, as `buildGroupSQL` would.
  */
-export function compileDeviceListFilter(filter: FilterConditionGroup): SQL {
+export function compileDeviceListFilter(
+  filter: FilterConditionGroup,
+  projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
+): SQL {
   try {
-    return buildGroupSQL(filter);
+    return usesField(filter, projectionFields) ? compileGroup(filter, projectionFields, ['filter']) : buildGroupSQL(filter);
   } catch (error) {
     if (error instanceof FilterValueError) throw invalidListQuery(error.message, ['filter']);
     throw error;
   }
+}
+
+function usesField(group: FilterConditionGroup, fields: ReadonlyMap<string, ProjectionLeafCompiler>): boolean {
+  if (fields.size === 0) return false;
+  const stack: Array<FilterCondition | FilterConditionGroup> = [group];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (isGroup(node)) stack.push(...(node.conditions as Array<FilterCondition | FilterConditionGroup>));
+    else if (fields.has(node.field)) return true;
+  }
+  return false;
+}
+
+/** The shape of `buildGroupSQL`; the bounds check already capped the depth at 3. */
+function compileGroup(
+  group: FilterConditionGroup,
+  fields: ReadonlyMap<string, ProjectionLeafCompiler>,
+  path: Array<string | number>,
+): SQL {
+  if (group.conditions.length === 0) return sql`TRUE`;
+  const parts = group.conditions.map((child, index) => {
+    const node = child as FilterCondition | FilterConditionGroup;
+    const childPath = [...path, 'conditions', index];
+    if (isGroup(node)) return compileGroup(node, fields, childPath);
+    const compile = fields.get(node.field);
+    try {
+      return compile ? compile(node.operator, node.value) : buildConditionSQL(node);
+    } catch (error) {
+      if (error instanceof FilterValueError) throw invalidListQuery(error.message, childPath);
+      throw error;
+    }
+  });
+  return group.operator === 'AND' ? sql.join(parts, sql` AND `) : sql`(${sql.join(parts, sql` OR `)})`;
 }

@@ -58,6 +58,8 @@ describe('deviceListQuerySchema', () => {
     const s = (key: string) => deviceListQuerySchema.safeParse({ ...base, sort: { key, dir: 'asc' } }).success;
     expect(s('hostname')).toBe(true);
     expect(s('custom.my_field')).toBe(true);
+    expect(s('software.app.version')).toBe(true);
+    expect(s('software.version')).toBe(false);
     expect(s('nope')).toBe(false);
     expect(s('attention')).toBe(false);
   });
