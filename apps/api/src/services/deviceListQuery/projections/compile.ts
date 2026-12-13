@@ -9,11 +9,13 @@
  * - `joins` and `columns`: the page statement's outer joins and select-list
  *   entries, read for the page's rows only. The count statement takes none of
  *   them: a projection adds no row and no read.
+ * - `argChecks`: the read checks the included projections' args need (a
+ *   `patch` ring), run in the request's first read with the groups' check.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { DeviceListProjectionRequest } from '@breeze/shared';
 import { invalidListQuery } from '../errors';
-import { DEVICE_LIST_PROJECTIONS } from './index';
+import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck } from './index';
 
 export type ProjectionLeafCompiler = (operator: string, value: unknown) => SQL;
 
@@ -23,6 +25,7 @@ export interface CompiledDeviceListProjections {
   sortKeys: Readonly<Record<string, { expr: SQL; lateralJoin: SQL }>>;
   joins: SQL[];
   columns: SQL[];
+  argChecks: DeviceListArgsCheck[];
 }
 
 const columnAlias = (name: string): string => `proj_${name}`;
@@ -39,7 +42,7 @@ export function compileDeviceListProjections(
   const compiled: CompiledDeviceListProjections & {
     filterFields: Map<string, ProjectionLeafCompiler>;
     sortKeys: Record<string, { expr: SQL; lateralJoin: SQL }>;
-  } = { names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [] };
+  } = { names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [], argChecks: [] };
 
   (include ?? []).forEach((request, index) => {
     if (!Object.prototype.hasOwnProperty.call(DEVICE_LIST_PROJECTIONS, request.name)) {
@@ -69,6 +72,8 @@ export function compileDeviceListProjections(
     for (const [field, definition] of Object.entries(projection.filterFields ?? {})) {
       compiled.filterFields.set(field, (operator, value) => definition.compile(operator, value, args));
     }
+    const check = projection.verifyArgs?.(args);
+    if (check) compiled.argChecks.push(check);
   });
   return compiled;
 }

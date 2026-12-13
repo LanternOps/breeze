@@ -113,12 +113,26 @@ export const DEVICE_LIST_SORT_KEYS: readonly DeviceListColumnSortKey[] = DEVICE_
 );
 
 /**
- * Sort keys a projection adds when the request includes it
- * (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
+ * Sort keys a projection (`software`, `patch`) adds when the request includes
+ * it (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
  * projection is not included. Not column ids: the column belongs to the page
  * that mounts the projection.
  */
-export const DEVICE_LIST_PROJECTION_SORT_KEYS = ['software.app.version'] as const;
+export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
+  'software.app.version',
+  'patch.attention',
+  'patch.pending',
+  'patch.critical',
+  'patch.failed',
+  'patch.approved',
+  'patch.awaitingApproval',
+  'patch.os',
+  'patch.thirdParty',
+  'patch.staleImages',
+  'patch.lastActivity',
+  'patch.lastInstalledAt',
+  'patch.lastScannedAt',
+] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
 
 export type DeviceListSortKey = DeviceListColumnSortKey | DeviceListProjectionSortKey | `custom.${string}`;
