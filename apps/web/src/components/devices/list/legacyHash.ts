@@ -17,6 +17,7 @@ export interface LegacyDeviceHashState {
   filter: FilterConditionGroup | null;
   sort: { key: DeviceListSortKey; dir: 'asc' | 'desc' } | null;
   cls: DeviceListClass | null;
+  /** Always the unprefixed `orgId`: it belongs to the page's organization switcher, not to one list. */
   orgId: string | null;
 }
 
@@ -77,10 +78,12 @@ function prefixOf(opts?: Opts): string {
 /** Parts after migration, or null when the fragment needs no rewrite. */
 function migrate(hash: string, p: string): Part[] | null {
   const parts = parseParts(hash);
-  const has = (key: string) => parts.some((x) => x.key === key);
-  const c8Filters = has(`${p}filters`);
-  const c8Class = has(`${p}class`);
-  const c8Sort = has(`${p}sort`);
+  // A new key wins only when its value is usable; a malformed one does not hide a valid legacy value.
+  const hasValid = (key: string, parse: (v: string | undefined) => unknown) =>
+    parts.some((x) => x.key === key && parse(x.value) !== null);
+  const c8Filters = hasValid(`${p}filters`, decodeFilter);
+  const c8Class = hasValid(`${p}class`, parseClass);
+  const c8Sort = hasValid(`${p}sort`, parseSort);
   let doneFilters = c8Filters;
   let doneClass = c8Class;
   let doneSort = p === '' ? false : c8Sort;
@@ -112,12 +115,20 @@ function migrate(hash: string, p: string): Part[] | null {
 }
 
 function stateOf(parts: Part[], p: string): LegacyDeviceHashState {
-  const first = (key: string) => parts.find((x) => x.key === key)?.value;
-  const orgId = first('orgId');
+  // The first usable value of each key.
+  const firstValid = <T>(key: string, parse: (v: string | undefined) => T | null): T | null => {
+    for (const x of parts) {
+      if (x.key !== key) continue;
+      const v = parse(x.value);
+      if (v !== null) return v;
+    }
+    return null;
+  };
+  const orgId = parts.find((x) => x.key === 'orgId')?.value;
   return {
-    filter: decodeFilter(first(`${p}filters`)),
-    sort: parseSort(first(`${p}sort`)),
-    cls: parseClass(first(`${p}class`)),
+    filter: firstValid(`${p}filters`, decodeFilter),
+    sort: firstValid(`${p}sort`, parseSort),
+    cls: firstValid(`${p}class`, parseClass),
     orgId: orgId && isOrgIdForHash(orgId) ? orgId : null,
   };
 }

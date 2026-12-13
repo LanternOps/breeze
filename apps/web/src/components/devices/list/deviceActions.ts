@@ -51,7 +51,10 @@ export interface DeviceActionOptions {
   t: DeviceTranslation;
   /** The wildcard-aware check from `usePermissions()`. */
   can: Can;
-  /** One handler per action the page supports; an action without one is left out. */
+  /**
+   * One handler per action the page supports; an action without one is left out.
+   * Leave out the handler of an action whose feature is off (Compare: `device_compare`).
+   */
   handlers: Partial<Record<DeviceActionId, DeviceActionHandler>>;
   /** `ENABLE_ENDPOINT_MESSAGING`: Send message is left out when the build does not enable it. */
   messagingEnabled: boolean;
@@ -160,6 +163,7 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceBulkActionId, Spec> {
   const bulk: DeviceAction['surfaces'] = ['bulk'];
   const rowAndBulk: DeviceAction['surfaces'] = ['row', 'bulk'];
   return {
+    // Compare is a hidden feature (`device_compare`): the page passes its handler only while it is available.
     compare: { label: t('devices:deviceListV2.actions.compare'), surfaces: bulk },
     reboot: { label: t('devices:deviceListV2.actions.reboot'), surfaces: rowAndBulk, visibleFor: isAgent },
     'reboot-safe-mode': { label: t('devices:deviceListV2.actions.rebootSafeMode'), surfaces: bulk },
@@ -182,11 +186,16 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceBulkActionId, Spec> {
     'move-site': { label: t('devices:deviceListV2.actions.moveSite'), surfaces: rowAndBulk, visibleFor: isAgent },
     'add-to-group': { label: t('devices:deviceListV2.actions.addToGroup'), surfaces: bulk },
     'remove-from-group': { label: t('devices:deviceListV2.actions.removeFromGroup'), surfaces: bulk },
-    // Wake exists to reach a device that is not running, so the row offers it on offline agents.
-    wake: { label: t('devices:deviceListV2.actions.wake'), surfaces: rowAndBulk, visibleFor: (row) => isAgent(row) && row.status === 'offline' },
+    // Bulk only: the old row menu offered Wake only where the server reports it
+    // can wake the device, and the list summary does not carry that yet.
+    wake: { label: t('devices:deviceListV2.actions.wake'), surfaces: bulk },
     'link-multiboot': { label: t('devices:deviceListV2.actions.linkMultiboot'), surfaces: bulk },
     'link-vm-host': { label: t('devices:deviceListV2.actions.linkVmHost'), surfaces: bulk },
-    decommission: { label: t('devices:deviceListV2.actions.decommission'), surfaces: bulk },
+    decommission: {
+      label: t('devices:deviceListV2.actions.decommission'),
+      surfaces: rowAndBulk,
+      visibleFor: (row) => isAgent(row) && !isRemoved(row),
+    },
     'delete-manual': { label: t('devices:deviceListV2.actions.deleteManual'), surfaces: rowAndBulk, visibleFor: (row) => row.class === 'manual' },
     restore: { label: t('devices:deviceListV2.actions.restore'), surfaces: rowAndBulk, visibleFor: (row) => isAgent(row) && isRemoved(row) },
     'permanent-delete': {

@@ -38,8 +38,11 @@ describe('toDeviceListQuery', () => {
 
   it('scopes to the org only in org scope with an org id', () => {
     expect(toDeviceListQuery(state(), { scope: 'org', orgId: 'o1' }).scope).toEqual({ orgIds: ['o1'] });
-    expect(toDeviceListQuery(state(), { scope: 'org', orgId: null }).scope).toEqual({});
-    expect(toDeviceListQuery(state(), { scope: 'all', orgId: 'o1' }).scope).toEqual({});
+    // An organization-scoped list always names its organization (enforced by astro check).
+    // @ts-expect-error orgId is required when scope is 'org'
+    void toDeviceListQuery(state(), { scope: 'org', orgId: null });
+    // @ts-expect-error an all-organizations list carries no orgId
+    void toDeviceListQuery(state(), { scope: 'all', orgId: 'o1' });
   });
 
   it('adds group and site ids only when non-empty', () => {
@@ -79,7 +82,7 @@ describe('toDeviceListQuery', () => {
     const preset = cond('a');
     const user = cond('b');
     expect(toDeviceListQuery(state({ filter: user }), ALL, { preset }).filter).toEqual({
-      operator: 'AND', conditions: [preset, user],
+      operator: 'AND', conditions: [...preset.conditions, ...user.conditions],
     });
   });
 });
@@ -88,7 +91,12 @@ describe('combinePresetFilter', () => {
   it('ANDs preset first, passes a single side through, omits when both empty', () => {
     const a = cond('a');
     const b = cond('b');
-    expect(combinePresetFilter(a, b)).toEqual({ operator: 'AND', conditions: [a, b] });
+    // Two AND groups merge into one, preset conditions first, so no nesting level is added.
+    expect(combinePresetFilter(a, b)).toEqual({ operator: 'AND', conditions: [...a.conditions, ...b.conditions] });
+    // An OR group keeps its own level inside the AND.
+    const or: FilterConditionGroup = { operator: 'OR', conditions: [...cond('c').conditions, ...cond('d').conditions] };
+    expect(combinePresetFilter(a, or)).toEqual({ operator: 'AND', conditions: [...a.conditions, or] });
+    expect(combinePresetFilter(or, b)).toEqual({ operator: 'AND', conditions: [or, ...b.conditions] });
     expect(combinePresetFilter(a, null)).toBe(a);
     expect(combinePresetFilter(empty, b)).toBe(b);
     expect(combinePresetFilter(a, empty)).toBe(a);
@@ -167,8 +175,22 @@ describe('loadDevicePage', () => {
     expect((await fail(bad)).kind).toBe('network');
   });
 
+  it('reads a missing or non-numeric total as unknown', async () => {
+    for (const pagination of [{}, { total: '7' }]) {
+      fetchMock.mockResolvedValueOnce(res({ data: [], pagination }));
+      expect((await loadDevicePage(query, new AbortController().signal)).total).toBeNull();
+    }
+  });
+
+  it('never uses a non-string error body as the message', async () => {
+    const err = await fail(res({ error: { x: 1 } }, 403));
+    expect(err).toMatchObject({ kind: 'forbidden', message: 'devices:deviceListV2.loadError.forbidden' });
+  });
+
   it('wraps a thrown fetch failure', async () => {
-    const err = await fail(new TypeError('Failed to fetch'));
+    const cause = new TypeError('Failed to fetch');
+    const err = await fail(cause);
+    expect(err.cause).toBe(cause);
     expect(err).toBeInstanceOf(DeviceListLoadError);
     expect(err.kind).toBe('network');
   });
@@ -197,6 +219,15 @@ describe('loadDevicePage', () => {
     } as unknown as Response;
     fetchMock.mockResolvedValueOnce(slow);
     await expect(loadDevicePage(query, ac.signal)).rejects.toBe(reason);
+  });
+
+  it('reports an abort during the body read even when the abort carries no reason object', async () => {
+    const ac = new AbortController();
+    const slow = { ok: true, status: 200, json: async () => { ac.abort(); throw new Error('read cut off'); } } as unknown as Response;
+    fetchMock.mockResolvedValueOnce(slow);
+    const err = await loadDevicePage(query, ac.signal).catch((e) => e);
+    expect(err).not.toBeInstanceOf(DeviceListLoadError);
+    expect(err.name).toBe('AbortError');
   });
 });
 

@@ -81,12 +81,12 @@ export type ActionTargets<Q> =
 export interface ObjectAction<Row, Q> {
   id: string;
   label: string;
-  permission?: string; // absent from menus without it
+  permission?: string; // `resource:action`; absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
   /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */
   appliesToFacts?: (facts: RowFacts) => true | { reason: string };
-  minTargets?: number;
-  maxTargets?: number;
+  minTargets?: number; // absent = no minimum
+  maxTargets?: number; // absent = no cap
   /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
   sameOrg?: boolean;
   /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */
@@ -101,7 +101,7 @@ export interface ObjectAction<Row, Q> {
   confirm?: 'destructive' | 'none';
   run: (targets: ActionTargets<Q>) => Promise<void>;
   surfaces: Array<'row' | 'bulk' | 'record'>;
-  primary?: boolean; // the one inline row action
+  primary?: boolean; // the inline row action: the first primary action visible for the row
 }
 
 export type BlockReason = 'mixedOrg' | 'belowMin';

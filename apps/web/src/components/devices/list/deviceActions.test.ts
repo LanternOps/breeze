@@ -264,6 +264,10 @@ describe('appliesTo', () => {
     const connect = action('connect');
     expect(connect.appliesTo(row())).toBe(true);
     expect(connect.appliesTo(row({ status: 'offline' }))).toEqual({ reason: t('deviceActions.unavailable.offline') });
+
+    for (const status of ['maintenance', 'decommissioned', 'quarantined', 'updating', 'pending'] as const) {
+      expect({ status, r: connect.appliesTo(row({ status })) }).toEqual({ status, r: { reason: t(`deviceActions.unavailable.${status}`) } });
+    }
   });
 });
 
@@ -285,18 +289,22 @@ describe('row menus', () => {
     expect(rowMenu(row({ class: 'manual' }))).toEqual(['delete-manual', 'edit']);
   });
 
-  it('shows the maintenance toggle, wake and restore on an agent row by its status', () => {
+  it('shows the maintenance toggle, removal and restore on an agent row by its status', () => {
     const actions = build();
     const rowMenu = (r: DeviceRow) =>
       actions.filter((a) => a.surfaces.includes('row') && (a.visibleFor?.(r) ?? true)).map((a) => a.id);
     expect(rowMenu(row())).toEqual(expect.arrayContaining(['connect', 'run-script', 'reboot', 'move-site', 'maintenance-on']));
     expect(rowMenu(row())).not.toEqual(expect.arrayContaining(['maintenance-off']));
-    expect(rowMenu(row())).not.toContain('wake');
     expect(rowMenu(row())).not.toContain('restore');
+    expect(rowMenu(row())).toContain('decommission');
     expect(rowMenu(row({ status: 'maintenance' }))).toContain('maintenance-off');
     expect(rowMenu(row({ status: 'maintenance' }))).not.toContain('maintenance-on');
-    expect(rowMenu(row({ status: 'offline' }))).toContain('wake');
-    expect(rowMenu(row({ status: 'decommissioned' }))).toEqual(expect.arrayContaining(['restore', 'permanent-delete']));
+    // Wake stays on the bulk bar until the summary says whether the server can wake a device.
+    expect(rowMenu(row({ status: 'offline' }))).not.toContain('wake');
+    const removed = rowMenu(row({ status: 'decommissioned' }));
+    expect(removed).toEqual(expect.arrayContaining(['restore', 'permanent-delete']));
+    expect(removed).not.toContain('decommission');
+    expect(removed).not.toContain('maintenance-on');
   });
 
   it('does not hide bulk eligibility behind visibleFor', () => {
@@ -424,6 +432,15 @@ describe('deviceSelectionBlock', () => {
     // A network row from another org is skipped, not a mixed-org block.
     const sel = facts([{ orgId: 'org-1' }, { id: 'n1', class: 'network', orgId: 'org-2' }]);
     expect(deviceSelectionBlock(action('move-site'), sel)).toBeNull();
+  });
+
+  it('accepts exactly the cap and exactly the minimum', () => {
+    const atCap = Array.from({ length: 500 }, (_, i) => ({ id: `d${i}` }));
+    expect(deviceSelectionBlock(action('run-script'), facts(atCap))).toBeNull();
+    const atMoveCap = Array.from({ length: 100 }, (_, i) => ({ id: `d${i}` }));
+    expect(deviceSelectionBlock(action('move-site'), facts(atMoveCap))).toBeNull();
+    expect(deviceSelectionBlock(action('link-multiboot'), facts([{}, { id: '2' }]))).toBeNull();
+    expect(deviceSelectionBlock(action('compare'), facts(Array.from({ length: 4 }, (_, i) => ({ id: `d${i}` }))))).toBeNull();
   });
 
   it('needs two to four agents for compare and two to ten for the link actions', () => {

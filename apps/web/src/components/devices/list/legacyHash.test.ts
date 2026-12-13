@@ -151,8 +151,39 @@ describe('readDeviceListHashState', () => {
     expect(s.sort).toEqual({ key: 'custom.region', dir: 'asc' });
   });
 
-  it('does not fall back to the legacy key when the C8 key is present but invalid', () => {
-    expect(readDeviceListHashState('#devices.class=bogus&deviceClass=manual', { prefix: 'devices' }).cls).toBeNull();
+  it('adopts a valid legacy value when the C8 key is present but malformed', () => {
+    const opts = { prefix: 'devices' };
+    expect(readDeviceListHashState('#devices.class=bogus&deviceClass=manual', opts).cls).toBe('manual');
+    expect(readDeviceListHashState(`#devices.filters=!!!&filtersV2=${ENC}`, opts).filter).toEqual(GROUP);
+    expect(rewriteLegacyDeviceHash('#devices.class=bogus&deviceClass=manual', opts))
+      .toBe('#devices.class=bogus&devices.class=manual');
+  });
+
+  it('reads a prefixed filter, and a legacy filter under a prefix', () => {
+    const opts = { prefix: 'devices' };
+    expect(readDeviceListHashState(`#devices.filters=${ENC}`, opts).filter).toEqual(GROUP);
+    expect(readDeviceListHashState(`#filtersV2=${ENC}`, opts).filter).toEqual(GROUP);
+    // A sibling list's filter is not ours.
+    expect(readDeviceListHashState(`#other.filters=${ENC}`, opts).filter).toBeNull();
+  });
+
+  it('round-trips a nested filter with non-ASCII values', () => {
+    const nested: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { field: 'hostname', operator: 'contains', value: 'café-ü' },
+        {
+          operator: 'OR',
+          conditions: [
+            { field: 'status', operator: 'equals', value: 'online' },
+            { field: 'os', operator: 'equals', value: 'windows' },
+          ],
+        },
+      ],
+    };
+    const enc = encodeFilterToHash(nested).split('=')[1]!;
+    expect(rewriteLegacyDeviceHash(`#filtersV2=${enc}`)).toBe(`#filters=${enc}`);
+    expect(readDeviceListHashState(`#filtersV2=${enc}`).filter).toEqual(nested);
   });
 
   it('ignores an invalid orgId', () => {

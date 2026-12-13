@@ -12,7 +12,7 @@ import {
 import { i18n } from '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
-import { DEFAULT_VISIBLE_COLUMNS, ORG_TAB_COLUMN_PRESET } from '../columnVisibility';
+import { COLUMN_IDS, DEFAULT_VISIBLE_COLUMNS, ORG_TAB_COLUMN_PRESET } from '../columnVisibility';
 import { useDeviceAttentionCounts, type AttentionLookup } from '../deviceAttentionCounts';
 import {
   DEVICE_LIST_DEFAULT_COLUMNS,
@@ -121,6 +121,11 @@ afterEach(() => {
 describe('registry shape', () => {
   it('has one column per catalog id, in order, with ids equal', () => {
     expect(build().map((c) => c.id)).toEqual([...DEVICE_LIST_COLUMN_IDS]);
+  });
+
+  it('keeps the shared column catalog equal to the current list\'s column ids', () => {
+    // Stored column choices are adopted by id (legacyStorage), so the two catalogs move together.
+    expect([...DEVICE_LIST_COLUMN_IDS]).toEqual([...COLUMN_IDS]);
   });
 
   it('appends one custom.<fieldKey> column per definition, hidden by default', () => {
@@ -662,8 +667,11 @@ describe('attention', () => {
 
   it('renders the top-severity alert pill and a ticket pill from a count', () => {
     cell('attention', row(), { attention: ready({ alerts: { ...zero, critical: 2, high: 4 }, tickets: 3 }) });
-    expect(screen.getByTestId(`device-${ID}-attention-alerts`)).toBeTruthy();
-    expect(screen.getByTestId(`device-${ID}-attention-tickets`)).toBeTruthy();
+    // The pill names the top severity (2 critical, not the 4 high) and the ticket count.
+    const alerts = screen.getByTestId(`device-${ID}-attention-alerts`).textContent ?? '';
+    expect(alerts).toMatch(/\b2\b/);
+    expect(alerts).not.toMatch(/\b4\b/);
+    expect(screen.getByTestId(`device-${ID}-attention-tickets`).textContent).toMatch(/\b3\b/);
   });
 
   it('renders the quiet dash for zero or a missing entry, the skeleton while loading, a dash on error', () => {

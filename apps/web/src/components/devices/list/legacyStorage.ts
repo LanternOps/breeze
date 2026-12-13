@@ -98,29 +98,45 @@ function mapPageSize(raw: string | null): ListPreferences['pageSize'] {
   return (VALID_SIZES.includes(n) ? n : 10) as ListPreferences['pageSize'];
 }
 
+type LegacyRead = { prefs: ListPreferences | null; storageFailed: boolean };
+
+function readLegacy(listId: LegacyDeviceListId, s: Storage): LegacyRead {
+  const preset = listId === ORG_DEVICES_LIST_ID ? ORG_TAB_COLUMN_PRESET : DEVICES_PAGE_COLUMN_PRESET;
+  let rawColumns: string | null;
+  let rawCustom: string | null;
+  let rawSize: string | null;
+  try {
+    rawColumns = s.getItem(preset.storageKey);
+    rawCustom = s.getItem(CUSTOM_COLUMNS_KEY);
+    rawSize = s.getItem(PAGE_SIZE_KEY);
+  } catch {
+    return { prefs: null, storageFailed: true };
+  }
+  if (rawColumns === null && rawCustom === null && rawSize === null) return { prefs: null, storageFailed: false };
+  try {
+    const columns = [...mergeColumns(parseJson(rawColumns), preset), ...customColumns(parseJson(rawCustom))].slice(0, MAX_COLUMNS);
+    const checked = listPreferencesSchema.safeParse({ v: 1 as const, columns, pageSize: mapPageSize(rawSize) });
+    return { prefs: checked.success ? checked.data : null, storageFailed: false };
+  } catch {
+    return { prefs: null, storageFailed: false };
+  }
+}
+
 /** What the current page stored for this list, shaped as ListPreferences; null when it stored nothing. */
 export function readLegacyDeviceListPreferences(
   listId: LegacyDeviceListId,
   storage?: Storage | null,
 ): ListPreferences | null {
   const s = resolveStorage(storage);
-  if (!s) return null;
-  try {
-    const preset = listId === ORG_DEVICES_LIST_ID ? ORG_TAB_COLUMN_PRESET : DEVICES_PAGE_COLUMN_PRESET;
-    const rawColumns = s.getItem(preset.storageKey);
-    const rawCustom = s.getItem(CUSTOM_COLUMNS_KEY);
-    const rawSize = s.getItem(PAGE_SIZE_KEY);
-    if (rawColumns === null && rawCustom === null && rawSize === null) return null;
-    const columns = [...mergeColumns(parseJson(rawColumns), preset), ...customColumns(parseJson(rawCustom))].slice(0, MAX_COLUMNS);
-    const prefs = { v: 1 as const, columns, pageSize: mapPageSize(rawSize) };
-    const checked = listPreferencesSchema.safeParse(prefs);
-    return checked.success ? checked.data : null;
-  } catch {
-    return null;
-  }
+  return s ? readLegacy(listId, s).prefs : null;
 }
 
-/** One-shot read: null once the marker is set; otherwise reads and sets the marker. */
+/**
+ * One-shot read: null once the marker is set; otherwise reads and sets the
+ * marker. The marker is per browser, not per account, so a second account in
+ * the same browser starts from defaults. A read the storage refused leaves the
+ * marker unset, so a later visit tries again.
+ */
 export function takeLegacyDeviceListPreferences(
   listId: LegacyDeviceListId,
   storage?: Storage | null,
@@ -133,7 +149,8 @@ export function takeLegacyDeviceListPreferences(
   } catch {
     return null;
   }
-  const prefs = readLegacyDeviceListPreferences(listId, s);
+  const { prefs, storageFailed } = readLegacy(listId, s);
+  if (storageFailed) return null;
   try {
     s.setItem(markerKey, '1');
   } catch {

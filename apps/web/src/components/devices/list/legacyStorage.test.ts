@@ -192,6 +192,21 @@ describe('takeLegacyDeviceListPreferences', () => {
     expect(takeLegacyDeviceListPreferences(DEVICES_LIST_ID, s)?.pageSize).toBe(100);
   });
 
+  it('leaves the marker unset when reading the legacy keys fails, so a later visit adopts them', () => {
+    const s = fakeStorage({ [SIZE]: '100' });
+    const realGet = s.getItem.bind(s);
+    let refuse = true;
+    s.getItem = (k: string) => {
+      if (refuse && k === SIZE) throw new DOMException('denied', 'SecurityError');
+      return realGet(k);
+    };
+    expect(takeLegacyDeviceListPreferences(DEVICES_LIST_ID, s)).toBeNull();
+    expect(s.data.has('breeze.list.legacyMigrated.devices')).toBe(false);
+    refuse = false;
+    expect(takeLegacyDeviceListPreferences(DEVICES_LIST_ID, s)?.pageSize).toBe(100);
+    expect(s.data.get('breeze.list.legacyMigrated.devices')).toBe('1');
+  });
+
   it('returns null with no storage and when getItem throws', () => {
     expect(takeLegacyDeviceListPreferences(DEVICES_LIST_ID, null)).toBeNull();
     expect(takeLegacyDeviceListPreferences(DEVICES_LIST_ID, fakeStorage({}, { throwGet: true }))).toBeNull();

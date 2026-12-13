@@ -9,10 +9,8 @@ import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import type { DeviceListPage, DeviceListQuery, DeviceRow } from './types';
 
-export interface DeviceListContext {
-  scope: 'all' | 'org';
-  orgId: string | null;
-}
+/** Which organizations the list reads: every one the caller may reach, or one. */
+export type DeviceListContext = { scope: 'all'; orgId?: null } | { scope: 'org'; orgId: string };
 
 export interface DeviceListQueryOptions {
   preset?: FilterConditionGroup | null;
@@ -27,14 +25,22 @@ const MAX_SEARCH = 100;
 const isEmptyGroup = (g: FilterConditionGroup | null | undefined): g is null | undefined =>
   !g || g.conditions.length === 0;
 
-/** The preset filter ANDed with the user's, preset first; undefined when both are empty. */
+/** An AND group contributes its conditions; any other group is one condition. */
+const andParts = (g: FilterConditionGroup): FilterConditionGroup['conditions'] =>
+  g.operator === 'AND' ? g.conditions : [g];
+
+/**
+ * The preset filter ANDed with the user's, preset first; undefined when both
+ * are empty. AND groups are merged rather than nested, so combining adds no
+ * level against the list's depth limit.
+ */
 export function combinePresetFilter(
   preset: FilterConditionGroup | null | undefined,
   user: FilterConditionGroup | null | undefined,
 ): FilterConditionGroup | undefined {
   const hasPreset = !isEmptyGroup(preset);
   const hasUser = !isEmptyGroup(user);
-  if (hasPreset && hasUser) return { operator: 'AND', conditions: [preset, user] };
+  if (hasPreset && hasUser) return { operator: 'AND', conditions: [...andParts(preset), ...andParts(user)] };
   if (hasPreset) return preset;
   if (hasUser) return user;
   return undefined;
@@ -46,7 +52,7 @@ export function toDeviceListQuery(
   opts: DeviceListQueryOptions = {},
 ): DeviceListQuery {
   const scope: DeviceListQuery['scope'] = {};
-  if (ctx.scope === 'org' && ctx.orgId) scope.orgIds = [ctx.orgId];
+  if (ctx.scope === 'org') scope.orgIds = [ctx.orgId];
   if (state.groupIds?.length) scope.groupIds = state.groupIds;
   if (opts.siteIds?.length) scope.siteIds = opts.siteIds;
 
@@ -82,8 +88,12 @@ export class DeviceListLoadError extends Error implements ListLoadError {
   readonly status?: number;
   readonly code?: string;
 
-  constructor(kind: ListLoadError['kind'], message: string, extra: { status?: number; code?: string } = {}) {
-    super(message);
+  constructor(
+    kind: ListLoadError['kind'],
+    message: string,
+    extra: { status?: number; code?: string; cause?: unknown } = {},
+  ) {
+    super(message, extra.cause === undefined ? undefined : { cause: extra.cause });
     this.name = 'DeviceListLoadError';
     this.kind = kind;
     this.status = extra.status;
@@ -140,7 +150,7 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
     });
   } catch (err) {
     if (isAbort(err, signal)) throw err;
-    throw new DeviceListLoadError('network', fallbackMessage('network'));
+    throw new DeviceListLoadError('network', fallbackMessage('network'), { cause: err });
   }
 
   const body = await readJson(res);
@@ -162,7 +172,7 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
   }
   const page: Page<DeviceRow> = {
     rows: body.data as DeviceRow[],
-    total: (body.pagination as { total: number | null }).total,
+    total: typeof body.pagination.total === 'number' ? body.pagination.total : null,
   };
   if (body.classCounts) page.classCounts = body.classCounts;
   return page;
