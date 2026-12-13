@@ -1101,3 +1101,4 @@ export * from './volumeHistory';
 
 // Network printer fleet and usage responses (#13085 W02)
 export * from './networkPrinters';
+export * from './deviceList';

@@ -225,6 +225,8 @@ export * from './drStepTypes';
 // Headers the portal adds to its server-side API calls so the API can charge
 // them to the end client's address. Leaf module, no imports.
 export * from './ssrClientHeaders';
+export * from './deviceListColumns';
+export * from './deviceBulkActions';
 
 // Per-request device cap of the device group membership routes. Leaf module.
 export * from './groupMembership';

@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEVICE_LIST_BENCHMARK_TARGETS,
+  deviceListFixtureDistribution,
+  evaluateDeviceListBenchmark,
+  parseDeviceListBenchmarkArgs,
+  percentile,
+  type DeviceListBenchmarkResults,
+} from './device-list-query-benchmark.lib';
+
+const T = DEVICE_LIST_BENCHMARK_TARGETS;
+
+function atThreshold(): DeviceListBenchmarkResults {
+  return {
+    latencyP95Ms: {
+      allOrgsFirstPage: T.latencyP95MsMax.allOrgsFirstPage,
+      allOrgsLastPage: T.latencyP95MsMax.allOrgsLastPage,
+      filterSoftware: T.latencyP95MsMax.filterSoftware,
+      filterSiteRestricted: T.latencyP95MsMax.filterSiteRestricted,
+      filterCustom: T.latencyP95MsMax.filterCustom,
+      countOnly: T.latencyP95MsMax.countOnly,
+      search: T.latencyP95MsMax.search,
+      concurrentFilter: T.latencyP95MsMax.concurrentFilter,
+    },
+    sortP95Ms: { hostname: T.sortP95MsMax, status: T.sortP95MsMax },
+    responseBytes: T.responseBytesMax,
+    statementsOneOrg: 6,
+    statementsAllOrgs: 6,
+  };
+}
+
+describe('deviceListFixtureDistribution', () => {
+  const counts = deviceListFixtureDistribution();
+  it('sums to 10,000 devices over 300 organizations', () => {
+    expect(counts).toHaveLength(300);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(10_000);
+  });
+  it('has exactly one org of 3,000 and nine of 400', () => {
+    expect(counts.filter(c => c === 3000)).toHaveLength(1);
+    expect(counts.filter(c => c === 400)).toHaveLength(9);
+  });
+  it('keeps each of the 290 small orgs at or below 20 and above zero', () => {
+    const small = counts.filter(c => c !== 3000 && c !== 400);
+    expect(small).toHaveLength(290);
+    expect(Math.max(...small)).toBeLessThanOrEqual(20);
+    expect(Math.min(...small)).toBeGreaterThan(0);
+  });
+});
+
+describe('evaluateDeviceListBenchmark', () => {
+  it('passes when every metric is exactly at its threshold', () => {
+    expect(evaluateDeviceListBenchmark(atThreshold())).toEqual({ pass: true, misses: [] });
+  });
+
+  it.each(Object.keys(T.latencyP95MsMax))('fails %s one millisecond over its ceiling', key => {
+    const r = atThreshold();
+    const k = key as keyof typeof r.latencyP95Ms;
+    r.latencyP95Ms[k] = T.latencyP95MsMax[k] + 1;
+    const verdict = evaluateDeviceListBenchmark(r);
+    expect(verdict.pass).toBe(false);
+    expect(verdict.misses).toHaveLength(1);
+    expect(verdict.misses[0]).toContain(key);
+  });
+
+  it('fails a sort key one millisecond over the sort ceiling, naming the key', () => {
+    const r = atThreshold();
+    r.sortP95Ms.status = T.sortP95MsMax + 1;
+    const verdict = evaluateDeviceListBenchmark(r);
+    expect(verdict.misses).toHaveLength(1);
+    expect(verdict.misses[0]).toContain('sort:status');
+  });
+
+  it('fails response size one byte over 250 KB', () => {
+    const r = atThreshold();
+    r.responseBytes = T.responseBytesMax + 1;
+    expect(T.responseBytesMax).toBe(256_000);
+    expect(evaluateDeviceListBenchmark(r).misses[0]).toContain('responseBytes');
+  });
+
+  it('fails when the statement count differs between 1 org and 300 orgs', () => {
+    const r = atThreshold();
+    r.statementsAllOrgs = (r.statementsOneOrg ?? 0) + 1;
+    expect(evaluateDeviceListBenchmark(r).misses[0]).toContain('statementCount');
+  });
+
+  it('treats an unmeasured metric as a miss, never a pass', () => {
+    const r = atThreshold();
+    r.statementsOneOrg = null;
+    r.latencyP95Ms.search = null;
+    r.sortP95Ms = {};
+    expect(evaluateDeviceListBenchmark(r).misses).toHaveLength(3);
+  });
+});
+
+describe('percentile and args', () => {
+  it('uses nearest rank', () => {
+    expect(percentile([5, 1, 3, 2, 4], 50)).toBe(3);
+    expect(percentile(Array.from({ length: 50 }, (_, i) => i + 1), 95)).toBe(48);
+  });
+  it('refuses an empty sample', () => {
+    expect(() => percentile([], 95)).toThrow();
+  });
+  it('parses --classes and --keep-data and rejects unknown flags', () => {
+    expect(parseDeviceListBenchmarkArgs(['--classes', '--keep-data'])).toEqual({ classes: true, keepData: true, cleanup: false });
+    expect(() => parseDeviceListBenchmarkArgs(['--nope'])).toThrow();
+  });
+});

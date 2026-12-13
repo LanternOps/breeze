@@ -1,0 +1,98 @@
+import type { FilterConditionGroup } from './filters';
+import type { DeviceListSortKey } from '../constants/deviceListColumns';
+
+export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
+export type DeviceRowClass = Exclude<DeviceListClass, 'all'>;
+export type DeviceListSortDir = 'asc' | 'desc';
+export const DEVICE_LIST_PAGE_SIZES = [10, 25, 50, 100, 200] as const;
+export type DeviceListPageSize = (typeof DEVICE_LIST_PAGE_SIZES)[number];
+
+/** A request for a registered projection column; the registry is empty until W4a. */
+export interface DeviceListProjectionRequest {
+  name: string;
+  args?: unknown;
+}
+
+export interface DeviceListQuery {
+  scope: { orgIds?: string[]; siteIds?: string[]; groupIds?: string[] };
+  class: DeviceListClass; // W1a accepts 'agent' only; W3a1 adds the rest
+  filter?: FilterConditionGroup;
+  search?: string; // trimmed, 2..100 chars
+  sort?: { key: DeviceListSortKey; dir: DeviceListSortDir }; // absent = natural order
+  page: number; // 1-based
+  pageSize: DeviceListPageSize;
+  include?: DeviceListProjectionRequest[]; // <= 3
+  includeDecommissioned?: boolean;
+  includeTotal?: boolean; // default true
+  fields?: Array<'disks' | 'warranty'>; // optional heavy fields
+}
+
+export interface DeviceSummary {
+  rowId: string; // `${class}:${id}`
+  id: string;
+  class: DeviceRowClass;
+  orgId: string;
+  orgName: string;
+  siteId: string | null;
+  siteName: string | null;
+  agentId: string | null;
+  hostname: string;
+  displayName: string | null;
+  status: string;
+  os: string | null;
+  osVersion: string | null;
+  osBuild: string | null;
+  architecture: string | null;
+  deviceRole: string | null;
+  isHeadless: boolean | null;
+  pendingReboot: boolean | null;
+  cpuPercent: number | null; // latest sample; null when none
+  ramPercent: number | null;
+  batteryStatus: unknown | null;
+  cpuModel: string | null;
+  cpuCores: number | null;
+  ramTotalMb: number | null;
+  diskTotalGb: number | null;
+  serialNumber: string | null;
+  productSku: string | null;
+  hardwareModel: string | null;
+  lastSeenAt: string | null;
+  enrolledAt: string | null;
+  agentVersion: string | null;
+  watchdogVersion: string | null;
+  helperVersion: string | null;
+  agentServerUrl: string | null;
+  wanIp: string | null;
+  lanIp: string | null;
+  tags: string[];
+  lastUser: string | null;
+  uptimeSeconds: number | null;
+  desktopAccess: unknown | null;
+  activeVpns: unknown | null;
+  reliabilityScore: number | null;
+  hardwareHealth: string | null;
+  linkGroupId: string | null;
+  linkGroupRole: string | null;
+  /** Only with `fields: ['disks']`. */
+  disks?: Array<{
+    id: string;
+    mountPoint: string;
+    isOsVolume: boolean | null;
+    totalGb: number;
+    usedGb: number;
+    freeGb: number;
+    usedPercent: number;
+  }>;
+  /** Only with `fields: ['warranty']`. */
+  warrantyEndDate?: string | null;
+  warrantyStatus?: string | null;
+  projections?: Record<string, unknown>;
+}
+
+export interface DeviceListPage {
+  data: DeviceSummary[];
+  pagination: { page: number; pageSize: DeviceListPageSize; total: number | null };
+  classCounts?: Record<DeviceRowClass, number>; // W3a1
+  appliedSort: { key: DeviceListSortKey; dir: DeviceListSortDir } | null;
+  evaluatedAt: string;
+}
