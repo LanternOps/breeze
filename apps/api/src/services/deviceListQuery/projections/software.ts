@@ -63,8 +63,9 @@ function versionText(value: unknown, operator: string): string {
 
 /**
  * One version equal to the installation's: by numeric parts when the value has
- * them (`10.0` equals `10.0.0`, as the catalog's `software.version` compares),
- * else as trimmed, case-insensitive text (`beta`).
+ * them (`10.0` equals `10.0.0`, as the catalog's `software.version` compares;
+ * like it, only the numeric prefix counts, so `10.0-beta` equals `10`), else
+ * as trimmed, case-insensitive text (`beta`).
  */
 function versionEquals(value: string): SQL {
   if (normalizeSoftwareVersion(value) === null) {

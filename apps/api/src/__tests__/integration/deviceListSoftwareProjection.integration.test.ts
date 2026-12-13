@@ -76,7 +76,8 @@ describe('POST /devices/query: software projection', () => {
 
   runDb('sorts by the highest version; devices without a version sort last in both directions', async () => {
     const f = await seedTwoPartners();
-    const [ten, two, none, versionless] = await insertDevices([
+    const [ten, two, none, versionless, blankVersion] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
       { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
       { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
       { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
@@ -87,14 +88,18 @@ describe('POST /devices/query: software projection', () => {
       { deviceId: ten!, orgId: f.p1.orgA, name: 'App', version: '10.0' },
       { deviceId: two!, orgId: f.p1.orgA, name: 'App', version: '2.0' },
       { deviceId: versionless!, orgId: f.p1.orgA, name: 'App', version: null },
+      { deviceId: blankVersion!, orgId: f.p1.orgA, name: 'App', version: '   ' },
     ]);
     const partner = await partnerCaller(f.p1.id);
-    const blanks = [none!, versionless!].sort();
+    const blanks = [none!, versionless!, blankVersion!].sort();
     const asc = await page(partner, { include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'asc' } });
     expect(asc.ids).toEqual([two, ten, ...blanks]);
     const desc = await page(partner, { include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'desc' } });
     expect(desc.ids).toEqual([ten, two, ...[...blanks].reverse()]);
     expect(desc.software[versionless!]).toMatchObject({ installed: true, versions: [] });
+    expect(desc.software[blankVersion!]).toMatchObject({ installed: true, versions: [] });
+    expect(desc.software[none!]).toEqual({ installed: false, versions: [], lastSeen: null });
+    expect(desc.total).toBe(5);
   });
 
   runDb('an absent vendor matches any vendor; an empty vendor matches only installations with none', async () => {

@@ -53,4 +53,8 @@ describe('readProjections', () => {
     expect(readProjections({ proj_software: JSON.stringify(value) }, ['software'])).toEqual({ software: value });
     expect(readProjections({}, [])).toBeUndefined();
   });
+
+  it('a missing projection column is a fault, never a silent null', () => {
+    expect(() => readProjections({}, ['software'])).toThrow(/proj_software/);
+  });
 });

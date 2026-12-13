@@ -12,8 +12,9 @@ const helper = vi.hoisted(() => ({
   statements: [] as string[],
   behaviour: [] as Array<'ok' | 'timeout' | 'dataException' | 'fault'>,
   groupRows: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
-  /** The rendered SQL of each page statement. */
+  /** The rendered SQL of each page statement, and of each count statement's WHERE. */
   pageSql: [] as string[],
+  countSql: [] as string[],
 }));
 
 vi.mock('../filterEngine', async (importOriginal) => {
@@ -50,7 +51,11 @@ function fakeTx(index: number) {
     },
     select: (shape: Record<string, unknown>) => ({
       from: () => ({
-        where: () => ('total' in shape ? settle('count', [{ total: 7 }]) : settle('groups', helper.groupRows)),
+        where: (condition?: SQL) => {
+          if (!('total' in shape)) return settle('groups', helper.groupRows);
+          helper.countSql.push(condition ? new PgDialect().sqlToQuery(condition).sql : '');
+          return settle('count', [{ total: 7 }]);
+        },
       }),
     }),
   };
@@ -88,6 +93,7 @@ beforeEach(() => {
   helper.behaviour.length = 0;
   helper.groupRows.length = 0;
   helper.pageSql.length = 0;
+  helper.countSql.length = 0;
 });
 
 describe('runDeviceListQuery', () => {
@@ -234,6 +240,10 @@ describe('runDeviceListQuery', () => {
     const page = helper.pageSql.join('\n');
     expect(page).toContain('list_proj_software');
     expect(page).toContain('"proj_software"');
+    // The count takes the filter's self-contained EXISTS, never the projection's join.
+    expect(helper.countSql).toHaveLength(1);
+    expect(helper.countSql[0]).toContain('"software_inventory" si');
+    expect(helper.countSql[0]).not.toContain('list_proj_software');
   });
 
   it('refuses an organization outside the caller\'s access with 403 before any read', async () => {

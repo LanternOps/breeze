@@ -106,9 +106,8 @@ function compileGroup(
     const childPath = [...path, 'conditions', index];
     if (isGroup(node)) return compileGroup(node, fields, childPath);
     const compile = fields.get(node.field);
-    if (!compile) return buildConditionSQL(node);
     try {
-      return compile(node.operator, node.value);
+      return compile ? compile(node.operator, node.value) : buildConditionSQL(node);
     } catch (error) {
       if (error instanceof FilterValueError) throw invalidListQuery(error.message, childPath);
       throw error;

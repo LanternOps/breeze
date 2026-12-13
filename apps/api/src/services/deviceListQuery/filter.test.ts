@@ -108,6 +108,16 @@ describe('compileDeviceListFilter with projection fields', () => {
     }));
   });
 
+  it('a catalog leaf the compiler refuses, beside a projection leaf, names its own condition', () => {
+    const filter = group([
+      { field: 'software.app.version', operator: 'atLeast', value: '2.0' },
+      { field: 'osType', operator: 'equals', value: 'beos' },
+    ] as FilterConditionGroup['conditions']);
+    expect(() => compileDeviceListFilter(filter, new Map([['software.app.version', () => sql`true`]]))).toThrow(expect.objectContaining({
+      status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 1] },
+    }));
+  });
+
   it('compiles the same SQL as before for a filter with no projection field', () => {
     const filter = group([
       { field: 'osType', operator: 'equals', value: 'windows' },

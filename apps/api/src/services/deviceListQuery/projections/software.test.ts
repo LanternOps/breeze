@@ -80,7 +80,9 @@ describe('software projection filter fields', () => {
 
   it('compiles equals, in, below and atLeast', () => {
     const args = { name: 'Browser' };
-    expect(render(versionField.compile('equals', '10.0', args)).sql).toContain('=');
+    const equals = render(versionField.compile('equals', '10.0', args));
+    expect(equals.sql).toMatch(/::numeric\[\] = string_to_array\(/);
+    expect(equals.params).toContain('10.0');
     expect(render(versionField.compile('below', '10.0', args)).sql).toContain(' < ');
     expect(render(versionField.compile('atLeast', '10.0', args)).sql).toContain(' >= ');
     const inList = render(versionField.compile('in', ['1.0', '2.0'], args));

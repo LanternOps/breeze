@@ -79,7 +79,10 @@ export function readProjections(row: Record<string, unknown>, names: readonly st
   const out: Record<string, unknown> = {};
   for (const name of names) {
     const value = row[columnAlias(name)];
-    out[name] = typeof value === 'string' ? JSON.parse(value) : value ?? null;
+    // The lateral always yields a row, so the column is never SQL NULL; a
+    // missing one means the page statement lost it, which is our fault.
+    if (value === undefined) throw new Error(`projection column missing: ${columnAlias(name)}`);
+    out[name] = typeof value === 'string' ? JSON.parse(value) : value;
   }
   return out;
 }
