@@ -135,9 +135,10 @@ describe('createAutoPrepareAdmission', () => {
 
   it('neverAutoPrepare accepts a thenable (a drizzle builder) and runs it inside the scope', async () => {
     const admission = started(1, 10);
-    const thenable = {
-      then(resolve: (v: boolean) => void) {
-        resolve(admission.admit('built $1', P));
+    const thenable: PromiseLike<boolean> = {
+      then(resolve) {
+        resolve?.(admission.admit('built $1', P));
+        return undefined as never;
       },
     };
     expect(await neverAutoPrepare(thenable)).toBe(false);

@@ -375,7 +375,7 @@ describeIf('automatic statement preparation (#13913)', () => {
       const { db } = await loadOn(2);
       for (let i = 0; i < 4; i += 1) expect(await readV(db)).toEqual([10, 20]);
       expect((await preparedOnBackend(db, 'autoprep_ddl.t')).length).toBe(1);
-      const [{ pid }] = [...((await db.db.execute(sql`select pg_backend_pid() as pid`)) as unknown as Array<{ pid: number }>)];
+      const pid = [...((await db.db.execute(sql`select pg_backend_pid() as pid`)) as unknown as Array<{ pid: number }>)][0]!.pid;
 
       await owner.unsafe('alter table autoprep_ddl.t alter column v type bigint');
 
@@ -393,7 +393,7 @@ describeIf('automatic statement preparation (#13913)', () => {
       // The next transaction on the same backend re-prepares and succeeds.
       expect(await readV(db)).toEqual([10, 20]);
       expect(await readV(db)).toEqual([10, 20]);
-      const [{ pid: after }] = [...((await db.db.execute(sql`select pg_backend_pid() as pid`)) as unknown as Array<{ pid: number }>)];
+      const after = [...((await db.db.execute(sql`select pg_backend_pid() as pid`)) as unknown as Array<{ pid: number }>)][0]!.pid;
       expect(after).toBe(pid);
     });
 
