@@ -9,6 +9,7 @@ import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } fro
 import type { RunContextValue } from '@/components/common/RunContext';
 import { hasPermission } from '@/lib/permissions';
 import { FilterSelect } from '../shared/FilterSelect';
+import { DeviceCell } from '../shared/list';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
@@ -410,7 +411,13 @@ export default function ExecutionHistory({
                     {showScriptName && (
                       <td className="px-4 py-3 text-sm font-medium">{execution.scriptName}</td>
                     )}
-                    <td className="px-4 py-3 text-sm">{execution.deviceHostname}</td>
+                    <td className="px-4 py-3 text-sm">
+                      <DeviceCell
+                        device={{ id: execution.deviceId, name: execution.deviceHostname, status: execution.deviceStatus }}
+                        showOrg={false}
+                        linkTabIndex={-1}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         data-testid={`execution-status-${execution.id}`}
