@@ -54,4 +54,10 @@ describe('deviceRowToLegacyDevice', () => {
     expect(d.agentVersion).toBe('');
     expect(d.lastUser).toBeUndefined();
   });
+
+  it('keeps only the link roles the old row knows and reads a missing pending reboot as false', () => {
+    const d = deviceRowToLegacyDevice({ ...base, linkGroupRole: 'something-else', pendingReboot: null });
+    expect(d.linkGroupRole).toBeNull();
+    expect(d.pendingReboot).toBe(false);
+  });
 });

@@ -239,6 +239,15 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(onRowsLoaded.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(2)]);
   });
 
+  it('a new refreshKey reads the list again', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { rerender, props } = renderView();
+    await findRow('host-1');
+    const before = queries.length;
+    rerender(<DeviceListView {...props} refreshKey={1} />);
+    await waitFor(() => expect(queries.length).toBeGreaterThan(before));
+  });
+
   it('shows the page empty state when nothing is listed and no filter is set', async () => {
     serve(() => ({ rows: [], total: 0 }));
     renderView({ emptyState: <p data-testid="devices-empty-next-step">Add a device</p> });
@@ -354,5 +363,19 @@ describe('DeviceListView: links and settings from the current Devices page', () 
     renderView();
     await findRow('host-1');
     expect(queries[0]!.pageSize).toBe(100);
+    // Nothing was seeded locally over the server settings.
+    expect(window.localStorage.getItem('breeze.list.u1.devices')).toBeNull();
+  });
+
+  it('does not overwrite this account\'s own local list settings with the old ones', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.localStorage.setItem('breeze.devices.pageSize', '25');
+    window.localStorage.setItem(
+      'breeze.list.u1.devices',
+      JSON.stringify({ v: 1, columns: [{ id: 'hostname', visible: true }], pageSize: 10 }),
+    );
+    renderView();
+    await findRow('host-1');
+    expect(queries[0]!.pageSize).toBe(10);
   });
 });

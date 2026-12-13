@@ -217,7 +217,17 @@ export function DeviceListView(props: DeviceListViewProps) {
         .map((rowId) => seenRows.current.get(rowId))
         .filter((row): row is DeviceRow => row !== undefined);
       const handler = handlersRef.current[id];
-      if (!handler || rows.length === 0) return;
+      if (!handler || rows.length !== targets.ids.length) {
+        // Every ticked row was read by this list and every offered action has a
+        // handler, so this is a fault: say so rather than doing nothing.
+        console.error(`[devices] action "${id}" could not resolve its rows or handler`, {
+          ticked: targets.ids.length,
+          resolved: rows.length,
+          hasHandler: Boolean(handler),
+        });
+        showToast({ type: 'error', message: t('common:list.actionFailed') });
+        return;
+      }
       await handler(rows);
     };
     const wrapped: Partial<Record<DeviceActionId, (targets: ActionTargets<DeviceListQuery>) => Promise<void>>> = {};

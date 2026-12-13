@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceSummary } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type DeviceSummary } from '@breeze/shared';
 
 import DevicesPage from './DevicesPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -317,7 +317,11 @@ describe('DevicesPage — device_list_v2 off', () => {
     render(<DevicesPage />);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetchAllDevices).not.toHaveBeenCalled();
+    expect(fetchAllNetworkDevices).not.toHaveBeenCalled();
+    expect(fetchAllManualAssets).not.toHaveBeenCalled();
+    expect(urlsFetched().filter((url) => url !== '/config')).toEqual([]);
     expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
+    expect(screen.queryByTestId('device-list')).toBeNull();
 
     act(() => setPreview('off'));
     expect(await screen.findByTestId('device-list')).toBeInTheDocument();
@@ -368,6 +372,28 @@ describe('DevicesPage — device_list_v2 on', () => {
       await listView.props!.handlers['run-script']!([row]);
     });
     expect(await screen.findByTestId('pick-script')).toBeInTheDocument();
+  });
+
+  it('does not act on a row the new list never handed over', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.handlers['run-script']!([summary(DEV_1, 'host-alpha')]);
+    });
+    expect(screen.queryByTestId('pick-script')).toBeNull();
+  });
+
+  it('hands over a handler for every bulk action, and Compare while device_compare is previewed', async () => {
+    useFeaturesStore.setState({
+      loaded: true,
+      configOk: true,
+      previewFeatures: ['device_list_v2', 'device_compare'],
+      load: async () => {},
+    } as never);
+    render(<DevicesPage />);
+    const stub = await screen.findByTestId('device-list-v2-stub');
+    expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(Object.keys(DEVICE_BULK_ACTIONS).sort());
   });
 
   it('hands over no Compare handler while device_compare is not previewed', async () => {

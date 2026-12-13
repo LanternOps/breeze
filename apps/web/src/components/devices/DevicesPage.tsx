@@ -7,7 +7,7 @@ import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw, Upload } from 'l
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type DeviceBulkActionId, type FilterConditionGroup } from '@breeze/shared';
 import { readColumnVisibility } from './columnVisibility';
 import DeviceList, { type Device, type DeviceClass, type DeviceStatus, type OSType } from './DeviceList';
 import type { DeviceRole } from '@/lib/deviceRoles';
@@ -57,7 +57,7 @@ import { useFeatureAvailable } from '@/lib/featureMaturity';
 import type { DeviceRow } from '@/lib/deviceList/types';
 import { DeviceListView, type DeviceRowsHandler } from './list/DeviceListView';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
-import type { DeviceActionId } from './list/deviceActions';
+import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -478,7 +478,9 @@ export default function DevicesPage() {
     // mutation changed a filtered attribute. Every post-mutation refresh below
     // goes through `refreshDevices`, which re-resolves the id set as well.
     refetch: refetchAdvancedFilterIds,
-  } = useAdvancedFilterIds(listV2Mode ? null : advancedFilter, orgScopeKey);
+    // device_list_v2: the new list filters on the server, and nothing is resolved
+    // before the preview answers (a filtered link would otherwise resolve first).
+  } = useAdvancedFilterIds(listV2Mode || !listV2Flag.settled ? null : advancedFilter, orgScopeKey);
   const advancedFilterBlocked = advancedFilterLoading || advancedFilterState === 'error' || advancedFilterError;
 
   // #1459 — distinct software names for the filter picker, fetched server-side
@@ -2539,22 +2541,16 @@ export default function DevicesPage() {
     const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
     setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
   }, []);
-  // Every bulk action id the new list offers, mapped to this page's handler
-  // (the bulk path also serves a single row). Compare only while it is previewed.
-  const LIST_V2_BULK_ACTIONS: ReadonlyArray<[DeviceActionId, string]> = [
-    ['reboot', 'reboot'], ['reboot-safe-mode', 'reboot_safe_mode'], ['shutdown', 'shutdown'], ['lock', 'lock'],
-    ['send-message', 'send-message'], ['run-script', 'run-script'], ['deploy-software', 'deploy-software'],
-    ['maintenance-on', 'maintenance-on'], ['maintenance-off', 'maintenance-off'], ['move-site', 'move-site'],
-    ['add-to-group', 'add-to-group'], ['remove-from-group', 'remove-from-group'], ['wake', 'wake'],
-    ['link-multiboot', 'link-multiboot'], ['link-vm-host', 'link-vm-host'], ['decommission', 'decommission'],
-    ['delete-manual', 'delete-manual'], ['restore', 'restore'], ['permanent-delete', 'permanent-delete'],
-    ...(compareAvailable ? ([['compare', 'compare']] as Array<[DeviceActionId, string]>) : []),
-  ];
+  // Every bulk action the new list offers goes to this page's bulk handler
+  // (which also serves a single row), under the id that handler uses.
+  // Compare only while it is previewed.
   const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
-    LIST_V2_BULK_ACTIONS.map(([id, action]) => [
-      id,
-      (rows: DeviceRow[]) => handleBulkAction(action, rows.map(deviceRowToLegacyDevice)),
-    ]),
+    (Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[])
+      .filter((id) => id !== 'compare' || compareAvailable)
+      .map((id) => [
+        id,
+        (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
+      ]),
   );
   const emptyOrgScope = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope : null;
   const headingScope =
