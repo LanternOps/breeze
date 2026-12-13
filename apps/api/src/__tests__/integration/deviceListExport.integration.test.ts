@@ -7,6 +7,7 @@
 import './setup';
 import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { softwareInventory } from '../../db/schema';
 import {
@@ -122,6 +123,12 @@ describe('POST /devices/query/export', () => {
     const f = await seedTwoPartners();
     const rows = Array.from({ length: 10_000 }, () => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1 }));
     for (let i = 0; i < rows.length; i += 2000) await insertDevices(rows.slice(i, i + 2000));
+    // Freshly bulk-inserted rows have no planner statistics until autovacuum
+    // runs (it does in production). Without this the export's read is planned
+    // against an "empty" devices table, and its time varies from 0.8 s to 9.4 s
+    // locally: inside the 10 s statement budget on a fast machine, a 503 on a
+    // slow CI runner.
+    await getTestDb().execute(sql`ANALYZE devices`);
     const partner = await partnerCaller(f.p1.id);
     const body = { query: listQuery(), columns: ['hostname', 'organization', 'lastSeen'] };
 
