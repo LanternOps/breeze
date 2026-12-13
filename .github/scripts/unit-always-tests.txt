@@ -833,6 +833,7 @@ apps/web/src/components/topology/topologyFetchGuard.test.ts
 apps/web/src/components/topology/topologyImports.test.ts
 apps/web/src/components/webhooks/webhookCopyLocales.test.ts
 apps/web/src/layouts/dashboardScrollContainer.test.ts
+apps/web/src/layouts/dockShellMount.test.ts
 apps/web/src/layouts/monacoThemePersist.test.ts
 apps/web/src/layouts/samePageHistoryScript.test.ts
 apps/web/src/layouts/themeBootstrap.test.ts

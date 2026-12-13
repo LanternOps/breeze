@@ -44,7 +44,6 @@ import { wispSessionOrgId } from "@/lib/wispSession";
 import { useTranslation } from "react-i18next";
 import AiErrorBanner from "./AiErrorBanner";
 import { activeRetryTarget } from "@/lib/aiErrors";
-import { RIGHT_DOCK_BACKDROP_CLASS, RIGHT_DOCK_PANEL_CLASS } from "../layout/rightDockPanel";
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -396,288 +395,263 @@ export default function AiChatSidebar() {
     : [];
 
   return (
-    <>
-      {/* Sidebar panel */}
-      <div
-        data-testid="ai-chat-sidebar"
-        // Collapsed, the panel slides off-screen via transform but stays
-        // mounted (transition:persist). `inert` + pointer-events-none make the
-        // off-canvas shell truly non-interactive so it can't intercept clicks
-        // meant for page content on wide layouts, and its (off-viewport) Close
-        // control drops out of the focus/hit-test order (#1419). It docks below
-        // the app header so the bell, theme and account menu stay usable while
-        // it is open (#10107).
-        inert={!isOpen}
-        className={`${RIGHT_DOCK_PANEL_CLASS} ${
-          isOpen ? "translate-x-0 shadow-2xl" : "translate-x-full pointer-events-none"
-        }`}
-      >
-        {/* Header — one flat surface with the panel (no stacked card-on-card
-            backgrounds); the bottom border alone separates it. Under a Wisp
-            grant the compact Wisp header is the whole header (#critique): its
-            Row A carries the pane's History, New and Close beside Wisp's own
-            overflow menu, which holds Flag too. Handed off to the page's
-            composer, it is a plain title row with History and Close. */}
-        {handedOff ? (
-          <div className="flex items-center justify-between border-b px-4 py-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span className="text-sm font-semibold text-foreground">{t("wisp.title")}</span>
-            </div>
-            <div className="flex items-center gap-1">
-              {historyButton}
-              {closeButton}
-            </div>
+    <div data-testid="ai-chat-sidebar" className="flex min-h-0 flex-1 flex-col">
+      {/* Header — one flat surface with the panel (no stacked card-on-card
+          backgrounds); the bottom border alone separates it. Under a Wisp
+          grant the compact Wisp header is the whole header (#critique): its
+          Row A carries the pane's History, New and Close beside Wisp's own
+          overflow menu, which holds Flag too. Handed off to the page's
+          composer, it is a plain title row with History and Close. */}
+      {handedOff ? (
+        <div className="flex items-center justify-between border-b px-4 py-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span className="text-sm font-semibold text-foreground">{t("wisp.title")}</span>
           </div>
-        ) : wisp && !showHistory ? (
-          <WispThreadHeader
-            wisp={wisp}
-            orgName={wispScopeOrgName}
-            wideningAvailable={wisp.wideningAvailable}
-            paneActions={<>{historyButton}{newConversationControl}</>}
-            paneMenuItems={wispPaneMenuItems}
-            closeAction={closeButton}
-            usageEnabled={isOpen}
-          />
-        ) : (
-          <div className="flex items-center justify-between border-b px-4 py-2">
-            <div className="flex items-center gap-2">
-              {showHistory ? (
-                <button
-                  onClick={toggleHistory}
-                  className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                </button>
-              ) : (
-                <MessageSquare className="h-4 w-4 text-primary" />
-              )}
-              <span className="text-sm font-semibold text-foreground">
-                {showHistory
-                  ? t("aiChatSidebar.history")
-                  : plainBesideGrant
-                    ? <span data-testid="ai-chat-mode-plain">{t("wisp.plainChat.label")}</span>
-                    : t("aiChatSidebar.title")}
+          <div className="flex items-center gap-1">
+            {historyButton}
+            {closeButton}
+          </div>
+        </div>
+      ) : wisp && !showHistory ? (
+        <WispThreadHeader
+          wisp={wisp}
+          orgName={wispScopeOrgName}
+          wideningAvailable={wisp.wideningAvailable}
+          paneActions={<>{historyButton}{newConversationControl}</>}
+          paneMenuItems={wispPaneMenuItems}
+          closeAction={closeButton}
+          usageEnabled={isOpen}
+        />
+      ) : (
+        <div className="flex items-center justify-between border-b px-4 py-2">
+          <div className="flex items-center gap-2">
+            {showHistory ? (
+              <button
+                onClick={toggleHistory}
+                className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            ) : (
+              <MessageSquare className="h-4 w-4 text-primary" />
+            )}
+            <span className="text-sm font-semibold text-foreground">
+              {showHistory
+                ? t("aiChatSidebar.history")
+                : plainBesideGrant
+                  ? <span data-testid="ai-chat-mode-plain">{t("wisp.plainChat.label")}</span>
+                  : t("aiChatSidebar.title")}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            {historyButton}
+            {/* #9427 W3: hidden for topology investigations (D4) and Wisp threads (the workspace has no Wisp controls). */}
+            {!showHistory && sessionId && topologySiteId === null && !wisp && (
+              <button
+                onClick={() => void moveToAssistant(sessionId, { draft: composerDraft })}
+                className={HEADER_ICON_BUTTON}
+                title={t("aiConversationMove.openInAssistant")}
+                aria-label={t("aiConversationMove.openInAssistant")}
+                data-testid="ai-open-in-assistant"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </button>
+            )}
+            {newConversationControl}
+            {!showHistory && sessionId && (
+              <button
+                onClick={() => (isFlagged ? unflagSession() : flagSession())}
+                className={`rounded p-1.5 transition-colors ${
+                  isFlagged
+                    ? "text-amber-400 hover:bg-muted hover:text-amber-300"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+                title={
+                  isFlagged
+                    ? t("aiChatSidebar.unflagConversation")
+                    : t("aiChatSidebar.flagConversation")
+                }
+              >
+                <Flag
+                  className="h-4 w-4"
+                  fill={isFlagged ? "currentColor" : "none"}
+                />
+              </button>
+            )}
+            {closeButton}
+          </div>
+        </div>
+      )}
+
+      {showHistory ? (
+        /* History panel — mounted only while open, so its query resets on close. */
+        <AiChatHistory currentSessionId={sessionId} onSwitch={switchSession} />
+      ) : handedOff ? (
+        <div
+          data-testid="ai-chat-handed-off"
+          className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+        >
+          <p className="text-sm text-muted-foreground">{t("wisp.sidebar.handedOff")}</p>
+          <button
+            type="button"
+            onClick={focusWispPageComposer}
+            data-testid="ai-chat-handed-off-focus"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            {t("wisp.sidebar.handedOffAction")}
+          </button>
+        </div>
+      ) : (
+        /* Chat panel */
+        <>
+          {/* Cost indicator — under a Wisp header its numbers live in the spend chip's popover. */}
+          {!wisp && <AiCostIndicator enabled={isOpen} isStreaming={isStreaming} />}
+
+          {/* M365 customer selector — only when starting a new session */}
+          {!sessionId && m365Connections.length > 0 && (
+            <div className="flex items-center gap-2 border-b px-4 py-2">
+              <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <select
+                value={selectedM365ConnectionId ?? ""}
+                onChange={(e) =>
+                  setSelectedM365Connection(e.target.value || null)
+                }
+                className="w-full rounded-md border bg-muted px-2 py-1 text-xs text-foreground outline-hidden focus:border-primary"
+                aria-label={t("aiChatSidebar.m365Customer")}
+              >
+                <option value="">{t("aiChatSidebar.noM365Customer")}</option>
+                {m365Connections.map((conn) => (
+                  <option key={conn.id} value={conn.id}>
+                    {conn.customerDisplayName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Bound M365 customer badge */}
+          {sessionId && boundConnection && (
+            <div className="flex items-center gap-1.5 border-b bg-muted/40 px-4 py-2">
+              <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="truncate text-xs font-medium text-foreground">
+                {boundConnection.customerDisplayName}
               </span>
             </div>
+          )}
 
-            <div className="flex items-center gap-1">
-              {historyButton}
-              {/* #9427 W3: hidden for topology investigations (D4) and Wisp threads (the workspace has no Wisp controls). */}
-              {!showHistory && sessionId && topologySiteId === null && !wisp && (
-                <button
-                  onClick={() => void moveToAssistant(sessionId, { draft: composerDraft })}
-                  className={HEADER_ICON_BUTTON}
-                  title={t("aiConversationMove.openInAssistant")}
-                  aria-label={t("aiConversationMove.openInAssistant")}
-                  data-testid="ai-open-in-assistant"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                </button>
-              )}
-              {newConversationControl}
-              {!showHistory && sessionId && (
-                <button
-                  onClick={() => (isFlagged ? unflagSession() : flagSession())}
-                  className={`rounded p-1.5 transition-colors ${
-                    isFlagged
-                      ? "text-amber-400 hover:bg-muted hover:text-amber-300"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                  title={
-                    isFlagged
-                      ? t("aiChatSidebar.unflagConversation")
-                      : t("aiChatSidebar.flagConversation")
-                  }
-                >
-                  <Flag
-                    className="h-4 w-4"
-                    fill={isFlagged ? "currentColor" : "none"}
-                  />
-                </button>
-              )}
-              {closeButton}
+          {/* Context badge */}
+          {pageContext && (
+            <div className="border-b px-4 py-2">
+              <AiContextBadge context={pageContext} />
             </div>
-          </div>
-        )}
+          )}
 
-        {showHistory ? (
-          /* History panel — mounted only while open, so its query resets on close. */
-          <AiChatHistory currentSessionId={sessionId} onSwitch={switchSession} />
-        ) : handedOff ? (
-          <div
-            data-testid="ai-chat-handed-off"
-            className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
-          >
-            <p className="text-sm text-muted-foreground">{t("wisp.sidebar.handedOff")}</p>
-            <button
-              type="button"
-              onClick={focusWispPageComposer}
-              data-testid="ai-chat-handed-off-focus"
-              className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          {/* Error banner */}
+          {error && (
+            <AiErrorBanner
+              error={error}
+              retryTarget={topologySiteId !== null ? null : activeRetryTarget({ error, retryTarget })}
+              busy={isStreaming || isLoading}
+              onRetry={() => void retryLastTurn()}
+              onDismiss={clearError}
+              dismissLabel={t("aiChatSidebar.dismiss")}
+              className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2 dark:border-red-800/50 dark:bg-red-900/20"
+              textClassName="text-xs text-red-700 dark:text-red-400"
+              buttonClassName="shrink-0 text-xs text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
             >
-              {t("wisp.sidebar.handedOffAction")}
-            </button>
-          </div>
-        ) : (
-          /* Chat panel */
-          <>
-            {/* Cost indicator — under a Wisp header its numbers live in the spend chip's popover. */}
-            {!wisp && <AiCostIndicator enabled={isOpen} isStreaming={isStreaming} />}
-
-            {/* M365 customer selector — only when starting a new session */}
-            {!sessionId && m365Connections.length > 0 && (
-              <div className="flex items-center gap-2 border-b px-4 py-2">
-                <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <select
-                  value={selectedM365ConnectionId ?? ""}
-                  onChange={(e) =>
-                    setSelectedM365Connection(e.target.value || null)
-                  }
-                  className="w-full rounded-md border bg-muted px-2 py-1 text-xs text-foreground outline-hidden focus:border-primary"
-                  aria-label={t("aiChatSidebar.m365Customer")}
+              {errorCode === "credits_exhausted" && (
+                <BuyCreditsLink className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200" />
+              )}
+              {errorCode === "session_closed" && !wisp && (
+                <button
+                  type="button"
+                  data-testid="ai-session-closed-new-session"
+                  onClick={() => void createSession()}
+                  className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200"
                 >
-                  <option value="">{t("aiChatSidebar.noM365Customer")}</option>
-                  {m365Connections.map((conn) => (
-                    <option key={conn.id} value={conn.id}>
-                      {conn.customerDisplayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  {t("sessionClosed.startNew")}
+                </button>
+              )}
+            </AiErrorBanner>
+          )}
 
-            {/* Bound M365 customer badge */}
-            {sessionId && boundConnection && (
-              <div className="flex items-center gap-1.5 border-b bg-muted/40 px-4 py-2">
-                <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span className="truncate text-xs font-medium text-foreground">
-                  {boundConnection.customerDisplayName}
-                </span>
-              </div>
-            )}
+          {/* #9427: attached to a running turn whose replay was too large to send. */}
+          {joinedMidResponse && (
+            <div className="border-b px-4 py-1.5 text-xs text-muted-foreground" data-testid="ai-joined-mid-response">
+              {t("aiConversationMove.joinedMidResponse")}
+            </div>
+          )}
 
-            {/* Context badge */}
-            {pageContext && (
-              <div className="border-b px-4 py-2">
-                <AiContextBadge context={pageContext} />
-              </div>
-            )}
+          {/* Messages area */}
+          <AiChatMessages
+            messages={messages}
+            chatRuns={chatRuns}
+            pendingApproval={pendingApproval}
+            pendingPlan={pendingPlan}
+            activePlan={activePlan}
+            approvalMode={approvalMode}
+            isPaused={isPaused}
+            onApprove={(id) => approveExecution(id, true)}
+            onReject={(id) => approveExecution(id, false)}
+            onApprovePlan={approvePlan}
+            onAbortPlan={abortPlan}
+            onPauseAi={pauseAi}
+            onSendQuickAction={sendMessage}
+            onIntentDecided={clearPendingApproval}
+            transcriptPurgedAt={transcriptPurgedAt}
+            assistantLabel={wisp ? t("wisp.title") : undefined}
+            emptyState={
+              wisp ? (
+                <WispChatWelcome
+                  key={wisp.grantId}
+                  grantId={wisp.grantId}
+                  orgId={wispSessionOrgId(wisp)}
+                  initialState={wisp.firstLookState}
+                  scopeLabel={wispScopeLabel}
+                  onSuggest={sendMessage}
+                  showTitle={false}
+                />
+              ) : undefined
+            }
+          />
 
-            {/* Error banner */}
-            {error && (
-              <AiErrorBanner
-                error={error}
-                retryTarget={topologySiteId !== null ? null : activeRetryTarget({ error, retryTarget })}
-                busy={isStreaming || isLoading}
-                onRetry={() => void retryLastTurn()}
-                onDismiss={clearError}
-                dismissLabel={t("aiChatSidebar.dismiss")}
-                className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2 dark:border-red-800/50 dark:bg-red-900/20"
-                textClassName="text-xs text-red-700 dark:text-red-400"
-                buttonClassName="shrink-0 text-xs text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
+          {/* Continuation prompt, what ran, thinking */}
+          <AiContinuationPrompt />
+          <AiTurnModelBadge turnModel={turnModel} />
+          <AiThinkingIndicator thinking={isStreaming && !!thinking} approvalWait={isStreaming ? approvalWaitFromPending(pendingApproval) : null} />
+
+          {/* Input: attachments (Wisp) left of the text, the model chip row under it (#critique) */}
+          <AiChatInput
+            onSend={sendMessage}
+            value={composerDraft}
+            focusRequest={composerFocusRequest}
+            onValueChange={setComposerDraft}
+            onInterrupt={interruptResponse}
+            disabled={isLoading}
+            isStreaming={isStreaming}
+            isInterrupting={isInterrupting}
+            placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
+            leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
+            bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}
+          />
+
+          {showMeetWisp && (
+            <div className="border-t px-4 py-2">
+              <a
+                href="/wisp"
+                data-testid="wisp-sidebar-meet"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
               >
-                {errorCode === "credits_exhausted" && (
-                  <BuyCreditsLink className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200" />
-                )}
-                {errorCode === "session_closed" && !wisp && (
-                  <button
-                    type="button"
-                    data-testid="ai-session-closed-new-session"
-                    onClick={() => void createSession()}
-                    className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200"
-                  >
-                    {t("sessionClosed.startNew")}
-                  </button>
-                )}
-              </AiErrorBanner>
-            )}
-
-            {/* #9427: attached to a running turn whose replay was too large to send. */}
-            {joinedMidResponse && (
-              <div className="border-b px-4 py-1.5 text-xs text-muted-foreground" data-testid="ai-joined-mid-response">
-                {t("aiConversationMove.joinedMidResponse")}
-              </div>
-            )}
-
-            {/* Messages area */}
-            <AiChatMessages
-              messages={messages}
-              chatRuns={chatRuns}
-              pendingApproval={pendingApproval}
-              pendingPlan={pendingPlan}
-              activePlan={activePlan}
-              approvalMode={approvalMode}
-              isPaused={isPaused}
-              onApprove={(id) => approveExecution(id, true)}
-              onReject={(id) => approveExecution(id, false)}
-              onApprovePlan={approvePlan}
-              onAbortPlan={abortPlan}
-              onPauseAi={pauseAi}
-              onSendQuickAction={sendMessage}
-              onIntentDecided={clearPendingApproval}
-              transcriptPurgedAt={transcriptPurgedAt}
-              assistantLabel={wisp ? t("wisp.title") : undefined}
-              emptyState={
-                wisp ? (
-                  <WispChatWelcome
-                    key={wisp.grantId}
-                    grantId={wisp.grantId}
-                    orgId={wispSessionOrgId(wisp)}
-                    initialState={wisp.firstLookState}
-                    scopeLabel={wispScopeLabel}
-                    onSuggest={sendMessage}
-                    showTitle={false}
-                  />
-                ) : undefined
-              }
-            />
-
-            {/* Continuation prompt, what ran, thinking */}
-            <AiContinuationPrompt />
-            <AiTurnModelBadge turnModel={turnModel} />
-            <AiThinkingIndicator thinking={isStreaming && !!thinking} approvalWait={isStreaming ? approvalWaitFromPending(pendingApproval) : null} />
-
-            {/* Input: attachments (Wisp) left of the text, the model chip row under it (#critique) */}
-            <AiChatInput
-              onSend={sendMessage}
-              value={composerDraft}
-              focusRequest={composerFocusRequest}
-              onValueChange={setComposerDraft}
-              onInterrupt={interruptResponse}
-              disabled={isLoading}
-              isStreaming={isStreaming}
-              isInterrupting={isInterrupting}
-              placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
-              leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
-              bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}
-            />
-
-            {showMeetWisp && (
-              <div className="border-t px-4 py-2">
-                <a
-                  href="/wisp"
-                  data-testid="wisp-sidebar-meet"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                >
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  {t("wisp.sidebar.meetWisp")}
-                </a>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* Backdrop overlay when open on small screens */}
-      {isOpen && (
-        <div
-          data-testid="ai-chat-sidebar-backdrop"
-          className={RIGHT_DOCK_BACKDROP_CLASS}
-          onClick={close}
-        />
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                {t("wisp.sidebar.meetWisp")}
+              </a>
+            </div>
+          )}
+        </>
       )}
-    </>
+    </div>
   );
 }
 
