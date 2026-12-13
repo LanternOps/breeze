@@ -122,7 +122,7 @@ export async function judgePartnerGroupTargets(
 export interface PartnerGroupMember {
   groupId: string;
   deviceId: string;
-  /** The device's organization (equal to the membership's). */
+  /** The device's organization. */
   orgId: string;
 }
 

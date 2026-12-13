@@ -15,8 +15,11 @@
  *     `eq(devices.orgId, orgId)` on every query and refuses + audits groups
  *     the shared judge refuses (`deviceGroupTargetJudge.ts`): rules, or rules of
  *     a referenced group, keyed on execution-refused agent-reported fields, and
- *     members the current definition does not explain. Dynamic groups use the
- *     MATERIALIZED `device_group_memberships` — never a live filter evaluation.
+ *     members the current definition does not explain. Members come from the
+ *     shared execution member reader (`executionGroupMembers.ts`): the
+ *     MATERIALIZED `device_group_memberships` for an ordinary group, never a
+ *     live filter evaluation; a reviewed group's admitted devices once
+ *     reviewed groups run.
  *  3. A site-restricted caller's allowlist is applied to the merged set.
  *  4. Dedupe, then: empty => `NO_TARGETS`; above `MAX_SCRIPT_RUN_TARGETS` =>
  *     `TOO_MANY_TARGETS` naming the count. No truncation, no batching.
@@ -33,10 +36,11 @@
  *    reads only groups with no organization of the caller's partner; a value
  *    that is not a UUID reaches no query. Every other id goes through step 1,
  *    so another partner's group and an unknown id get the same
- *    `GROUP_NOT_FOUND`. The partner's groups are judged by the unchanged gate
- *    (refusals audited against no organization, attributed to the partner),
- *    and their stored members are read in the partner's organizations the
- *    caller can access, Quick Support and the holding organization excluded.
+ *    `GROUP_NOT_FOUND`. The partner's groups are judged and read through the
+ *    shared member reader (refusals audited against no organization,
+ *    attributed to the partner), and their members are kept in the
+ *    partner's organizations the caller can access, Quick Support and the
+ *    holding organization excluded.
  *    The same cap holds across every organization. The result splits the run
  *    per organization (`byOrg`) so the route audits each one, naming in each
  *    only that organization's groups and the partner's groups, with members

@@ -1,7 +1,7 @@
 /**
  * A partner-wide automation's `groups` target: groups of its own partner,
- * resolved across its owner organizations from stored membership, through the
- * three shared steps of `partnerGroupTargets.ts`.
+ * resolved across its owner organizations through the shared execution member
+ * reader, in the three shared steps of `partnerGroupTargets.ts`.
  *
  * Order, each step before the next:
  *  1. Owner check. Every requested id (compared in lowercase) must name a
