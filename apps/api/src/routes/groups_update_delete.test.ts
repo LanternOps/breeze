@@ -619,6 +619,12 @@ describe('groups routes', () => {
             where: vi.fn().mockResolvedValue([])
           })
         } as any)
+        // The same read under the save's row locks: still none.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([])
+          })
+        } as any)
         // readSavedGroup: the row as the evaluation stamped it.
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({

@@ -420,6 +420,18 @@ class ReferencingGroupEvaluationError extends Error {
   }
 }
 
+/**
+ * The groups that reference the saved group, read again under the save's row
+ * locks, are not the plan's: a group's rule started or stopped referencing it
+ * after the plan read the organization's rules. Nothing is saved, and the
+ * same save may be sent again; it then plans with the current groups.
+ */
+class ReferencingGroupsChangedError extends Error {
+  constructor() {
+    super('the groups that reference the saved group changed during the save');
+  }
+}
+
 /** More groups reference the saved group than one save re-evaluates. */
 class ReferenceLimitError extends Error {
   constructor(readonly count: number) {
@@ -484,9 +496,14 @@ async function answerSaveFailure<T>(
     return await save();
   } catch (error) {
     // A deadlock or serialization failure, here or while a referencing group
-    // was evaluated: the savepoint is rolled back and the save can be sent again.
-    if (LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '')) {
-      console.warn('[groups] a group save lost a lock race; nothing was saved', { code: pgErrorCode(error) });
+    // was evaluated, or a group that started or stopped referencing the saved
+    // group during the save: the savepoint is rolled back and the save can be
+    // sent again.
+    const lockRace = LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '');
+    if (lockRace || error instanceof ReferencingGroupsChangedError) {
+      console.warn(lockRace
+        ? '[groups] a group save lost a lock race; nothing was saved'
+        : '[groups] the groups referencing a saved group changed during the save; nothing was saved', { code: pgErrorCode(error) });
       return refused(409, {
         error: 'Another change to these groups\' members ran at the same time, so nothing was saved. Save again.',
         code: ERROR_CODES.GROUP_SAVE_RETRY,
@@ -653,6 +670,7 @@ export async function applyOrgGroupUpdate(
     if (!updated) return null;
     if (updated.orgId === null) return { updated, prunedDeviceIds, endedAdmissions, reviewChanges: [] };
     const evaluated = await reconcileOrgGroupMembership({ ...updated, orgId: updated.orgId }, plan);
+    if (watchReview) await assertReferencingUnchanged(group.id, updated.orgId, plan.referencing);
     const reviewChanges = reviewBefore
       ? await settleReviewChanges(graph, { orgId: updated.orgId, partnerId: null }, reviewBefore, options.review, mayChange)
       : [];
@@ -711,6 +729,28 @@ async function lockSavedAndReferencingGroups(savedId: string, referencing: reado
     if (fields.length > 0 && !sameFields(fields, row.filterFieldsUsed ?? [])) {
       await db.update(deviceGroups).set({ filterFieldsUsed: fields }).where(eq(deviceGroups.id, row.id));
     }
+  }
+}
+
+/**
+ * Reads the groups that reference the saved group again, under the save's row
+ * locks, and throws ReferencingGroupsChangedError when they are not the
+ * plan's. The plan read the organization's rules before the locks, so a group
+ * whose rule started referencing the saved group in between was neither
+ * locked, re-evaluated nor compared for a review change by this save.
+ *
+ * Read after the membership writes, not straight after the locks: when both
+ * saves change members, the second waits on the organization's export lock
+ * until the first commits, so this read also sees a save that committed while
+ * this one waited. A save of another group that commits after this read is
+ * not seen; it holds no lock this save takes. The read takes no lock, so the
+ * lock order is unchanged.
+ */
+async function assertReferencingUnchanged(savedId: string, orgId: string, planned: readonly ReferencingGroup[]): Promise<void> {
+  const current = orderDependentGroups(savedId, groupReferenceGraph(await readOrgRuleGroups(orgId)));
+  const plannedIds = new Set(planned.map((row) => row.id.toLowerCase()));
+  if (current.length !== plannedIds.size || current.some((id) => !plannedIds.has(id.toLowerCase()))) {
+    throw new ReferencingGroupsChangedError();
   }
 }
 
