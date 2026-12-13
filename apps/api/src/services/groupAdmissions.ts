@@ -31,6 +31,7 @@ import { auditLogs, deviceGroups } from '../db/schema';
 import { buildAuditLogParams, type RequestLike } from './auditEvents';
 import { markRequestAuditWritten } from './auditRequestTracking';
 import { reviewableGroupIds } from './executionGroupMembers';
+import { createRuleAloneScan } from './executionTargetGating';
 import { evaluateFilter, type FilterConditionGroup } from './filterEngine';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 
@@ -107,7 +108,16 @@ export function revisionChangedRefusal(currentRevision: number): AdmissionRefusa
 
 /** The group is one a person reviews: the judge refuses it only for device-reported fields. */
 export async function isReviewableGroup(groupId: string): Promise<boolean> {
-  return (await reviewableGroupIds([groupId])).has(groupId.toLowerCase());
+  // A group whose current rule's review state a save settled is judged by
+  // that rule alone: a partner-wide group still holds the old rule's fields
+  // until its evaluation narrows them, and between a confirmed exit and that
+  // narrowing it reads as reviewed but takes no admission (#13824 C7).
+  const [row] = Array.from(await db.execute<{ filter_revision: number; review_settled_revision: number | null }>(sql`
+    SELECT filter_revision, review_settled_revision FROM device_groups WHERE id = ${groupId}::uuid
+  `));
+  const settled = row !== undefined && row.review_settled_revision === row.filter_revision;
+  const options = settled ? { scan: await createRuleAloneScan([groupId]) } : {};
+  return (await reviewableGroupIds([groupId], options)).has(groupId.toLowerCase());
 }
 
 type LockedDevice = {

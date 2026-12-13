@@ -9,8 +9,9 @@
  * finalizes. The save therefore judges the group by its new rule alone: an
  * exit needs the revision-bound confirmation and a signed-in person, writes
  * `device_group.review.left` and ends the group's admissions. Between that
- * save and the finalize the group is reviewed with no admitted device, so it
- * runs on nobody. The finalize narrows the field list only to a rule revision
+ * save and the finalize the group is reviewed with no admitted device and
+ * takes no admission (it takes admissions by the state the save settled), so
+ * it runs on nobody. The finalize narrows the field list only to a rule revision
  * whose review state a save settled; anything else keeps the union.
  */
 import './setup';
@@ -28,6 +29,7 @@ import * as evaluation from '../../services/partnerGroupEvaluation';
 import { requestLikeFromSnapshot } from '../../services/auditEvents';
 import { executionGroupsForDevices, groupExecutionKinds, readExecutionGroupMembers, __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { closeRedis } from '../../services/redis';
+import { isReviewableGroup } from '../../services/groupAdmissions';
 import type { ReviewChangeOptions } from '../../services/deviceGroupReviewChange';
 import type { FilterConditionGroup } from '../../services/filterEngine';
 import { createUser } from './db-utils';
@@ -169,6 +171,7 @@ describe('a partner-wide group leaving review is decided by the save', () => {
     const f = await setup();
     await admitBoth(f);
     expect((await runsOn(f)).deviceIds).toEqual([f.a.deviceId, f.b.deviceId].sort());
+    expect(await withSystemDbAccessContext(() => isReviewableGroup(f.group.id))).toBe(true);
 
     await confirmedExit(f, OS_RULE);
     expect(await admissionCount(f.group.id)).toBe(0);
@@ -181,6 +184,9 @@ describe('a partner-wide group leaving review is decided by the save', () => {
     expect(await fields(f.group.id)).toEqual(['hostname', 'osType']);
     expect(await kind(f.group.id)).toBe('admissions');
     expect(await runsOn(f)).toEqual({ source: 'admissions', deviceIds: [], perDevice: [] });
+    // Nobody can be admitted in the meantime: the group takes admissions by
+    // the state its save settled, which is out of review.
+    expect(await withSystemDbAccessContext(() => isReviewableGroup(f.group.id))).toBe(false);
 
     expect(await evaluate(f.group.id)).toMatchObject({ status: 'finalized', failedOrgs: 0 });
     expect(await fields(f.group.id)).toEqual(['osType']);

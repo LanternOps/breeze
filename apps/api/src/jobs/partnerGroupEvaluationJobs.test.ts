@@ -135,7 +135,8 @@ describe('partner group evaluation jobs', () => {
       if (narrowed) expect(update.filterFieldsUsed).toEqual(['osType']);
       else expect(update).not.toHaveProperty('filterFieldsUsed');
     }
-    expect(warn).toHaveBeenCalledTimes(2);
+    // Both kept lists are the same group and revision: logged once.
+    expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 

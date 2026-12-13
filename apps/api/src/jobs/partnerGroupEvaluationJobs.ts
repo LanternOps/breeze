@@ -49,6 +49,9 @@ export interface PartnerGroupEvaluationResult {
   orgResults: PartnerGroupOrgResult[];
 }
 
+/** Groups and revisions whose kept field list was already logged (`group:revision`). */
+const keptUnionWarned = new Set<string>();
+
 let queue: Queue<PartnerGroupEvaluationJobData> | null = null;
 let sweepQueue: Queue | null = null;
 let worker: Worker<PartnerGroupEvaluationJobData> | null = null;
@@ -182,10 +185,15 @@ export async function processPartnerGroupEvaluation(
     let narrowedFields = ruleFields;
     if (narrowedFields && locked && locked.reviewSettledRevision !== revision
       && storedFieldListChangesReview(locked.filterConditions, locked.filterFieldsUsed, narrowedFields)) {
-      console.warn(`[PartnerGroupEvaluation] group ${data.groupId} revision ${revision}: kept its stored field list; `
-        + 'narrowing it would move the group out of review, which no save of this revision settled', {
-        reviewSettledRevision: locked.reviewSettledRevision,
-      });
+      // Once per group and revision per process: the periodic sweep finalizes it again every pass.
+      const warned = `${data.groupId.toLowerCase()}:${revision}`;
+      if (!keptUnionWarned.has(warned)) {
+        keptUnionWarned.add(warned);
+        console.warn(`[PartnerGroupEvaluation] group ${data.groupId} revision ${revision}: kept its stored field list; `
+          + 'narrowing it would move the group out of review, which no save of this revision settled', {
+          reviewSettledRevision: locked.reviewSettledRevision,
+        });
+      }
       narrowedFields = null;
     }
     // Matches no row once the revision moved on (no row locked above): superseded.

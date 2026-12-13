@@ -524,7 +524,8 @@ rules' fields until the zero-failure finalize narrows it, so it judges the group
 (`readReviewSnapshot(..., { byRuleAlone })`, `createRuleAloneScan`), and *before* by the current rule alone when
 `review_settled_revision = filter_revision` (a save settled it; otherwise as it reads now). An exit takes the
 409/403 gate, writes `device_group.review.left` and ends the admissions; the group then reads as reviewed with no
-admitted device, so it runs on nobody until the finalize (forever, if no evaluation of that revision completes).
+admitted device, so it runs on nobody until the finalize (forever, if no evaluation of that revision completes);
+`isReviewableGroup` judges such a group by its rule alone, so no admission is taken in that window.
 The save writes `review_settled_revision = filter_revision + 1`. The finalize narrows the list in a way that
 changes review state (`storedFieldListChangesReview`) only when `review_settled_revision` equals the revision it
 finalizes; otherwise it keeps the union and logs. The org-side list writers (`ensureFilterFieldsUsed`,
@@ -1118,9 +1119,9 @@ partner-wide group (ruling 3).
 
 - [ ] Red: `a partner operator with canManagePartnerWidePolicies admits devices in two orgs; one audit row
   per org`; `a partner user with selected-org access gets 403`; `an org user gets 403 on a partner group`;
-  `a device of another partner's org is not_member`; `between a confirmed exit and its finalize
-  (review_settled_revision = filter_revision, stored union still reviewed, rule alone not) an admission is
-  refused, so the group keeps running on nobody until it leaves review`; `GET lists devices across the
+  `a device of another partner's org is not_member`; `between a confirmed exit and its finalize an
+  admission answers the not-reviewed refusal` (A3a's `isReviewableGroup` already judges a group whose
+  review_settled_revision = filter_revision by its rule alone; pin it through the route); `GET lists devices across the
   partner's orgs with an organization column`.
 - [ ] Implement; whole API unit suite; Integration Tests; commit.
 

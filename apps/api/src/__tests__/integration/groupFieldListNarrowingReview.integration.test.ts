@@ -100,5 +100,14 @@ describe('a stale stored field list is never narrowed out of review outside the 
     const result = await withDbAccessContext(f.ctx, async () =>
       updateOrgDeviceGroup(await row(g) as OrgDeviceGroupRow, { filterConditions: all(archAmd) } as never, { review: { interactive: false } }));
     expect(result).toMatchObject({ ok: false, refusal: { status: 409, body: { code: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED' } } });
+    expect(await fields(g)).toEqual(['hostname', 'osType']);
+    const revision = (await row(g)).filterRevision;
+    const confirmed = await withDbAccessContext(f.ctx, async () =>
+      updateOrgDeviceGroup(await row(g) as OrgDeviceGroupRow, { filterConditions: all(archAmd) } as never, {
+        review: { interactive: true, confirm: [{ groupId: g, direction: 'exit', revision }] },
+      }));
+    expect(confirmed.ok).toBe(true);
+    expect(await fields(g)).toEqual(['architecture']);
+    expect(await kind(g)).toBe('members');
   });
 });
