@@ -2,6 +2,11 @@
 
 package tools
 
+import "github.com/breeze-rmm/agent/internal/safemode"
+
+// safeModeBCD are the real safe-boot flag steps.
+var safeModeBCD = safeModeOps{setFlag: safemode.SetSafeBootNetwork, clearFlag: safemode.ClearSafeBootFlag}
+
 // RebootToSafeMode sets the BCD safeboot flag to "network" and initiates
 // a system reboot. If the shutdown command fails, the BCD flag is rolled
 // back to prevent an accidental safe mode boot on the next organic reboot.

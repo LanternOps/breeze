@@ -7,18 +7,15 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/flashguard"
-	"github.com/breeze-rmm/agent/internal/safemode"
 )
 
 // safeModeOps are the BCD steps of a Safe Mode restart. They are seams so the
 // order of suspend, flag, shutdown and rollback is tested on every OS; only
-// Windows calls rebootToSafeMode with the real ones.
+// Windows calls rebootToSafeMode with the real ones (safeModeBCD).
 type safeModeOps struct {
 	setFlag   func() error
 	clearFlag func() error
 }
-
-var safeModeBCD = safeModeOps{setFlag: safemode.SetSafeBootNetwork, clearFlag: safemode.ClearSafeBootFlag}
 
 // rebootToSafeMode sets the BCD safeboot flag to "network" and initiates a
 // system reboot. If the shutdown command fails, the BCD flag is rolled back to
