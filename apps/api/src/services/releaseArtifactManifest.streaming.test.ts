@@ -81,12 +81,16 @@ function signedManifestFor(sha: string, size: number) {
  * A body delivered the way a socket delivers it: one chunk per macrotask, so
  * the event loop runs between chunks. `failAfter` errors the stream part way.
  */
-function chunkedBody(chunks: Buffer[], opts: { failAfter?: number } = {}): ReadableStream<Uint8Array> {
+function chunkedBody(
+  chunks: Buffer[],
+  opts: { failAfter?: number; onCancel?: () => void } = {},
+): ReadableStream<Uint8Array> {
   let index = 0;
   let cancelled = false;
   return new ReadableStream<Uint8Array>({
     cancel() {
       cancelled = true;
+      opts.onCancel?.();
     },
     pull(controller) {
       return new Promise<void>((resolve) => {
@@ -110,12 +114,13 @@ function chunkedBody(chunks: Buffer[], opts: { failAfter?: number } = {}): Reada
 function serve(args: {
   signed: { manifest: Buffer; signature: Buffer; publicKey: string };
   body: () => ReadableStream<Uint8Array>;
+  status?: number;
 }) {
   process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = args.signed.publicKey;
   safeFetchFollowingRedirectsMock.mockImplementation(async (url: string) => {
     if (url === SIGNATURE_URL) return new Response(new Uint8Array(args.signed.signature));
     if (url === MANIFEST_URL) return new Response(new Uint8Array(args.signed.manifest));
-    if (url === ASSET_URL) return new Response(args.body());
+    if (url === ASSET_URL) return new Response(args.body(), { status: args.status ?? 200 });
     return new Response("not found", { status: 404 });
   });
 }
@@ -191,15 +196,31 @@ describe("fetchVerifiedGithubReleaseArtifact: streamed digest (#13938)", () => {
     await expect(fetchAsset()).rejects.toThrow(/closed before the body was complete/);
   });
 
-  it("rejects a body longer than the signed size", async () => {
+  it("rejects a body longer than the signed size, and cancels it", async () => {
+    const onCancel = vi.fn();
     const chunks = makeChunks(8, 1024);
     const signedPart = Buffer.concat(chunks.slice(0, 6));
     serve({
       signed: signedManifestFor(sha256(signedPart), signedPart.length),
-      body: () => chunkedBody(chunks),
+      body: () => chunkedBody(chunks, { onCancel }),
     });
 
     await expect(fetchAsset()).rejects.toThrow(/exceeded its signed size/);
+    expect(onCancel).toHaveBeenCalled(); // the socket is released, not left to a timer
+  });
+
+  it("releases the body of a non-OK asset response", async () => {
+    const chunks = makeChunks(8, 1024);
+    const whole = Buffer.concat(chunks);
+    const onCancel = vi.fn();
+    serve({
+      signed: signedManifestFor(sha256(whole), whole.length),
+      body: () => chunkedBody(chunks, { onCancel }),
+      status: 503,
+    });
+
+    await expect(fetchAsset()).rejects.toThrow(/Failed to fetch release artifact .*: 503/);
+    expect(onCancel).toHaveBeenCalled();
   });
 
   it("rejects same-size bytes whose digest differs from the signed entry", async () => {
