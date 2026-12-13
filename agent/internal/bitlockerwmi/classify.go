@@ -31,7 +31,6 @@ func (c errorClass) String() string {
 }
 
 const (
-	wbemNotFound         = 0x80041002
 	wbemInvalidNamespace = 0x8004100E
 	wbemInvalidClass     = 0x80041010
 )
@@ -39,12 +38,14 @@ const (
 // classify decides whether a WMI error means "BitLocker is not installed".
 // codes are the HRESULT and EXCEPINFO scode from the COM error; text is its
 // message, matched as a fallback because go-ole does not always surface the
-// scode. Everything else is a failed read: an encrypted PC must never restart
-// unsuspended because a read failed.
+// scode. Only a missing namespace or class counts. Everything else, including
+// WBEM_E_NOT_FOUND (a damaged WMI repository can return it on a PIN machine),
+// is a failed read: an encrypted PC must never restart unsuspended because a
+// read failed.
 func classify(codes []uint32, text string) errorClass {
 	for _, c := range codes {
 		switch c {
-		case wbemNotFound, wbemInvalidNamespace, wbemInvalidClass:
+		case wbemInvalidNamespace, wbemInvalidClass:
 			return classNotInstalled
 		}
 	}

@@ -17,7 +17,10 @@ func TestClassify(t *testing.T) {
 	}{
 		{"invalid namespace as HRESULT", []uint32{0x8004100E}, "", classNotInstalled},
 		{"invalid class as scode", []uint32{0x80020009, 0x80041010}, "", classNotInstalled},
-		{"not found", []uint32{0x80041002}, "", classNotInstalled},
+		// #13259 review: WBEM_E_NOT_FOUND can come from a damaged repository on a
+		// PIN machine; missing namespace and class have their own codes.
+		{"not found is a failed read", []uint32{0x80041002}, "", classReadFailed},
+		{"not found as scode is a failed read", []uint32{0x80020009, 0x80041002}, "Not found", classReadFailed},
 		{"invalid namespace by text only", nil, "Exception occurred. (Invalid namespace )", classNotInstalled},
 		{"invalid class by text only", nil, "Invalid class", classNotInstalled},
 		{"WMI access denied", []uint32{0x80041003}, "", classReadFailed},

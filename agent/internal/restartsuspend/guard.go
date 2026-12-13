@@ -213,7 +213,9 @@ func (g *Guard) tryAcquire() bool {
 }
 
 // bounded runs fn with the step limit. A call that does not return in time is
-// abandoned (WMI calls cannot be cancelled) and reported as a timeout.
+// abandoned (WMI calls cannot be cancelled) and reported as a timeout. A panic
+// in fn (go-ole conversions can panic) is returned as an error: the caller
+// refuses instead of the agent going down.
 func bounded[T any](ctx context.Context, limit time.Duration, fn func(context.Context) (T, error)) (T, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -223,6 +225,12 @@ func bounded[T any](ctx context.Context, limit time.Duration, fn func(context.Co
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				var zero T
+				ch <- result{zero, fmt.Errorf("BitLocker call panicked: %v", p)}
+			}
+		}()
 		v, err := fn(ctx)
 		ch <- result{v, err}
 	}()

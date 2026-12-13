@@ -14,9 +14,19 @@ import (
 // ---- fakes -------------------------------------------------------------------
 
 type memStore struct {
-	mu      sync.Mutex
-	files   map[string][]byte
-	readErr map[string]error // a read error to return for a name
+	mu       sync.Mutex
+	files    map[string][]byte
+	readErr  map[string]error // a read error to return for a name
+	writeErr map[string]error // a write error to return for a name
+}
+
+func (s *memStore) failWrites(name string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.writeErr == nil {
+		s.writeErr = map[string]error{}
+	}
+	s.writeErr[name] = err
 }
 
 func newMemStore() *memStore { return &memStore{files: map[string][]byte{}} }
@@ -50,6 +60,9 @@ func (s *memStore) failReads(name string, err error) {
 func (s *memStore) WriteFile(name string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.writeErr[name]; err != nil {
+		return err
+	}
 	s.files[name] = append([]byte(nil), data...)
 	return nil
 }
@@ -316,6 +329,34 @@ func TestSuspendWritesRecordBeforeCallAndConfirmsAfter(t *testing.T) {
 	}
 	if ev.Outcome != OutcomeSuspended || ev.Operation != rec.Operation || ev.Owner != "cmd-1" {
 		t.Fatalf("event = %+v, want suspended with the record's operation id", ev)
+	}
+}
+
+// #13259 review: without the record the agent could not prove the suspension
+// is its own, so it must never call Suspend when the record cannot be saved.
+func TestRecordSaveFailureRefusesWithoutSuspending(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.store.failWrites(recordFile, errors.New("disk full"))
+	ticket, ev, err := h.g.BeforeRestart(context.Background(), "cmd-1", "reboot", time.Minute)
+	if err == nil || ticket != nil {
+		t.Fatalf("err=%v ticket=%v: a record that cannot be saved must refuse the restart", err, ticket)
+	}
+	if len(h.vol.suspends) != 0 {
+		t.Fatalf("suspends = %v, want no Suspend call", h.vol.suspends)
+	}
+	if ev.Outcome != OutcomeFailed || !strings.Contains(ev.Error, "record the suspension") {
+		t.Fatalf("event = %+v, want failed naming the record", ev)
+	}
+}
+
+// #13259 review: a panic inside a BitLocker call (go-ole) must become a
+// refusal, not take the agent down.
+func TestPanicInBitLockerCallRefuses(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.vol.onSuspend = func(context.Context, int) error { panic("VARIANT conversion") }
+	ticket, ev, err := h.g.BeforeRestart(context.Background(), "cmd-1", "reboot", time.Minute)
+	if err == nil || ticket != nil || ev.Outcome != OutcomeFailed {
+		t.Fatalf("err=%v ticket=%v ev=%+v: a panicking call must refuse the restart", err, ticket, ev)
 	}
 }
 
