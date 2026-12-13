@@ -509,15 +509,26 @@ the group, published flow versions whose document references the group id.
 `packages/shared/src/validators/automationTriggers.ts` (new):
 
 ```ts
-export const automationTriggerSchema: z.ZodDiscriminatedUnion<'kind', [...]>;
-// { id: uuid; kind: 'schedule'; cron: five-field string; timezone: string (1..64) }
-// { id: uuid; kind: 'event'; eventType: string; filter?: unknown }
+export const jobTriggerSchema: z.ZodDiscriminatedUnion<'kind', [...]>;
+// { id: uuid; kind: 'schedule'; cron: five-field string (..100); timezone: string (1..64) }
+// { id: uuid; kind: 'event'; eventType: string (1..100); filter?: unknown }
 // { id: uuid; kind: 'webhook' }
-export function automationTriggerListSchema(host: 'config_policy' | 'flow', maxTriggers?: number): z.ZodType<AutomationTrigger[]>;
+export const jobTriggerInputSchema; // the same, `id` optional (a new trigger; the server mints its key)
+export function jobTriggerListSchema(host: JobTriggerHost, maxTriggers?: number): z.ZodType<JobTrigger[]>;
+export function jobTriggerInputListSchema(host: JobTriggerHost, maxTriggers?: number): z.ZodType<JobTriggerInput[]>;
+export function isJobTriggerLimitIssue(issue): boolean; // count and per-kind cap issues (answered TRIGGER_LIMIT)
+export function isFiveFieldCron(expr: string): boolean;
+export const quietPeriodMinutesSchema; // integer 0..1440
 export const QUIET_PERIOD_MINUTES = { default: 60, min: 0, max: 1440 } as const;
 export const MAX_TRIGGERS = 5; export const MAX_SCHEDULE_TRIGGERS = 3;
-export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
+export type JobTrigger = z.infer<typeof jobTriggerSchema>;
+export type JobTriggerHost = 'config_policy' | 'flow';
 ```
+
+As built (B1a, #13837): the exports are named `jobTrigger*`, not `automationTrigger*`, because the
+shared barrel already exports an `automationTriggerSchema` (`validators/automationActions.ts`, the
+standalone automation's trigger) and the API has its own `AutomationTrigger` type. Later waves use
+these names.
 
 Refinements: unique `id`s; at most `MAX_SCHEDULE_TRIGGERS` schedules; one event per `eventType`; `webhook`
 only for host `flow`, at most one; for `config_policy`, `eventType` in `POLICY_AUTOMATION_EVENT_TYPES`
@@ -530,6 +541,26 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
   `quietPeriodMinutes: number`. Legacy `triggerType`/`cronExpression`/`timezone`/`eventType` are accepted for one release and
   mapped to a one-item list with a generated id; the save writes both shapes back (legacy from the first
   trigger, `manual` when the list is empty).
+- As built (B1a, #13837), in `services/configPolicyAutomationTriggers.ts`:
+  - An item's list as read is its trigger rows by `sort_order`, else its legacy columns' single trigger
+    with `id` = the item's `itemKey` (an item whose rows code without trigger rows re-inserted). The SQL
+    function `breeze_config_policy_automation_triggers_json` applies the same rule for the export.
+  - Which shape a save meant: legacy fields only → their trigger, legacy columns as sent; `triggers` only
+    → the list (checked by `jobTriggerInputListSchema('config_policy', 1)`), legacy columns from its first
+    trigger; both and agreeing → the list, legacy as sent; both and disagreeing → whichever changed from
+    the live item (an editor that edits the legacy fields sends back the list it read), both changed or a
+    new item → 400 `TRIGGER_CONFLICT`. Over the cap → `TRIGGER_LIMIT`; a bad list or quiet period →
+    `TRIGGER_INVALID`.
+  - Keys: a sent `id` is kept only when it is one of the same live item's keys; otherwise the key of a live
+    trigger with the same schedule or event, or (legacy edit) of the live trigger of the same kind, else a
+    server `randomUUID()`. A new link (create, copy, override) never keeps a sent key.
+  - Column widths follow the legacy columns, so the verbatim backfill cannot fail: `timezone varchar(100)`,
+    `event_type varchar(200)`; the API caps authored values at 64 and 100 (C8). The FK is composite,
+    `(automation_id, feature_link_id) REFERENCES config_policy_automations(id, feature_link_id) ON DELETE
+    CASCADE` (a unique index on the parent pair), so a trigger row cannot name another link.
+    `quiet_period_minutes` has `CHECK (0..1440)`.
+  - The device-acting automation gate signs an item's legacy fields, its list's schedules and events (ids
+    and order ignored) and its quiet period.
 - Table `config_policy_automation_triggers`: `id uuid PK default gen_random_uuid()`, `automation_id uuid
   NOT NULL REFERENCES config_policy_automations(id) ON DELETE CASCADE`, `feature_link_id uuid NOT NULL`
   (copied from the parent, so the export trigger needs no join through a row a cascade may already have
