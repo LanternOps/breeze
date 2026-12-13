@@ -394,10 +394,12 @@ spec) would overwrite a list written by C3 in another tab. `GET /users/me` alrea
 ### C4. Web contract types (W2-0)
 
 `apps/web/src/components/shared/list/types.ts`: `ListColumn<Row>` (spec §3.1, verbatim, plus
-`testId?: string`), `ObjectAction<Row, Q = unknown>` (§3.4, with `run: (targets: ActionTargets<Q>)`
-and `minTargets?: number`), `ListContext { scope: 'all' | 'org'; orgId:
+`testId?: string`), `ObjectAction<Row, Q>` (§3.4, with `run: (targets: ActionTargets<Q>)`,
+`minTargets?: number` and, for ticked rows whose page is gone, `appliesToFacts?: (facts: RowFacts)`,
+which `bulk`-surface actions set), `ListLoadError { kind: 'forbidden' | 'timeout' | 'invalid' |
+'network'; message: string }`, `ListContext { scope: 'all' | 'org'; orgId:
 string | null; permissions: ReadonlySet<string> }`, `ListQueryState { filter; search; sort; page;
-pageSize; cls? }`, `Page<Row> { rows: Row[]; total: number | null; classCounts? }`,
+pageSize; cls?; groupIds?; columns?; includeTotal? }`, `Page<Row> { rows: Row[]; total: number | null; classCounts? }`,
 `ListSource<Row, Q> = { kind: 'server'; toServerQuery(state: ListQueryState): Q; load(q: Q, signal:
 AbortSignal): Promise<Page<Row>> } | { kind: 'static'; rows: Row[] }`, `Selection<Q>` (§3.3, with
 `query: Q`), `RowFacts { class; status; orgId; siteId; decommissioned: boolean }`, `ActionTargets<Q> =
@@ -424,13 +426,13 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowId(row: Row): string;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
-  actions?: ObjectAction<Row>[];          // row, bulk surfaces
+  actions?: ObjectAction<Row, Q>[];       // row, bulk surfaces
   toolbar?: ReactNode;                    // filter toolbar slot
   presetChip?: { label: string };         // locked preset shown as a chip
   states?: Partial<Record<'empty' | 'noMatch' | 'error' | 'forbidden' | 'orgRequired', ReactNode>>;
   requiresOrg?: boolean;
-  onMatchingPreflight?(actions: ObjectAction<Row>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
-  onMatchingResolve?(action: ObjectAction<Row>, query: Q, excluded: string[]): Promise<MatchingResolution>;
+  onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
+  onMatchingResolve?(action: ObjectAction<Row, Q>, query: Q, excluded: string[]): Promise<MatchingResolution>;
   testId: string;
 }
 ```
@@ -844,7 +846,7 @@ the core.
   :228`) is display-only and keeps its batch read for the visible page (`GET
   /devices/attention-counts`, reported; OD-5 B), never sorted or filtered, and is listed as a rule-6
   exception. Implement. Commit. **Sonnet** (mechanical port; Opus review).
-- [ ] **Task 3 — actions.** Red `deviceActions.test.ts`: one `ObjectAction<DeviceRow>` per
+- [ ] **Task 3 — actions.** Red `deviceActions.test.ts`: one `ObjectAction<DeviceRow, DeviceListQuery>` per
   `DEVICE_BULK_ACTIONS` id plus the row-only actions (Connect, View, Edit); `appliesTo` reuses
   `bulkActionGating.ts` (reported: `isCommandQueueable` :63, `DECOMMISSION_BLOCKED_BULK_ACTIONS` :96,
   `bulkMoveSiteBlock` :186, `bulkGroupMembershipBlock` :219, `classifyBulkSelection` :264);

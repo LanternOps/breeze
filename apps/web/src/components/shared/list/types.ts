@@ -35,12 +35,21 @@ export interface ListQueryState {
   page: number; // 1-based
   pageSize: ListPageSize;
   cls?: string;
+  groupIds?: string[]; // group scope
+  columns?: string[]; // visible column ids, so a source can ask for optional fields
+  includeTotal?: boolean; // false while the core reuses the last total
 }
 
 export interface Page<Row> {
   rows: Row[];
   total: number | null;
   classCounts?: Record<string, number>;
+}
+
+/** What a server source rejects with, so the list can pick its state. */
+export interface ListLoadError {
+  kind: 'forbidden' | 'timeout' | 'invalid' | 'network';
+  message: string;
 }
 
 export type ListSource<Row, Q> =
@@ -69,11 +78,13 @@ export type ActionTargets<Q> =
   | { mode: 'ids'; ids: string[]; facts: RowFacts[] }
   | { mode: 'matching'; query: Q; excluded: string[] };
 
-export interface ObjectAction<Row, Q = unknown> {
+export interface ObjectAction<Row, Q> {
   id: string;
   label: string;
   permission?: string; // absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
+  /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */
+  appliesToFacts?: (facts: RowFacts) => true | { reason: string };
   minTargets?: number;
   maxTargets?: number;
   confirm?: 'destructive' | 'none';

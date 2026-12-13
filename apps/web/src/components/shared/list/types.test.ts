@@ -1,7 +1,6 @@
 import {
   DEVICE_LIST_PAGE_SIZES,
   LIST_PAGE_SIZES,
-  type DeviceBulkActionId,
   type DeviceListPage,
   type DeviceListPageSize,
   type DeviceListQuery,
@@ -13,7 +12,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type * as device from '../../../lib/deviceList/types';
 import type {
   ActionTargets,
+  ListLoadError,
   ListPreferences,
+  ListQueryState,
   ListSource,
   MatchingResolution,
   ObjectAction,
@@ -47,12 +48,21 @@ describe('list contract types', () => {
     expectTypeOf<ReturnType<Server['load']>>().toEqualTypeOf<Promise<Page<DeviceSummary>>>();
   });
 
+  it('gives the core a say in what a preset sends and gates on', () => {
+    expectTypeOf<ListQueryState['includeTotal']>().toEqualTypeOf<boolean | undefined>();
+    expectTypeOf<ListQueryState['groupIds']>().toEqualTypeOf<string[] | undefined>();
+    expectTypeOf<ListQueryState['columns']>().toEqualTypeOf<string[] | undefined>();
+    expectTypeOf<NonNullable<ObjectAction<DeviceSummary, DeviceListQuery>['appliesToFacts']>>()
+      .parameters.toEqualTypeOf<[RowFacts]>();
+    expectTypeOf<ListLoadError['kind']>()
+      .toEqualTypeOf<'forbidden' | 'timeout' | 'invalid' | 'network'>();
+  });
+
   it('accepts the device values the shared contract produces', () => {
     expectTypeOf<RowFacts['class']>().toEqualTypeOf<DeviceRowClass>();
     expectTypeOf<DeviceSummary['siteId']>().toEqualTypeOf<RowFacts['siteId']>();
     expectTypeOf<NonNullable<DeviceListPage['classCounts']>>()
       .toExtend<NonNullable<Page<DeviceSummary>['classCounts']>>();
-    expectTypeOf<DeviceBulkActionId>().toExtend<ObjectAction<DeviceSummary>['id']>();
     expectTypeOf<MatchingResolution['eligibleIds']>().toEqualTypeOf<string[]>();
     expectTypeOf<MatchingResolution<number>['eligibleIds']>().toEqualTypeOf<number[]>();
   });
