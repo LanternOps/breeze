@@ -353,6 +353,18 @@ function ticketCommentedEventFor(scenario: TriageScenario, ticketId: string, com
   };
 }
 
+function ticketCreatedEventFor(scenario: TriageScenario, ticketId: string): BreezeEvent {
+  return {
+    id: randomUUID(),
+    type: 'ticket.created',
+    orgId: scenario.org.id,
+    source: 'ticket-triage-integration-test',
+    priority: 'normal',
+    payload: { ticketId },
+    metadata: { timestamp: new Date().toISOString() },
+  };
+}
+
 describe('W02 per-event helpdesk admissions — dedupe key, recency-ordered loop guard, triage ceiling (#4212)', () => {
   it('two human comments admit two runs with distinct dedupe keys', async () => {
     const scenario = await seedTriageScenario(true);
@@ -472,6 +484,117 @@ describe('W02 per-event helpdesk admissions — dedupe key, recency-ordered loop
       .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.dedupeKey, `ticket-commented:${comment.id}`)));
 
     expect(runs).toHaveLength(1);
+  });
+
+  // #13952: `createTicket` writes the routing-rule audit note as a run-less
+  // `origin_principal_kind = 'system'` comment. The created lane compares
+  // against the epoch, so counting that note as agent activity refused triage
+  // on every routed ticket.
+  it('ticket.created admits a routed ticket whose only comment is the system routing note', async () => {
+    const scenario = await seedTriageScenario(true);
+    const ticket = await seedTicket(scenario);
+    await seedTicketComment(ticket.id, {
+      content: 'Routing rule "Everything to Alice" matched and set: assignee.',
+      isPublic: false,
+      authorName: 'Breeze',
+      authorType: 'internal',
+      commentType: 'system',
+      originPrincipalKind: 'system',
+    });
+
+    await handleTicketCreatedEvent(ticketCreatedEventFor(scenario, ticket.id));
+
+    const adminDb = getTestDb() as any;
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.dedupeKey, `ticket-created:${ticket.id}`)));
+    expect(runs).toHaveLength(1);
+  });
+
+  it('ticket.created still refuses a ticket whose newest non-human comment came from an agent run', async () => {
+    const scenario = await seedTriageScenario(true);
+    const ticket = await seedTicket(scenario);
+    const run = await seedTicketTriageRun(scenario, ticket.id);
+    await seedTicketComment(ticket.id, {
+      content: 'Routing rule "Everything to Alice" matched and set: assignee.',
+      isPublic: false,
+      commentType: 'system',
+      originPrincipalKind: 'system',
+      createdAt: new Date('2026-09-14T10:00:00Z'),
+    });
+    await seedTicketComment(ticket.id, {
+      content: 'AI triage note.',
+      isPublic: false,
+      originPrincipalKind: 'ai_agent',
+      agentRunId: run.id,
+      createdAt: new Date('2026-09-14T11:00:00Z'),
+    });
+
+    await handleTicketCreatedEvent(ticketCreatedEventFor(scenario, ticket.id));
+
+    const adminDb = getTestDb() as any;
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.profile, 'triage')));
+    // Only the seeded run — the guard refused the created lane.
+    expect(runs).toHaveLength(1);
+    expect(runs[0].id).toBe(run.id);
+  });
+
+  it('a system-origin comment that carries an agent_run_id still counts as agent activity', async () => {
+    const scenario = await seedTriageScenario(true);
+    const ticket = await seedTicket(scenario);
+    const run = await seedTicketTriageRun(scenario, ticket.id);
+    await seedTicketComment(ticket.id, {
+      content: 'Note written during an agent run.',
+      isPublic: false,
+      commentType: 'system',
+      originPrincipalKind: 'system',
+      agentRunId: run.id,
+    });
+
+    await handleTicketCreatedEvent(ticketCreatedEventFor(scenario, ticket.id));
+
+    const adminDb = getTestDb() as any;
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.profile, 'triage')));
+    expect(runs).toHaveLength(1);
+    expect(runs[0].id).toBe(run.id);
+  });
+
+  it('a newer system note does not re-admit a stale human comment the agent already answered', async () => {
+    const scenario = await seedTriageScenario(true);
+    const ticket = await seedTicket(scenario);
+    const run = await seedTicketTriageRun(scenario, ticket.id);
+    const staleHuman = await seedTicketComment(ticket.id, { createdAt: new Date('2026-09-14T10:00:00Z') });
+    await seedTicketComment(ticket.id, {
+      content: 'AI triage note.',
+      isPublic: false,
+      originPrincipalKind: 'ai_agent',
+      agentRunId: run.id,
+      createdAt: new Date('2026-09-14T11:00:00Z'),
+    });
+    await seedTicketComment(ticket.id, {
+      content: 'Caller verification passed.',
+      isPublic: false,
+      commentType: 'system',
+      originPrincipalKind: 'system',
+      createdAt: new Date('2026-09-14T12:00:00Z'),
+    });
+
+    await handleTicketCommentedEvent(ticketCommentedEventFor(scenario, ticket.id, staleHuman.id));
+
+    const adminDb = getTestDb() as any;
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.profile, 'triage')));
+    expect(runs).toHaveLength(1);
+    expect(runs[0].id).toBe(run.id);
   });
 
   it('the sixth human comment on one ticket admits nothing (per-ticket triage-run ceiling)', async () => {
