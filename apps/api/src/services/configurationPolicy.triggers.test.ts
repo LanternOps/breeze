@@ -261,6 +261,61 @@ describe('config-policy automation trigger list: save path', () => {
     expect(captured.automationRows[0]).toMatchObject({ triggerType: 'event', cronExpression: null, timezone: 'UTC', eventType: 'device.enrolled' });
   });
 
+  it('a legacy-only edit (no triggers key, as an older client sends) keeps the trigger key; a kind change mints one', async () => {
+    let captured = captureTx(storedAutomationLink, [liveSchedule()]);
+    await updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Nightly', { itemKey: ITEM, triggerType: 'schedule', cronExpression: '0 5 * * *' })] },
+    }, 'policy-1');
+    expect(captured.triggerRows).toEqual([expect.objectContaining({ triggerKey: T1, kind: 'schedule', cronExpression: '0 5 * * *' })]);
+    expect(savedItems(captured)[0]!.triggers).toEqual([{ id: T1, kind: 'schedule', cron: '0 5 * * *', timezone: 'UTC' }]);
+
+    captured = captureTx(storedAutomationLink, [liveSchedule()]);
+    await updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Nightly', { itemKey: ITEM, triggerType: 'event', eventType: 'device.online' })] },
+    }, 'policy-1');
+    expect(captured.triggerRows).toHaveLength(1);
+    expect(captured.triggerRows[0]).toMatchObject({ kind: 'event', eventType: 'device.online' });
+    expect(captured.triggerRows[0]!.triggerKey).toMatch(UUID);
+    expect(captured.triggerRows[0]!.triggerKey).not.toBe(T1);
+  });
+
+  it('a legacy edit to manual leaves the item with no trigger row', async () => {
+    const captured = captureTx(storedAutomationLink, [liveSchedule()]);
+    await updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Nightly', {
+        itemKey: ITEM, triggerType: 'manual',
+        triggers: [{ id: T1, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+      })] },
+    }, 'policy-1');
+    expect(captured.triggerRows).toEqual([]);
+    expect(captured.automationRows[0]).toMatchObject({ triggerType: 'manual' });
+    expect(savedItems(captured)[0]!.triggers).toEqual([]);
+  });
+
+  it('an item sent back as read keeps its key and its legacy columns exactly as sent', async () => {
+    const captured = captureTx(storedAutomationLink, [{
+      ...liveSchedule(), triggerType: 'event', cronExpression: '0 */6 * * *', eventType: 'device.online',
+      triggerKind: 'event', triggerCron: null, triggerTimezone: null, triggerEventType: 'device.online',
+    }]);
+    await updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Online', {
+        itemKey: ITEM, triggerType: 'event', eventType: 'device.online', cronExpression: '0 */6 * * *', timezone: 'UTC',
+        triggers: [{ id: T1, kind: 'event', eventType: 'device.online' }],
+      })] },
+    }, 'policy-1');
+    expect(captured.triggerRows).toEqual([expect.objectContaining({ triggerKey: T1, kind: 'event', eventType: 'device.online' })]);
+    // The stale cron the editor keeps on an event item stays, as before.
+    expect(captured.automationRows[0]).toMatchObject({ triggerType: 'event', cronExpression: '0 */6 * * *', eventType: 'device.online' });
+  });
+
+  it('a new item whose list and legacy fields disagree is refused with TRIGGER_CONFLICT', async () => {
+    captureTx();
+    const error = await refusal(addFeatureLink('policy-1', 'automation', null, {
+      items: [item('Nightly', { triggerType: 'manual', triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }] })],
+    }));
+    expect(error.code).toBe('TRIGGER_CONFLICT');
+  });
+
   it('a list and legacy fields that were both changed and disagree are refused with TRIGGER_CONFLICT', async () => {
     captureTx(storedAutomationLink, [liveSchedule()]);
     const error = await refusal(updateFeatureLink('link-1', {

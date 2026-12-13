@@ -13,9 +13,10 @@ import { AutomationValidationError } from './automationValidationError';
  * An item carries `triggers` (each with a stable `id`, stored as
  * `config_policy_automation_triggers.trigger_key`) and `quietPeriodMinutes`.
  * The legacy single-trigger fields (`triggerType`, `cronExpression`,
- * `timezone`, `eventType`) stay accepted for one release and are still written
- * from the first trigger, because the worker reads them until the release that
- * runs every trigger. This module is the one place that decides, for a saved
+ * `timezone`, `eventType`) stay accepted for one release, and the worker reads
+ * them until the release that runs every trigger: a save that sends only
+ * `triggers` writes them from the first trigger, any other save keeps them as
+ * sent. This module is the one place that decides, for a saved
  * item, which shape the caller meant and which keys its triggers keep; and,
  * for a read, an item's list.
  *
@@ -112,7 +113,8 @@ function legacyShapes(columns: LegacyTriggerColumns): TriggerShape[] {
 }
 
 /**
- * An item's trigger list as read: its trigger rows by sort order, else its
+ * An item's trigger list as read: its trigger rows by sort order (unique per
+ * item; the SQL breaks a tie by row id, this keeps input order), else its
  * legacy columns' single trigger keyed by the item's own key. The second case
  * is an item saved by code that writes no trigger rows (an older replica
  * during a rolling deploy); the same rule is the SQL function
@@ -268,15 +270,15 @@ export interface ResolvedItemTriggers {
  *    read it);
  *  - both, disagreeing: whichever the caller changed from the live item (an
  *    editor that edits the legacy fields and sends back the list it read
- *    edited the legacy fields); both changed, or a new item, is refused with
- *    TRIGGER_CONFLICT.
+ *    edited the legacy fields); both changed, neither changed (a live item
+ *    that already disagreed), or a new item, is refused with TRIGGER_CONFLICT.
  *
- * Keys, never taken from the caller for a new trigger: a sent id is kept only
- * when it is one of the live item's trigger keys and not used twice; a trigger
- * without one takes the key of a live trigger with the same schedule or event,
- * or, when the list came from legacy fields, of the live trigger of the same
- * kind (an edit of that one trigger); otherwise the server mints one. With no
- * `live` (a new link's items, a new item) every key is new.
+ * Keys, never taken from the caller for a new trigger: a sent id (compared in
+ * lower case) is kept only when it is one of the live item's trigger keys and
+ * not used twice; a trigger without a kept id takes the key of a live trigger
+ * with the same schedule or event, or, only when the list came from legacy
+ * fields, of the live trigger of the same kind; otherwise the server mints
+ * one. With no `live` (a new link's items, a new item) every key is new.
  */
 export function resolveItemTriggers(
   item: Record<string, unknown>,
@@ -351,10 +353,12 @@ export function resolveItemTriggers(
 /**
  * What an item's triggers make run, for the device-acting automation gate
  * (routes/configurationPolicies/automationExecuteGate.ts): the legacy fields
- * the save would keep or write, the trigger list's schedules and events (ids
- * and order ignored), and the quiet period. Built from the item as sent, with
- * no stored state, so both ways of describing a trigger are in it: a change to
- * either changes the signature. `null` when `triggers` is not a list of
+ * as sent (projected from the list when none are sent), the trigger list's
+ * schedules and events (ids and order ignored), and the quiet period (60 when
+ * absent, so an absent value over a stored other one reads as a change: the
+ * gate errs toward asking). Built from the item as sent, with no stored state,
+ * so both ways of describing a trigger are in it: a change to either changes
+ * the signature. `null` when `triggers` is not a list of
  * schedule or event entries (such an item never saves).
  */
 export function automationItemTriggerSignature(item: Record<string, unknown>): Record<string, unknown> | null {

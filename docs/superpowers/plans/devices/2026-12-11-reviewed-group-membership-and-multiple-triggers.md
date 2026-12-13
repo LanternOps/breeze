@@ -543,7 +543,8 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
   trigger, `manual` when the list is empty).
 - As built (B1a, #13837), in `services/configPolicyAutomationTriggers.ts`:
   - An item's list as read is its trigger rows by `sort_order`, else its legacy columns' single trigger
-    with `id` = the item's `itemKey` (an item whose rows code without trigger rows re-inserted). The SQL
+    with `id` = the item's `itemKey` (an item last saved by code that writes no trigger rows, such as an
+    older replica during a rolling deploy). The SQL
     function `breeze_config_policy_automation_triggers_json` applies the same rule for the export.
   - Which shape a save meant: legacy fields only → their trigger, legacy columns as sent; `triggers` only
     → the list (checked by `jobTriggerInputListSchema('config_policy', 1)`), legacy columns from its first
@@ -561,7 +562,8 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
     `quiet_period_minutes` has `CHECK (0..1440)`.
   - The device-acting automation gate signs an item's legacy fields, its list's schedules and events (ids
     and order ignored) and its quiet period.
-- Table `config_policy_automation_triggers`: `id uuid PK default gen_random_uuid()`, `automation_id uuid
+- Table (original design; the as-built widths and composite FK are in the bullet above)
+  `config_policy_automation_triggers`: `id uuid PK default gen_random_uuid()`, `automation_id uuid
   NOT NULL REFERENCES config_policy_automations(id) ON DELETE CASCADE`, `feature_link_id uuid NOT NULL`
   (copied from the parent, so the export trigger needs no join through a row a cascade may already have
   deleted), `trigger_key uuid NOT NULL`,
@@ -582,8 +584,9 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
 - Backfill: system scope; `breeze_partner_export_lock_partners_exclusive` then
   `breeze_partner_export_lock_orgs_under_exclusive_partners` over every policy owning a live automation
   row; one trigger row per live row with `trigger_type`
-  `schedule` or `event`, `trigger_key = gen_random_uuid()`; the feature link settings get the same keys
-  (`jsonb_set` on the link's settings for every item). `GET DIAGNOSTICS` counts raised as `NOTICE`.
+  `schedule` or `event` that has none yet, `trigger_key = gen_random_uuid()`; the feature link settings
+  get the same keys (as built: each mirror item without `triggers` whose `itemKey` names a live row of
+  its link; other items are left as they are and counted). `GET DIAGNOSTICS` counts raised as `NOTICE`.
 
 ### C10. Run trigger record and de-duplication (B1b)
 

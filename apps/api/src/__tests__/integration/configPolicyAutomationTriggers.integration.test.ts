@@ -265,6 +265,8 @@ describe('2027-02-17-121000 config-policy automation triggers (#13837)', () => {
         { name: 'Authored', itemKey: keys[4], triggers: authored },
         // Names no live row: left alone and counted.
         { name: 'Stray', itemKey: foreignKey },
+        // A key that is not a uuid: left alone and counted, never cast.
+        { name: 'Hand-written', itemKey: 'not-a-uuid' },
       ],
     }));
     // Partner-wide, with an empty stored timezone (the worker reads it as UTC).
@@ -280,7 +282,7 @@ describe('2027-02-17-121000 config-policy automation triggers (#13837)', () => {
     await replayBackfill(linkIds, 1, ([run]) => {
       const { counts, state } = run!;
       // Nightly, Online, Authored, Fleet, Offline: five schedule/event live rows.
-      expect(counts).toEqual({ inserted: 5, mirrored: 2, unmatched: 1 });
+      expect(counts).toEqual({ inserted: 5, mirrored: 2, unmatched: 2 });
 
       const byAutomation = new Map(state.triggers.map((t) => [t.automation, t]));
       expect(state.triggers).toHaveLength(5);
@@ -300,6 +302,7 @@ describe('2027-02-17-121000 config-policy automation triggers (#13837)', () => {
         { name: 'Manual', itemKey: org.keys[2], triggers: [] },
         { name: 'Authored', itemKey: org.keys[4], triggers: authored },
         { name: 'Stray', itemKey: foreignKey },
+        { name: 'Hand-written', itemKey: 'not-a-uuid' },
       ]);
       expect(state.mirrors.get(partnerWide.linkId)).toEqual([
         { name: 'Fleet', itemKey: partnerWide.keys[0], triggers: [{ id: byAutomation.get(partnerWide.ids[0]!)!.key, kind: 'schedule', cron: '30 4 * * 1', timezone: 'UTC' }] },

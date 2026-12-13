@@ -5,7 +5,7 @@ import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
-import { armsBeyond, hasArmedCategory } from '@breeze/shared';
+import { armsBeyond, hasArmedCategory, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import { syncManagedSoftwarePolicy } from './securityAgents/managedPolicyGenerator';
@@ -1171,8 +1171,15 @@ async function decomposeInlineSettings(
         } else {
           const inserted = await tx.insert(configPolicyAutomations).values(values)
             .returning({ id: configPolicyAutomations.id, itemKey: configPolicyAutomations.itemKey });
+          // By item key, not position: RETURNING promises no row order.
+          const idByItemKey = new Map(inserted.map((row) => [row.itemKey, row.id]));
+          const automationIdFor = (item: Record<string, unknown>) => {
+            const id = typeof item.itemKey === 'string' ? idByItemKey.get(item.itemKey) : undefined;
+            if (!id) throw new Error('automation trigger rows: an item with triggers has no inserted row for its key');
+            return id;
+          };
           const triggerRows = triggerLists.flatMap((list, idx) => list.map((trigger, sortOrder) => ({
-            automationId: inserted[idx]!.id,
+            automationId: automationIdFor(items[idx] as Record<string, unknown>),
             featureLinkId: linkId,
             triggerKey: trigger.id,
             kind: trigger.kind,
@@ -2161,7 +2168,7 @@ async function normalizeConfigPolicyAutomationSettings(
         itemKey: live.itemKey,
         legacy: live.legacy,
         triggers: live.triggers ?? [],
-        quietPeriodMinutes: live.quietPeriodMinutes ?? 60,
+        quietPeriodMinutes: live.quietPeriodMinutes ?? QUIET_PERIOD_MINUTES.default,
       });
     }
   }

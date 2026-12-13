@@ -55,7 +55,7 @@
 -- feature_link_id -> config_policy_feature_links -> configuration_policies
 -- (org_id XOR partner_id), like config_policy_automations, so no cascade,
 -- merge or export-policy registry entry changes (those registries key on
--- org_id). Deleting a policy, a link or an item deletes its triggers through
+-- org_id). Deleting a policy, a link or an item row deletes its triggers through
 -- the foreign keys.
 --
 -- The data section writes rows, so it elects system scope before its first
@@ -402,8 +402,10 @@ BEGIN
           AND a.retired_at IS NULL
           AND jsonb_typeof(e.item) = 'object'
           AND jsonb_typeof(e.item->'itemKey') = 'string'
-          AND lower(e.item->>'itemKey') ~ uuid_re
-          AND a.item_key = lower(e.item->>'itemKey')::uuid
+          -- The cast only after the pattern matched: the planner may order
+          -- AND terms freely, and a non-uuid key must not abort the migration.
+          AND a.item_key = CASE WHEN lower(e.item->>'itemKey') ~ uuid_re
+                                THEN lower(e.item->>'itemKey')::uuid END
         WHERE NOT (e.item ? 'triggers')
      );
 
@@ -470,8 +472,10 @@ BEGIN
          AND a.retired_at IS NULL
          AND jsonb_typeof(m.item) = 'object'
          AND jsonb_typeof(m.item->'itemKey') = 'string'
-         AND lower(m.item->>'itemKey') ~ uuid_re
-         AND a.item_key = lower(m.item->>'itemKey')::uuid
+         -- The cast only after the pattern matched: the planner may order
+         -- AND terms freely, and a non-uuid key must not abort the migration.
+         AND a.item_key = CASE WHEN lower(m.item->>'itemKey') ~ uuid_re
+                               THEN lower(m.item->>'itemKey')::uuid END
        GROUP BY m.link_id
     ) AS rebuilt
    WHERE l.id = rebuilt.link_id;
