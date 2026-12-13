@@ -113,12 +113,15 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 const HUMAN_ORIGIN_KIND = 'user';
 
 /**
- * #13952 — Breeze's own bookkeeping notes (the routing-rule audit note
- * `createTicket` writes, the caller-verification note). They are not agent
- * activity: no agent spoke, so they must not make the loop guard refuse a
- * ticket. Before #13952 they counted as agent activity, and because the
- * created lane compares against the epoch, every ticket a routing rule (or
- * the inbound default assignee) touched was refused triage.
+ * #13952 — Breeze's own bookkeeping notes: every comment a Breeze code path
+ * writes directly with `origin_principal_kind = 'system'` and no
+ * `agent_run_id` (for example the routing-rule audit note `createTicket`
+ * writes, and the deliverable sweep's instructions and evidence notes). They
+ * are not agent activity: no agent spoke, so they must not make the loop guard
+ * refuse a ticket. Before #13952 they counted as agent activity, and because
+ * the created lane compares against the epoch, every ticket created with such
+ * a note (a routing-rule match, a deliverable-sweep ticket with instructions)
+ * was refused triage.
  *
  * Only a RUN-LESS system note is exempt: the loop guard's `agent_run_id IS
  * NOT NULL` arm still catches any comment an agent run wrote, whatever its

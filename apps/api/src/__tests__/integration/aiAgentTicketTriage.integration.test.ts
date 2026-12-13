@@ -39,7 +39,8 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import type { AiAgentPolicySnapshot, TicketTriageProposal } from '@breeze/shared';
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { buildDbAccessContext } from '../../middleware/auth';
 import {
   actionIntents,
   aiAgentRuns,
@@ -47,6 +48,8 @@ import {
   ticketCategories,
   ticketComments,
   ticketDrafts,
+  ticketPrioritySettings,
+  ticketRoutingRules,
   tickets,
 } from '../../db/schema';
 import { assignUserToOrganization, createOrganization, createPartner, createRole, createUser, grantRolePermissions } from './db-utils';
@@ -60,7 +63,7 @@ import {
 import { registerAgentRunEnqueuer, type AgentRunEnqueuer } from '../../services/aiAgents/runService';
 import { persistTicketTriage } from '../../services/aiAgents/ticketTriageFindings';
 import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
-import { applyAiFieldUpdates } from '../../services/ticketService';
+import { applyAiFieldUpdates, createTicket } from '../../services/ticketService';
 import type { BreezeEvent } from '../../services/eventBus';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
 
@@ -587,6 +590,92 @@ describe('W02 per-event helpdesk admissions — dedupe key, recency-ordered loop
       .from(aiAgentRuns)
       .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.dedupeKey, `ticket-commented:${human.id}`)));
     expect(runs).toHaveLength(1);
+  });
+
+  // Review follow-up: the refusal test above seeds 'ai_agent' WITH an
+  // agent_run_id, so it holds with either arm of the guard deleted. A
+  // run-less ai_agent comment is caught by the origin-kind arm alone.
+  it('ticket.created still refuses a ticket with a run-less ai_agent comment (origin-kind arm)', async () => {
+    const scenario = await seedTriageScenario(true);
+    const ticket = await seedTicket(scenario);
+    await seedTicketComment(ticket.id, {
+      content: 'AI note with no run attached.',
+      isPublic: false,
+      originPrincipalKind: 'ai_agent',
+    });
+
+    await handleTicketCreatedEvent(ticketCreatedEventFor(scenario, ticket.id));
+
+    const adminDb = getTestDb() as any;
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.profile, 'triage')));
+    expect(runs).toHaveLength(0);
+  });
+
+  // The real writer end to end: createTicket with a matching routing rule
+  // writes its own audit note (nothing hand-inserted here), then the
+  // ticket.created event reaches the subscriber.
+  it('a ticket routed by the real createTicket is admitted on ticket.created', async () => {
+    const scenario = await seedTriageScenario(true);
+    await withSystemDbAccessContext(async () => {
+      await db.insert(ticketPrioritySettings).values({
+        partnerId: scenario.partner.id, priority: 'normal', responseSlaMinutes: 60, resolutionSlaMinutes: 480,
+      });
+      await db.insert(ticketRoutingRules).values({
+        partnerId: scenario.partner.id, orgId: null, name: 'Everything high', position: 0, setPriority: 'high',
+      });
+    });
+    const staffCtx = buildDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [scenario.org.id], partnerId: scenario.partner.id, userId: scenario.creator.id,
+    });
+    const ticket = await withDbAccessContext(staffCtx, () => createTicket(
+      { orgId: scenario.org.id, subject: 'Printer offline', source: 'manual' },
+      { kind: 'user', userId: scenario.creator.id, name: 'Staff' },
+    ));
+
+    const adminDb = getTestDb() as any;
+    // Precondition: the routing rule really fired and wrote its system note.
+    const notes = await adminDb
+      .select()
+      .from(ticketComments)
+      .where(and(eq(ticketComments.ticketId, ticket.id), eq(ticketComments.originPrincipalKind, 'system')));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].agentRunId).toBeNull();
+    expect(notes[0].content).toContain('Routing rule "Everything high" matched');
+
+    await handleTicketCreatedEvent(ticketCreatedEventFor(scenario, ticket.id));
+
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.dedupeKey, `ticket-created:${ticket.id}`)));
+    expect(runs).toHaveLength(1);
+  });
+
+  // Regression guard, NOT a red-then-green test: this passes on the pre-#13952
+  // guard too. A system note's own ticket.commented event never admits a run,
+  // because loadVerifiedHumanComment requires a 'user' origin; the #13952
+  // loop-guard exemption must not change that.
+  it("a run-less system note's own ticket.commented event admits nothing", async () => {
+    const scenario = await seedTriageScenario(true);
+    const ticket = await seedTicket(scenario);
+    const note = await seedTicketComment(ticket.id, {
+      content: 'Routing rule "Everything to Alice" matched and set: assignee.',
+      isPublic: false,
+      commentType: 'system',
+      originPrincipalKind: 'system',
+    });
+
+    await handleTicketCommentedEvent(ticketCommentedEventFor(scenario, ticket.id, note.id));
+
+    const adminDb = getTestDb() as any;
+    const runs = await adminDb
+      .select()
+      .from(aiAgentRuns)
+      .where(eq(aiAgentRuns.ticketId, ticket.id));
+    expect(runs).toHaveLength(0);
   });
 
   it('the sixth human comment on one ticket admits nothing (per-ticket triage-run ceiling)', async () => {
