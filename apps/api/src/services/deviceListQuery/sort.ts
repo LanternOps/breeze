@@ -35,7 +35,7 @@ import { invalidListQuery } from './errors';
 export const CUSTOM_SORT_ALIAS = 'list_sort_custom';
 
 /** Status order of the Devices list today (`DeviceList.tsx` statusSortRank). */
-const STATUS_RANK: Record<string, number> = {
+export const STATUS_RANK: Record<string, number> = {
   online: 0,
   updating: 1,
   pending: 2,
@@ -81,7 +81,7 @@ export function lanIpSql(): SQL {
 }
 
 /** The natural order and the Device column: display name, else hostname. */
-const nameExpr = (): SQL => sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
+export const nameExpr = (): SQL => sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
 
 /**
  * Agent-device sort expressions. `null` means the value is the same for every
@@ -210,6 +210,22 @@ function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): Dev
       ...ties,
     ],
   };
+}
+
+/**
+ * The agent branch's value for a sort key in the class union (`classes.ts`):
+ * the expression, `null` for a key whose value is the same for every agent row,
+ * `undefined` for a key agent rows do not have. Reads the same joins as the
+ * agent page statement.
+ */
+export function agentSortExpression(key: DeviceListSortKey): SQL | null | undefined {
+  const expressions = agentSort();
+  return Object.prototype.hasOwnProperty.call(expressions, key) ? expressions[key] : undefined;
+}
+
+/** `ASC NULLS LAST` or `DESC NULLS LAST`: blanks last in both directions. */
+export function sortDirection(dir: DeviceListSortDir): SQL {
+  return direction(dir);
 }
 
 /** The sort keys agent rows accept (tests and the benchmark walk them). */

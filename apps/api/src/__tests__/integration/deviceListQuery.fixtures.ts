@@ -18,14 +18,17 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
-import { devices, organizationUsers } from '../../db/schema';
+import { devices, discoveredAssets, manualAssets, organizationUsers } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { deviceRoutes } from '../../routes/devices';
 
 export type DeviceRow = typeof devices.$inferInsert;
+export type NetworkAssetRow = typeof discoveredAssets.$inferInsert;
+export type ManualAssetRow = typeof manualAssets.$inferInsert;
 
 export interface Caller {
-  post(body: unknown): Promise<Response>;
+  /** POST to `/devices/query`, or to `path` under `/devices` (W3a1: `/query/targets`, `/query/export`). */
+  post(body: unknown, path?: string): Promise<Response>;
 }
 
 export const app = new Hono().route('/devices', deviceRoutes);
@@ -49,7 +52,7 @@ async function tokenFor(opts: {
 
 function caller(token: string): Caller {
   return {
-    post: async (body: unknown) => app.request('/devices/query', {
+    post: async (body: unknown, path = '/query') => app.request(`/devices${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -97,6 +100,39 @@ export async function insertDevices(rows: Array<Partial<DeviceRow> & Pick<Device
   return values.map((value) => value.id);
 }
 
+let nextIp = 1;
+/** A unique private IPv4 address per call (an organization's scanned IPs are unique). */
+function uniqueIp(): string {
+  const n = nextIp++;
+  return `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}`;
+}
+
+/** Network assets (`discovered_assets`): approved and unlinked unless the row says otherwise. */
+export async function insertNetworkAssets(rows: Array<Partial<NetworkAssetRow> & Pick<NetworkAssetRow, 'orgId' | 'siteId'>>): Promise<string[]> {
+  const values = rows.map((row) => ({
+    ipAddress: uniqueIp(),
+    hostname: `net-${randomUUID().slice(0, 8)}`,
+    approvalStatus: 'approved' as const,
+    assetType: 'printer' as const,
+    ...row,
+    id: row.id ?? randomUUID(),
+  }));
+  if (values.length > 0) await getTestDb().insert(discoveredAssets).values(values);
+  return values.map((value) => value.id);
+}
+
+/** Manual assets (`manual_assets`): not retired and unlinked unless the row says otherwise. */
+export async function insertManualAssets(rows: Array<Partial<ManualAssetRow> & Pick<ManualAssetRow, 'orgId' | 'siteId'>>): Promise<string[]> {
+  const values = rows.map((row) => ({
+    name: `manual-${randomUUID().slice(0, 8)}`,
+    assetType: 'unknown' as const,
+    ...row,
+    id: row.id ?? randomUUID(),
+  }));
+  if (values.length > 0) await getTestDb().insert(manualAssets).values(values);
+  return values.map((value) => value.id);
+}
+
 export interface TwoPartners {
   p1: { id: string; orgA: string; orgB: string; holding: string; siteA1: string; siteA2: string; siteB1: string; siteHolding: string };
   p2: { id: string; orgC: string; siteC1: string };
@@ -120,6 +156,13 @@ export async function seedTwoPartners(): Promise<TwoPartners> {
 }
 
 export const listQuery = (overrides: Record<string, unknown> = {}) => ({ scope: {}, class: 'agent', page: 1, pageSize: 200, ...overrides });
+
+/** The row ids (`class:id`) of one page with the class counts, after asserting a 200. */
+export async function rowsOf(res: Response): Promise<{ rowIds: string[]; total: number | null; classCounts?: Record<string, number> }> {
+  if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+  const body = await res.json() as { data: Array<{ rowId: string }>; pagination: { total: number | null }; classCounts?: Record<string, number> };
+  return { rowIds: body.data.map((row) => row.rowId), total: body.pagination.total, classCounts: body.classCounts };
+}
 
 /** The ids of one page, after asserting a 200. */
 export async function idsOf(res: Response): Promise<{ ids: string[]; total: number | null }> {

@@ -122,11 +122,11 @@ describe('POST /devices/query', () => {
     expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY' });
   });
 
-  it("class 'network' is 400 until classes arrive", async () => {
+  it("class 'all' with a sort key outside the common projection is 400 (real service)", async () => {
     run.impl = null; // the real service, which refuses before any read
-    const res = await post({ ...QUERY, class: 'network' });
+    const res = await post({ ...QUERY, class: 'all', sort: { key: 'cpu', dir: 'asc' } });
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['class'] } });
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } });
   });
 
   it('an unknown filter field is 400 with the condition path (real service)', async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray, type SQL } from 'drizzle-orm';
-import type { PgColumn } from 'drizzle-orm/pg-core';
+import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
 import type { DeviceListQueryInput } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
@@ -12,6 +12,19 @@ const helper = vi.hoisted(() => ({
   statements: [] as string[],
   behaviour: [] as Array<'ok' | 'timeout' | 'dataException' | 'fault'>,
   groupRows: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
+  /** Rows the union page statement returns (classes other than agent alone). */
+  unionRows: [] as Array<{ cls: string; row: Record<string, unknown> }>,
+  /** The rendered SQL of every page statement, in order. */
+  pageSql: [] as string[],
+  reachabilityIds: [] as string[][],
+}));
+
+vi.mock('../assetReachabilityLoader', () => ({
+  loadReachability: vi.fn(async (ids: string[], _now: Date, reader: { execute: (q: unknown) => Promise<unknown> }) => {
+    helper.reachabilityIds.push(ids);
+    await reader.execute('reachability');
+    return new Map();
+  }),
 }));
 
 vi.mock('../filterEngine', async (importOriginal) => {
@@ -43,7 +56,11 @@ function fakeTx(index: number) {
         helper.statements.push(`${index}:jit-off`);
         return [];
       }
-      return settle('page', []);
+      if (query === 'reachability') return settle('reachability', []);
+      const text = new PgDialect().sqlToQuery(query as SQL).sql;
+      if (text.includes('agent_count')) return settle('count', [{ agent_count: 7, network_count: 2, manual_count: 1 }]);
+      helper.pageSql.push(text);
+      return settle('page', text.includes('to_jsonb(list_row)') ? helper.unionRows : []);
     },
     select: (shape: Record<string, unknown>) => ({
       from: () => ({
@@ -84,6 +101,9 @@ beforeEach(() => {
   helper.statements.length = 0;
   helper.behaviour.length = 0;
   helper.groupRows.length = 0;
+  helper.unionRows.length = 0;
+  helper.pageSql.length = 0;
+  helper.reachabilityIds.length = 0;
 });
 
 describe('runDeviceListQuery', () => {
@@ -113,10 +133,48 @@ describe('runDeviceListQuery', () => {
     expect(page.pagination.total).toBeNull();
   });
 
-  it('returns the exact total from the count read', async () => {
+  it('returns the exact total from the count read, with every class counted', async () => {
     const page = await runDeviceListQuery(partnerAuth(1), undefined, baseQuery);
     expect(page.pagination).toEqual({ page: 1, pageSize: 50, total: 7 });
+    expect(page.classCounts).toEqual({ agent: 7, network: 2, manual: 1 });
     expect(page.appliedSort).toBeNull();
+  });
+
+  it("the total of class 'all' is the sum of the class counts; of one class, that class's count", async () => {
+    expect((await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' })).pagination.total).toBe(10);
+    expect((await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'network' })).pagination.total).toBe(2);
+    expect((await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'manual' })).classCounts).toEqual({ agent: 7, network: 2, manual: 1 });
+  });
+
+  it('a single class queries only its branch in the page statement', async () => {
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'network' });
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'manual' });
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+    const [network, manual, all] = helper.pageSql;
+    expect(network).toMatch(/FROM "discovered_assets"/i);
+    expect(network).not.toMatch(/FROM "(devices|manual_assets)"/i);
+    expect(manual).toMatch(/FROM "manual_assets"/i);
+    expect(manual).not.toMatch(/FROM "(devices|discovered_assets)"/i);
+    for (const table of ['devices', 'discovered_assets', 'manual_assets']) expect(all).toMatch(new RegExp(`FROM "${table}"`, 'i'));
+  });
+
+  it("reads the page's network rows' reachability in its own bounded read, between the page and the count", async () => {
+    const netId = '44444444-4444-4444-8444-444444444444';
+    helper.unionRows.push(
+      { cls: 'network', row: { id: netId, org_id: 'o', hostname: 'printer', is_online: true, source: 'scan', last_seen_at: null } },
+      { cls: 'manual', row: { id: '55555555-5555-4555-8555-555555555555', org_id: 'o', name: 'spare' } },
+    );
+    const page = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+    expect(helper.reachabilityIds).toEqual([[netId]]);
+    expect(helper.statements).toEqual(['0:jit-off', '0:page', '1:jit-off', '1:reachability', '2:jit-off', '2:count']);
+    expect(page.data.map((row) => [row.rowId, row.status])).toEqual([[`network:${netId}`, 'online'], ['manual:55555555-5555-4555-8555-555555555555', 'unknown']]);
+  });
+
+  it('a page with no network row reads no reachability', async () => {
+    helper.unionRows.push({ cls: 'manual', row: { id: '55555555-5555-4555-8555-555555555555', org_id: 'o', name: 'spare' } });
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+    expect(helper.reachabilityIds).toEqual([]);
+    expect(helper.calls).toHaveLength(2);
   });
 
   it('runs the count after the page, never concurrently', async () => {
@@ -180,9 +238,25 @@ describe('runDeviceListQuery', () => {
     expect(helper.calls).toHaveLength(1);
   });
 
-  it('refuses a class other than agent before any read', async () => {
-    const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'network' }).catch((e) => e);
-    expect(error).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['class'] } });
+  it("refuses a sort key outside the common projection for class 'all', and a custom field sort for assets, before any read", async () => {
+    for (const query of [
+      { ...baseQuery, class: 'all', sort: { key: 'cpu', dir: 'asc' } },
+      { ...baseQuery, class: 'network', sort: { key: 'assetTag', dir: 'asc' } },
+      { ...baseQuery, class: 'manual', sort: { key: 'custom.cost', dir: 'asc' } },
+    ] as DeviceListQueryInput[]) {
+      const error = await runDeviceListQuery(partnerAuth(1), undefined, query).catch((e) => e);
+      expect(error, JSON.stringify(query.sort)).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } });
+    }
+    expect(helper.calls).toHaveLength(0);
+  });
+
+  it('refuses an organization outside the caller\'s access for an asset class before any read', async () => {
+    const error = await runDeviceListQuery(partnerAuth(1), undefined, {
+      ...baseQuery,
+      class: 'manual',
+      scope: { orgIds: ['33333333-3333-4333-8333-333333333333'] },
+    }).catch((e) => e);
+    expect(error).toMatchObject({ status: 403, errorCode: 'ACCESS_DENIED' });
     expect(helper.calls).toHaveLength(0);
   });
 

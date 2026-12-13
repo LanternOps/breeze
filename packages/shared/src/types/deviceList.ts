@@ -86,6 +86,20 @@ export interface DeviceSummary {
   /** Only with `fields: ['warranty']`. */
   warrantyEndDate?: string | null;
   warrantyStatus?: string | null;
+  /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
+  assetType?: string;
+  /** Network and manual rows only: what the scan or the person recorded. */
+  manufacturer?: string | null;
+  model?: string | null;
+  /** Network rows only. */
+  macAddress?: string | null;
+  /** Network rows only: how the row was created (scan, unifi, manual). */
+  source?: string | null;
+  /** Network rows only: the identity of a website or service asset. */
+  url?: string | null;
+  /** Manual rows only. */
+  assetTag?: string | null;
+  location?: string | null;
   projections?: Record<string, unknown>;
 }
 
