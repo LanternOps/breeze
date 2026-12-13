@@ -44,16 +44,22 @@ import {
 import { closeRedis } from '../../services/redis';
 import {
   deviceMatchesFilter,
+  deviceMatchesFilters,
   extractFieldsFromFilter,
   type FilterConditionGroup,
 } from '../../services/filterEngine';
 import { setupTestEnvironment } from './db-utils';
 
-// Record every per-group evaluation (groupMembership calls this once per
-// candidate group) while keeping the real SQL behind it.
+// Record every per-group evaluation (the read phase evaluates candidate groups
+// through deviceMatchesFilters, a group alone through deviceMatchesFilter)
+// while keeping the real SQL behind it.
 vi.mock('../../services/filterEngine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/filterEngine')>();
-  return { ...actual, deviceMatchesFilter: vi.fn(actual.deviceMatchesFilter) };
+  return {
+    ...actual,
+    deviceMatchesFilter: vi.fn(actual.deviceMatchesFilter),
+    deviceMatchesFilters: vi.fn(actual.deviceMatchesFilters),
+  };
 });
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -149,12 +155,16 @@ async function awaitQueuedJob(deviceId: string) {
  * membership changes is evaluated a second time once the export lock is held.
  */
 const evaluatedRuleFields = () => [
-  ...new Set(vi.mocked(deviceMatchesFilter).mock.calls.flatMap((call) => extractFieldsFromFilter(call[1]))),
+  ...new Set([
+    ...vi.mocked(deviceMatchesFilter).mock.calls.map((call) => call[1]),
+    ...vi.mocked(deviceMatchesFilters).mock.calls.flatMap((call) => call[1].map((entry) => entry.filter)),
+  ].flatMap((filter) => extractFieldsFromFilter(filter))),
 ].sort();
 
 describe('dynamic groups follow device status transitions', () => {
   beforeEach(async () => {
     vi.mocked(deviceMatchesFilter).mockClear();
+    vi.mocked(deviceMatchesFilters).mockClear();
     await getDeviceGroupReevaluationQueue().obliterate({ force: true }).catch(() => {});
     await getOfflineQueue().obliterate({ force: true }).catch(() => {});
   });
@@ -230,6 +240,7 @@ describe('dynamic groups follow device status transitions', () => {
     // Positive control: the same spy does see the hostname group when a
     // hostname change is requested.
     vi.mocked(deviceMatchesFilter).mockClear();
+    vi.mocked(deviceMatchesFilters).mockClear();
     await runDeviceGroupReevaluationJob({ ...job.data, changedFields: ['hostname'] });
     expect(evaluatedRuleFields()).toEqual(['hostname']);
     expect(await memberDeviceIds(hostnameGroupId)).toEqual([device.id]);

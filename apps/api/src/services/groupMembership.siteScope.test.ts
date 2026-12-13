@@ -42,8 +42,9 @@ vi.mock('../db/schema', () => ({
   groupMembershipLog: {},
 }));
 
-vi.mock('./filterEngine', () => ({
+vi.mock('./filterEngine', async () => ({
   deviceMatchesFilter: mockDeviceMatchesFilter,
+  deviceMatchesFilters: (await import('../testUtils/deviceMatchesFiltersOneByOne')).deviceMatchesFiltersOneByOne(mockDeviceMatchesFilter),
   evaluateFilter: mockEvaluateFilter,
   extractFieldsFromFilter: vi.fn(),
   isFilterConditionGroup: vi.fn().mockReturnValue(true),
