@@ -23,6 +23,19 @@ export function rowSurfaceActions<Row, Q>(
   return actions.filter((a) => a.surfaces.includes('row') && (!a.permission || permits(a.permission)));
 }
 
+/**
+ * The row-surface actions shown on this row: those the viewer may use, minus
+ * any whose `visibleFor` leaves this row out (it does not belong to that kind
+ * of row at all, so it is omitted rather than shown disabled).
+ */
+export function visibleRowActions<Row, Q>(
+  actions: readonly ObjectAction<Row, Q>[],
+  row: Row,
+  permits: (permission: string) => boolean,
+): ObjectAction<Row, Q>[] {
+  return rowSurfaceActions(actions, permits).filter((a) => !a.visibleFor || a.visibleFor(row));
+}
+
 function reasonFor<Row, Q>(action: ObjectAction<Row, Q>, row: Row): string | null {
   const verdict = action.appliesTo(row);
   return verdict === true ? null : verdict.reason;
@@ -37,11 +50,13 @@ const MENU_TRIGGER =
  * A row's actions (ui-coherence rule 3): at most one inline primary action,
  * then the row menu with every other row action. An action that does not apply
  * to the row stays visible, disabled, with its reason; one the viewer lacks the
- * permission for is left out.
+ * permission for, or whose `visibleFor` leaves this row out, is left out. The
+ * inline slot takes the first primary action left. With nothing left the row
+ * renders nothing: no menu button and no focus stop.
  */
 export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, getRowFacts, testId }: RowActionsProps<Row, Q>) {
   const { t } = useTranslation('common');
-  const available = rowSurfaceActions(actions, permits);
+  const available = visibleRowActions(actions, row, permits);
   const primary = available.find((a) => a.primary);
   const inMenu = available.filter((a) => a !== primary);
 
@@ -69,6 +84,8 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
       onSelect: () => run(action),
     };
   });
+
+  if (available.length === 0) return null;
 
   const primaryReason = primary ? reasonFor(primary, row) : null;
 

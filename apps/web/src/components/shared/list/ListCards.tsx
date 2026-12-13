@@ -13,6 +13,7 @@ export interface ListCardsProps<Row> {
   sort: ListSort | null;
   onSortChange(sort: ListSort | null): void;
   selection?: ListRowSelection<Row>;
+  /** A row's actions; null when the row has none to show (the card then draws no action bar). */
   renderRowActions?(row: Row, rowIndex: number): ReactNode;
   testId: string;
 }
@@ -83,6 +84,8 @@ export function ListCards<Row>({
           const id = getRowId(row);
           const ticked = selection?.isSelected(id) ?? false;
           const reason = selection?.selectableReason(row) ?? null;
+          // null when the row has no action to show: then no action bar (and no orphan divider).
+          const rowActions = renderRowActions ? renderRowActions(row, index) : null;
           return (
             <li key={id} data-testid={`${testId}-card-${id}`}>
               <DataCard className={cn(ticked && 'ring-2 ring-primary/40')}>
@@ -114,10 +117,10 @@ export function ListCards<Row>({
                     ))}
                   </div>
                 )}
-                {renderRowActions && (
+                {rowActions != null && (
                   <CardActions className="flex flex-wrap justify-end gap-2">
                     <div data-testid={`${testId}-card-actions-${id}`} className="contents">
-                      {renderRowActions(row, index)}
+                      {rowActions}
                     </div>
                   </CardActions>
                 )}

@@ -103,6 +103,73 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
   });
 });
 
+describe('gateBulkAction: sameOrg, matching and visibleFor on ticked rows', () => {
+  const inOrg = (orgId: string, count: number, kind: Fruit['kind'] = 'apple', from = 0) => {
+    const rows = new Map<string, TickedRow<Fruit>>();
+    for (let i = 0; i < count; i += 1) {
+      const row: Fruit = { id: `${orgId}-${kind}-${from + i}`, name: `${kind} ${i}`, kind };
+      rows.set(row.id, { row, facts: { ...facts(kind), orgId } });
+    }
+    return rows;
+  };
+
+  it('a sameOrg action is disabled with the mixed-organization reason when eligible rows span two organizations', () => {
+    const move = action({ id: 'Move', sameOrg: true });
+    const rows = new Map([...inOrg('org-a', 2), ...inOrg('org-b', 1)]);
+    expect(gateBulkAction(move, { mode: 'ids', rows })).toEqual({
+      eligible: 3,
+      selected: 3,
+      reason: 'The selection spans more than one organization.',
+    });
+  });
+
+  it('a sameOrg action counts eligible rows only: an ineligible row in another organization does not block it', () => {
+    const move = action({ id: 'Move', sameOrg: true });
+    const rows = new Map([...inOrg('org-a', 2), ...inOrg('org-b', 1, 'rock')]);
+    expect(gateBulkAction(move, { mode: 'ids', rows })).toEqual({ eligible: 2, selected: 3, reason: null });
+  });
+
+  it('the mixed-organization block comes before the cap and the minimum', () => {
+    const rows = new Map([...inOrg('org-a', 3), ...inOrg('org-b', 3)]);
+    expect(gateBulkAction(action({ id: 'Move', sameOrg: true, maxTargets: 2 }), { mode: 'ids', rows }).reason).toBe(
+      'The selection spans more than one organization.',
+    );
+    expect(gateBulkAction(action({ id: 'Move', sameOrg: true, minTargets: 10 }), { mode: 'ids', rows }).reason).toBe(
+      'The selection spans more than one organization.',
+    );
+  });
+
+  it('without sameOrg, rows from two organizations are fine', () => {
+    const rows = new Map([...inOrg('org-a', 2), ...inOrg('org-b', 1)]);
+    expect(gateBulkAction(action({ id: 'Reboot' }), { mode: 'ids', rows }).reason).toBeNull();
+  });
+
+  it('a sameOrg action blocks ticked rows whose organization is unknown (no row facts)', () => {
+    const rows = new Map<string, TickedRow<Fruit>>([
+      ['a', { row: { id: 'a', name: 'a', kind: 'apple' } }],
+      ['b', { row: { id: 'b', name: 'b', kind: 'apple' } }],
+    ]);
+    expect(gateBulkAction(action({ id: 'Move', sameOrg: true }), { mode: 'ids', rows }).reason).toBe(
+      'The selection spans more than one organization.',
+    );
+    const one = new Map([...rows].slice(0, 1));
+    expect(gateBulkAction(action({ id: 'Move', sameOrg: true }), { mode: 'ids', rows: one }).reason).toBeNull();
+  });
+
+  it('matching: false does not change how ticked rows are gated', () => {
+    expect(gateBulkAction(action({ id: 'Compare', matching: false, minTargets: 2 }), { mode: 'ids', rows: ticked(3) })).toEqual({
+      eligible: 3,
+      selected: 3,
+      reason: null,
+    });
+  });
+
+  it('visibleFor does not gate the bulk bar: eligibility comes from appliesTo / appliesToFacts', () => {
+    const connect = action({ id: 'Connect', visibleFor: () => false });
+    expect(gateBulkAction(connect, { mode: 'ids', rows: ticked(2) })).toEqual({ eligible: 2, selected: 2, reason: null });
+  });
+});
+
 function renderBar(overrides: Partial<BulkBarProps<Fruit, unknown>> = {}) {
   const actions = overrides.actions ?? [action({ id: 'Peel' }), action({ id: 'Wash' }), action({ id: 'Slice' }), action({ id: 'Compost', confirm: 'destructive' })];
   const gates = new Map<string, BulkGate>(actions.map((a) => [a.id, { eligible: 3, selected: 3, reason: null }]));

@@ -11,7 +11,7 @@ import { ListCards } from './ListCards';
 import { ListPager } from './ListPager';
 import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
 import { ListTable, resolveColumns } from './ListTable';
-import { RowActions, rowSurfaceActions } from './RowActions';
+import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { ListSort } from './parts';
 import type { ListColumn, ListContext, ListQueryState, ListSource, MatchingCount, ObjectAction, RowFacts } from './types';
 import { parseListHash, useListHashState, type ListHashOptions } from './useListHashState';
@@ -168,7 +168,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
     [actions, can],
   );
-  const bulkActionIds = bulkActions.map((a) => a.id).join('\u0000');
+  // `matching: false` actions run on ticked rows only: an all-matching selection neither offers
+  // them nor asks the server to count them (the targets endpoint refuses them).
+  const matchingActions = useMemo(() => bulkActions.filter((a) => a.matching !== false), [bulkActions]);
+  const matchingActionIds = matchingActions.map((a) => a.id).join('\u0000');
   const hasRowActions = useMemo(() => rowSurfaceActions(actions, can).length > 0, [actions, can]);
 
   // An all-matching selection asks the server how many rows each bulk action would take.
@@ -178,18 +181,23 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       ? JSON.stringify([selection.selection.query, [...selection.selection.excluded]])
       : null;
   const preflightSeq = useRef(0);
-  const preflightInputs = useRef({ onMatchingPreflight, bulkActions });
-  preflightInputs.current = { onMatchingPreflight, bulkActions };
+  const preflightInputs = useRef({ onMatchingPreflight, matchingActions });
+  preflightInputs.current = { onMatchingPreflight, matchingActions };
   useEffect(() => {
     const seq = ++preflightSeq.current;
     const inputs = preflightInputs.current;
-    if (matchingKey === null || !inputs.onMatchingPreflight || selection.selection.mode !== 'matching') {
+    if (
+      matchingKey === null ||
+      !inputs.onMatchingPreflight ||
+      selection.selection.mode !== 'matching' ||
+      inputs.matchingActions.length === 0
+    ) {
       setPreflight(null);
       return;
     }
     setPreflight('pending');
     const { query, excluded } = selection.selection;
-    inputs.onMatchingPreflight(inputs.bulkActions, query, [...excluded]).then(
+    inputs.onMatchingPreflight(inputs.matchingActions, query, [...excluded]).then(
       (counts) => {
         if (seq === preflightSeq.current) setPreflight(counts);
       },
@@ -201,9 +209,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       },
     );
     // The dependencies are deliberately stand-ins: `matchingKey` for the selection's query and
-    // exclusions, `bulkActionIds` for the actions, and only whether a preflight handler exists
+    // exclusions, `matchingActionIds` for the actions, and only whether a preflight handler exists
     // (a parent may pass a new array or handler on every render).
-  }, [matchingKey, bulkActionIds, onMatchingPreflight !== undefined]);
+  }, [matchingKey, matchingActionIds, onMatchingPreflight !== undefined]);
 
   const gateInputFor = (action: ObjectAction<Row, Q>): BulkGateInput<Row> => {
     if (selection.selection.mode === 'ids') return { mode: 'ids', rows: selection.tickedRows() };
@@ -263,18 +271,20 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     rowLabel,
   };
 
+  // A row with no visible action gets null, so a phone card draws no empty action bar.
   const renderRowActions = hasRowActions
-    ? (row: Row) => (
-        <RowActions
-          row={row}
-          rowId={getRowId(row)}
-          rowLabel={rowLabel(row)}
-          actions={actions}
-          permits={can}
-          getRowFacts={getRowFacts}
-          testId={testId}
-        />
-      )
+    ? (row: Row) =>
+        visibleRowActions(actions, row, can).length === 0 ? null : (
+          <RowActions
+            row={row}
+            rowId={getRowId(row)}
+            rowLabel={rowLabel(row)}
+            actions={actions}
+            permits={can}
+            getRowFacts={getRowFacts}
+            testId={testId}
+          />
+        )
     : undefined;
 
   const selectableOnPage = data.rows.filter((row) => selection.selectableReason(row) === null).length;
@@ -343,7 +353,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       {selection.selectedCount > 0 && (
         <BulkBar
           selectedLabel={selectedLabel}
-          actions={bulkActions}
+          actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
           gateFor={(action) => gateBulkAction(action, gateInputFor(action))}
           onRun={runBulk}
           onClear={selection.clear}

@@ -65,6 +65,7 @@ export interface ListTableProps<Row> {
   /** Index of the first row of this page in the whole result: (page - 1) * pageSize. */
   offset: number;
   selection?: ListRowSelection<Row>;
+  /** A row's actions; null when the row has none to show (the cell stays, empty). */
   renderRowActions?(row: Row, rowIndex: number): ReactNode;
   /** The phone layout, passed straight to ResponsiveTable. */
   cards: ReactNode;

@@ -36,19 +36,29 @@ function capReason<Row, Q>(action: ObjectAction<Row, Q>, eligible: number): stri
 }
 
 /**
- * Gates an action on the number of selected rows it applies to (spec §3.4):
- * from the facts captured at tick time in `ids` mode, from the server's
- * preflight count in `matching` mode.
+ * Gates an action on the selected rows it applies to (spec §3.4): from the
+ * facts captured at tick time in `ids` mode, from the server's preflight count
+ * in `matching` mode. Order in `ids` mode: nothing eligible, then `sameOrg`
+ * (eligible rows only; a row without facts counts as an organization of its
+ * own), then the cap and the minimum. `visibleFor` plays no part here: it
+ * shapes row menus only.
  */
 export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: BulkGateInput<Row>): BulkGate {
   if (input.mode === 'ids') {
     let eligible = 0;
+    const orgs = new Set<string | null>();
+    let withoutFacts = 0;
     for (const { row, facts } of input.rows.values()) {
       const verdict = action.appliesToFacts && facts ? action.appliesToFacts(facts) : action.appliesTo(row);
-      if (verdict === true) eligible += 1;
+      if (verdict !== true) continue;
+      eligible += 1;
+      if (!action.sameOrg) continue;
+      if (facts) orgs.add(facts.orgId);
+      else withoutFacts += 1;
     }
     const selected = input.rows.size;
     if (eligible === 0) return { eligible, selected, reason: i18n.t('common:list.bulk.noneEligible', { action: action.label }) };
+    if (orgs.size + withoutFacts > 1) return { eligible, selected, reason: i18n.t('common:list.bulk.mixedOrg') };
     return { eligible, selected, reason: capReason(action, eligible) };
   }
 

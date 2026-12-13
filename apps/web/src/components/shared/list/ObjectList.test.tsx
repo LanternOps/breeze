@@ -560,3 +560,88 @@ describe('ObjectList: selection and the bulk bar', () => {
     for (const el of controls('f0')) expect(el).toHaveAttribute('tabindex', '-1');
   });
 });
+
+describe('ObjectList: action contract members', () => {
+  it('a matching: false action is offered on ticked rows and left out of an all-matching selection and its count', async () => {
+    const { source, calls } = serverSource();
+    const onMatchingPreflight = vi.fn().mockResolvedValue({ Peel: { eligible: 3214, overCap: false, blockReason: null } });
+    const peel = action({ id: 'Peel' });
+    const compare = action({ id: 'Compare', matching: false });
+    renderList({ source, actions: [peel, compare], onMatchingPreflight });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-action-Compare')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.queryByTestId('fruit-list-bulk-action-Compare')).toBeNull();
+    expect(screen.getByTestId('fruit-list-bulk-action-Peel')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('fruit-list-bulk-action-Peel')).not.toHaveAttribute('aria-disabled'));
+    expect(onMatchingPreflight).toHaveBeenCalledWith([peel], calls[0]!.query, []);
+  });
+
+  it('an all-matching selection with no action allowed for it asks for no count', async () => {
+    const { source, calls } = serverSource();
+    const onMatchingPreflight = vi.fn().mockResolvedValue({});
+    renderList({ source, actions: [action({ id: 'Compare', matching: false })], onMatchingPreflight });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+    expect(screen.queryByTestId('fruit-list-bulk-action-Compare')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
+    expect(onMatchingPreflight).not.toHaveBeenCalled();
+  });
+
+  it('a sameOrg action is disabled with the reason when the ticked rows span two organizations', async () => {
+    const { source, calls } = serverSource();
+    renderList({
+      source,
+      getRowFacts: (row) => ({ ...factsOf(row), orgId: row.id === 'f2' ? 'org-b' : 'org-a' }),
+      actions: [action({ id: 'Move', sameOrg: true })],
+    });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    expect(screen.getByTestId('fruit-list-bulk-action-Move')).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f2'));
+    const move = screen.getByTestId('fruit-list-bulk-action-Move');
+    expect(move).toHaveAttribute('aria-disabled', 'true');
+    expect(move).toHaveAttribute('title', 'The selection spans more than one organization.');
+  });
+
+  it('a row action whose visibleFor excludes the row is left out of that row only, in the table and the cards', async () => {
+    const user = userEvent.setup();
+    const { source, calls } = serverSource();
+    const applesOnly = (row: Fruit) => row.kind === 'apple';
+    renderList({
+      source,
+      actions: [action({ id: 'Connect', primary: true, visibleFor: applesOnly }), action({ id: 'Open', primary: true, visibleFor: (row) => !applesOnly(row) }), action({ id: 'Peel', visibleFor: applesOnly })],
+    });
+    await settle(calls[0]!, { rows: [...fruits(1), ...fruits(1, 1, 'rock')], total: 2 });
+    expect(within(table()).getByTestId('fruit-list-inline-Connect-f0')).toBeInTheDocument();
+    expect(within(table()).queryByTestId('fruit-list-inline-Open-f0')).toBeNull();
+    expect(within(table()).getByTestId('fruit-list-inline-Open-f1')).toBeInTheDocument();
+    expect(within(table()).queryByTestId('fruit-list-inline-Connect-f1')).toBeNull();
+    expect(within(table()).queryByTestId('fruit-list-menu-f1')).toBeNull();
+    await user.click(within(table()).getByTestId('fruit-list-menu-f0'));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Peel']);
+  });
+
+  it('a row with no visible action keeps its table cell empty and draws no card action bar', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel', visibleFor: (row) => row.kind === 'apple' })] });
+    await settle(calls[0]!, { rows: [...fruits(1), ...fruits(1, 1, 'rock')], total: 2 });
+    const rockRow = screen.getByTestId('fruit-list-table-row-f1');
+    expect(within(rockRow).queryAllByRole('button')).toHaveLength(0);
+    expect(within(rockRow).getAllByRole('cell')).toHaveLength(within(screen.getByTestId('fruit-list-table-row-f0')).getAllByRole('cell').length);
+    expect(screen.getByTestId('fruit-list-cards-card-actions-f0')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-cards-card-actions-f1')).toBeNull();
+  });
+
+  it('when no row of the list may show an action, no row has an action control', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel', visibleFor: () => false })] });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(within(table()).queryByTestId('fruit-list-menu-f0')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-cards-card-actions-f0')).toBeNull();
+  });
+});

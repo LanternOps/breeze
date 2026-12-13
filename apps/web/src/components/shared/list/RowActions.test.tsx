@@ -138,3 +138,55 @@ describe('RowActions', () => {
     error.mockRestore();
   });
 });
+
+describe('RowActions: visibleFor', () => {
+  const ripeOnly = (fruit: Fruit) => fruit.ripe;
+
+  it('leaves an action out of the menu for a row its visibleFor excludes, instead of disabling it', async () => {
+    const user = userEvent.setup();
+    renderActions([action({ id: 'peel', visibleFor: ripeOnly }), action({ id: 'wash' }), action({ id: 'slice', visibleFor: () => true })]);
+    await user.click(screen.getByTestId('fruit-menu-f1'));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['wash', 'slice']);
+    expect(screen.queryByTestId('fruit-action-peel-f1')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+
+  it('passes the row to visibleFor', () => {
+    const visibleFor = vi.fn(() => true);
+    renderActions([action({ id: 'peel', visibleFor })]);
+    expect(visibleFor).toHaveBeenCalledWith(row);
+  });
+
+  it('the inline slot takes the first primary action visible for the row', async () => {
+    const user = userEvent.setup();
+    renderActions([
+      action({ id: 'connect', primary: true, visibleFor: ripeOnly }),
+      action({ id: 'view', primary: true }),
+      action({ id: 'edit', primary: true, visibleFor: ripeOnly }),
+      action({ id: 'peel' }),
+    ]);
+    const inline = screen.getAllByTestId(/^fruit-inline-/);
+    expect(inline.map((el) => el.textContent)).toEqual(['view']);
+    await user.click(screen.getByTestId('fruit-menu-f1'));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['peel']);
+  });
+
+  it('an omitted primary leaves no inline button', () => {
+    renderActions([action({ id: 'connect', primary: true, visibleFor: ripeOnly }), action({ id: 'peel' })]);
+    expect(screen.queryAllByTestId(/^fruit-inline-/)).toHaveLength(0);
+    expect(screen.getByTestId('fruit-menu-f1')).toBeInTheDocument();
+  });
+
+  it('with only the inline action left, renders no menu button', () => {
+    renderActions([action({ id: 'view', primary: true }), action({ id: 'peel', visibleFor: ripeOnly })]);
+    expect(screen.getByTestId('fruit-inline-view-f1')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-menu-f1')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Actions for Fig' })).toBeNull();
+  });
+
+  it('a row with no visible action renders nothing: no menu button and no focus stop', () => {
+    const { container } = renderActions([action({ id: 'connect', primary: true, visibleFor: ripeOnly }), action({ id: 'peel', visibleFor: ripeOnly })]);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(container).toBeEmptyDOMElement();
+  });
+});
