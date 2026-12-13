@@ -70,6 +70,8 @@ export interface DeviceListViewProps {
   effectiveAgentVersionByOrgId?: Record<string, string | null>;
   /** A change reads the list again. */
   refreshKey?: number;
+  /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
+  onRowsLoaded?: (rows: DeviceRow[]) => void;
   testId?: string;
 }
 
@@ -132,6 +134,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     toolbarEnd,
     effectiveAgentVersionByOrgId,
     refreshKey = 0,
+    onRowsLoaded,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -167,6 +170,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   // the page the rows themselves (a ticked row's page may be gone).
   const seenRows = useRef(new Map<string, DeviceRow>());
   const [pageDeviceIds, setPageDeviceIds] = useState<string[]>([]);
+  const onRowsLoadedRef = useRef(onRowsLoaded);
+  onRowsLoadedRef.current = onRowsLoaded;
 
   const presetFilter = preset?.filter ?? null;
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
@@ -179,6 +184,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         const page = await loadDevicePage(query, signal);
         for (const row of page.rows) seenRows.current.set(row.rowId, row);
         setPageDeviceIds(page.rows.map((row) => row.id));
+        onRowsLoadedRef.current?.(page.rows);
         return page;
       },
     }),

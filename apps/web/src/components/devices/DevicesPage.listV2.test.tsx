@@ -1,0 +1,401 @@
+import '@/lib/i18n';
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceSummary } from '@breeze/shared';
+
+import DevicesPage from './DevicesPage';
+import { fetchWithAuth } from '../../stores/auth';
+import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
+import { useFeaturesStore } from '../../stores/featuresStore';
+import type { DeviceListViewProps } from './list/DeviceListView';
+
+// The device_list_v2 switch on the Devices page (#13852 W2c): with the preview
+// off the page is exactly the old list; with it on the page mounts the new
+// list and makes none of the old list's fleet-wide reads.
+
+// Feature flags are evaluated at module load, so expose a mutable holder we can
+// flip per-test. Default the network arm ON here since most #1322 cases below
+// exercise the network behaviour; the dedicated flag-off case sets it false.
+const flagState = vi.hoisted(() => ({
+  ENABLE_NETWORK_DEVICES_IN_LIST: true,
+  ENABLE_ENDPOINT_AV_FEATURES: false,
+  ENABLE_ENDPOINT_MESSAGING: true,
+}));
+vi.mock('@/lib/featureFlags', () => flagState);
+
+// ---------------------------------------------------------------------------
+// Mocks — keep DevicesPage's own logic (including the real useAdvancedFilterIds
+// hook) live; stub network, side-effectful children, and the filter-URL state.
+// ---------------------------------------------------------------------------
+
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
+
+// #7217 — "Install agent…" is offered only to a role that can mint enrollment
+// keys (organizations:write). Mutable so a case can drop the grant.
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write']) }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({
+    permissions: [],
+    can: (resource: string, action: string) => permState.grants.has(`${resource}:${action}`),
+  }),
+}));
+
+vi.mock('../../lib/devicesFetch', () => ({
+  fetchAllDevices: vi.fn(),
+  fetchAllNetworkDevices: vi.fn(),
+  // Manual arm (#4622 W04) — carries no feature flag, so it's fetched on
+  // every render; defaults to empty so existing agent/network assertions are
+  // unaffected.
+  fetchAllManualAssets: vi.fn(),
+}));
+
+vi.mock('../../hooks/useEventStream', () => ({
+  useEventStream: () => ({ subscribe: vi.fn() }),
+}));
+
+vi.mock('../../services/deviceActions', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceActions')>(),
+  sendDeviceCommand: vi.fn(),
+  sendBulkCommand: vi.fn(),
+  executeScript: vi.fn(),
+  enterMaintenanceMode: vi.fn(),
+  exitMaintenanceMode: vi.fn(),
+  bulkEnterMaintenanceMode: vi.fn(),
+  decommissionDevice: vi.fn(),
+  bulkDecommissionDevices: vi.fn(),
+  sendWakeCommand: vi.fn(),
+  requestBulkWakeCommand: vi.fn(),
+  summarizeBulkCommandFailures: vi.fn(() => ''),
+  watchWakeOutcome: vi.fn(),
+  WakeCommandError: class WakeCommandError extends Error { code = 'x'; },
+  wakeFriendlyErrorMessage: vi.fn(() => null),
+  linkDevicesMultiboot: vi.fn(),
+  linkDevicesVmHost: vi.fn(),
+  // #3987: RemoveDeviceDialog fetches the env-driven drain window on open.
+  fetchRemovalConfig: vi.fn(async () => ({ uninstallDrainWindowHours: 72 })),
+  // #2787 bulk lifecycle.
+  bulkRestoreDevices: vi.fn(),
+  startBulkPurge: vi.fn(),
+  fetchPurgeRun: vi.fn(),
+  PURGE_POLL_INTERVAL_MS: 2000,
+  BulkPurgeRejectedError: class BulkPurgeRejectedError extends Error {
+    rejected: unknown[] = [];
+  },
+}));
+
+vi.mock('@/lib/navigation', () => ({
+  navigateTo: vi.fn(),
+}));
+
+// #9036: "View all organizations" on an empty org switches scope through the
+// shared org-switch path.
+vi.mock('@/lib/orgSwitch', () => ({
+  applyOrgSwitch: vi.fn(async () => {}),
+}));
+
+vi.mock('../shared/Toast', () => ({
+  showToast: vi.fn(),
+}));
+
+// Selector-AWARE on purpose: useOrgScope (which now gates the list fetch, #4147)
+// subscribes per-field via `useOrgStore(s => s.currentOrgId)`. A mock that
+// ignored the selector handed each of those calls the whole state object — every
+// field read back truthy, so the scope derived "resolved" by accident and any
+// future gating change would have gone unnoticed here.
+//
+// The default scope is the EXPLICIT All-organizations one: it is resolved (so
+// these tests, which are about the list itself, still fetch on mount) while
+// keeping `organizations` empty and `currentOrgId` null exactly as before — the
+// run-script confirm dialog names orgs from that same list. The unresolved
+// first-load-after-login race has its own suite in DevicesPage.orgScope.test.tsx.
+const orgStoreState = vi.hoisted(() => ({
+  currentOrgId: null as string | null,
+  currentPartnerId: null as string | null,
+  allOrgs: true,
+  lastOrgId: null as string | null,
+  organizations: [] as Array<{ id: string; name: string }>,
+  organizationsLoaded: true,
+  error: null as string | null,
+}));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: Object.assign(
+    (selector?: (s: typeof orgStoreState) => unknown) =>
+      selector ? selector(orgStoreState) : orgStoreState,
+    { getState: () => orgStoreState }
+  )
+}));
+
+// The advanced filter is seeded from the URL hash; stub it to an active filter
+// so the page mounts with `advancedFilter` set (v2 chip bar enabled).
+const activeFilter = {
+  operator: 'AND' as const,
+  conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
+};
+vi.mock('./filterUrl', () => ({
+  decodeFilterFromHash: vi.fn(() => activeFilter),
+  writeFilterToHash: vi.fn(),
+  isFiltersV2Enabled: vi.fn(() => true),
+}));
+
+// Presentational/heavy children — not under test.
+// ScriptPickerModal is stubbed to expose the real modal's select→close
+// sequence: it calls onSelect(...) and then onClose() (mirroring
+// ScriptPickerModal.handleSelect for a parameterless script). This is the
+// exact ordering that regressed multi-select run-script — onClose wiped the
+// target devices before the confirm dialog executed.
+vi.mock('./ScriptPickerModal', () => ({
+  default: ({
+    isOpen,
+    onSelect,
+    onClose,
+  }: {
+    isOpen: boolean;
+    onSelect: (script: { id: string; name: string }, runAs: string, parameters?: unknown) => void;
+    onClose: () => void;
+  }) =>
+    isOpen ? (
+      <button
+        type="button"
+        data-testid="pick-script"
+        onClick={() => {
+          onSelect({ id: 'script-1', name: 'Test Script' }, 'system', undefined);
+          onClose();
+        }}
+      >
+        pick
+      </button>
+    ) : null,
+}));
+vi.mock('./AddDeviceModal', () => ({
+  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
+}));
+vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
+vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
+vi.mock('./DeviceFilterToolbar', () => ({
+  DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
+    <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
+  ),
+}));
+vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
+
+// DeviceCard stub renders the hostname so the grid contents are assertable, and
+// re-emits reboot + decommission so the GRID path through handleDeviceAction is
+// covered too — the real DeviceCard's kebab emits both via the same
+// `onAction?.(...)` calls, and the #3698/#4009 gate lives on the shared handler,
+// so both surfaces inherit it.
+vi.mock('./DeviceCard', () => ({
+  default: ({ device, onAction }: { device: { id: string; hostname: string }; onAction?: (action: string, device: unknown) => void }) => (
+    <div data-testid={`device-card-${device.id}`}>
+      {device.hostname}
+      {/* No text content on purpose: sibling tests assert the card's exact
+          textContent equals the hostname. */}
+      <button
+        type="button"
+        aria-label="card reboot"
+        data-testid={`card-reboot-${device.id}`}
+        onClick={() => onAction?.('reboot', device)}
+      />
+      <button
+        type="button"
+        aria-label="card decommission"
+        data-testid={`card-decommission-${device.id}`}
+        onClick={() => onAction?.('decommission', device)}
+      />
+      {/* The two non-confirm-gated kebab actions, so the #4014 network guard
+          can be proven for an action that does NOT pass through the #4009
+          confirm dialog — a guard that only held for confirm-gated actions
+          would look green here while leaving run-script and settings open. */}
+      <button
+        type="button"
+        aria-label="card run script"
+        data-testid={`card-run-script-${device.id}`}
+        onClick={() => onAction?.('run-script', device)}
+      />
+      <button
+        type="button"
+        aria-label="card edit details"
+        data-testid={`card-edit-details-${device.id}`}
+        onClick={() => onAction?.('edit-details', device)}
+      />
+    </div>
+  ),
+}));
+
+
+vi.mock('./DeviceList', () => ({
+  default: ({ devices }: { devices: Array<{ id: string }> }) => (
+    <div data-testid="device-list" data-device-count={devices.length} />
+  ),
+}));
+
+// The new list is covered by its own suite; this stand-in records what the page hands it.
+const listView = vi.hoisted(() => ({ props: null as null | DeviceListViewProps }));
+vi.mock('./list/DeviceListView', () => ({
+  DeviceListView: (props: DeviceListViewProps) => {
+    listView.props = props;
+    return (
+      <div
+        data-testid="device-list-v2-stub"
+        data-refresh-key={String(props.refreshKey ?? 0)}
+        data-context={JSON.stringify(props.context)}
+        data-handlers={Object.keys(props.handlers).sort().join(',')}
+      >
+        <div data-testid="stub-toolbar-end">{props.toolbarEnd}</div>
+        <div data-testid="stub-empty-state">{props.emptyState}</div>
+      </div>
+    );
+  },
+}));
+
+function jsonResponse(payload: unknown, status = 200) {
+  return { ok: status < 400, status, json: async () => payload } as unknown as Response;
+}
+
+const DEV_1 = '11111111-1111-4111-8111-111111111111';
+
+function summary(id: string, hostname: string): DeviceSummary {
+  return {
+    rowId: `agent:${id}`, id, class: 'agent', orgId: 'org-1', orgName: 'Org One', siteId: 'site-1', siteName: 'Main',
+    agentId: 'a1', hostname, displayName: null, status: 'online', os: 'windows', osVersion: '11', osBuild: null,
+    architecture: null, deviceRole: 'workstation', isHeadless: null, pendingReboot: null, cpuPercent: null,
+    ramPercent: null, batteryStatus: null, cpuModel: null, cpuCores: null, ramTotalMb: null, diskTotalGb: null,
+    serialNumber: null, productSku: null, hardwareModel: null, lastSeenAt: null, enrolledAt: null,
+    agentVersion: null, watchdogVersion: null, helperVersion: null, agentServerUrl: null, wanIp: null, lanIp: null,
+    tags: [], lastUser: null, uptimeSeconds: null, desktopAccess: null, activeVpns: null, reliabilityScore: null,
+    hardwareHealth: null, linkGroupId: null, linkGroupRole: null,
+  };
+}
+
+const urlsFetched = () => vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url));
+
+function setPreview(state: 'on' | 'off' | 'unsettled') {
+  useFeaturesStore.setState({
+    loaded: state !== 'unsettled',
+    configOk: state !== 'unsettled',
+    previewFeatures: state === 'on' ? ['device_list_v2'] : [],
+    // Settled so the store does not request /config itself.
+    load: async () => {},
+  } as never);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  listView.props = null;
+  window.localStorage.clear();
+  history.replaceState(null, '', '/devices');
+  vi.mocked(fetchAllDevices).mockResolvedValue({ data: [{ id: DEV_1, hostname: 'host-alpha', osType: 'windows', status: 'online', orgId: 'org-1', siteId: 'site-1', tags: [] }] } as never);
+  vi.mocked(fetchAllNetworkDevices).mockResolvedValue({ data: [], total: 0, pagesWalked: 1 } as never);
+  vi.mocked(fetchAllManualAssets).mockResolvedValue({ data: [], total: 0, pagesWalked: 1 } as never);
+  vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+    if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+    return jsonResponse({ data: [] });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('DevicesPage — device_list_v2 off', () => {
+  it('renders the old list, reads the whole fleet and never calls POST /devices/query', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
+    expect(fetchAllDevices).toHaveBeenCalled();
+    expect(urlsFetched()).toContain('/device-groups?includeMemberships=true');
+    expect(urlsFetched().some((url) => url.startsWith('/devices/query'))).toBe(false);
+    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
+  });
+
+  it('waits for the preview answer before the old list reads anything', async () => {
+    setPreview('unsettled');
+    render(<DevicesPage />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchAllDevices).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
+
+    act(() => setPreview('off'));
+    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
+    expect(fetchAllDevices).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DevicesPage — device_list_v2 on', () => {
+  it('mounts the new list and makes none of the old list\'s fleet reads', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    await waitFor(() => expect(urlsFetched()).toContain('/orgs'));
+    expect(fetchAllDevices).not.toHaveBeenCalled();
+    expect(fetchAllNetworkDevices).not.toHaveBeenCalled();
+    expect(fetchAllManualAssets).not.toHaveBeenCalled();
+    expect(urlsFetched()).not.toContain('/device-groups?includeMemberships=true');
+    expect(urlsFetched().some((url) => url.startsWith('/filters/preview'))).toBe(false);
+    expect(screen.queryByTestId('device-list')).toBeNull();
+    // The page's own filter toolbar belongs to the old list; the new list draws its own.
+    expect(screen.queryByTestId('device-filter-toolbar-stub')).toBeNull();
+    expect(screen.getByTestId('device-list-v2-stub').getAttribute('data-context')).toBe(JSON.stringify({ scope: 'all' }));
+  });
+
+  it('passes the organization scope when one organization is selected', async () => {
+    orgStoreState.currentOrgId = 'org-1';
+    orgStoreState.allOrgs = false;
+    orgStoreState.organizations = [{ id: 'org-1', name: 'Org One' }];
+    try {
+      setPreview('on');
+      render(<DevicesPage />);
+      const stub = await screen.findByTestId('device-list-v2-stub');
+      expect(JSON.parse(stub.getAttribute('data-context')!)).toEqual({ scope: 'org', orgId: 'org-1' });
+    } finally {
+      orgStoreState.currentOrgId = null;
+      orgStoreState.allOrgs = true;
+      orgStoreState.organizations = [];
+    }
+  });
+
+  it('an action from the new list reaches the page handler with the rows it loaded', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    const row = summary(DEV_1, 'host-alpha');
+    act(() => listView.props!.onRowsLoaded!([row]));
+    await act(async () => {
+      await listView.props!.handlers['run-script']!([row]);
+    });
+    expect(await screen.findByTestId('pick-script')).toBeInTheDocument();
+  });
+
+  it('hands over no Compare handler while device_compare is not previewed', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    const stub = await screen.findByTestId('device-list-v2-stub');
+    const handlers = stub.getAttribute('data-handlers')!.split(',');
+    expect(handlers).toContain('reboot');
+    expect(handlers).toContain('run-script');
+    expect(handlers).not.toContain('compare');
+  });
+
+  it('the header Refresh reads the new list again instead of the whole fleet', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    const stub = await screen.findByTestId('device-list-v2-stub');
+    expect(stub.getAttribute('data-refresh-key')).toBe('0');
+    fireEvent.click(screen.getByTestId('devices-page-refresh'));
+    await waitFor(() => expect(screen.getByTestId('device-list-v2-stub').getAttribute('data-refresh-key')).toBe('1'));
+    expect(fetchAllDevices).not.toHaveBeenCalled();
+  });
+
+  it('the grid toggle stays on the old path', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
+    await waitFor(() => expect(fetchAllDevices).toHaveBeenCalled());
+    expect(await screen.findByTestId('device-grid-header-strip')).toBeInTheDocument();
+  });
+});

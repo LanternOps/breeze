@@ -230,6 +230,15 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(queries.every((q) => q.class === 'agent')).toBe(true);
   });
 
+  it('reports each page of rows it loads to the page', async () => {
+    serve(() => ({ rows: [summary(1), summary(2)], total: 2 }));
+    const onRowsLoaded = vi.fn();
+    renderView({ onRowsLoaded });
+    await findRow('host-1');
+    expect(onRowsLoaded).toHaveBeenCalledTimes(1);
+    expect(onRowsLoaded.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(2)]);
+  });
+
   it('shows the page empty state when nothing is listed and no filter is set', async () => {
     serve(() => ({ rows: [], total: 0 }));
     renderView({ emptyState: <p data-testid="devices-empty-next-step">Add a device</p> });
