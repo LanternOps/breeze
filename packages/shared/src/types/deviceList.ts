@@ -33,6 +33,41 @@ export interface DeviceListSoftwareProjection {
   lastSeen: string | null;
 }
 
+/** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
+export interface DeviceListPatchProjectionArgs {
+  ringId?: string;
+}
+
+/** `projections.patch` of a row: the device's outstanding patches (`device_patches.status = 'pending'`). `approved + awaitingApproval + failed = pending`. */
+export interface DeviceListPatchProjection {
+  /** Outstanding patch rows. */
+  pending: number;
+  /** Outstanding, latest install attempt not failed, approved. */
+  approved: number;
+  /** Outstanding, latest install attempt not failed, not approved. */
+  awaitingApproval: number;
+  /** Outstanding and the latest install attempt failed. */
+  failed: number;
+  /** Outstanding with effective severity critical. */
+  critical: number;
+  /** Outstanding with effective severity important. */
+  important: number;
+  /** Outstanding with source microsoft, apple or linux. */
+  os: number;
+  /** Outstanding with source third_party or custom. */
+  thirdParty: number;
+  /** Distinct container (repository, tag) with any replica behind. */
+  staleImages: number;
+  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
+  compliant: boolean;
+  /** Latest patch install (ISO 8601, UTC). */
+  lastInstalledAt: string | null;
+  /** Latest patch scan (ISO 8601, UTC). */
+  lastScannedAt: string | null;
+  /** The later of lastInstalledAt and lastScannedAt (ISO 8601, UTC). */
+  lastActivity: string | null;
+}
+
 export interface DeviceListQuery {
   scope: { orgIds?: string[]; siteIds?: string[]; groupIds?: string[] };
   class: DeviceListClass; // W1a accepts 'agent' only; W3a1 adds the rest

@@ -857,6 +857,8 @@ apps/web/src/lib/__tests__/no-fixed-inset-overlay.test.ts
 apps/web/src/lib/__tests__/no-handwritten-tablist.test.ts
 apps/web/src/lib/__tests__/no-hash-in-usestate.test.ts
 apps/web/src/lib/__tests__/no-locale-date-time.test.ts
+apps/web/src/lib/__tests__/no-new-device-tables.test.ts
+apps/web/src/lib/__tests__/no-new-fetch-all-devices.test.ts
 apps/web/src/lib/__tests__/no-orphan-pages.test.ts
 apps/web/src/lib/__tests__/no-silent-mutations.test.ts
 apps/web/src/lib/__tests__/no-translated-comparisons.test.ts

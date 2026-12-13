@@ -5669,6 +5669,9 @@
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"
   },
   "deviceListV2": {
+    "label": "Geräte",
+    "openInDevices": "In Geräte öffnen",
+    "matchingNotAvailable": "Aktionen für alle passenden Geräte sind in dieser Liste noch nicht verfügbar. Markieren Sie stattdessen die Geräte auf der Seite.",
     "actions": {
       "compare": "Vergleichen",
       "reboot": "Neu starten",

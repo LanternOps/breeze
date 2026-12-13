@@ -5,8 +5,9 @@
  * (W3a1, `classes.ts`): one class, or all three in one order.
  *
  * Reads, in sequence, never concurrently:
- *   1. the named device groups, one batched read (only when the request names
- *      a group in `scope.groupIds` or a `groupId` condition);
+ *   1. the references the request names, one read (only when it names a
+ *      group in `scope.groupIds` or a `groupId` condition, or includes a
+ *      projection whose args need a check, such as a `patch` ring);
  *   2. the page, one statement (per-row fields come from one-to-one joins and
  *      laterals evaluated for the page's rows only);
  *   3. the reachability of the page's network rows (only when the page holds
@@ -231,7 +232,12 @@ export async function runDeviceListQuery(
   };
 }
 
-/** Read 1: the 404 unless the caller may read every group the request names (no read when it names none). */
+/**
+ * Read 1: every named device group must be readable
+ * ({@link assertReadableGroups}), and so must anything an included
+ * projection's args name (a `patch` ring). Skipped when there is nothing to
+ * check, so such a request keeps only its page and count reads.
+ */
 export async function assertCompiledGroupsReadable(
   compiled: CompiledDeviceListQuery,
   auth: DeviceListAuth,
@@ -239,8 +245,12 @@ export async function assertCompiledGroupsReadable(
   deadline: number,
   clock: () => number,
 ): Promise<void> {
-  if (compiled.groupIds.length === 0) return;
-  await boundedRead(deadline, clock, (tx) => assertReadableGroups(tx, auth, permissions, compiled.groupIds));
+  const { argChecks } = compiled.projections;
+  if (compiled.groupIds.length === 0 && argChecks.length === 0) return;
+  await boundedRead(deadline, clock, async (tx) => {
+    await assertReadableGroups(tx, auth, permissions, compiled.groupIds);
+    for (const check of argChecks) await check(tx, auth);
+  });
 }
 
 /**

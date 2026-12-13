@@ -11,6 +11,9 @@
  */
 import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { FilterQueryTx } from '../../filterEngine';
+import type { DeviceListAuth } from '../scope';
+import { patchProjection } from './patch';
 import { softwareProjection } from './software';
 
 export interface DeviceListProjectionFilterField {
@@ -27,6 +30,14 @@ export interface DeviceListProjectionFilterField {
    */
   compile(operator: string, value: unknown, args: unknown): SQL;
 }
+
+/**
+ * A check of one projection's parsed args against what the caller may read
+ * (W6a: the `patch` ring). It runs inside the request's first read, with the
+ * named groups' check, under the caller's row security, and throws a typed
+ * 404 for anything the caller cannot read.
+ */
+export type DeviceListArgsCheck = (tx: FilterQueryTx, auth: DeviceListAuth) => Promise<void>;
 
 export interface DeviceListProjection {
   name: string;
@@ -55,8 +66,16 @@ export interface DeviceListProjection {
    */
   sortKeyTypes?: Record<string, string>;
   filterFields?: Record<string, DeviceListProjectionFilterField>;
+  /**
+   * The read check the parsed args need, or `undefined` when they name
+   * nothing to check (then the projection adds no read). Called while
+   * compiling, which stays free of reads; the check itself runs in the
+   * request's first read.
+   */
+  verifyArgs?(args: unknown): DeviceListArgsCheck | undefined;
 }
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
+  patch: patchProjection,
 });

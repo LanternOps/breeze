@@ -16,6 +16,7 @@ const helper = vi.hoisted(() => ({
   unionRows: [] as Array<{ cls: string; row: Record<string, unknown> }>,
   /** Rows the agent page statement returns. */
   agentRows: [] as Array<Record<string, unknown>>,
+  ringRows: [] as Array<{ partnerId: string; kind: string }>,
   /** The rendered SQL of every page statement, and of every count statement, in order. */
   pageSql: [] as string[],
   countSql: [] as string[],
@@ -68,9 +69,9 @@ function fakeTx(index: number) {
       helper.pageSql.push(text);
       return settle('page', text.includes('to_jsonb(list_row)') ? helper.unionRows : helper.agentRows);
     },
-    select: () => ({
+    select: (shape: Record<string, unknown>) => ({
       from: () => ({
-        where: () => settle('groups', helper.groupRows),
+        where: () => ('kind' in shape ? settle('ring', helper.ringRows) : settle('groups', helper.groupRows)),
       }),
     }),
   };
@@ -109,6 +110,7 @@ beforeEach(() => {
   helper.groupRows.length = 0;
   helper.unionRows.length = 0;
   helper.agentRows.length = 0;
+  helper.ringRows.length = 0;
   helper.pageSql.length = 0;
   helper.countSql.length = 0;
   helper.reachabilityIds.length = 0;
@@ -401,6 +403,78 @@ describe('runDeviceListQuery', () => {
         const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: cls, sort: { key: 'software.app.version', dir: 'asc' } }).catch((e) => e);
         expect(error, cls).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } });
         expect(error.message, cls).toMatch(/needs its projection/);
+      }
+      expect(helper.calls).toHaveLength(0);
+    });
+  });
+
+  describe('the patch projection\'s ring', () => {
+    const ringId = '44444444-4444-4444-8444-444444444444';
+    const withRing = { ...baseQuery, include: [{ name: 'patch', args: { ringId } }] } as DeviceListQueryInput;
+    const partnerId = '11111111-1111-4111-8111-111111111111';
+
+    it('is checked in one reference read before the page and the count', async () => {
+      helper.ringRows.push({ partnerId, kind: 'ring' });
+      await runDeviceListQuery(partnerAuth(1), undefined, withRing);
+      expect(helper.statements).toEqual(['0:jit-off', '0:ring', '1:jit-off', '1:page', '2:jit-off', '2:count']);
+    });
+
+    it('shares the reference read with the named groups', async () => {
+      const groupId = '22222222-2222-4222-8222-222222222222';
+      const auth = partnerAuth(1);
+      helper.groupRows.push({ id: groupId, orgId: auth.accessibleOrgIds![0]!, partnerId: null, siteId: null });
+      helper.ringRows.push({ partnerId, kind: 'ring' });
+      await runDeviceListQuery(auth, undefined, { ...withRing, scope: { groupIds: [groupId] } } as DeviceListQueryInput);
+      expect(helper.statements).toEqual(['0:jit-off', '0:groups', '0:ring', '1:jit-off', '1:page', '2:jit-off', '2:count']);
+    });
+
+    it('adds no read when the projection names no ring', async () => {
+      await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, include: [{ name: 'patch', args: {} }] });
+      expect(helper.statements).toEqual(['0:jit-off', '0:page', '1:jit-off', '1:count']);
+    });
+
+    it('is 404 PATCH_RING_NOT_FOUND, before any page read, when it is unknown, another partner\'s, or not a ring', async () => {
+      for (const row of [null, { partnerId: '55555555-5555-4555-8555-555555555555', kind: 'ring' }, { partnerId, kind: 'legacy' }]) {
+        helper.calls.length = 0;
+        helper.ringRows.length = 0;
+        if (row) helper.ringRows.push(row);
+        const error = await runDeviceListQuery(partnerAuth(1), undefined, withRing).catch((e) => e);
+        expect(error, JSON.stringify(row)).toBeInstanceOf(DeviceListQueryError);
+        expect(error, JSON.stringify(row)).toMatchObject({ status: 404, errorCode: 'PATCH_RING_NOT_FOUND' });
+        expect(helper.calls).toHaveLength(1);
+      }
+    });
+
+    it('is checked for a count-only request too', async () => {
+      const error = await runDeviceListQuery(partnerAuth(1), undefined, withRing, { countOnly: true }).catch((e) => e);
+      expect(error).toMatchObject({ status: 404, errorCode: 'PATCH_RING_NOT_FOUND' });
+      expect(helper.statements).toEqual(['0:jit-off', '0:ring']);
+      helper.statements.length = 0;
+      helper.calls.length = 0;
+      helper.ringRows.push({ partnerId, kind: 'ring' });
+      await runDeviceListQuery(partnerAuth(1), undefined, withRing, { countOnly: true });
+      expect(helper.statements).toEqual(['0:jit-off', '0:ring', '1:jit-off', '1:count']);
+    });
+
+    it('a system caller may name any partner\'s ring', async () => {
+      helper.ringRows.push({ partnerId: '55555555-5555-4555-8555-555555555555', kind: 'ring' });
+      const auth = { ...partnerAuth(1), scope: 'system', partnerId: null } as DeviceListAuth;
+      const page = await runDeviceListQuery(auth, undefined, withRing);
+      expect(page.pagination.total).toBe(7);
+    });
+
+    it('answers 503 without calling the timeout helper when the deadline is spent before the reference read', async () => {
+      const error = await runDeviceListQuery(partnerAuth(1), undefined, withRing, {
+        clock: clockOf(0, DEVICE_LIST_REQUEST_DEADLINE_MS),
+      }).catch((e) => e);
+      expect(error).toMatchObject({ status: 503, errorCode: 'LIST_QUERY_TIMEOUT' });
+      expect(helper.calls).toHaveLength(0);
+    });
+
+    it('refuses args that do not parse, before any read', async () => {
+      for (const args of [{ ringId: 'not-a-uuid' }, { other: true }, { ringId: 7 }, { ringId, extra: 1 }] as unknown[]) {
+        const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, include: [{ name: 'patch', args }] }).catch((e) => e);
+        expect(error, JSON.stringify(args)).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['include', 0, 'args'] } });
       }
       expect(helper.calls).toHaveLength(0);
     });

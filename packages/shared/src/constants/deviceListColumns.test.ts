@@ -22,12 +22,29 @@ describe('DEVICE_LIST_SORT', () => {
     expect([...DEVICE_LIST_SORT_KEYS].sort()).toEqual(keys.sort());
   });
   it('isDeviceListSortKey accepts a projection sort key, which is never a column key', () => {
-    expect(DEVICE_LIST_PROJECTION_SORT_KEYS).toEqual(['software.app.version']);
+    expect(DEVICE_LIST_PROJECTION_SORT_KEYS).toEqual([
+      'software.app.version',
+      'patch.attention',
+      'patch.pending',
+      'patch.critical',
+      'patch.failed',
+      'patch.approved',
+      'patch.awaitingApproval',
+      'patch.os',
+      'patch.thirdParty',
+      'patch.staleImages',
+      'patch.lastActivity',
+      'patch.lastInstalledAt',
+      'patch.lastScannedAt',
+    ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
+      expect(isDeviceListSortKey(unknown)).toBe(false);
+    }
   });
   it('isDeviceListSortKey accepts column keys and custom.<key> only', () => {
     expect(isDeviceListSortKey('hostname')).toBe(true);

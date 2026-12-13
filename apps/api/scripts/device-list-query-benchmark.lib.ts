@@ -17,6 +17,12 @@ export const DEVICE_LIST_BENCHMARK_TARGETS = Object.freeze({
     concurrentFilter: 600,
     /** W4a: the `software` projection with the three-condition filter, sorted by version. */
     softwareProjection: 600,
+    /** W6a: `patch` included, sorted by `patch.attention desc`, all organizations, page 1, size 50. */
+    patchProjectionSorted: 600,
+    /** W6a: filter `patch.failed greaterThan 0`, with the count. */
+    patchFailedFilterWithCount: 600,
+    /** W6a: a site-restricted organization user, `ringId` set, filter `patch.compliant equals false`. */
+    patchRingSiteRestricted: 600,
   }),
   sortP95MsMax: 300,
   /** O1b (#13852 W3a1): run with `--classes`; network and manual assets seeded. */

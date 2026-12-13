@@ -24,6 +24,7 @@ export const FEATURE_MATURITY = {
   backup_instant_boot: 'hidden',
   hp_warranty_collection: 'hidden',
   remote_multi_monitor: 'hidden',
+  device_list_v2: 'hidden',
   // beta
   linux_agent: 'beta',
   patching_macos: 'beta',
@@ -104,7 +105,7 @@ export const DOCS_ONLY_FEATURE_KEYS = [
  * `apps/api/src/__tests__/partnerPreviewableKeys.contract.test.ts` enforces that. Registry order.
  */
 export const PARTNER_PREVIEWABLE_FEATURE_KEYS: readonly HiddenFeatureKey[] = Object.freeze(
-  ['device_compare', 'session_recording', 'asset_circuits', 'remote_multi_monitor'] as HiddenFeatureKey[],
+  ['device_compare', 'session_recording', 'asset_circuits', 'remote_multi_monitor', 'device_list_v2'] as HiddenFeatureKey[],
 );
 
 /** True for a hidden key listed in PARTNER_PREVIEWABLE_FEATURE_KEYS. Never true for a non-string. */

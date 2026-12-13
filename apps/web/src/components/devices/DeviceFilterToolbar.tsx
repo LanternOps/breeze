@@ -395,6 +395,7 @@ export function DeviceFilterToolbar({
             aria-label={t("deviceFilterToolbar.searchDevices")}
             value={listFilters.search}
             onChange={(e) => patch({ search: e.target.value })}
+            data-testid="device-filter-search"
             className="w-full appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
           />
         </div>

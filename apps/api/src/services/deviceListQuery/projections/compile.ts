@@ -12,12 +12,14 @@
  * - `empty`: the value a row with none of the projection's data carries (every
  *   network and manual row, feature #13852 W3a1);
  * - `deviceReportedFields`: the filter fields whose values devices report about
- *   themselves, for the targets' confirmation (contract C7).
+ *   themselves, for the targets' confirmation (contract C7);
+ * - `argChecks`: the read checks the included projections' args need (a
+ *   `patch` ring), run in the request's first read with the groups' check.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { DeviceListProjectionRequest } from '@breeze/shared';
 import { invalidListQuery } from '../errors';
-import { DEVICE_LIST_PROJECTIONS } from './index';
+import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck } from './index';
 
 export type ProjectionLeafCompiler = (operator: string, value: unknown) => SQL;
 
@@ -36,6 +38,7 @@ export interface CompiledDeviceListProjections {
   columns: SQL[];
   empty: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   deviceReportedFields: ReadonlySet<string>;
+  argChecks: DeviceListArgsCheck[];
 }
 
 const columnAlias = (name: string): string => `proj_${name}`;
@@ -54,7 +57,10 @@ export function compileDeviceListProjections(
     sortKeys: Record<string, CompiledProjectionSortKey>;
     empty: Record<string, Readonly<Record<string, unknown>>>;
     deviceReportedFields: Set<string>;
-  } = { names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [], empty: {}, deviceReportedFields: new Set() };
+  } = {
+    names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [],
+    empty: {}, deviceReportedFields: new Set(), argChecks: [],
+  };
 
   (include ?? []).forEach((request, index) => {
     if (!Object.prototype.hasOwnProperty.call(DEVICE_LIST_PROJECTIONS, request.name)) {
@@ -87,6 +93,8 @@ export function compileDeviceListProjections(
       compiled.filterFields.set(field, (operator, value) => definition.compile(operator, value, args));
       if (definition.deviceReported) compiled.deviceReportedFields.add(field);
     }
+    const check = projection.verifyArgs?.(args);
+    if (check) compiled.argChecks.push(check);
   });
   return compiled;
 }
