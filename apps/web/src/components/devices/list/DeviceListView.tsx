@@ -231,7 +231,6 @@ export function DeviceListView(props: DeviceListViewProps) {
     });
     return [...standard, ...extra];
     // `can` is rebuilt every render; `permissions` is what it reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, permissions, handlerKey, messagingEnabled, pageActions]);
 
   const toolbar = (api: ListToolbarApi) => (
