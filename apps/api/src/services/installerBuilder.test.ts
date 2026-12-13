@@ -685,8 +685,48 @@ describe('fetchVerifiedMacosPkg', () => {
       });
 
       await expect(fetchVerifiedMacosPkg('arm64')).resolves.toMatchObject({ buffer: asset });
-      expect(getObject).toHaveBeenCalledWith(`agent/${assetName}`);
+      expect(getObject).toHaveBeenCalledWith(`agent/${assetName}`, expect.any(AbortSignal));
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('S3 mode bounds the body read by a total deadline, like the GitHub path (#13938 review)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'breeze-s3-stall-'));
+    const binaryDir = join(root, 'agent');
+    const assetName = 'breeze-agent-darwin-arm64.pkg';
+    const asset = Buffer.from('synthetic-s3-pkg');
+    const signed = signedReleaseManifest(assetName, asset, {
+      platformTrust: 'macos-developer-id-notarization-required', edition: 'self-host',
+      signingIdentity: identity, signingTeamId: 'D8W6N2JYMA',
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      mkdirSync(binaryDir);
+      writeFileSync(join(root, 'release-artifact-manifest.json'), signed.manifest);
+      writeFileSync(join(root, 'release-artifact-manifest.json.ed25519'), signed.signature);
+      process.env = {
+        ...originalEnv,
+        BINARY_SOURCE: 'local', BINARY_VERSION: '1.2.3', BINARY_EDITION: 'self-host',
+        AGENT_BINARY_DIR: binaryDir,
+        RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: signed.publicKey,
+        S3_BUCKET: 'synthetic', S3_ACCESS_KEY: 'synthetic', S3_SECRET_KEY: 'synthetic',
+      };
+      // Sends half the object, then nothing, forever.
+      const stalled = new Readable({ read() {} });
+      stalled.push(asset.subarray(0, 8));
+      const getObject = vi.spyOn(s3Storage, 'getObjectStream')
+        .mockResolvedValue({ body: stalled, contentLength: asset.length });
+      getObject.mockClear(); // an earlier test's spy may still hold its calls
+
+      const fetching = fetchVerifiedMacosPkg('arm64');
+      const outcome = fetching.then(() => 'resolved', (err: Error) => err.message);
+      await vi.waitFor(() => expect(getObject).toHaveBeenCalled()); // deadline armed
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000);
+      await expect(outcome).resolves.toMatch(/deadline/);
+      expect(stalled.destroyed).toBe(true);
+    } finally {
+      vi.useRealTimers();
       rmSync(root, { recursive: true, force: true });
     }
   });

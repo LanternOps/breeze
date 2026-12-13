@@ -433,7 +433,9 @@ export async function readHashedArtifactBytes(
     throw new Error(`Release artifact ${assetName} has an invalid expected size`);
   }
   const chunks = isWebReadableStream(source) ? webStreamChunks(source) : source;
-  const buffer = Buffer.allocUnsafe(expectedSize);
+  // Allocated on the first byte, not up front: a body that stalls before
+  // delivering anything holds no artifact-sized buffer.
+  let buffer: Buffer | null = null;
   const hash = createHash("sha256");
   let offset = 0;
   for await (const chunk of chunks) {
@@ -442,6 +444,8 @@ export async function readHashedArtifactBytes(
       // Leaving the loop by throwing cancels/destroys the source.
       throw new Error(`Release artifact ${assetName} exceeded its signed size`);
     }
+    if (bytes.length === 0) continue;
+    buffer ??= Buffer.allocUnsafe(expectedSize);
     buffer.set(bytes, offset);
     // Hash what was stored, so the digest is of exactly the bytes returned.
     hash.update(buffer.subarray(offset, offset + bytes.length));
@@ -452,7 +456,10 @@ export async function readHashedArtifactBytes(
       `Release artifact size mismatch for ${assetName}: expected ${expectedSize}, got ${offset}`,
     );
   }
-  const result: HashedArtifactBytes = Object.freeze({ buffer, sha256: hash.digest("hex") });
+  const result: HashedArtifactBytes = Object.freeze({
+    buffer: buffer ?? Buffer.alloc(0),
+    sha256: hash.digest("hex"),
+  });
   hashedByReader.add(result);
   return result;
 }
@@ -730,9 +737,11 @@ type ReleaseArtifactVerificationArgs = {
 export async function verifyReleaseArtifactBuffer(
   args: ReleaseArtifactVerificationArgs & { assetBuffer: Buffer },
 ): Promise<VerifiedReleaseArtifact> {
+  // The digest is computed only after the signature and size checks pass, so
+  // a doomed input (bad signature, wrong length) is never hashed.
   return verifyAssetDigestAgainstManifest(args, {
     size: args.assetBuffer.length,
-    sha256: sha256Hex(args.assetBuffer),
+    sha256: () => sha256Hex(args.assetBuffer),
   });
 }
 
@@ -749,15 +758,16 @@ export async function verifyHashedReleaseArtifact(
       `Release artifact ${args.assetName} was not hashed by readHashedArtifactBytes`,
     );
   }
+  const { sha256 } = args.asset;
   return verifyAssetDigestAgainstManifest(args, {
     size: args.asset.buffer.length,
-    sha256: args.asset.sha256,
+    sha256: () => sha256,
   });
 }
 
 async function verifyAssetDigestAgainstManifest(
   args: ReleaseArtifactVerificationArgs,
-  actual: { size: number; sha256: string },
+  actual: { size: number; sha256: () => string },
 ): Promise<VerifiedReleaseArtifact> {
   verifyManifestSignature(args.manifestBytes, args.signatureBytes);
   const manifest = parseManifest(args.manifestBytes);
@@ -776,7 +786,7 @@ async function verifyAssetDigestAgainstManifest(
     );
   }
 
-  const actualSha256 = actual.sha256;
+  const actualSha256 = actual.sha256();
   assertSha256Equal(actualSha256, entry.sha256, args.assetName);
   const publisher = readMacosPublisher(
     entry,

@@ -22,6 +22,7 @@ import {
   peekVerifiedGithubReleaseArtifact,
   probeSafeReleaseArtifact,
   readHashedArtifactBytes,
+  releaseArtifactDownloadDeadlineMs,
   verifyHashedReleaseArtifact,
   verifyReleaseArtifactManifestAsset,
   type HashedArtifactBytes,
@@ -356,13 +357,10 @@ export async function buildMacosInstallerZip(
 const MAX_MACOS_INSTALLER_BYTES = 128 * 1024 * 1024;
 const MACOS_PLATFORM_TRUST = 'macos-developer-id-notarization-required';
 const VERIFIED_MACOS_PKG_CACHE_MS = 5 * 60 * 1000;
-const verifiedMacosPkgCache = new Map<
-  'amd64' | 'arm64',
-  { expiresAt: number; value: Promise<VerifiedCopy> }
->();
 
 export function __resetVerifiedMacosPkgCache(): void {
-  verifiedMacosPkgCache.clear();
+  macosPkgCaches.amd64.reset();
+  macosPkgCaches.arm64.reset();
 }
 
 /**
@@ -496,6 +494,126 @@ async function isVerifiedCopyCurrent(copy: VerifiedCopy, spec: InstallerAssetSpe
   const { selected } = await resolveLocalArtifact(spec.local);
   if (!isSameVerifiedReleaseArtifact(selected, copy.artifact)) return false;
   return sameDiskFile(diskFileIdentity(await stat(spec.local.diskPath)), copy.origin.disk);
+}
+
+/**
+ * One installer asset's verified copy, shared by requests and a background
+ * warmer (#13938). Requests take the cached copy while it is unexpired and
+ * otherwise start a fetch that concurrent requests share. The warmer keeps
+ * the copy warm by re-checking the signed release identity, not the bytes.
+ *
+ * Ordering. Every change to the entry bumps `generation`. A fetch publishes
+ * its in-flight entry when it STARTS, so the entry is always the newest
+ * observation. A warmer tick writes only if the generation is still the one
+ * it started from, so an older observation can never overwrite, extend or
+ * reinstate anything after a newer fetch or eviction.
+ *
+ * Freshness. A tick extends the copy only to (start of its re-check + TTL),
+ * so a re-check that read the old signed pair just before a rotation and
+ * finished late cannot vouch for the copy beyond its own observation; one
+ * that finishes after that point extends nothing. A tick that does not
+ * confirm the identity never leaves the old copy serving: a changed
+ * identity (new digest, new release, changed file) replaces it at once with
+ * the shared in-flight fetch of the new one, and a re-check that fails
+ * (signed removal, refused manifest, origin unreachable) evicts it, so
+ * requests make their own fetch and are refused exactly as they were before
+ * the warmer re-checked identities.
+ */
+class VerifiedCopyCache {
+  private entry: { expiresAt: number; value: Promise<VerifiedCopy> } | null = null;
+  private generation = 0;
+  private warmInFlight: Promise<void> | null = null;
+
+  constructor(
+    private readonly opts: {
+      ttlMs: number;
+      spec: () => InstallerAssetSpec;
+      onWarmFailure: (err: unknown) => void;
+    },
+  ) {}
+
+  /** Request path: the unexpired copy, or a fetch shared with concurrent callers. */
+  get(): Promise<VerifiedCopy> {
+    const entry = this.entry;
+    if (entry && entry.expiresAt > Date.now()) return entry.value;
+    return this.refresh();
+  }
+
+  /** Starts a fetch and publishes it at once as the entry. */
+  refresh(): Promise<VerifiedCopy> {
+    const previous = this.entry;
+    const value: Promise<VerifiedCopy> = fetchVerifiedCopy(this.opts.spec())
+      .then((fresh) => keepCachedBufferIfUnchanged(previous?.value, fresh))
+      .catch((err) => {
+        // Only clear our own entry: a newer one may already have replaced it.
+        if (this.entry?.value === value) this.set(null);
+        throw err;
+      });
+    this.set({ expiresAt: Date.now() + this.opts.ttlMs, value });
+    return value;
+  }
+
+  /**
+   * One background tick. Never stacked: while a tick is still running (a
+   * slow origin, bounded on the GitHub and S3 sources by their deadlines),
+   * later ticks are skipped rather than started beside it.
+   */
+  warm(): void {
+    if (this.warmInFlight) return;
+    const tick = this.tick()
+      .catch((err) => this.opts.onWarmFailure(err))
+      .finally(() => {
+        if (this.warmInFlight === tick) this.warmInFlight = null;
+      });
+    this.warmInFlight = tick;
+  }
+
+  /** Test hook: resolves once the tick in flight (if any) has finished. */
+  async settle(): Promise<void> {
+    await this.warmInFlight;
+  }
+
+  reset(): void {
+    this.set(null);
+    this.warmInFlight = null;
+  }
+
+  private set(entry: { expiresAt: number; value: Promise<VerifiedCopy> } | null): void {
+    this.entry = entry;
+    this.generation += 1;
+  }
+
+  private async tick(): Promise<void> {
+    const entry = this.entry;
+    if (!entry || entry.expiresAt <= Date.now()) {
+      // No await before this call: the warmer's first tick must publish its
+      // fetch synchronously so a request arriving right after boot shares it.
+      await this.refresh();
+      return;
+    }
+    const generation = this.generation;
+    const current = await entry.value.catch(() => null);
+    if (this.generation !== generation) return; // superseded, or its own failure evicted it
+    if (!current) {
+      await this.refresh();
+      return;
+    }
+    const observedAt = Date.now();
+    let unchanged: boolean;
+    try {
+      unchanged = await isVerifiedCopyCurrent(current, this.opts.spec());
+    } catch (err) {
+      if (this.generation === generation) this.set(null);
+      throw err;
+    }
+    if (this.generation !== generation) return;
+    if (!unchanged) {
+      await this.refresh();
+      return;
+    }
+    const expiresAt = observedAt + this.opts.ttlMs;
+    if (expiresAt > Date.now()) this.set({ expiresAt, value: entry.value });
+  }
 }
 
 interface LocalManifestPairPaths {
@@ -654,15 +772,42 @@ async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
   let asset: HashedArtifactBytes | null = null;
   let disk: DiskFileIdentity | null = null;
   if (args.s3Key && isS3Configured()) {
-    const remote = await getObjectStream(args.s3Key);
-    if (remote.body) {
-      if (remote.contentLength !== null && remote.contentLength !== selected.size) {
-        remote.body.destroy();
-        throw new Error(
-          `Release artifact ${args.assetName} content length does not match its signed size`,
-        );
+    // One total deadline over the request and the body, sized from the signed
+    // size exactly as the GitHub download's is, so a stalled object read
+    // cannot hold a refresh (and its buffer) open indefinitely.
+    const deadline = new AbortController();
+    const timer = setTimeout(
+      () =>
+        deadline.abort(
+          new Error(`Release artifact ${args.assetName} S3 read exceeded its deadline`),
+        ),
+      releaseArtifactDownloadDeadlineMs(selected.size),
+    );
+    timer.unref?.();
+    try {
+      const remote = await getObjectStream(args.s3Key, deadline.signal);
+      const body = remote.body;
+      if (body) {
+        if (remote.contentLength !== null && remote.contentLength !== selected.size) {
+          body.destroy();
+          throw new Error(
+            `Release artifact ${args.assetName} content length does not match its signed size`,
+          );
+        }
+        if (deadline.signal.aborted) {
+          body.destroy();
+          throw deadline.signal.reason;
+        }
+        const onDeadline = () => body.destroy(deadline.signal.reason as Error);
+        deadline.signal.addEventListener('abort', onDeadline, { once: true });
+        try {
+          asset = await readHashedArtifactBytes(body, selected.size, args.assetName);
+        } finally {
+          deadline.signal.removeEventListener('abort', onDeadline);
+        }
       }
-      asset = await readHashedArtifactBytes(remote.body, selected.size, args.assetName);
+    } finally {
+      clearTimeout(timer);
     }
   }
   if (!asset) {
@@ -686,40 +831,22 @@ async function fetchVerifiedLocalArtifact(args: LocalArtifactArgs): Promise<{
   return { buffer: asset.buffer, verified, disk };
 }
 
-/**
- * Background refresh of one arch's verified pkg (#8333). It first re-checks
- * only the signed release identity (isVerifiedCopyCurrent: the manifest pair,
- * a few KB, plus the file's on-disk identity on the local source) and, when
- * that is unchanged, just extends the cached entry's expiry instead of
- * re-reading the (up to 128 MiB) pkg. Only a changed identity, or no usable
- * cached entry, pays for the body. A failed refresh never evicts a still-good
- * entry. Never called by a request.
- */
-async function refreshVerifiedMacosPkg(arch: 'amd64' | 'arm64'): Promise<void> {
-  const cached = verifiedMacosPkgCache.get(arch);
-  // Every write below re-checks that the entry is still the one this refresh
-  // started from: a request may have replaced a lapsed entry with a newer
-  // release while this refresh awaited the network, and must not be undone.
-  const unchanged = () => verifiedMacosPkgCache.get(arch) === cached;
-  if (cached) {
-    const current = await cached.value.catch(() => null);
-    if (current && (await isVerifiedCopyCurrent(current, macosPkgSpec(arch)))) {
-      if (unchanged()) {
-        verifiedMacosPkgCache.set(arch, {
-          expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
-          value: cached.value,
-        });
-      }
-      return;
-    }
-  }
-  const value = await keepCachedBufferIfUnchanged(cached?.value, await fetchVerifiedMacosPkgUncached(arch));
-  if (unchanged() || !verifiedMacosPkgCache.has(arch)) {
-    verifiedMacosPkgCache.set(arch, {
-      expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
-      value: Promise.resolve(value),
-    });
-  }
+// The macOS pkg cache (#8333, #13938): VerifiedCopyCache per architecture.
+const macosAmd64PkgCache = new VerifiedCopyCache(macosPkgCacheOptions('amd64'));
+const macosArm64PkgCache = new VerifiedCopyCache(macosPkgCacheOptions('arm64'));
+const macosPkgCaches = { amd64: macosAmd64PkgCache, arm64: macosArm64PkgCache };
+
+function macosPkgCacheOptions(arch: 'amd64' | 'arm64') {
+  return {
+    ttlMs: VERIFIED_MACOS_PKG_CACHE_MS,
+    spec: () => macosPkgSpec(arch),
+    onWarmFailure: (err: unknown) => {
+      console.warn(
+        `[installer-builder] background macOS ${arch} pkg cache warm failed (next request falls back to its own fetch):`,
+        describeWarmFailure(err),
+      );
+    },
+  };
 }
 
 // Lazy warmer: armed by the first macOS installer-link pre-flight on this
@@ -736,14 +863,8 @@ function describeWarmFailure(err: unknown): unknown {
 let macosPkgWarmTimer: ReturnType<typeof setInterval> | null = null;
 
 function warmMacosPkgCache(): void {
-  for (const arch of ['amd64', 'arm64'] as const) {
-    refreshVerifiedMacosPkg(arch).catch((err) => {
-      console.warn(
-        `[installer-builder] background macOS ${arch} pkg cache warm failed (next request falls back to its own fetch):`,
-        describeWarmFailure(err),
-      );
-    });
-  }
+  macosPkgCaches.amd64.warm();
+  macosPkgCaches.arm64.warm();
 }
 
 function armMacosPkgWarmer(): void {
@@ -756,21 +877,7 @@ function armMacosPkgWarmer(): void {
 export async function fetchVerifiedMacosPkg(
   arch: 'amd64' | 'arm64',
 ): Promise<VerifiedMacosPackage> {
-  const cached = verifiedMacosPkgCache.get(arch);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const value: Promise<VerifiedCopy> = fetchVerifiedMacosPkgUncached(arch)
-    .then((fresh) => keepCachedBufferIfUnchanged(cached?.value, fresh))
-    .catch((err) => {
-      // Only evict our own entry: the background warmer may have swapped in a
-      // good one while this request's fetch was in flight (#8333).
-      if (verifiedMacosPkgCache.get(arch)?.value === value) verifiedMacosPkgCache.delete(arch);
-      throw err;
-    });
-  verifiedMacosPkgCache.set(arch, {
-    expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
-    value,
-  });
-  return value;
+  return macosPkgCaches[arch].get();
 }
 
 function macosPkgSpec(arch: 'amd64' | 'arm64'): InstallerAssetSpec {
@@ -805,9 +912,6 @@ function macosPkgSpec(arch: 'amd64' | 'arm64'): InstallerAssetSpec {
   };
 }
 
-function fetchVerifiedMacosPkgUncached(arch: 'amd64' | 'arm64'): Promise<VerifiedCopy> {
-  return fetchVerifiedCopy(macosPkgSpec(arch));
-}
 
 // Helper (Tauri desktop app) installer — mirrors fetchVerifiedMacosPkg's
 // verified-fetch-plus-cache shape, extended to the Helper's three platforms.
@@ -887,32 +991,23 @@ async function fetchVerifiedHelperInstallerUncached(os: string): Promise<Verifie
 // caps the exposure on a cold cache or a trickling/hung origin.
 const REGULAR_MSI_FETCH_TIMEOUT_MS = 20_000;
 const REGULAR_MSI_CACHE_MS = 5 * 60 * 1000;
-let regularMsiCache: { expiresAt: number; value: Promise<VerifiedCopy> } | null = null;
+const regularMsiCache = new VerifiedCopyCache({
+  ttlMs: REGULAR_MSI_CACHE_MS,
+  spec: () => regularMsiSpec(),
+  onWarmFailure: (err) => {
+    console.error(
+      '[installer-builder] background MSI cache warm failed (next request falls back to its own fetch):',
+      describeWarmFailure(err),
+    );
+  },
+});
 
 export function __resetRegularMsiCache(): void {
-  regularMsiCache = null;
-}
-
-// Unconditionally issues a fresh fetch, publishes it as the cache entry (so
-// concurrent requests share the one in-flight fetch) and anchors the entry's
-// expiry to now + REGULAR_MSI_CACHE_MS. Used by fetchRegularMsi() on a genuine
-// cache miss, and by the background warmer when it has no verified copy to
-// keep (cold start, or the last fetch failed).
-function refreshRegularMsiCache(): Promise<VerifiedCopy> {
-  const value: Promise<VerifiedCopy> = fetchRegularMsiUncached().catch((err) => {
-    // Only clear our own entry: a slow failing refresh must not wipe a newer
-    // entry a later refresh (e.g. the next warmer tick) has already stored.
-    if (regularMsiCache?.value === value) regularMsiCache = null;
-    throw err;
-  });
-  regularMsiCache = { expiresAt: Date.now() + REGULAR_MSI_CACHE_MS, value };
-  return value;
+  regularMsiCache.reset();
 }
 
 export async function fetchRegularMsi(): Promise<Buffer> {
-  const entry = regularMsiCache && regularMsiCache.expiresAt > Date.now() ? regularMsiCache : null;
-  const copy = await (entry ? entry.value : refreshRegularMsiCache());
-  return copy.buffer;
+  return (await regularMsiCache.get()).buffer;
 }
 
 // Every caller of fetchRegularMsi() (the authenticated /:id/installer/:platform
@@ -939,80 +1034,18 @@ export async function fetchRegularMsi(): Promise<Buffer> {
 // MSI's bytes (#13938): the bytes of a verified release asset cannot change
 // while its signed manifest entry does not, so re-downloading and re-hashing
 // them on every tick bought nothing. Bytes are fetched only on a cold cache,
-// after a failed fetch, or when the identity changed.
+// after a failed fetch, or when the identity changed; see VerifiedCopyCache
+// for the ordering and freshness rules.
 const REGULAR_MSI_WARM_SAFETY_MARGIN_MS = 30_000;
 let regularMsiWarmTimer: ReturnType<typeof setInterval> | null = null;
-let regularMsiWarmInFlight: Promise<void> | null = null;
 
 function warmRegularMsiCache(): void {
-  // A tick still running is not stacked on; the next tick after it finishes
-  // picks up. On the GitHub source a tick is bounded by the fetch timeout;
-  // a local disk read is not (nor was it before), and a request reading the
-  // same stalled disk would hang the same way.
-  if (regularMsiWarmInFlight) return;
-  regularMsiWarmInFlight = refreshRegularMsiInBackground()
-    .catch((err) => {
-      console.error(
-        '[installer-builder] background MSI cache warm failed (next request falls back to its own fetch):',
-        describeWarmFailure(err),
-      );
-    })
-    .finally(() => {
-      regularMsiWarmInFlight = null;
-    });
-}
-
-/**
- * One warmer tick. Never called by a request.
- *
- * - No verified copy held (cold start, or the last fetch failed): fetch one,
- *   published as the shared in-flight entry so a request arriving meanwhile
- *   waits on this fetch instead of starting its own.
- * - A verified copy whose release identity is unchanged: extend its expiry,
- *   touching no bytes. The expiry must roll forward on every tick even though
- *   the entry has not expired yet: the 270 s interval is shorter than the
- *   5 min TTL only relative to the last re-anchoring, so an entry left at its
- *   original fetch time would otherwise lapse between two ticks.
- * - A changed identity: fetch and verify the new copy in the background and
- *   swap it in only once it has passed verification. The previous verified
- *   copy keeps serving meanwhile, and on failure it is left alone, neither
- *   evicted nor extended, so it lapses at its own TTL and requests fall back
- *   to their own fetch, exactly as after any failed refresh.
- *
- * A re-check that cannot complete (origin down, manifest refused) throws out
- * of the tick before anything is extended or fetched; the entry lapses at its
- * TTL unless the next tick's re-check succeeds.
- */
-async function refreshRegularMsiInBackground(): Promise<void> {
-  const entry = regularMsiCache;
-  if (!entry) {
-    // No await before this call: startRegularMsiCacheWarmer must publish the
-    // in-flight fetch synchronously so a request arriving right after boot
-    // shares it.
-    await refreshRegularMsiCache();
-    return;
-  }
-  const current = await entry.value.catch(() => null);
-  if (regularMsiCache !== entry && regularMsiCache !== null) return; // superseded by a newer fetch
-  if (!current) {
-    await refreshRegularMsiCache();
-    return;
-  }
-  if (await isVerifiedCopyCurrent(current, regularMsiSpec())) {
-    if (regularMsiCache === entry) {
-      regularMsiCache = { expiresAt: Date.now() + REGULAR_MSI_CACHE_MS, value: entry.value };
-    }
-    return;
-  }
-  const fresh = reuseBufferIfSameDigest(current, await fetchRegularMsiUncached());
-  if (regularMsiCache === entry || regularMsiCache === null) {
-    regularMsiCache = { expiresAt: Date.now() + REGULAR_MSI_CACHE_MS, value: Promise.resolve(fresh) };
-  }
+  regularMsiCache.warm();
 }
 
 /** Test hook: resolves once the warmer tick in flight (if any) has finished. */
 export async function __settleRegularMsiWarm(): Promise<void> {
-  await regularMsiWarmInFlight;
+  await regularMsiCache.settle();
 }
 
 /**
@@ -1090,10 +1123,6 @@ function regularMsiSpec(): InstallerAssetSpec {
       requireMacosPublisher: false,
     },
   };
-}
-
-function fetchRegularMsiUncached(): Promise<VerifiedCopy> {
-  return fetchVerifiedCopy(regularMsiSpec());
 }
 
 /**

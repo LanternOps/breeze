@@ -107,6 +107,11 @@ async function tick(count = 1): Promise<void> {
 describe('regular MSI cache warmer: GitHub source (#13938)', () => {
   const originalEnv = process.env;
   let release: { version: string; asset: Buffer; signed: Signed; status?: number };
+  // Held responses: the answer is fixed when the request is made (so a held
+  // manifest is the pair that was current then) but delivered only on release.
+  let holds: { manifest: boolean; body: boolean };
+  let held: (() => void)[];
+  const releaseHeld = () => held.splice(0).forEach((deliver) => deliver());
 
   const calls = (suffix: string) =>
     safeFetchFollowingRedirectsMock.mock.calls.filter(([url]) => String(url).endsWith(suffix)).length;
@@ -116,6 +121,14 @@ describe('regular MSI cache warmer: GitHub source (#13938)', () => {
   function publish(asset: Buffer, opts: { version?: string; signedFor?: Buffer } = {}) {
     const version = opts.version ?? 'v1.2.3';
     release = { version, asset, signed: signedManifest(opts.signedFor ?? asset, { release: version }) };
+  }
+  /** A validly signed manifest for the same release that no longer lists the MSI. */
+  function publishRemoval() {
+    release = {
+      version: release.version,
+      asset: release.asset,
+      signed: signedManifest(Buffer.from('other'), { release: release.version, entry: { name: 'breeze-other.msi' } }),
+    };
   }
 
   beforeEach(() => {
@@ -129,7 +142,9 @@ describe('regular MSI cache warmer: GitHub source (#13938)', () => {
     safeFetchFollowingRedirectsMock.mockClear();
     __resetRegularMsiCache();
     publish(Buffer.from('msi-v1'));
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    holds = { manifest: false, body: false };
+    held = [];
+    const answer = (url: string): Response => {
       if (release.status) return new Response('boom', { status: release.status });
       const base = `/download/${release.version}`;
       if (!url.includes(base)) return new Response('not found', { status: 404 });
@@ -137,11 +152,18 @@ describe('regular MSI cache warmer: GitHub source (#13938)', () => {
       if (url.endsWith('/release-artifact-manifest.json')) return new Response(new Uint8Array(release.signed.manifest));
       if (url.endsWith('/release-artifact-manifest.json.ed25519')) return new Response(new Uint8Array(release.signed.signature));
       return new Response('not found', { status: 404 });
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const response = answer(url);
+      const hold = url.endsWith('.msi') ? holds.body : holds.manifest;
+      if (!hold) return response;
+      return new Promise<Response>((resolve) => held.push(() => resolve(response)));
     }));
     hashLog.sha256Hashes = 0;
   });
 
   afterEach(() => {
+    releaseHeld();
     __stopRegularMsiCacheWarmer();
     __resetRegularMsiCache();
     process.env = originalEnv;
@@ -204,9 +226,14 @@ describe('regular MSI cache warmer: GitHub source (#13938)', () => {
       expect.stringMatching(/\/download\/v1\.2\.4\/breeze-agent\.msi$/),
       expect.anything(),
     );
+    // And the new pin is then an ordinary unchanged identity: no more fetches.
+    // (An implementation that refetched every tick passes the lines above but
+    // not this one; one that ignored the pin fails the lines above.)
+    await tick(2);
+    expect(bodyFetches()).toBe(2);
   });
 
-  it('a failed re-check keeps the verified copy, retries next tick, and does not re-download once it recovers', async () => {
+  it('a re-check that fails evicts the copy as main did; requests fall back to their own fetch', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     startRegularMsiCacheWarmer();
     await settleWarm();
@@ -218,18 +245,81 @@ describe('regular MSI cache warmer: GitHub source (#13938)', () => {
       expect.stringContaining('background MSI cache warm failed'),
       expect.stringMatching(/500/),
     );
-    // Still inside the TTL of the last good refresh: a request is served from
-    // the verified copy, not sent to the failing origin.
-    const before = safeFetchFollowingRedirectsMock.mock.calls.length;
-    await expect(fetchRegularMsi()).resolves.toEqual(Buffer.from('msi-v1'));
-    expect(safeFetchFollowingRedirectsMock.mock.calls.length).toBe(before);
+    // The warmer could not confirm the release, so the copy is no longer
+    // served: a request makes its own bounded fetch, which fails the same way.
+    await expect(fetchRegularMsi()).rejects.toThrow(/500/);
 
     delete release.status;
-    const manifestsBeforeRetry = manifestFetches();
-    await tick();
-    expect(manifestFetches()).toBe(manifestsBeforeRetry + 1); // retried
-    expect(bodyFetches()).toBe(1); // identity unchanged: no byte refetch
     await expect(fetchRegularMsi()).resolves.toEqual(Buffer.from('msi-v1'));
+    const bodiesAfterRecovery = bodyFetches();
+    await tick();
+    expect(bodyFetches()).toBe(bodiesAfterRecovery); // identity unchanged again: no byte refetch
+  });
+
+  it('an authenticated removal (signed manifest no longer lists the MSI) stops serving it at once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    startRegularMsiCacheWarmer();
+    await settleWarm();
+
+    publishRemoval();
+    await tick();
+
+    await expect(fetchRegularMsi()).rejects.toThrow(/breeze-agent\.msi/);
+  });
+
+  it('an observed new digest stops serving the old copy at once, even while the new one downloads', async () => {
+    startRegularMsiCacheWarmer();
+    await settleWarm();
+
+    publish(Buffer.from('msi-v2'));
+    holds.body = true;
+    await vi.advanceTimersByTimeAsync(TICK_MS); // the tick sees v2 and starts its download
+    await vi.waitFor(() => expect(bodyFetches()).toBe(2));
+    const request = fetchRegularMsi();
+    let settled = false;
+    void request.then(() => { settled = true; }, () => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false); // waits for v2; v1 is not handed out
+
+    releaseHeld();
+    await expect(request).resolves.toEqual(Buffer.from('msi-v2'));
+  });
+
+  it('a re-check that observed the old pair before a rotation cannot extend it past its own observation time', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    startRegularMsiCacheWarmer();
+    await settleWarm(); // v1 cached at t=0, valid until t=300 s
+
+    holds.manifest = true;
+    await vi.advanceTimersByTimeAsync(TICK_MS); // t=270 s: re-check asks for the (v1) pair; stalls
+    holds.manifest = false;
+    publish(Buffer.from('msi-v2')); // rotation while the re-check is stalled
+    await vi.advanceTimersByTimeAsync(330_000); // t=600 s
+    releaseHeld(); // the stale v1 pair finally arrives and still "matches"
+    await settleWarm();
+
+    // Observed at t=270 s, so it could only have extended v1 to t=570 s.
+    await expect(fetchRegularMsi()).resolves.toEqual(Buffer.from('msi-v2'));
+  });
+
+  it('an older observation never reinstates a copy after a newer request saw the MSI removed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    startRegularMsiCacheWarmer();
+    await settleWarm(); // v1 at t=0
+
+    publish(Buffer.from('msi-v2'));
+    holds.body = true;
+    await vi.advanceTimersByTimeAsync(TICK_MS); // t=270 s: the tick starts downloading v2; stalls
+    await vi.advanceTimersByTimeAsync(301_000); // t=571 s: everything the tick could publish has expired
+    holds.body = false;
+    publishRemoval();
+    // A newer request observes the removal and is refused.
+    await expect(fetchRegularMsi()).rejects.toThrow(/breeze-agent\.msi/);
+
+    releaseHeld(); // the old tick's v2 download completes late
+    await settleWarm();
+
+    await expect(fetchRegularMsi()).rejects.toThrow(/breeze-agent\.msi/);
   });
 
   it('a failed first warm is retried on the next tick, and the request-path fallback still works meanwhile', async () => {
@@ -277,11 +367,9 @@ describe('regular MSI cache warmer: GitHub source (#13938)', () => {
       expect.stringContaining('background MSI cache warm failed'),
       expect.stringMatching(/digest mismatch/),
     );
-    // The tampered bytes are never served; the copy verified against the
-    // previous signed manifest is not extended, so once its TTL lapses the
-    // request path fetches for itself and surfaces the same refusal as today.
-    await expect(fetchRegularMsi()).resolves.toEqual(Buffer.from('msi-v1'));
-    await vi.advanceTimersByTimeAsync(60_000);
+    // The tampered bytes are never served, and neither is the copy verified
+    // against the previous manifest: the release changed. A request fetches
+    // for itself and is refused, as on main.
     await expect(fetchRegularMsi()).rejects.toThrow(/digest mismatch/);
   });
 });
@@ -446,6 +534,8 @@ describe('macOS pkg cache warmer (#13938)', () => {
     let release: Release;
     let held: { url: string; release: Release; resolve: (r: Response) => void }[];
     let holdManifests: boolean;
+    let holdBodies: boolean;
+    let heldBodies: (() => void)[];
 
     function publish(tag: string): Release {
       const pkgs = {
@@ -456,6 +546,11 @@ describe('macOS pkg cache warmer (#13938)', () => {
     }
     const manifestResponse = (url: string, r: Release) =>
       new Response(new Uint8Array(url.endsWith('.ed25519') ? r.signed.signature : r.signed.manifest));
+
+    afterEach(() => {
+      held.splice(0).forEach((h) => h.resolve(new Response('gone', { status: 503 })));
+      heldBodies.splice(0).forEach((deliver) => deliver());
+    });
 
     beforeEach(() => {
       process.env = {
@@ -469,6 +564,8 @@ describe('macOS pkg cache warmer (#13938)', () => {
       release = publish('v1');
       held = [];
       holdManifests = false;
+      holdBodies = false;
+      heldBodies = [];
       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
         if (url.includes('release-artifact-manifest.json')) {
           if (holdManifests) {
@@ -478,10 +575,71 @@ describe('macOS pkg cache warmer (#13938)', () => {
           return manifestResponse(url, release);
         }
         for (const [name, bytes] of Object.entries(release.pkgs)) {
-          if (url.endsWith(`/${name}`)) return new Response(new Uint8Array(bytes));
+          if (url.endsWith(`/${name}`)) {
+            const response = new Response(new Uint8Array(bytes));
+            if (!holdBodies) return response;
+            return new Promise<Response>((resolve) => heldBodies.push(() => resolve(response)));
+          }
         }
         return new Response('not found', { status: 404 });
       }));
+    });
+    const manifestCalls = () =>
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls
+        .filter(([u]) => String(u).endsWith('/release-artifact-manifest.json')).length;
+    async function settle() {
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+
+    it('a stalled refresh is shared, not restarted: one outstanding refresh per architecture', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await assertMacosInstallerPkgsReachable();
+      const before = manifestCalls();
+
+      holdManifests = true;
+      await vi.advanceTimersByTimeAsync(270_000);
+      const afterFirstTick = manifestCalls();
+      expect(afterFirstTick).toBe(before + 2); // one re-check per architecture
+      await vi.advanceTimersByTimeAsync(270_000);
+      await vi.advanceTimersByTimeAsync(270_000);
+      expect(manifestCalls()).toBe(afterFirstTick); // still the same two, not six
+    });
+
+    it('an observed new digest stops serving the old pkg at once, even while the new one downloads', async () => {
+      await assertMacosInstallerPkgsReachable();
+
+      release = publish('v2');
+      holdBodies = true;
+      await vi.advanceTimersByTimeAsync(270_000);
+      await vi.waitFor(() => expect(heldBodies.length).toBe(2));
+      const request = fetchVerifiedMacosPkg('arm64');
+      let settled = false;
+      void request.then(() => { settled = true; }, () => { settled = true; });
+      await settle();
+      expect(settled).toBe(false);
+
+      heldBodies.splice(0).forEach((deliver) => deliver());
+      await expect(request).resolves.toMatchObject({ buffer: Buffer.from('arm64-v2') });
+    });
+
+    it('an older observation never reinstates a pkg after a newer request saw it removed', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await assertMacosInstallerPkgsReachable(); // v1 at t=0
+
+      release = publish('v2');
+      holdBodies = true;
+      await vi.advanceTimersByTimeAsync(270_000); // the tick starts downloading v2; stalls
+      await vi.advanceTimersByTimeAsync(301_000); // past anything that tick could publish
+      holdBodies = false;
+      const removed = { 'breeze-agent-darwin-amd64.pkg': Buffer.from('amd64-v3') };
+      release = { pkgs: removed, signed: signedPkgManifest(removed) }; // arm64 no longer listed
+      await expect(fetchVerifiedMacosPkg('arm64')).rejects.toThrow();
+
+      heldBodies.splice(0).forEach((deliver) => deliver());
+      await settle();
+
+      await expect(fetchVerifiedMacosPkg('arm64')).rejects.toThrow();
     });
 
     it('a slow identity re-check never overwrites a newer copy a request cached meanwhile', async () => {

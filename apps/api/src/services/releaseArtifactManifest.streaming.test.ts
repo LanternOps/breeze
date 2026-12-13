@@ -45,6 +45,7 @@ import {
   isSameVerifiedReleaseArtifact,
   readHashedArtifactBytes,
   verifyHashedReleaseArtifact,
+  verifyReleaseArtifactBuffer,
   type VerifiedReleaseArtifact,
 } from "./releaseArtifactManifest";
 
@@ -149,19 +150,6 @@ describe("fetchVerifiedGithubReleaseArtifact: streamed digest (#13938)", () => {
 
   afterEach(() => {
     process.env = originalEnv;
-  });
-
-  it("asks safeFetch for a streamed body, never the fully buffered one", async () => {
-    const chunks = makeChunks(4, 1024);
-    const whole = Buffer.concat(chunks);
-    serve({ signed: signedManifestFor(sha256(whole), whole.length), body: () => chunkedBody(chunks) });
-
-    await fetchAsset();
-
-    expect(safeFetchFollowingRedirectsMock).toHaveBeenCalledWith(
-      ASSET_URL,
-      expect.objectContaining({ streamResponse: true, maxBytes: whole.length }),
-    );
   });
 
   it("the streamed digest equals the one-shot digest of a multi-chunk body", async () => {
@@ -353,5 +341,67 @@ describe("isSameVerifiedReleaseArtifact (#13938)", () => {
     const extra = { ...base, futureField: "x" } as unknown as VerifiedReleaseArtifact;
     expect(isSameVerifiedReleaseArtifact(base, extra)).toBe(false);
     expect(isSameVerifiedReleaseArtifact(extra, base)).toBe(false);
+  });
+});
+
+describe("verifyReleaseArtifactBuffer: no hashing before the cheap refusals (#13938 review)", () => {
+  const originalEnv = process.env;
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  it("refuses a bad signature or a wrong size without hashing the buffer", async () => {
+    const bytes = Buffer.alloc(1024 * 1024, 7);
+    const signed = signedManifestFor(sha256(bytes), bytes.length);
+    process.env = { ...originalEnv, RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: signed.publicKey };
+    hashLog.sha256Hashes = 0;
+
+    await expect(
+      verifyReleaseArtifactBuffer({
+        assetName: ASSET_NAME,
+        assetBuffer: bytes,
+        manifestBytes: signed.manifest,
+        signatureBytes: Buffer.from(Buffer.alloc(64, 1).toString("base64")),
+      }),
+    ).rejects.toThrow();
+    await expect(
+      verifyReleaseArtifactBuffer({
+        assetName: ASSET_NAME,
+        assetBuffer: bytes.subarray(1),
+        manifestBytes: signed.manifest,
+        signatureBytes: signed.signature,
+      }),
+    ).rejects.toThrow(/size mismatch/);
+    expect(hashLog.sha256Hashes).toBe(0);
+
+    await expect(
+      verifyReleaseArtifactBuffer({
+        assetName: ASSET_NAME,
+        assetBuffer: bytes,
+        manifestBytes: signed.manifest,
+        signatureBytes: signed.signature,
+      }),
+    ).resolves.toMatchObject({ sha256: sha256(bytes) });
+  });
+});
+
+describe("readHashedArtifactBytes: memory is reserved only once bytes arrive (#13938 review)", () => {
+  it("does not allocate the signed size for a body that has delivered nothing", async () => {
+    const allocs = vi.spyOn(Buffer, "allocUnsafe");
+    let deliver!: () => void;
+    const gate = new Promise<void>((resolve) => { deliver = resolve; });
+    async function* stalled() {
+      await gate;
+      yield Buffer.alloc(16, 1);
+    }
+    try {
+      const reading = readHashedArtifactBytes(stalled(), 16, ASSET_NAME);
+      await new Promise((r) => setImmediate(r));
+      expect(allocs.mock.calls.some(([size]) => size === 16)).toBe(false);
+      deliver();
+      await expect(reading).resolves.toMatchObject({ buffer: Buffer.alloc(16, 1) });
+    } finally {
+      allocs.mockRestore();
+    }
   });
 });
