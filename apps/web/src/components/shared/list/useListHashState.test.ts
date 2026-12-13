@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import type { FilterConditionGroup } from '@breeze/shared';
+import {
+  EMPTY_LIST_HASH_STATE,
+  decodeListFilter,
+  encodeListFilter,
+  parseListHash,
+  useListHashState,
+  writeListHash,
+  type ListHashState,
+} from './useListHashState';
+
+const GROUP = {
+  operator: 'AND',
+  conditions: [{ field: 'hostname', operator: 'contains', value: 'srv é' }],
+} as unknown as FilterConditionGroup;
+
+const FULL: ListHashState = {
+  filter: GROUP,
+  groupIds: ['g1', 'g2'],
+  search: 'a, b&c=d e',
+  sort: { key: 'custom.site.code', dir: 'desc' },
+  page: 3,
+  pageSize: 50,
+  cls: 'servers',
+};
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('filter codec', () => {
+  it('round trips and is empty for null / no conditions', () => {
+    expect(decodeListFilter(encodeListFilter(GROUP))).toEqual(GROUP);
+    expect(encodeListFilter(null)).toBe('');
+    expect(encodeListFilter({ operator: 'AND', conditions: [] } as unknown as FilterConditionGroup)).toBe('');
+    expect(encodeListFilter(GROUP)).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+  it('returns null on garbage and never throws', () => {
+    for (const raw of ['', '!!!', 'AAAA', btoa('{"a":1}'), btoa('[1]'), btoa('not json')]) {
+      expect(decodeListFilter(raw)).toBeNull();
+    }
+  });
+});
+
+describe('parse / write', () => {
+  it('round trips every key', () => {
+    expect(parseListHash(writeListHash('', FULL))).toEqual(FULL);
+  });
+  it('writes nothing for the empty state', () => {
+    expect(writeListHash('', EMPTY_LIST_HASH_STATE)).toBe('');
+    expect(parseListHash('')).toEqual(EMPTY_LIST_HASH_STATE);
+  });
+  it('honours hashPrefix and ignores unprefixed keys', () => {
+    const h = writeListHash('', FULL, { hashPrefix: 'devices' });
+    expect(h).toContain('devices.q=');
+    expect(h).toContain('devices.filters=');
+    expect(h).not.toMatch(/[#&]q=/);
+    expect(parseListHash(h, { hashPrefix: 'devices' })).toEqual(FULL);
+    expect(parseListHash('#q=x&page=4', { hashPrefix: 'devices' })).toEqual(EMPTY_LIST_HASH_STATE);
+  });
+  it('preserves keys it does not own and the tab segment', () => {
+    const opts = { knownTabs: ['software'] };
+    const h = writeListHash('#software&orgId=o1&apps.q=zz', { ...EMPTY_LIST_HASH_STATE, search: 'x' }, { ...opts, hashPrefix: 'devices' });
+    expect(h.startsWith('#software&')).toBe(true);
+    expect(h).toContain('orgId=o1');
+    expect(h).toContain('apps.q=zz');
+    expect(h).toContain('devices.q=x');
+    expect(writeListHash(h, EMPTY_LIST_HASH_STATE, { ...opts, hashPrefix: 'devices' })).toBe('#software&orgId=o1&apps.q=zz');
+  });
+  it('reads size=500 as 200', () => {
+    expect(parseListHash('#size=500').pageSize).toBe(200);
+    expect(parseListHash('#size=25').pageSize).toBe(25);
+  });
+  it('falls back on garbage', () => {
+    expect(parseListHash('#page=abc').page).toBe(1);
+    expect(parseListHash('#page=0').page).toBe(1);
+    expect(parseListHash('#size=7').pageSize).toBeNull();
+    expect(parseListHash('#sort=name.sideways').sort).toBeNull();
+    expect(parseListHash('#sort=nodir').sort).toBeNull();
+    expect(parseListHash('#filters=!!!').filter).toBeNull();
+    expect(parseListHash('#sort=custom.site.code.asc').sort).toEqual({ key: 'custom.site.code', dir: 'asc' });
+  });
+  it('round trips a hostile search string', () => {
+    const search = ',&= a,b ,,%20#';
+    expect(parseListHash(writeListHash('', { ...EMPTY_LIST_HASH_STATE, search })).search).toBe(search);
+  });
+});
+
+describe('useListHashState', () => {
+  it('adopts the hash on mount and on hashchange', () => {
+    window.history.replaceState(null, '', '/#q=hello&page=2');
+    const { result } = renderHook(() => useListHashState());
+    expect(result.current.state.search).toBe('hello');
+    expect(result.current.state.page).toBe(2);
+    act(() => {
+      window.history.replaceState(null, '', '/#q=other');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(result.current.state.search).toBe('other');
+    expect(result.current.state.page).toBe(1);
+  });
+
+  it('writes with replaceState, never pushState, and keeps history.state', () => {
+    window.history.replaceState({ index: 4 }, '', '/path?x=1');
+    const push = vi.spyOn(window.history, 'pushState');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.update({ search: 'abc' }));
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname + window.location.search).toBe('/path?x=1');
+    expect(window.location.hash).toBe('#q=abc');
+    expect(window.history.state).toEqual({ index: 4 });
+    expect(result.current.state.search).toBe('abc');
+  });
+
+  it('resets page on filter/search/cls/groupIds changes but not sort/pageSize', () => {
+    window.history.replaceState(null, '', '/#page=4');
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.update({ sort: { key: 'name', dir: 'asc' } }));
+    expect(result.current.state.page).toBe(4);
+    act(() => result.current.update({ pageSize: 25 }));
+    expect(result.current.state.page).toBe(4);
+    const patches: Partial<ListHashState>[] = [
+      { search: 'a' },
+      { cls: 'c' },
+      { groupIds: ['g'] },
+      { filter: GROUP },
+    ];
+    for (const p of patches) {
+      act(() => result.current.update({ page: 5 }));
+      expect(result.current.state.page).toBe(5);
+      act(() => result.current.update({ ...p, page: 7 }));
+      expect(result.current.state.page).toBe(1);
+    }
+  });
+
+  it('does not rewrite the URL when nothing changes', () => {
+    window.history.replaceState(null, '', '/#q=a');
+    const { result } = renderHook(() => useListHashState());
+    const replace = vi.spyOn(window.history, 'replaceState');
+    act(() => result.current.update({ search: 'a' }));
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
