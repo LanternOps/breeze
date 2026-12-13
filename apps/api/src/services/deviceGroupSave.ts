@@ -634,19 +634,22 @@ export async function applyOrgGroupUpdate(
   const graph = [group.id, ...plan.referencing.map((row) => row.id)];
   const watchReview = membershipMayChange(plan);
   // The saved group passed the caller's checks before this call; a referencing
-  // group is the caller's to settle only within its site ceiling.
-  const referencingSites = new Map(plan.referencing.map((row) => [row.id.toLowerCase(), row.siteId]));
+  // group is the caller's to settle only within its site ceiling, judged by
+  // the site its row has under the save's lock (the plan read it before the
+  // lock, so a move committed in between would otherwise go unseen).
+  const referencingIds = new Set(plan.referencing.map((row) => row.id.toLowerCase()));
+  let lockedSites: ReadonlyMap<string, string | null> = new Map();
   const mayChange = (groupId: string): boolean => {
     const id = groupId.toLowerCase();
     if (id === group.id.toLowerCase()) return true;
-    if (!referencingSites.has(id)) return false;
-    return options.groupVisible ? options.groupVisible({ siteId: referencingSites.get(id) ?? null }) : true;
+    if (!referencingIds.has(id) || !lockedSites.has(id)) return false;
+    return options.groupVisible ? options.groupVisible({ siteId: lockedSites.get(id) ?? null }) : true;
   };
   const saved = await answerSaveFailure(group.orgId, () => withDbTransactionIfHeld(async () => {
     // With no referencing group and nothing to compare, the saved row's own
     // UPDATE is the first lock. A save that may change whether a group is
     // reviewed reads it under the lock first.
-    if (plan.referencing.length > 0 || watchReview) await lockSavedAndReferencingGroups(group.id, plan.referencing);
+    if (plan.referencing.length > 0 || watchReview) lockedSites = await lockSavedAndReferencingGroups(group.id, plan.referencing);
     const reviewBefore = watchReview ? await readReviewSnapshot(graph) : null;
 
     let prunedDeviceIds: string[] = [];
@@ -721,7 +724,7 @@ async function reconcileOrgGroupMembership(updated: OrgDeviceGroupRow, plan: Org
  * locks, before any membership write, in the transaction that re-evaluates
  * them. The saved group's row may not exist yet (a conversion's fixed id).
  */
-async function lockSavedAndReferencingGroups(savedId: string, referencing: readonly ReferencingGroup[]): Promise<void> {
+async function lockSavedAndReferencingGroups(savedId: string, referencing: readonly ReferencingGroup[]): Promise<Map<string, string | null>> {
   const locked = await lockGroupRows([savedId, ...referencing.map((row) => row.id)]);
   for (const row of locked) {
     if (row.id === savedId || !row.filterConditions) continue;
@@ -730,6 +733,8 @@ async function lockSavedAndReferencingGroups(savedId: string, referencing: reado
       await db.update(deviceGroups).set({ filterFieldsUsed: fields }).where(eq(deviceGroups.id, row.id));
     }
   }
+  // Each locked group's site, as it stands until the save commits.
+  return new Map(locked.map((row) => [row.id.toLowerCase(), row.siteId]));
 }
 
 /**
