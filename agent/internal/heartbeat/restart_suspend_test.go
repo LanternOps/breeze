@@ -187,6 +187,26 @@ func TestSelfUninstallResumesAnOwnSuspensionFirst(t *testing.T) {
 	}
 }
 
+// #13259 review: a switch-back that failed is reported in the command result,
+// not only in the log.
+func TestSelfUninstallResultReportsAFailedResume(t *testing.T) {
+	useTestGuard(t)
+	origRelease, origPrepare, origResume, origShutdown := releaseIsolationForUninstallFn, prepareSelfUninstallFn, restartSuspendBeforeUninstallFn, scheduleSelfUninstallShutdownFn
+	t.Cleanup(func() {
+		releaseIsolationForUninstallFn, prepareSelfUninstallFn, restartSuspendBeforeUninstallFn, scheduleSelfUninstallShutdownFn = origRelease, origPrepare, origResume, origShutdown
+		selfUninstallInProgress.Store(false)
+	})
+	restartSuspendBeforeUninstallFn = func(context.Context) error { return errors.New("protection still reads as suspended") }
+	releaseIsolationForUninstallFn = func(*Heartbeat) error { return nil }
+	prepareSelfUninstallFn = func(selfUninstallRequest) (bool, error) { return false, nil }
+	scheduleSelfUninstallShutdownFn = func(*Heartbeat) {}
+
+	result := handleSelfUninstall(&Heartbeat{}, Command{ID: "cmd-u", Payload: map[string]any{}})
+	if result.Status != "completed" || !strings.Contains(result.Stdout, "BitLocker protection could not be switched back on") {
+		t.Fatalf("result = %+v, want a completed uninstall that names the failed BitLocker switch-back", result)
+	}
+}
+
 func TestSelfUninstallGoesOnWhenTheResumeCannotBeVerified(t *testing.T) {
 	useTestGuard(t)
 	origRelease, origPrepare, origResume := releaseIsolationForUninstallFn, prepareSelfUninstallFn, restartSuspendBeforeUninstallFn

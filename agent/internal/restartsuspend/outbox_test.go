@@ -2,7 +2,9 @@ package restartsuspend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -74,5 +76,36 @@ func TestCorruptOutboxIsMovedAside(t *testing.T) {
 	}
 	if !kept {
 		t.Fatal("the corrupt outbox must be kept aside, not silently replaced")
+	}
+}
+
+// #13259 review: the store will not read a file over 1 MiB, and today's
+// servers never acknowledge these events. The outbox keeps the newest
+// maxOutboxEvents so it always stays readable.
+func TestOutboxIsCappedAndStaysReadable(t *testing.T) {
+	h := newHarness(t, &volume{st: Status{Installed: false}})
+	long := truncateUTF8(strings.Repeat("é", 400), maxEventError) // worst-case error text
+	// Seed the file at the cap with worst-case events, then add ten more.
+	seed := make([]Event, maxOutboxEvents)
+	for i := range seed {
+		seed[i] = Event{ID: fmt.Sprintf("seed-%04d", i), Operation: "0f6e4d2c9b1a4c3e8f7d6a5b4c3d2e1f",
+			Outcome: OutcomeResumeFailed, AtUnixMs: 1796432701470, Source: "schedule_reboot",
+			Owner: "0f6e4d2c-9b1a-4c3e-8f7d-6a5b4c3d2e1f", Error: long}
+	}
+	b, _ := json.Marshal(seed)
+	_ = h.store.WriteFile(outboxFile, b)
+	for range 10 {
+		h.g.emit(Event{Outcome: OutcomeFailed, Error: long})
+	}
+	evs := h.g.PendingEvents(-1)
+	if len(evs) != maxOutboxEvents {
+		t.Fatalf("pending = %d, want the cap %d", len(evs), maxOutboxEvents)
+	}
+	if evs[0].ID != "seed-0010" || evs[len(evs)-1].ID != "id-10" {
+		t.Fatalf("kept %q..%q, want the 10 oldest dropped and the newest kept", evs[0].ID, evs[len(evs)-1].ID)
+	}
+	b, err := h.store.ReadFile(outboxFile)
+	if err != nil || len(b) >= 1<<20 {
+		t.Fatalf("outbox file is %d bytes (err %v), want under the store's 1 MiB read limit", len(b), err)
 	}
 }

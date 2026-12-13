@@ -9,8 +9,8 @@ import (
 )
 
 // Event is one outcome, kept on disk until the server acknowledges it. The
-// heartbeat carries pending events oldest first; nothing is dropped or evicted
-// while unacknowledged.
+// heartbeat carries pending events oldest first. Nothing is dropped while
+// unacknowledged, except past maxOutboxEvents, where the oldest go.
 type Event struct {
 	ID        string `json:"id"`
 	Operation string `json:"operation,omitempty"`
@@ -23,6 +23,13 @@ type Event struct {
 
 // maxEventError bounds the error text an event carries (the server's limit).
 const maxEventError = 500
+
+// maxOutboxEvents keeps the outbox file readable: the store will not read a
+// file over 1 MiB, and an event is at most about 700 bytes. A server that
+// does not acknowledge these events (any server before the API side of
+// #12321) would otherwise let the file grow with every restart until it
+// could not be read again. Past the cap the oldest events are dropped.
+const maxOutboxEvents = 1000
 
 // readOutboxLocked returns the events on disk. A file that cannot be read
 // right now is an error — never "empty", which would overwrite or delete
@@ -56,6 +63,10 @@ func (g *Guard) writeOutboxLocked(evs []Event) error {
 			return nil
 		}
 		return err
+	}
+	if over := len(evs) - maxOutboxEvents; over > 0 {
+		log.Warn("restart suspend outbox full; dropping the oldest unacknowledged events", "dropped", over)
+		evs = evs[over:]
 	}
 	b, err := json.Marshal(evs)
 	if err != nil {

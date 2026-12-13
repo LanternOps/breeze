@@ -163,6 +163,7 @@ type harness struct {
 	held      bool
 	heldErr   error
 	safeMode  bool
+	uninstall bool
 	idCounter int
 	g         *Guard
 }
@@ -183,6 +184,7 @@ func (h *harness) newGuard() *Guard {
 		RebootPending: func() (bool, error) { return h.pending, nil },
 		GuardHeld:     func() (bool, error) { return h.held, h.heldErr },
 		InSafeMode:    func() bool { return h.safeMode },
+		Uninstalling:  func() bool { return h.uninstall },
 		NewID: func() string {
 			h.idCounter++
 			return fmt.Sprintf("id-%02d", h.idCounter)
@@ -871,6 +873,22 @@ func TestBeforeUninstallRightAfterBootResumesOwn(t *testing.T) {
 	if h.vol.resumes != 1 || h.lastOutcome() != OutcomeResumedNoRestart {
 		t.Fatalf("resumes=%d last=%q: own suspension must be resumed before uninstall", h.vol.resumes, h.lastOutcome())
 	}
+}
+
+// #13259 review: once an uninstall has switched protection back on, an armed
+// restart must not suspend again with no agent left to resume it.
+func TestNoNewSuspensionOnceUninstallStarts(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.uninstall = true
+	ticket, ev, err := h.g.BeforeRestart(context.Background(), "cmd-1", "schedule_reboot", time.Minute)
+	if err == nil || ticket != nil || len(h.vol.suspends) != 0 {
+		t.Fatalf("err=%v suspends=%v: no suspension may start during an uninstall", err, h.vol.suspends)
+	}
+	if ev.Outcome != OutcomeFailed || !strings.Contains(ev.Error, "uninstalled") {
+		t.Fatalf("event = %+v, want failed naming the uninstall", ev)
+	}
+	h.uninstall = false // a failed hand-off clears the flag: suspensions work again
+	h.suspendAndIssue("cmd-2")
 }
 
 func TestBeforeUninstallResumesOwn(t *testing.T) {

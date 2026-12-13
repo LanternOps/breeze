@@ -21,6 +21,21 @@ func TestStringsFromValues(t *testing.T) {
 	}
 }
 
+// #13259 review: DisableCount 0 means "suspended until resumed", so a count
+// below 1 is refused before any WMI call. 15 is the Win32 method's maximum.
+func TestSuspendCountArg(t *testing.T) {
+	for _, bad := range []int{-1, 0, 16} {
+		if _, err := suspendCountArg(bad); err == nil {
+			t.Errorf("suspendCountArg(%d): want an error", bad)
+		}
+	}
+	for _, ok := range []int{1, 2, 15} {
+		if got, err := suspendCountArg(ok); err != nil || got != int32(ok) {
+			t.Errorf("suspendCountArg(%d) = (%d, %v)", ok, got, err)
+		}
+	}
+}
+
 // Review fix: only a failure to reach the provider can mean "not installed".
 // Once the volume was found, every error is a failed read, whatever its code.
 func TestClassifyAtStage(t *testing.T) {

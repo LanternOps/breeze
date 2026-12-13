@@ -153,6 +153,16 @@ func statusFromCount(conversion, protection, remaining uint32, remainingKnown, n
 	}
 }
 
+// suspendCountArg validates the DisableCount for DisableKeyProtectors. 0 would
+// mean "suspended until someone resumes it", so it is refused like any value
+// outside 1..15, the method's documented range.
+func suspendCountArg(count int) (int32, error) {
+	if count < 1 || count > 15 {
+		return 0, fmt.Errorf("suspend count %d is outside 1..15", count)
+	}
+	return int32(count), nil
+}
+
 var driveLetter = regexp.MustCompile(`^[A-Za-z]:$`)
 
 // systemDrive validates %SystemDrive%; empty means C:.

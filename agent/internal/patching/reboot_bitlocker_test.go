@@ -365,6 +365,35 @@ func TestSuspendRecordIsVersion2AndOthersStayVersion1(t *testing.T) {
 	}
 }
 
+// #13259 review: only a version-2 record carries the BitLocker request. A
+// version-1 record that has the field (hand-edited, or written by some other
+// build) restores with suspension off.
+func TestVersion1RecordWithTheFieldRestoresWithoutSuspend(t *testing.T) {
+	now := time.Now()
+	ledger := DeferralLedger{Deadline: now.Add(time.Hour)}
+	base := PendingRebootRecord{Campaign: uint64(now.UnixMilli()), ScheduledAt: now.Add(30 * time.Minute),
+		FirstDueAt: now.Add(30 * time.Minute), Reason: "Patch", Source: "patch_job",
+		Enrollment: "enrollment-digest", WriterVersion: "0.132.0", WriterStart: "start-token",
+		SuspendBitLocker: true, SuspendOwner: "cmd-7"}
+
+	v1 := base
+	v1.Version = pendingRecordVersion
+	opts, err := v1.restoreOptions(ledger, now)
+	if err != nil {
+		t.Fatalf("restore v1: %v", err)
+	}
+	if opts.SuspendBitLocker {
+		t.Fatal("a version-1 record must restore with the BitLocker request off")
+	}
+
+	v2 := base
+	v2.Version = pendingRecordVersionSuspend
+	opts, err = v2.restoreOptions(ledger, now)
+	if err != nil || !opts.SuspendBitLocker || opts.SuspendOwner != "cmd-7" {
+		t.Fatalf("restore v2: opts=%+v err=%v, want the request kept", opts, err)
+	}
+}
+
 func TestRestoreRefusesAnUnknownRecordVersion(t *testing.T) {
 	rec := &PendingRebootRecord{Version: 3}
 	if _, err := rec.restoreOptions(DeferralLedger{}, time.Now()); err == nil {

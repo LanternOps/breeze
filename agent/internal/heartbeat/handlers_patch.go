@@ -11,6 +11,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 	"github.com/breeze-rmm/agent/internal/systemrestore"
 )
 
@@ -418,6 +419,10 @@ func handleScheduleReboot(h *Heartbeat, cmd Command) tools.CommandResult {
 	suspend, err := tools.ParsePayloadTrue(cmd.Payload, tools.SuspendBitLockerKey)
 	if err != nil {
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	if suspend && !restartsuspend.Default().Wired() {
+		// Refused on arrival, not hours later when the restart fires.
+		return tools.NewErrorResult(restartsuspend.ErrNotWired, time.Since(start).Milliseconds())
 	}
 	opts.SuspendBitLocker = suspend
 	if suspend {

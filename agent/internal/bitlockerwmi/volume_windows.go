@@ -384,8 +384,12 @@ func (v *wmiVolume) Status(context.Context) (restartsuspend.Status, error) {
 }
 
 func (v *wmiVolume) Suspend(_ context.Context, count int) error {
+	disableCount, err := suspendCountArg(count)
+	if err != nil {
+		return err
+	}
 	return v.run(func(c volumeCtx) error {
-		res, err := execMethod(c, "DisableKeyProtectors", map[string]int32{"DisableCount": int32(count)})
+		res, err := execMethod(c, "DisableKeyProtectors", map[string]int32{"DisableCount": disableCount})
 		if err != nil {
 			return err
 		}

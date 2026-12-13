@@ -53,6 +53,9 @@ func wireRestartSuspend() {
 		GuardHeld:  func() (bool, error) { return bitlockerguard.Held(oemupdates.ProductionGuardDeps()) },
 		InSafeMode: safemode.IsSafeMode,
 		NewID:      newRestartSuspendID,
+		// Set by self_uninstall before its switch-back, cleared if the
+		// hand-off fails and the agent stays.
+		Uninstalling: selfUninstallInProgress.Load,
 	}))
 }
 

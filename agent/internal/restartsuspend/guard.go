@@ -90,6 +90,10 @@ type Deps struct {
 	GuardHeld     func() (bool, error) // the firmware guard holds a record
 	InSafeMode    func() bool
 	NewID         func() string
+	// Uninstalling is true while the agent is being uninstalled: no new
+	// suspension may start, since no agent would be left to resume it. Nil
+	// means never.
+	Uninstalling func() bool
 }
 
 // Guard serializes suspend, the OS restart call and rollback.
@@ -131,6 +135,11 @@ func SetDefault(g *Guard) {
 	defer defaultMu.Unlock()
 	defaultGuard = g
 }
+
+// Wired reports whether this agent can suspend BitLocker at all (the guard is
+// wired on Windows only). Callers that hold a request for later, like a
+// scheduled restart, check it on arrival.
+func (g *Guard) Wired() bool { return g.wired() }
 
 func (g *Guard) wired() bool {
 	d := g.deps
@@ -275,6 +284,12 @@ func (g *Guard) BeforeRestart(ctx context.Context, owner, source string, grace t
 	}
 	if !g.acquire(ctx) {
 		return g.refuse(owner, source, "", errors.New("another restart is still being prepared"))
+	}
+	// Checked under the lock, so an uninstall's switch-back that holds it is
+	// finished before this restart is looked at.
+	if g.deps.Uninstalling != nil && g.deps.Uninstalling() {
+		g.release()
+		return g.refuse(owner, source, "", errors.New("the agent is being uninstalled"))
 	}
 	ticket, ev, err := g.beforeRestartLocked(ctx, owner, source, grace)
 	if err != nil {
