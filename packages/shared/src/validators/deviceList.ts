@@ -5,13 +5,13 @@ import { isDeviceListSortKey } from '../constants/deviceListColumns';
 import { filterConditionGroupSchema } from './filters';
 import type { FilterConditionGroup } from '../types/filters';
 
-export const MAX_FILTER_CONDITIONS = 20; // leaves, counted recursively
-export const MAX_FILTER_DEPTH = 3; // the root group is depth 1
+export const MAX_LIST_FILTER_CONDITIONS = 20; // leaves, counted recursively
+export const MAX_LIST_FILTER_DEPTH = 3; // the root group is depth 1
 export const MAX_FILTER_VALUES = 500; // per array operand
 export const MAX_PROJECTIONS = 3;
 export const MAX_SCOPE_IDS = 100;
 
-export interface FilterBoundsIssue {
+export interface ListFilterBoundsIssue {
   kind: 'depth' | 'conditions' | 'values';
   path: (string | number)[];
   message: string;
@@ -28,15 +28,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * excess. A group is an object with a `conditions` array; any other entry of a
  * `conditions` array is a leaf. Run it BEFORE the recursive filter schema.
  */
-export function checkFilterBounds(raw: unknown): FilterBoundsIssue | null {
+export function checkListFilterBounds(raw: unknown): ListFilterBoundsIssue | null {
   if (!isRecord(raw)) return null;
   const stack: Frame[] = [{ node: raw, depth: 1, path: [] }];
   let leaves = 0;
   while (stack.length > 0) {
     const { node, depth, path } = stack.pop()!;
     if (!isRecord(node) || !Array.isArray(node.conditions)) continue;
-    if (depth > MAX_FILTER_DEPTH) {
-      return { kind: 'depth', path, message: `Filter groups nest at most ${MAX_FILTER_DEPTH} levels deep` };
+    if (depth > MAX_LIST_FILTER_DEPTH) {
+      return { kind: 'depth', path, message: `Filter groups nest at most ${MAX_LIST_FILTER_DEPTH} levels deep` };
     }
     const conditions = node.conditions as unknown[];
     for (let i = 0; i < conditions.length; i++) {
@@ -47,8 +47,8 @@ export function checkFilterBounds(raw: unknown): FilterBoundsIssue | null {
         continue;
       }
       leaves++;
-      if (leaves > MAX_FILTER_CONDITIONS) {
-        return { kind: 'conditions', path: childPath, message: `A filter has at most ${MAX_FILTER_CONDITIONS} conditions` };
+      if (leaves > MAX_LIST_FILTER_CONDITIONS) {
+        return { kind: 'conditions', path: childPath, message: `A filter has at most ${MAX_LIST_FILTER_CONDITIONS} conditions` };
       }
       if (isRecord(child) && Array.isArray(child.value) && child.value.length > MAX_FILTER_VALUES) {
         return {
@@ -63,7 +63,7 @@ export function checkFilterBounds(raw: unknown): FilterBoundsIssue | null {
 }
 
 const filterField = z.unknown().superRefine((raw, ctx) => {
-  const issue = checkFilterBounds(raw);
+  const issue = checkListFilterBounds(raw);
   if (issue) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message, params: { kind: issue.kind } });
 }).pipe(filterConditionGroupSchema)
   // Operators and fields were checked by the filter schema; the API checks

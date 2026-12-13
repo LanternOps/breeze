@@ -92,6 +92,8 @@ import {
   ForeignTargetDeviceIdsError,
   foreignTargetDeviceRefusal,
   TooManyTargetDeviceIdsError,
+  FilterTooLargeError,
+  filterTooLargeRefusal,
   tooManyTargetDeviceIdsRefusal,
 } from './deploymentWrites';
 import { type UserPermissions } from './permissions';
@@ -1120,6 +1122,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           }
           if (err instanceof TooManyTargetDeviceIdsError) {
             return JSON.stringify(tooManyTargetDeviceIdsRefusal(err.limit));
+          }
+          if (err instanceof FilterTooLargeError) {
+            return JSON.stringify(filterTooLargeRefusal(err));
           }
           if (err instanceof BrokenTargetGroupsError) {
             return JSON.stringify(err.body);

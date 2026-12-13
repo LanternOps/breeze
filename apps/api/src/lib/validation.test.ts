@@ -193,6 +193,34 @@ describe('formatZodError', () => {
     });
   });
 
+  it('carries an error code named by a custom issue as `code`', () => {
+    const schema = z.object({
+      rule: z.unknown().superRefine((_v, ctx) => {
+        ctx.addIssue({ code: 'custom', message: 'A filter may hold at most 500 conditions', params: { code: 'FILTER_TOO_LARGE' } });
+      }),
+    });
+    const result = schema.safeParse({ rule: {} });
+    expect(result.success).toBe(false);
+    expect(formatZodError(result.error!)).toEqual({
+      error: 'rule: A filter may hold at most 500 conditions',
+      code: 'FILTER_TOO_LARGE',
+      details: { formErrors: [], fieldErrors: { rule: ['A filter may hold at most 500 conditions'] } },
+    });
+  });
+
+  it('sends the first named code when several issues name one', () => {
+    const coded = (code: string) => z.unknown().superRefine((_v, ctx) => {
+      ctx.addIssue({ code: 'custom', message: code, params: { code } });
+    });
+    const result = z.object({ a: coded('FILTER_TOO_LARGE'), b: coded('TOO_MANY_DEVICES') }).safeParse({ a: 1, b: 1 });
+    expect(formatZodError(result.error!).code).toBe('FILTER_TOO_LARGE');
+  });
+
+  it('adds no `code` when no issue names one', () => {
+    const result = z.object({ a: z.string() }).safeParse({ a: 1 });
+    expect(formatZodError(result.error!)).not.toHaveProperty('code');
+  });
+
   it('falls back to a generic message when there are no issues', () => {
     expect(formatZodError({ issues: [] }).error).toBe('Validation failed');
   });

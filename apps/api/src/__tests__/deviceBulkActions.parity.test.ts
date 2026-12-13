@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
+import { BULK_GROUP_MEMBERSHIP_CAP, DEVICE_BULK_ACTIONS } from '@breeze/shared';
 import {
   BULK_COMMAND_MAX_DEVICES,
   BULK_LIFECYCLE_MAX_DEVICES,
   BULK_SITE_MOVE_CAP,
   createLinkGroupSchema,
 } from '../routes/devices/schemas';
-import { BULK_GROUP_MEMBERSHIP_CAP } from '../routes/groups';
 import { SCRIPT_RUN_MAX_DEVICES } from '../services/scriptRunRequest';
 import { MAINTENANCE_MAX_BULK_DEVICES } from '../services/maintenanceStepUpLimits';
 import { MIN_LINK_GROUP_SIZE, MAX_LINK_GROUP_SIZE } from '../services/deviceLinkGroups';

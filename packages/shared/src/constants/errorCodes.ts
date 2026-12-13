@@ -92,6 +92,13 @@ export const ERROR_CODES = {
   DEVICE_GROUP_NOT_FOUND: 'DEVICE_GROUP_NOT_FOUND',
   // An export matched more rows than the export cap allows.
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
+  // A filter in a request holds more conditions, or nests deeper, than
+  // `MAX_FILTER_CONDITIONS` / `MAX_FILTER_DEPTH` (validators/filterBounds.ts);
+  // the answer is 400.
+  FILTER_TOO_LARGE: 'FILTER_TOO_LARGE',
+  // A device group membership request names more devices than
+  // `BULK_GROUP_MEMBERSHIP_CAP`; the answer is 400 and nothing was changed.
+  TOO_MANY_DEVICES: 'TOO_MANY_DEVICES',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

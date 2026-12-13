@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deviceListQuerySchema, checkFilterBounds } from './deviceList';
+import { deviceListQuerySchema, checkListFilterBounds } from './deviceList';
 
 const base = { scope: {}, class: 'agent', page: 1, pageSize: 50 };
 const leaf = (i = 0) => ({ field: 'hostname', operator: 'contains', value: `h${i}` });
@@ -74,19 +74,19 @@ describe('deviceListQuerySchema', () => {
   });
 });
 
-describe('checkFilterBounds', () => {
+describe('checkListFilterBounds', () => {
   it('stops at depth 4 without recursing further', () => {
-    const issue = checkFilterBounds(deep(10000));
+    const issue = checkListFilterBounds(deep(10000));
     expect(issue?.kind).toBe('depth');
     expect(issue?.path.length).toBeLessThanOrEqual(8);
   });
   it('returns null for an in-bounds filter and for non-objects', () => {
-    expect(checkFilterBounds(deep(3))).toBeNull();
-    expect(checkFilterBounds(undefined)).toBeNull();
-    expect(checkFilterBounds('x')).toBeNull();
+    expect(checkListFilterBounds(deep(3))).toBeNull();
+    expect(checkListFilterBounds(undefined)).toBeNull();
+    expect(checkListFilterBounds('x')).toBeNull();
   });
   it('reports conditions and values kinds', () => {
-    expect(checkFilterBounds(group(Array.from({ length: 21 }, (_, i) => leaf(i))))?.kind).toBe('conditions');
-    expect(checkFilterBounds(group([{ field: 'a', operator: 'in', value: new Array(501).fill('x') }]))?.kind).toBe('values');
+    expect(checkListFilterBounds(group(Array.from({ length: 21 }, (_, i) => leaf(i))))?.kind).toBe('conditions');
+    expect(checkListFilterBounds(group([{ field: 'a', operator: 'in', value: new Array(501).fill('x') }]))?.kind).toBe('values');
   });
 });

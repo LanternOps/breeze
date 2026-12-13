@@ -3,7 +3,7 @@
  * checked and compiled before any statement runs, so every malformed filter is
  * a 400 and never a 500 from the compiler. The shape bounds (depth, condition
  * count, operand length) were already checked by the shared validator before
- * the recursive parse (`checkFilterBounds`).
+ * the recursive parse (`checkListFilterBounds`).
  *
  * A leaf field must be a catalogued filter field (`FILTER_FIELDS`), a
  * `custom.<key>`, or a field of a projection the request includes (none until

@@ -270,7 +270,7 @@ The root of every filter must be a condition group:
 }
 ```
 
-Groups can be nested to any depth, allowing expressions like `(A AND B) OR (C AND D)`.
+Groups can be nested, allowing expressions like `(A AND B) OR (C AND D)`. A filter sent in a request holds at most 500 conditions, counting every entry of every `conditions` list (nested groups included), and nests at most 200 JSON levels (objects and arrays; each nested group takes two, so about 100 nested groups). A larger filter is refused with `400` and `code: "FILTER_TOO_LARGE"`. The limits apply to the filter preview, saved filters, device group rules, the Alerts device filter, and automation and deployment targets.
 
 ### Single Condition
 

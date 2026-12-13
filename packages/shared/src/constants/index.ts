@@ -227,3 +227,6 @@ export * from './drStepTypes';
 export * from './ssrClientHeaders';
 export * from './deviceListColumns';
 export * from './deviceBulkActions';
+
+// Per-request device cap of the device group membership routes. Leaf module.
+export * from './groupMembership';

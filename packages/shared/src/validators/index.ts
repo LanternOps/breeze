@@ -491,6 +491,7 @@ export const vpnPresenceIngestSchema = z
 // ============================================
 
 export * from './filters';
+export * from './filterBounds';
 
 // ============================================
 // Audit Validators

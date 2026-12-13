@@ -40,7 +40,7 @@ import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
 import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
 import { groupsExecutionRoutes } from './groupsExecution';
-import { ERROR_CODES } from '@breeze/shared';
+import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
 export const groupRoutes = new Hono<GroupRouteEnv>();
@@ -119,7 +119,24 @@ type GroupMembership = {
 
 // The rule's shape. Deliberately loose about fields, operators and values:
 // validateFilter checks those in the save path (services/deviceGroupSave.ts).
-const filterConditionGroupSchema = groupFilterConditionGroupSchema;
+// A request's rule is within the filter limits (MAX_FILTER_CONDITIONS,
+// MAX_FILTER_DEPTH), checked before the recursive parse; stored rules are read
+// with the unlimited shape.
+const filterConditionGroupSchema = withFilterBounds(groupFilterConditionGroupSchema);
+
+/**
+ * The device ids of one membership request: at most `BULK_GROUP_MEMBERSHIP_CAP`,
+ * refused above it with `TOO_MANY_DEVICES`. Group create, add and remove share it.
+ */
+const membershipDeviceIdsSchema = z.array(z.string().guid()).superRefine((ids, ctx) => {
+  if (ids.length > BULK_GROUP_MEMBERSHIP_CAP) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `At most ${BULK_GROUP_MEMBERSHIP_CAP} devices per request`,
+      params: { code: ERROR_CODES.TOO_MANY_DEVICES },
+    });
+  }
+});
 
 const listGroupsQuerySchema = z.object({
   ownerScope: z.enum(['organization', 'partner', 'all']).default('organization'),
@@ -175,7 +192,7 @@ const createGroupSchema = z.object({
    * 400 above (#3159). Validated against the group's own org and site before
    * the group row is written.
    */
-  deviceIds: z.array(z.string().guid()).optional(),
+  deviceIds: membershipDeviceIdsSchema.optional(),
   parentId: z.string().guid().optional()
 });
 
@@ -190,18 +207,11 @@ const updateGroupSchema = z.object({
 });
 
 const addDevicesSchema = z.object({
-  deviceIds: z.array(z.string().guid()).min(1)
+  deviceIds: membershipDeviceIdsSchema.min(1)
 });
 
-/**
- * Per-request cap of `POST /:id/devices/remove` (#9866). MIRRORED by
- * `BULK_GROUP_MEMBERSHIP_CAP` in apps/web/src/components/devices/bulkActionGating.ts,
- * which disables the device-list bulk items above it rather than chunking.
- */
-export const BULK_GROUP_MEMBERSHIP_CAP = 500;
-
 const removeDevicesSchema = z.object({
-  deviceIds: z.array(z.string().guid()).min(1).max(BULK_GROUP_MEMBERSHIP_CAP)
+  deviceIds: membershipDeviceIdsSchema.min(1)
 });
 
 const groupIdParamSchema = z.object({
