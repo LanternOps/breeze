@@ -1172,6 +1172,15 @@ export async function probeSafeReleaseArtifact(url: string): Promise<Response> {
   });
 }
 
+/**
+ * Every body fetchVerifiedGithubReleaseArtifact has verified, with the digest
+ * it was verified against. A body offered back through `reuseVerifiedBody` is
+ * accepted only if it is listed here under the newly selected digest, so a
+ * caller can hand back bytes this module verified, never bytes of its own.
+ * Weak: it keeps nothing alive.
+ */
+const verifiedGithubBodies = new WeakMap<Buffer, string>();
+
 export async function fetchVerifiedGithubReleaseArtifact(args: {
   assetName: string;
   assetUrl: string;
@@ -1185,6 +1194,16 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
   maxAssetBytes: number;
   /** Aborts the manifest, signature and asset fetches (e.g. AbortSignal.timeout). */
   signal?: AbortSignal;
+  /**
+   * Called once, after the manifest pair has verified and the asset record is
+   * selected and size-checked, before the body is requested. It may return a
+   * body this function verified earlier against an identical record; the
+   * call then resolves with that body and the newly verified record, without
+   * downloading. Returning null downloads and verifies against the same
+   * manifest pair. A returned body that this function did not verify under
+   * the selected digest and size is refused.
+   */
+  reuseVerifiedBody?: (selected: VerifiedReleaseArtifact) => Buffer | null;
 }): Promise<{ buffer: Buffer; verified: VerifiedReleaseArtifact }> {
   if (!isReleaseArtifactManifestVerificationConfigured()) {
     throw new Error(
@@ -1216,6 +1235,19 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
     );
   }
 
+  const reused = args.reuseVerifiedBody?.(selected) ?? null;
+  if (reused) {
+    const verifiedDigest = verifiedGithubBodies.get(reused);
+    if (verifiedDigest !== selected.sha256 || reused.length !== selected.size) {
+      throw new Error(
+        `Release artifact ${args.assetName} offered for reuse was not verified against the signed record ` +
+          `(signed sha256 ${selected.sha256}, size ${selected.size}; offered body verified as ` +
+          `${verifiedDigest ?? "unregistered"}, length ${reused.length})`,
+      );
+    }
+    return { buffer: reused, verified: selected };
+  }
+
   // streamResponse: hand back the live body instead of one buffered copy, so
   // the digest is built chunk by chunk as the bytes arrive (#13938). maxBytes,
   // the deadline and the signal still bound the body as it flows.
@@ -1245,6 +1277,7 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
     expectedEdition: args.expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
+  verifiedGithubBodies.set(buffer, verified.sha256);
   return { buffer, verified };
 }
 
