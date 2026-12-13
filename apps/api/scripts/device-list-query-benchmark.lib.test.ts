@@ -22,6 +22,9 @@ function atThreshold(): DeviceListBenchmarkResults {
       search: T.latencyP95MsMax.search,
       concurrentFilter: T.latencyP95MsMax.concurrentFilter,
       softwareProjection: T.latencyP95MsMax.softwareProjection,
+      patchProjectionSorted: T.latencyP95MsMax.patchProjectionSorted,
+      patchFailedFilterWithCount: T.latencyP95MsMax.patchFailedFilterWithCount,
+      patchRingSiteRestricted: T.latencyP95MsMax.patchRingSiteRestricted,
     },
     sortP95Ms: { hostname: T.sortP95MsMax, status: T.sortP95MsMax },
     responseBytes: T.responseBytesMax,
@@ -34,6 +37,25 @@ describe('DEVICE_LIST_BENCHMARK_TARGETS', () => {
   it('pins the software projection case (three-condition filter, version sort) at 600 ms', () => {
     expect(T.latencyP95MsMax.softwareProjection).toBe(600);
   });
+  it('pins the three W6a patch projection cases at 600 ms', () => {
+    expect(T.latencyP95MsMax.patchProjectionSorted).toBe(600);
+    expect(T.latencyP95MsMax.patchFailedFilterWithCount).toBe(600);
+    expect(T.latencyP95MsMax.patchRingSiteRestricted).toBe(600);
+  });
+  it.each(['patchProjectionSorted', 'patchFailedFilterWithCount', 'patchRingSiteRestricted'] as const)(
+    'passes %s at 600 ms and fails it at 601 ms, naming the case',
+    key => {
+      const ok = atThreshold();
+      ok.latencyP95Ms[key] = 600;
+      expect(evaluateDeviceListBenchmark(ok)).toEqual({ pass: true, misses: [] });
+      const bad = atThreshold();
+      bad.latencyP95Ms[key] = 601;
+      const verdict = evaluateDeviceListBenchmark(bad);
+      expect(verdict.pass).toBe(false);
+      expect(verdict.misses).toHaveLength(1);
+      expect(verdict.misses[0]).toContain(key);
+    },
+  );
 });
 
 describe('deviceListFixtureDistribution', () => {
