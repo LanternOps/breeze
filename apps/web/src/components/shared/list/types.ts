@@ -87,6 +87,17 @@ export interface ObjectAction<Row, Q> {
   appliesToFacts?: (facts: RowFacts) => true | { reason: string };
   minTargets?: number;
   maxTargets?: number;
+  /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
+  sameOrg?: boolean;
+  /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */
+  matching?: boolean;
+  /**
+   * Row menus and the inline slot leave the action out for a row where this is
+   * false, instead of showing it disabled: it does not belong to that kind of
+   * row at all (a network asset has no Connect). Bulk eligibility still comes
+   * from `appliesTo` / `appliesToFacts`.
+   */
+  visibleFor?: (row: Row) => boolean;
   confirm?: 'destructive' | 'none';
   run: (targets: ActionTargets<Q>) => Promise<void>;
   surfaces: Array<'row' | 'bulk' | 'record'>;

@@ -5667,5 +5667,45 @@
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
     "updateFailed": "Could not update the group"
+  },
+  "deviceListV2": {
+    "actions": {
+      "compare": "Compare",
+      "reboot": "Reboot",
+      "rebootSafeMode": "Reboot in safe mode",
+      "shutdown": "Shut down",
+      "lock": "Lock",
+      "sendMessage": "Send message",
+      "runScript": "Run script",
+      "deploySoftware": "Deploy software",
+      "maintenanceOn": "Enable maintenance",
+      "maintenanceOff": "Disable maintenance",
+      "moveSite": "Move to site",
+      "addToGroup": "Add to group",
+      "removeFromGroup": "Remove from group",
+      "wake": "Wake",
+      "linkMultiboot": "Link as multi-boot",
+      "linkVmHost": "Link as VM host and guests",
+      "decommission": "Remove",
+      "deleteManual": "Delete manual asset",
+      "restore": "Restore",
+      "permanentDelete": "Delete permanently",
+      "connect": "Connect",
+      "view": "View",
+      "edit": "Edit",
+      "reasons": {
+        "manualOnly": "Applies to manual assets only",
+        "removedOnly": "Applies to removed devices only"
+      }
+    },
+    "loadError": {
+      "forbidden": "You don't have access to these devices.",
+      "timeout": "The device list took too long to load. Narrow the filter or retry.",
+      "invalid": "The device list could not use this filter or search. Change it and try again.",
+      "network": "The device list could not be loaded. Check your connection and retry."
+    },
+    "columns": {
+      "organizationHidden": "Hidden because one organization is selected"
+    }
   }
 }

@@ -1,0 +1,181 @@
+/**
+ * Client for the server-side device list: turns the list's query state into a
+ * `POST /devices/query` body and maps the response (or failure) back for the list.
+ */
+import { isDeviceListSortKey } from '@breeze/shared';
+import type { DeviceListClass, FilterConditionGroup } from '@breeze/shared';
+import type { ListLoadError, ListQueryState, ListSource, Page } from '@/components/shared/list/types';
+import { i18n } from '@/lib/i18n';
+import { fetchWithAuth } from '@/stores/auth';
+import type { DeviceListPage, DeviceListQuery, DeviceRow } from './types';
+
+export interface DeviceListContext {
+  scope: 'all' | 'org';
+  orgId: string | null;
+}
+
+export interface DeviceListQueryOptions {
+  preset?: FilterConditionGroup | null;
+  includeDecommissioned?: boolean;
+  siteIds?: string[];
+}
+
+const CLASSES: readonly string[] = ['agent', 'network', 'manual', 'all'];
+const MIN_SEARCH = 2;
+const MAX_SEARCH = 100;
+
+const isEmptyGroup = (g: FilterConditionGroup | null | undefined): g is null | undefined =>
+  !g || g.conditions.length === 0;
+
+/** The preset filter ANDed with the user's, preset first; undefined when both are empty. */
+export function combinePresetFilter(
+  preset: FilterConditionGroup | null | undefined,
+  user: FilterConditionGroup | null | undefined,
+): FilterConditionGroup | undefined {
+  const hasPreset = !isEmptyGroup(preset);
+  const hasUser = !isEmptyGroup(user);
+  if (hasPreset && hasUser) return { operator: 'AND', conditions: [preset, user] };
+  if (hasPreset) return preset;
+  if (hasUser) return user;
+  return undefined;
+}
+
+export function toDeviceListQuery(
+  state: ListQueryState,
+  ctx: DeviceListContext,
+  opts: DeviceListQueryOptions = {},
+): DeviceListQuery {
+  const scope: DeviceListQuery['scope'] = {};
+  if (ctx.scope === 'org' && ctx.orgId) scope.orgIds = [ctx.orgId];
+  if (state.groupIds?.length) scope.groupIds = state.groupIds;
+  if (opts.siteIds?.length) scope.siteIds = opts.siteIds;
+
+  const query: DeviceListQuery = {
+    scope,
+    class: state.cls && CLASSES.includes(state.cls) ? (state.cls as DeviceListClass) : 'agent',
+    page: state.page,
+    pageSize: state.pageSize,
+  };
+
+  const filter = combinePresetFilter(opts.preset, state.filter);
+  if (filter) query.filter = filter;
+
+  const search = state.search.trim();
+  if (search.length >= MIN_SEARCH) query.search = search.slice(0, MAX_SEARCH);
+
+  if (state.sort && isDeviceListSortKey(state.sort.key)) {
+    query.sort = { key: state.sort.key, dir: state.sort.dir };
+  }
+  if (state.includeTotal === false) query.includeTotal = false;
+  if (opts.includeDecommissioned) query.includeDecommissioned = true;
+
+  const fields: NonNullable<DeviceListQuery['fields']> = [];
+  if (state.columns?.includes('diskUsage')) fields.push('disks');
+  if (state.columns?.includes('warranty')) fields.push('warranty');
+  if (fields.length) query.fields = fields;
+
+  return query;
+}
+
+export class DeviceListLoadError extends Error implements ListLoadError {
+  readonly kind: ListLoadError['kind'];
+  readonly status?: number;
+  readonly code?: string;
+
+  constructor(kind: ListLoadError['kind'], message: string, extra: { status?: number; code?: string } = {}) {
+    super(message);
+    this.name = 'DeviceListLoadError';
+    this.kind = kind;
+    this.status = extra.status;
+    this.code = extra.code;
+  }
+}
+
+function kindForStatus(status: number): ListLoadError['kind'] {
+  if (status === 403) return 'forbidden';
+  if (status === 503) return 'timeout';
+  if (status === 400 || status === 404) return 'invalid';
+  return 'network';
+}
+
+function fallbackMessage(kind: ListLoadError['kind']): string {
+  switch (kind) {
+    case 'forbidden':
+      return i18n.t('devices:deviceListV2.loadError.forbidden');
+    case 'timeout':
+      return i18n.t('devices:deviceListV2.loadError.timeout');
+    case 'invalid':
+      return i18n.t('devices:deviceListV2.loadError.invalid');
+    default:
+      return i18n.t('devices:deviceListV2.loadError.network');
+  }
+}
+
+const isAbort = (err: unknown, signal: AbortSignal): boolean =>
+  signal.aborted || (err instanceof Error && err.name === 'AbortError');
+
+async function readJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function isPageBody(body: unknown): body is DeviceListPage {
+  if (!body || typeof body !== 'object') return false;
+  const b = body as { data?: unknown; pagination?: unknown };
+  return Array.isArray(b.data) && !!b.pagination && typeof b.pagination === 'object';
+}
+
+export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal): Promise<Page<DeviceRow>> {
+  let res: Response;
+  try {
+    res = await fetchWithAuth('/devices/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+      signal,
+      skipOrgIdInjection: true, // the org scope is in the body
+    });
+  } catch (err) {
+    if (isAbort(err, signal)) throw err;
+    throw new DeviceListLoadError('network', fallbackMessage('network'));
+  }
+
+  const body = await readJson(res);
+  // An abort while the body was read surfaces as an abort, not as a bad page.
+  if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+
+  if (!res.ok) {
+    const kind = kindForStatus(res.status);
+    const err = (body ?? {}) as { error?: unknown; code?: unknown };
+    throw new DeviceListLoadError(
+      kind,
+      typeof err.error === 'string' && err.error ? err.error : fallbackMessage(kind),
+      { status: res.status, code: typeof err.code === 'string' ? err.code : undefined },
+    );
+  }
+
+  if (!isPageBody(body)) {
+    throw new DeviceListLoadError('network', fallbackMessage('network'), { status: res.status });
+  }
+  const page: Page<DeviceRow> = {
+    rows: body.data as DeviceRow[],
+    total: (body.pagination as { total: number | null }).total,
+  };
+  if (body.classCounts) page.classCounts = body.classCounts;
+  return page;
+}
+
+export function createDeviceListSource(
+  opts: { context: DeviceListContext } & DeviceListQueryOptions,
+): ListSource<DeviceRow, DeviceListQuery> {
+  return {
+    kind: 'server',
+    toServerQuery: (s) => toDeviceListQuery(s, opts.context, opts),
+    load: loadDevicePage,
+  };
+}
+
+export const deviceRowId = (row: DeviceRow): string => row.rowId;
