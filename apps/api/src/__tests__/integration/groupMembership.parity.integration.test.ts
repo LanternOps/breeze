@@ -29,7 +29,9 @@ vi.mock('../../services/filterEngine', async (importOriginal) => {
 });
 
 import { groupIncludesDevice, resolveEffectiveGroupMembers } from '../../services/groupMembership';
-import { DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, deviceMatchesFilter, deviceMatchesFilters } from '../../services/filterEngine';
+import {
+  DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, buildGroupSQL, deviceFiltersChunkSQL, deviceMatchesFilter, deviceMatchesFilters,
+} from '../../services/filterEngine';
 import { pgErrorCode } from '../../utils/pgErrors';
 
 const SERVER_FILTER = { operator: 'AND' as const, conditions: [{ field: 'deviceRole', operator: 'equals', value: 'server' }] };
@@ -379,5 +381,44 @@ describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870'
       expect(Object.fromEntries(actual)).toEqual(Object.fromEntries(expected));
       if (orgId === f.orgB) expect([...actual.values()].filter((o) => o === 'match')).toHaveLength(0);
     }
+  });
+
+  // A statement whose estimated cost passes jit_above_cost is JIT-compiled,
+  // and compile time counts against the statement limit (a forced-JIT run of
+  // this chunk took about 1 s against the 500 ms limit). The integration
+  // suite truncates its tables, so this plans with no statistics, the worst
+  // case for estimates. Measured: about 434 against the default 100,000.
+  runDb('a chunk of the heaviest filter shapes stays far below the JIT cost threshold on unanalyzed tables', async () => {
+    const f = await seedParity();
+    const g = (c: object): FilterConditionGroup => ({ operator: 'AND', conditions: [c as FilterCondition] });
+    const heavy = [
+      g({ field: 'software.installed', operator: 'contains', value: 'fire' }),
+      g({ field: 'software.installed', operator: 'hasAll', value: ['a', 'b', 'c'] }),
+      g({ field: 'software.version', operator: 'atLeast', value: { name: 'Firefox', version: '120.0' } }),
+      g({ field: 'software.vendor', operator: 'contains', value: 'moz' }),
+      g({ field: 'software.notInstalled', operator: 'equals', value: 'Chrome' }),
+      g({ field: 'hardware.cpuCores', operator: 'greaterThan', value: 2 }),
+      g({ field: 'hardware.health', operator: 'equals', value: 'ok' }),
+      g({ field: 'warranty.status', operator: 'notEquals', value: 'expired' }),
+      g({ field: 'network.ipAddress', operator: 'startsWith', value: '10.' }),
+      g({ field: 'metrics.cpuPercent', operator: 'greaterThan', value: 50 }),
+      g({ field: 'custom.cf_tier', operator: 'equals', value: 'gold' }),
+      g({ field: 'groupId', operator: 'notIn', value: [f.orgId] }),
+      g({ field: 'patches.pending', operator: 'equals', value: 'yes' }),
+      g({ field: 'alerts.critical', operator: 'equals', value: 'yes' }),
+      g({ field: 'networkIsolation.active', operator: 'equals', value: 'no' }),
+      g({ field: 'logShippingFailing', operator: 'equals', value: 'yes' }),
+      g({ field: 'daysSinceLastSeen', operator: 'lessThan', value: 3 }),
+    ];
+    const wheres = Array.from({ length: DEVICE_FILTER_CHUNK_SIZE }, (_, i) => buildGroupSQL(heavy[i % heavy.length]!));
+    const { cost, threshold } = await withSystemDbAccessContext(async () => {
+      const [plan] = [...await db.execute<{ 'QUERY PLAN': Array<{ Plan: { 'Total Cost': number } }> }>(
+        sql`explain (format json) ${deviceFiltersChunkSQL(f.srvA.id, wheres, { excludeDecommissioned: true })}`)];
+      const [setting] = [...await db.execute<{ value: string }>(sql`select current_setting('jit_above_cost') as value`)];
+      return { cost: plan!['QUERY PLAN'][0]!.Plan['Total Cost'], threshold: Number(setting!.value) };
+    });
+    expect(threshold).toBe(100_000);
+    expect(cost).toBeGreaterThan(0);
+    expect(cost * 20).toBeLessThan(threshold);
   });
 });

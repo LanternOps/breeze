@@ -1114,6 +1114,24 @@ export interface DeviceFilterMatches {
 }
 
 /**
+ * One chunk's statement for {@link deviceMatchesFilters}: branch `i` is the
+ * single-filter query for `wheres[i]` and selects `i` when the device matches.
+ * Exported for the plan-cost check in groupMembership.parity.integration.test.ts.
+ */
+export function deviceFiltersChunkSQL(
+  deviceId: string,
+  wheres: readonly SQL<unknown>[],
+  options: DeviceMatchesFilterOptions = {}
+): SQL<unknown> {
+  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
+  // The index is a literal from this loop, not caller input.
+  return sql.join(
+    wheres.map((where, i) => sql`(select ${sql.raw(String(i))} as k from ${devices} where ${and(eq(devices.id, deviceId), statusScope, where)} limit 1)`),
+    sql` union all `
+  );
+}
+
+/**
  * {@link deviceMatchesFilter} for many filters of one device (#13870), up to
  * DEVICE_FILTER_CHUNK_SIZE per statement. Each filter is one `UNION ALL`
  * branch holding exactly the single-filter query — same WHERE (device, status
@@ -1152,7 +1170,6 @@ export async function deviceMatchesFilters(
       result.failed.set(entry.key, error);
     }
   };
-  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
   for (let offset = 0; offset < filters.length; offset += DEVICE_FILTER_CHUNK_SIZE) {
     const compiled: Array<{ key: string; filter: FilterConditionGroup; where: SQL<unknown> }> = [];
     for (const entry of filters.slice(offset, offset + DEVICE_FILTER_CHUNK_SIZE)) {
@@ -1167,13 +1184,10 @@ export async function deviceMatchesFilters(
     }
     if (compiled.length === 1) await evaluateAlone(compiled[0]!);
     if (compiled.length <= 1) continue;
-    // The index is a literal from this loop, not caller input.
-    const branches = compiled.map(({ where }, i) => sql`(select ${sql.raw(String(i))} as k from ${devices} where ${and(eq(devices.id, deviceId), statusScope, where)} limit 1)`);
+    const statement = deviceFiltersChunkSQL(deviceId, compiled.map(({ where }) => where), options);
     let rows: Array<{ k: unknown }>;
     try {
-      rows = [...await withFilterStatementTimeout(async (tx) =>
-        tx.execute<{ k: unknown }>(sql.join(branches, sql` union all `))
-      )];
+      rows = [...await withFilterStatementTimeout(async (tx) => tx.execute<{ k: unknown }>(statement))];
     } catch (error) {
       const reason = pgErrorCode(error) ?? (error instanceof Error ? error.name : typeof error);
       console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${reason}); evaluating each on its own`);

@@ -10,14 +10,16 @@ import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog } fro
 
 const mocks = vi.hoisted(() => ({
   select: vi.fn(), insert: vi.fn(), delete: vi.fn(), update: vi.fn(), execute: vi.fn(),
-  matches: vi.fn(), afterCommit: vi.fn(), peripheral: vi.fn(),
+  matches: vi.fn(), matchesMany: vi.fn(), afterCommit: vi.fn(), peripheral: vi.fn(),
   exportLock: vi.fn(), rowLocks: vi.fn(), advisory: vi.fn(),
 }));
 vi.mock('../db', () => ({
   db: { select: mocks.select, insert: mocks.insert, delete: mocks.delete, update: mocks.update, execute: mocks.execute },
   runAfterDbContextCommit: mocks.afterCommit,
 }));
-vi.mock('./filterEngine', () => ({ deviceMatchesFilter: mocks.matches, evaluateFilter: vi.fn(), extractFieldsFromFilter: () => [] }));
+vi.mock('./filterEngine', () => ({
+  deviceMatchesFilter: mocks.matches, deviceMatchesFilters: mocks.matchesMany, evaluateFilter: vi.fn(), extractFieldsFromFilter: () => [],
+}));
 vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: mocks.peripheral }));
 vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
@@ -33,8 +35,13 @@ import {
   orderByGroupReferences,
   planDeviceMembershipChanges,
   type CandidateGroup,
+  type DesiredMembership,
+  type DeviceMembershipPlan,
   type EvaluationDevice,
 } from './deviceMembershipDiff';
+import { collectGroupRefs } from './groupFilterRefCollect';
+import { deviceMatchesFiltersOneByOne } from '../testUtils/deviceMatchesFiltersOneByOne';
+import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { evaluateDeviceGroupMemberships } from './groupMembership';
 
 const dialect = new PgDialect();
@@ -105,8 +112,14 @@ function matchByGroup(results: Record<string, boolean | Error>) {
   });
 }
 
+/** deviceMatchesFilters answers from `mocks.matches`, one filter at a time. */
+function matchesManyFromMatches() {
+  mocks.matchesMany.mockImplementation(deviceMatchesFiltersOneByOne(mocks.matches));
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
+  matchesManyFromMatches();
   Object.assign(state, {
     membershipRows: [], device: undefined, deviceAfterLock: undefined, groups: [], groupsAfterLock: undefined,
     exportLocked: false, deviceReadsUnderLock: 0,
@@ -215,13 +228,143 @@ describe('planDeviceMembershipChanges (read phase)', () => {
     error.mockRestore();
   });
 
-  it('throws the first filter error when failures are not collected', async () => {
-    matchByGroup({ g1: new Error('first'), g2: true });
-    await expect(planDeviceMembershipChanges(device, [group('g1'), group('g2')], { collectFailures: false }))
+  it('throws the first filter error, in reference order, when failures are not collected', async () => {
+    matchByGroup({ g1: new Error('first'), g2: new Error('second'), g3: true });
+    await expect(planDeviceMembershipChanges(device, [group('g3'), group('g2'), group('g1')], { collectFailures: false }))
       .rejects.toThrow('first');
-    expect(mocks.matches).toHaveBeenCalledTimes(1);
+  });
+
+  it('evaluates every candidate that references no other candidate in one deviceMatchesFilters call', async () => {
+    matchByGroup({ g1: true, g2: false, g3: true });
+    const plan = await planDeviceMembershipChanges(device, [group('g3'), group('g1'), group('g2'), group('g4', { siteId: 'site-2' })], { collectFailures: false });
+    expect(mocks.matchesMany).toHaveBeenCalledTimes(1);
+    const [deviceId, filters, options] = mocks.matchesMany.mock.calls[0]!;
+    expect(deviceId).toBe(device.id);
+    expect(filters.map((f: { key: string }) => f.key)).toEqual(['g1', 'g2', 'g3']);
+    expect(filters[0].filter).toEqual(ruleFor('g1'));
+    expect(options).toEqual({ excludeDecommissioned: true });
+    expect(Object.fromEntries(plan.desired)).toEqual({ g1: 'match', g2: 'miss', g3: 'match', g4: 'outside_site' });
+  });
+
+  it('a referencing group is evaluated in a later call than the group it references; groups of one tier share a call', async () => {
+    // Every answer equals its row, so nothing is deferred and each tier is evaluated.
+    state.membershipRows = [{ groupId: 'a', isPinned: false }, { groupId: 'c', isPinned: false }];
+    matchByGroup({ a: true, b: false, 'ref:a': true, 'ref:b': false, 'ref:c': false });
+    await planDeviceMembershipChanges(device,
+      [group('a'), group('b'), referencing('c', 'a'), referencing('d', 'b'), referencing('e', 'c', 'in')], { collectFailures: false });
+    expect(mocks.matchesMany.mock.calls.map((call) => call[1].map((f: { key: string }) => f.key))).toEqual([['a', 'b'], ['c', 'd'], ['e']]);
+  });
+
+  it('matches the one-group-at-a-time evaluation for generated candidate sets', async () => {
+    let seed = 13870;
+    const random = () => {
+      seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (let run = 0; run < 5000; run++) {
+        const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].slice(0, 1 + Math.floor(random() * 8));
+        const outside = ['x', 'y'];
+        // Sparse to dense references, so cycles and long chains both occur.
+        const density = random();
+        const groups = ids.map((id) => {
+          const refs = random() < 0.5 ? [pick([...ids, ...outside])] : [];
+          if (random() < density) refs.push(pick(ids));
+          if (random() < density) refs.push(pick(ids));
+          const filterConditions = random() < 0.08 ? { nope: true } : {
+            operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: id },
+              ...refs.map((ref) => ({ field: 'groupId', operator: pick(['in', 'notIn']), value: [ref] }))],
+          };
+          return group(id, { filterConditions, siteId: random() < 0.15 ? 'site-2' : pick([null, 'site-1']) });
+        });
+        const answers = Object.fromEntries(ids.map((id) => [id, random() < 0.1 ? new Error(`fail ${id}`) : random() < 0.5]));
+        state.membershipRows = ids.flatMap((id) => random() < 0.5 ? [{ groupId: id, isPinned: random() < 0.3 }] : []);
+        const pending = new Set(outside.filter(() => random() < 0.5));
+        const collectFailures = random() < 0.5;
+        const outcome = async (evaluate: () => Promise<DeviceMembershipPlan>) => {
+          try {
+            const plan = await evaluate();
+            return { desired: [...plan.desired], deferred: plan.deferred, differing: plan.differing,
+              changed: plan.changed, evaluatedGroups: plan.evaluatedGroups, order: plan.groups.map((g) => g.id) };
+          } catch (error) {
+            return { error: error instanceof AggregateError
+              ? { message: error.message, errors: error.errors.map((e: Error) => e.message) } : (error as Error).message };
+          }
+        };
+        const answer = async (_deviceId: string, filter: { conditions: Array<{ value: unknown }> }) => {
+          const result = answers[String(filter.conditions[0]!.value)];
+          if (result instanceof Error) throw result;
+          return result;
+        };
+        mocks.matches.mockImplementation(answer);
+        const expected = await outcome(() => sequentialPlan(device, groups, { collectFailures, pending }, answer));
+        const actual = await outcome(() => planDeviceMembershipChanges(device, groups, { collectFailures, pending }));
+        expect({ run, ...actual }).toEqual({ run, ...expected });
+      }
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
+
+/**
+ * The read phase as it was before deviceMatchesFilters: one candidate at a
+ * time, in reference order. The batched read phase must give the same plan or
+ * the same error for every input.
+ */
+async function sequentialPlan(
+  planDevice: EvaluationDevice,
+  groups: readonly CandidateGroup[],
+  opts: { collectFailures: boolean; pending?: ReadonlySet<string> },
+  matches: (deviceId: string, filter: never) => Promise<boolean>,
+): Promise<DeviceMembershipPlan> {
+  const ordered = orderByGroupReferences(groups);
+  const plan: DeviceMembershipPlan = {
+    device: planDevice, groups: ordered, desired: new Map(), deferred: [], differing: [], changed: false, evaluatedGroups: 0,
+  };
+  if (ordered.length === 0) return plan;
+  const current = new Map(state.membershipRows.map((row) => [row.groupId, row]));
+  const unsettled = new Set<string>(opts.pending);
+  const failures: unknown[] = [];
+  const differs = (desired: DesiredMembership, row: { isPinned: boolean } | undefined) =>
+    desired === 'match' ? row === undefined : desired === 'miss' ? row !== undefined && !row.isPinned : row !== undefined;
+  for (const g of ordered) {
+    if ([...collectGroupRefs(g.filterConditions)].some((ref) => ref !== g.id && unsettled.has(ref))) {
+      plan.deferred.push(g.id);
+      unsettled.add(g.id);
+      continue;
+    }
+    if (!isFilterConditionGroup(g.filterConditions)) continue;
+    let desired: DesiredMembership;
+    if (g.siteId !== null && planDevice.siteId !== g.siteId) {
+      desired = 'outside_site';
+    } else {
+      try {
+        desired = await matches(planDevice.id, g.filterConditions as never) ? 'match' : 'miss';
+      } catch (error) {
+        if (!opts.collectFailures) throw error;
+        failures.push(error);
+        continue;
+      }
+    }
+    plan.desired.set(g.id, desired);
+    plan.evaluatedGroups++;
+    if (differs(desired, current.get(g.id))) {
+      plan.differing.push(g.id);
+      plan.changed = true;
+      unsettled.add(g.id);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures,
+      `device.created: ${failures.length} of ${ordered.length} dynamic group evaluations failed for device ${planDevice.id}`);
+  }
+  return plan;
+}
 
 describe('orderByGroupReferences', () => {
   it('orders a referencing group after the group it references, whatever the ids', () => {

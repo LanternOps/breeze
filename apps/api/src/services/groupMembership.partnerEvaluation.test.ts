@@ -4,8 +4,11 @@ const mocks = vi.hoisted(() => ({ select: vi.fn(), insert: vi.fn(), delete: vi.f
   matches: vi.fn(), rowLocks: vi.fn(), advisory: vi.fn(), peripheral: vi.fn(), afterCommit: vi.fn() }));
 vi.mock('../db', () => ({ db: { select: mocks.select, insert: mocks.insert, delete: mocks.delete, update: mocks.update, execute: mocks.execute },
   runAfterDbContextCommit: mocks.afterCommit }));
-vi.mock('./filterEngine', () => ({ deviceMatchesFilter: mocks.matches, evaluateFilter: vi.fn(),
-  extractFieldsFromFilter: () => ['hostname'] }));
+vi.mock('./filterEngine', async () => {
+  const { deviceMatchesFiltersOneByOne } = await import('../testUtils/deviceMatchesFiltersOneByOne');
+  return { deviceMatchesFilter: mocks.matches, deviceMatchesFilters: deviceMatchesFiltersOneByOne(mocks.matches), evaluateFilter: vi.fn(),
+    extractFieldsFromFilter: () => ['hostname'] };
+});
 vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: mocks.peripheral }));
 vi.mock('./deviceGroupOwnership', async importOriginal => ({
   ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
