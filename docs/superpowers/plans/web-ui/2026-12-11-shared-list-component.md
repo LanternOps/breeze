@@ -396,7 +396,10 @@ export interface DeviceListProjection {
   `compile.ts` collects the checks as `argChecks`; `run.ts`'s `assertCompiledGroupsReadable` runs
   them inside the reference read (the group check's bounded read), and each throws a typed 404 for an
   argument naming something the caller cannot read (`patch`: `PATCH_RING_NOT_FOUND` for the ring).
-  Compilation stays free of reads.
+  Compilation stays free of reads. Targets (resolution and preflight) and export call the same
+  `assertCompiledGroupsReadable`, so they take `patch` like any projection: its filter fields and
+  sort keys choose and order their rows under the list's scope, and a ring the caller cannot read is
+  the same 404 `PATCH_RING_NOT_FOUND` (pinned in `deviceListPatchProjection.integration.test.ts`).
 
 ### C3. Per-list preferences (W1b)
 
