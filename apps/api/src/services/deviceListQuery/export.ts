@@ -20,8 +20,16 @@
  *   one the web exporter uses: every cell RFC 4180 quoted and a cell that a
  *   spreadsheet would read as a formula prefixed with `'`.
  *
- * The header row is the column ids in request order; values are raw (ISO 8601
- * timestamps as the summary holds them, plain numbers, an empty cell for null).
+ * The file is today's Devices export (`apps/web/src/components/devices/
+ * deviceCsvExport.ts`, owner ruling 2026-12-13), so a spreadsheet built on it
+ * keeps working: the Device column first, then the requested columns in
+ * request order; the header is the Column chooser's English label, with the
+ * unit for a numeric cell (`deviceListExportHeader`); each cell is the value
+ * the list shows, machine-friendly: display labels (class, type, role, OS,
+ * status, VPN provider), `Yes`/`No` booleans, ISO 8601 timestamps, bare
+ * numbers, and an empty cell where the list draws a dash (CPU, RAM and uptime
+ * of a device that is not online, a column the row's class does not have).
+ * The parity test (`export.parity.test.ts`) pins it.
  *
  * A projection in `query.include` (feature #13852 W4a) narrows and orders the
  * file exactly as it does the list (its filter fields and sort key), but its
@@ -33,7 +41,12 @@ import { z } from 'zod';
 import {
   csvRow,
   DEVICE_LIST_COLUMN_IDS,
+  deviceListExportHeader,
   deviceListQuerySchema,
+  deviceRoleLabel,
+  formatDeviceOsVersion,
+  orderedVpns,
+  vpnProviderLabel,
   type DeviceListColumnId,
   type DeviceRowClass,
   type DeviceSummary,
@@ -96,40 +109,96 @@ const NOT_EXPORTABLE = {
 
 export type ExportableColumn = Exclude<DeviceListColumnId, keyof typeof NOT_EXPORTABLE>;
 
-type Cell = string | number | boolean | null;
+type Cell = string | number | null;
+
+/** The Status column's text: the web's English full status labels (`deviceList.statuses.full`, en). */
+export const DEVICE_STATUS_EXPORT_LABELS: Readonly<Record<string, string>> = {
+  online: 'Online',
+  offline: 'Offline',
+  maintenance: 'Maintenance',
+  decommissioned: 'Removed',
+  quarantined: 'Quarantined',
+  updating: 'Updating',
+  pending: 'Pending',
+  unknown: 'Unknown',
+};
+/** What the list writes for a row whose organization or site name it could not read (en). */
+export const UNKNOWN_ORG_LABEL = 'Unknown Org';
+export const UNKNOWN_SITE_LABEL = 'Unknown Site';
+
+const OS_LABELS: Readonly<Record<string, string>> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+const CLASS_LABELS: Readonly<Record<DeviceRowClass, string>> = { agent: 'Agent', network: 'Network', manual: 'Manual' };
+
+const own = <T>(table: Readonly<Record<string, T>>, key: string | null | undefined): T | undefined =>
+  key != null && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-/** The connected VPNs' provider ids, distinct and sorted; empty when none. */
-function activeVpnProviders(value: unknown): string | null {
-  if (!Array.isArray(value)) return null;
-  const providers = new Set<string>();
-  for (const entry of value) {
-    const vpn = record(entry);
-    if (vpn?.active === true && typeof vpn.provider === 'string') providers.add(vpn.provider);
-  }
-  return [...providers].sort().join(', ');
+const yesNo = (value: boolean | null): Cell => (value === null ? null : value ? 'Yes' : 'No');
+
+/** A percent as the list holds it: one decimal, 0 to 100, 0 when there is no sample. */
+function listPercent(value: number | null): number {
+  if (value === null || !Number.isFinite(value)) return 0;
+  return Math.min(100, Math.max(0, Number(value.toFixed(1))));
 }
+
+function isoOrEmpty(raw: string | null | undefined): Cell {
+  if (!raw) return null;
+  const ms = new Date(raw).getTime();
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+/** A warranty end is a calendar date and is written as it is; anything else as a timestamp. */
+function dateOnlyOrEmpty(raw: string | null | undefined): Cell {
+  if (!raw) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : isoOrEmpty(raw);
+}
+
+/** The host of the agent's server URL; empty when it is not a URL. */
+function serverHost(raw: string | null): Cell {
+  if (!raw) return null;
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/** Every reported VPN's provider label, connected first (the list's VPN column). */
+function vpnLabels(value: unknown): Cell {
+  if (!Array.isArray(value)) return null;
+  const vpns = value.flatMap((entry) => {
+    const vpn = record(entry);
+    return vpn && typeof vpn.provider === 'string'
+      ? [{ provider: vpn.provider as never, active: vpn.active === true, interfaceName: typeof vpn.interfaceName === 'string' ? vpn.interfaceName : '' }]
+      : [];
+  });
+  return orderedVpns(vpns).map((vpn) => vpnProviderLabel(vpn.provider)).join(', ');
+}
+
+const isAgent = (row: DeviceSummary) => row.class === 'agent';
+/** CPU, RAM and uptime are live values: blank unless the device is online. */
+const isOnline = (row: DeviceSummary) => row.status === 'online';
 
 /** The value of each column for one row. A new column id fails typecheck until it is mapped here or refused above. */
 const COLUMN_VALUE: Record<ExportableColumn, (row: DeviceSummary) => Cell> = {
   hostname: (row) => row.displayName || row.hostname,
-  class: (row) => row.class,
-  type: (row) => (row.class === 'agent' ? null : row.assetType ?? null),
-  organization: (row) => row.orgName,
-  site: (row) => row.siteName,
-  os: (row) => row.os,
-  osVersion: (row) => row.osVersion,
+  class: (row) => CLASS_LABELS[row.class],
+  type: (row) => (isAgent(row) ? null : deviceRoleLabel(row.assetType ?? 'unknown')),
+  organization: (row) => row.orgName || UNKNOWN_ORG_LABEL,
+  site: (row) => row.siteName || UNKNOWN_SITE_LABEL,
+  os: (row) => own(OS_LABELS, row.os) ?? null,
+  osVersion: (row) => formatDeviceOsVersion(row.os, row.osVersion),
   osBuild: (row) => row.osBuild,
   architecture: (row) => row.architecture,
-  role: (row) => row.deviceRole,
-  isHeadless: (row) => row.isHeadless,
-  status: (row) => row.status,
-  pendingReboot: (row) => row.pendingReboot,
-  cpu: (row) => row.cpuPercent,
-  ram: (row) => row.ramPercent,
+  role: (row) => (isAgent(row) ? deviceRoleLabel(row.deviceRole ?? 'unknown') : null),
+  isHeadless: (row) => yesNo(row.isHeadless),
+  status: (row) => own(DEVICE_STATUS_EXPORT_LABELS, row.status) ?? row.status,
+  pendingReboot: (row) => (row.pendingReboot ? 'Yes' : null),
+  cpu: (row) => (isAgent(row) && isOnline(row) ? listPercent(row.cpuPercent) : null),
+  ram: (row) => (isAgent(row) && isOnline(row) ? listPercent(row.ramPercent) : null),
   power: (row) => {
     const battery = record(row.batteryStatus);
     return battery?.present === true && typeof battery.percent === 'number' ? battery.percent : null;
@@ -138,45 +207,50 @@ const COLUMN_VALUE: Record<ExportableColumn, (row: DeviceSummary) => Cell> = {
   cores: (row) => row.cpuCores,
   ramTotal: (row) => row.ramTotalMb,
   diskTotal: (row) => row.diskTotalGb,
-  lastSeen: (row) => row.lastSeenAt,
+  lastSeen: (row) => isoOrEmpty(row.lastSeenAt),
   agentVersion: (row) => row.agentVersion,
-  watchdogVersion: (row) => row.watchdogVersion,
-  helperVersion: (row) => row.helperVersion,
-  serverUrl: (row) => row.agentServerUrl,
+  watchdogVersion: (row) => row.watchdogVersion?.trim() ?? null,
+  helperVersion: (row) => row.helperVersion?.trim() ?? null,
+  serverUrl: (row) => serverHost(row.agentServerUrl),
   wanIp: (row) => row.wanIp,
   lanIp: (row) => row.lanIp,
   tags: (row) => row.tags.join(', '),
   lastUser: (row) => row.lastUser,
-  uptime: (row) => row.uptimeSeconds,
-  enrolled: (row) => row.enrolledAt,
+  uptime: (row) => (isOnline(row) ? row.uptimeSeconds : null),
+  enrolled: (row) => isoOrEmpty(row.enrolledAt),
   desktopAccess: (row) => {
     const mode = record(row.desktopAccess)?.mode;
     return typeof mode === 'string' ? mode : null;
   },
   reliability: (row) => row.reliabilityScore,
   hardwareHealth: (row) => row.hardwareHealth,
-  vpn: (row) => activeVpnProviders(row.activeVpns),
-  serial: (row) => row.serialNumber,
-  productSku: (row) => row.productSku,
-  hardwareModel: (row) => row.hardwareModel ?? row.model ?? null,
-  warranty: (row) => row.warrantyEndDate ?? null,
-  assetTag: (row) => row.assetTag ?? null,
-  location: (row) => row.location ?? null,
-  source: (row) => row.source ?? null,
+  vpn: (row) => vpnLabels(row.activeVpns),
+  serial: (row) => (row.class === 'network' ? null : row.serialNumber),
+  productSku: (row) => (isAgent(row) ? row.productSku : null),
+  hardwareModel: (row) => (isAgent(row) ? row.hardwareModel : null),
+  warranty: (row) => (isAgent(row) ? dateOnlyOrEmpty(row.warrantyEndDate) : null),
+  assetTag: (row) => (row.class === 'manual' ? row.assetTag ?? null : null),
+  location: (row) => (row.class === 'manual' ? row.location ?? null : null),
+  source: (row) => (row.class === 'network' ? row.source ?? null : null),
 };
 
 function isExportable(column: DeviceListColumnId): column is ExportableColumn {
   return !Object.prototype.hasOwnProperty.call(NOT_EXPORTABLE, column);
 }
 
-/** The requested columns, or the 400 for the first one the server cannot write. */
+/**
+ * The file's columns: the Device column first (always, as today's export
+ * writes it), then the requested columns in request order; or the 400 for the
+ * first requested column the server cannot write.
+ */
 export function exportableColumns(columns: readonly DeviceListColumnId[]): ExportableColumn[] {
-  return columns.map((column, index) => {
+  const requested = columns.map((column, index) => {
     if (!isExportable(column)) {
       throw invalidListQuery(`Column ${column} cannot be exported: ${NOT_EXPORTABLE[column]}`, ['columns', index]);
     }
     return column;
   });
+  return ['hostname', ...requested.filter((column) => column !== 'hostname')];
 }
 
 /** Read at call time, not import time, so a module that mocks the schema can still import this one. */
@@ -194,9 +268,9 @@ export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClas
   return { agent: condition('agent'), network: condition('network'), manual: condition('manual') };
 }
 
-/** The CSV text: the header of column ids, then one line per row. */
+/** The CSV text: the header labels, then one line per row. */
 export function devicesToCsv(columns: readonly ExportableColumn[], rows: readonly DeviceSummary[]): string {
-  return [csvRow(columns), ...rows.map((row) => csvRow(columns.map((column) => COLUMN_VALUE[column](row))))].join('\n');
+  return [csvRow(columns.map(deviceListExportHeader)), ...rows.map((row) => csvRow(columns.map((column) => COLUMN_VALUE[column](row))))].join('\n');
 }
 
 export type DeviceListExportResult =

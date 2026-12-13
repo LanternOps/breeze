@@ -535,8 +535,9 @@ filter, of the stored rules of every referenced dynamic group (positive or negat
 references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and the list search's
 fields when `search` is set (`hostname`, `displayName`, `lastUser`), for which `isExecutionRefusedFilterField` is true (for example `software.installed`,
 verified `filterEngine.ts:141-145`). A partner group whose rule the caller may not read (rules are
-redacted for non-partner callers, verified `routes/groups.ts:360-365`) contributes `'group:hidden'`
-instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose
+redacted for non-partner callers, verified `routes/groups.ts:360-365`), and any referenced group the
+caller could not read through the groups API (organization, partner and site axes, so a group outside a
+site-restricted caller's sites too), contributes `'group:hidden'` instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose
 rule may use values devices report about themselves." (owner answer 1). Exact field labels still appear
 for filters and groups the user can read.
 
@@ -544,9 +545,16 @@ for filters and groups the user can read.
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
 most 10,001 rows inside the request's RLS transaction; more than 10,000 is 422 `EXPORT_TOO_LARGE`
 before any header is sent; the accepted rows are serialized after the read, so nothing streams past
-the transaction (precedent `routes/pamAuditExport.ts`, cited by the advisor, not re-read). Header row
-from the column ids; values raw (ISO 8601 timestamps, plain numbers); cells starting with `= + - @`
-are neutralized the way `deviceCsvExport.ts` does today (not checked).
+the transaction (precedent `routes/pamAuditExport.ts`, cited by the advisor, not re-read). **Format:
+today's Devices export, column by column (owner ruling 2026-12-13)**, so no spreadsheet changes at
+cutover: the Device column first, then the requested columns in request order; header text is the
+Column chooser's English label with the unit for a numeric cell (`deviceListExportHeader`,
+`@breeze/shared`); cells are display labels (class, type, role, OS, OS version, English status, VPN
+provider names with inactive VPNs after active ones), `Yes`/`No` booleans (Pending Reboot `Yes` or
+blank), ISO 8601 timestamps, bare numbers (CPU/RAM one decimal, blank unless the agent is online),
+and an empty cell where the list draws a dash; filename `devices-YYYY-MM-DD.csv`. Pinned by
+`export.parity.test.ts`. Not written by the server: `attention`, `diskUsage` (400) and custom-field
+columns (not in the list row). Cells starting with `= + - @` are neutralized by the shared `csvRow`.
 
 ### C8. Hash keys (W2b codec, W2c writes, W3b stops writing old)
 
@@ -996,7 +1004,7 @@ W1a's);
 
 - [ ] Red, route test: `returns header and rows for 120 devices`; `10,001 matching is 422
   EXPORT_TOO_LARGE before any header`; `rowIds outside the query's scope are dropped`; `unknown column
-  is 400`; `values are raw ISO timestamps`; `formula-leading cells (= + - @) are neutralized` (match
+  is 400`; `writes today's Devices export format` (parity fixture, owner ruling 2026-12-13); `formula-leading cells (= + - @) are neutralized` (match
   `deviceCsvExport.ts` — not checked).
 - [ ] Implement: one read of at most 10,001 rows with the same compile as `/devices/query`, inside the
   request transaction; serialize after the read.

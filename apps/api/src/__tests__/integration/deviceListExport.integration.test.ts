@@ -40,8 +40,36 @@ describe('POST /devices/query/export', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toMatch(/^text\/csv/);
     const [header, ...rows] = parseCsv(await res.text());
-    expect(header).toEqual(['hostname', 'class', 'lastSeen']);
-    expect(rows.map((row) => `${row[0]}:${row[1]}`)).toEqual(['a-net:network', 'b-agent:agent', 'c-manual:manual', 'd-agent:agent']);
+    expect(header).toEqual(['Device', 'Class', 'Last Seen']);
+    expect(rows.map((row) => `${row[0]}:${row[1]}`)).toEqual(['a-net:Network', 'b-agent:Agent', 'c-manual:Manual', 'd-agent:Agent']);
+  });
+
+  runDb("writes today's Devices export values from stored rows: labels, Yes/No, VPN names, blanks for an offline device", async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([
+      {
+        orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'a-online', status: 'online', osType: 'macos', osVersion: '14.4.1',
+        deviceRole: 'server', isHeadless: true, pendingReboot: true,
+        activeVpns: [
+          { provider: 'zerotier', active: false, interfaceName: '', detectionSource: 'service', reportedAt: '2026-12-01T10:00:00.000Z' },
+          { provider: 'tailscale', active: true, interfaceName: 'utun3', detectionSource: 'interface', reportedAt: '2026-12-01T10:00:00.000Z' },
+        ],
+      },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'b-offline', status: 'offline', isHeadless: false, pendingReboot: false, activeVpns: [] },
+    ]);
+    const partner = await partnerCaller(f.p1.id);
+    const res = await partner.post({
+      query: listQuery({ sort: { key: 'hostname', dir: 'asc' } }),
+      columns: ['status', 'os', 'osVersion', 'role', 'isHeadless', 'pendingReboot', 'cpu', 'ram', 'vpn'],
+    }, '/query/export');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="devices-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect((await res.text()).split('\n')).toEqual([
+      '"Device","Status","OS","OS Version","Role","Headless","Pending Reboot","CPU %","RAM %","VPN"',
+      // An online agent with no metric sample is 0, as the list shows it; connected VPNs first.
+      '"a-online","Online","macOS","macOS 14.4.1","Server","Yes","Yes","0","0","Tailscale, ZeroTier"',
+      '"b-offline","Offline","Linux","Test","Unknown","No","","","",""',
+    ]);
   });
 
   runDb('rowIds outside the query scope are dropped, and a site-restricted user exports only the allowlist', async () => {
@@ -57,10 +85,10 @@ describe('POST /devices/query/export', () => {
       rowIds: [`agent:${a1}`, `agent:${a2}`, `agent:${c1}`, `agent:${randomUUID()}`],
     }, '/query/export');
     expect(res.status).toBe(200);
-    expect(parseCsv(await res.text())).toEqual([['hostname'], ['in-site']]);
+    expect(parseCsv(await res.text())).toEqual([['Device'], ['in-site']]);
 
     const all = await siteUser.post({ query: listQuery(), columns: ['hostname'] }, '/query/export');
-    expect(parseCsv(await all.text())).toEqual([['hostname'], ['in-site']]);
+    expect(parseCsv(await all.text())).toEqual([['Device'], ['in-site']]);
   });
 
   runDb("network and manual rows of another partner or outside the site allowlist are not exported", async () => {
@@ -74,7 +102,7 @@ describe('POST /devices/query/export', () => {
     const body = { query: listQuery({ class: 'all', sort: { key: 'hostname', dir: 'asc' } }), columns: ['hostname'] };
 
     const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
-    expect(parseCsv(await (await siteUser.post(body, '/query/export')).text())).toEqual([['hostname'], ['manual-in'], ['net-in']]);
+    expect(parseCsv(await (await siteUser.post(body, '/query/export')).text())).toEqual([['Device'], ['manual-in'], ['net-in']]);
     const partner = await partnerCaller(f.p1.id);
     expect(parseCsv(await (await partner.post(body, '/query/export')).text()).slice(1).flat())
       .toEqual(['manual-in', 'manual-other-site', 'net-in', 'net-other-site']);
@@ -134,7 +162,7 @@ describe('POST /devices/query/export: a projection in the query (W4a)', () => {
       columns: ['hostname', 'class'],
     }, '/query/export');
     expect(filtered.status).toBe(200);
-    expect(parseCsv(await filtered.text())).toEqual([['hostname', 'class'], ['ex-two', 'agent'], ['ex-ten', 'agent']]);
+    expect(parseCsv(await filtered.text())).toEqual([['Device', 'Class'], ['ex-two', 'Agent'], ['ex-ten', 'Agent']]);
 
     // Unfiltered, sorted by the projection: the asset and the agent without the app are last.
     const sorted = await partner.post({
@@ -142,7 +170,7 @@ describe('POST /devices/query/export: a projection in the query (W4a)', () => {
       columns: ['hostname'],
     }, '/query/export');
     const [header, ...rows] = parseCsv(await sorted.text());
-    expect(header).toEqual(['hostname']);
+    expect(header).toEqual(['Device']);
     expect(rows.slice(0, 2)).toEqual([['ex-ten'], ['ex-two']]);
     expect(new Set(rows.slice(2).map((row) => row[0]))).toEqual(new Set(['ex-none', 'ex-net']));
   });

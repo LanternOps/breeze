@@ -169,10 +169,10 @@ describe('POST /devices/query/export', () => {
     const res = await post({ query: QUERY, columns: ['hostname', 'organization', 'cores'] });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/csv; charset=utf-8');
-    expect(res.headers.get('content-disposition')).toBe('attachment; filename="devices.csv"');
+    expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="devices-\d{4}-\d{2}-\d{2}\.csv"$/);
     const lines = (await res.text()).split('\n');
     expect(lines).toHaveLength(121);
-    expect(lines[0]).toBe('"hostname","organization","cores"');
+    expect(lines[0]).toBe('"Device","Organization","Cores"');
     expect(lines[1]).toBe('"host-0","Org A","8"');
     expect(lines[120]).toBe('"host-119","Org A","8"');
   });
@@ -214,7 +214,7 @@ describe('POST /devices/query/export', () => {
     expect(reads).toHaveLength(1);
     expect(reads[0]!.sql).toMatch(/LIMIT \$\d+ OFFSET \$\d+/);
     expect(reads[0]!.params).toContain(10_001);
-    expect(await res.text()).toBe('"hostname"');
+    expect(await res.text()).toBe('"Device"');
     // The export's own statement budget, and JIT off, as every list read.
     expect(vi.mocked(withFilterStatementTimeout).mock.calls.map((call) => call[1])).toEqual([{ timeoutMs: 10_000 }]);
     expect(tx.statements.some((s) => /set_config\('jit'/i.test(s.sql))).toBe(true);
@@ -244,7 +244,7 @@ describe('POST /devices/query/export', () => {
       expect(statement.match(/LEFT JOIN LATERAL \(\s*SELECT count\(\*\) > 0 AS installed/g)).toHaveLength(1);
       // ... but no projection column: the export reads no value it does not write.
       expect(statement).not.toContain('proj_software"');
-      expect(await res.text()).toBe('"hostname"');
+      expect(await res.text()).toBe('"Device"');
       expect(vi.mocked(withFilterStatementTimeout).mock.calls.map((call) => call[1])).toEqual([{ timeoutMs: 10_000 }]);
     },
   );
@@ -334,12 +334,18 @@ describe('POST /devices/query/export', () => {
     expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY' });
   });
 
-  it('values are raw ISO timestamps', async () => {
-    stubRows([summary(1, { lastSeenAt: '2026-12-01T10:00:00.000Z', enrolledAt: null, cpuPercent: 12.5, isHeadless: true })]);
+  it("writes today's Devices export format: ISO timestamps, list percents, Yes/No, and the Device column first", async () => {
+    stubRows([
+      summary(1, { status: 'online', lastSeenAt: '2026-12-01T10:00:00.000Z', enrolledAt: null, cpuPercent: 12.46, ramPercent: null, isHeadless: true }),
+      summary(2, { status: 'offline', cpuPercent: 50, ramPercent: 50, isHeadless: false }),
+    ]);
     const res = await post({ query: QUERY, columns: ['lastSeen', 'enrolled', 'cpu', 'ram', 'isHeadless'] });
-    const [header, row] = (await res.text()).split('\n');
-    expect(header).toBe('"lastSeen","enrolled","cpu","ram","isHeadless"');
-    expect(row).toBe('"2026-12-01T10:00:00.000Z","","12.5","","true"');
+    const [header, ...rows] = (await res.text()).split('\n');
+    expect(header).toBe('"Device","Last Seen","Enrolled","CPU %","RAM %","Headless"');
+    expect(rows).toEqual([
+      '"host-1","2026-12-01T10:00:00.000Z","","12.5","0","Yes"',
+      '"host-2","2026-12-01T10:00:00.000Z","2026-01-02T03:04:05.000Z","","","No"',
+    ]);
   });
 
   it('formula-leading cells (= + - @) are neutralized', async () => {
@@ -351,7 +357,7 @@ describe('POST /devices/query/export', () => {
   it('a cell with a comma, quote or newline is quoted', async () => {
     stubRows([summary(1, { hostname: 'a,b', siteName: 'say "hi"', lastUser: 'line1\r\nline2' })]);
     const res = await post({ query: QUERY, columns: ['hostname', 'site', 'lastUser'] });
-    expect(await res.text()).toBe('"hostname","site","lastUser"\n"a,b","say ""hi""","line1\r\nline2"');
+    expect(await res.text()).toBe('"Device","Site","Last User"\n"a,b","say ""hi""","line1\r\nline2"');
   });
 
   it('maps every class to the value the list shows', async () => {
@@ -385,9 +391,9 @@ describe('POST /devices/query/export', () => {
       columns: ['hostname', 'class', 'type', 'tags', 'desktopAccess', 'power', 'vpn', 'hardwareModel', 'source', 'assetTag', 'location'],
     });
     expect((await res.text()).split('\n').slice(1)).toEqual([
-      '"Front desk","agent","","a, b","user_session","81","tailscale, wireguard","OptiPlex 7060","","",""',
-      '"host-2","network","printer","","","","","LaserJet","scan","",""',
-      '"host-3","manual","ups","","","","","","","T-9","Closet"',
+      '"Front desk","Agent","","a, b","user_session","81","Tailscale, WireGuard, WireGuard, ZeroTier","OptiPlex 7060","","",""',
+      '"host-2","Network","Printer","","","","","","scan","",""',
+      '"host-3","Manual","ups","","","","","","","T-9","Closet"',
     ]);
   });
 

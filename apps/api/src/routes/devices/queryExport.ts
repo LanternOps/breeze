@@ -6,7 +6,7 @@
  *
  * | Case | Status | `code` |
  * |---|---|---|
- * | ok | 200 | — (`text/csv`, attachment `devices.csv`) |
+ * | ok | 200 | — (`text/csv`, attachment `devices-YYYY-MM-DD.csv`, the UTC date, as today's Devices export names it) |
  * | schema, unknown or non-exportable column, unknown filter field / sort key | 400 | INVALID_LIST_QUERY (`details.path`) |
  * | `scope.orgIds` or `scope.siteIds` outside the caller's access | 403 | ACCESS_DENIED |
  * | a named group the caller cannot read | 404 | DEVICE_GROUP_NOT_FOUND |
@@ -69,7 +69,7 @@ deviceQueryExportRoutes.post(
       }, 422);
     }
     c.header('Content-Type', 'text/csv; charset=utf-8');
-    c.header('Content-Disposition', 'attachment; filename="devices.csv"');
+    c.header('Content-Disposition', `attachment; filename="devices-${new Date().toISOString().slice(0, 10)}.csv"`);
     c.header('Cache-Control', 'no-store');
     return c.body(result.csv);
   },
