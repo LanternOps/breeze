@@ -40,6 +40,7 @@ import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
 import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
 import { groupsExecutionRoutes } from './groupsExecution';
+import { groupsAdmissionsRoutes } from './groupsAdmissions';
 import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
@@ -576,6 +577,10 @@ groupRoutes.get(
 // group (feature #13824 A0a). Mounted here so this router's authMiddleware runs
 // first; before `/:id`.
 groupRoutes.route('/', groupsExecutionRoutes);
+
+// GET|POST /:id/admissions - a reviewed group's review list and a person's
+// decisions about its members (feature #13824 A3a).
+groupRoutes.route('/', groupsAdmissionsRoutes);
 
 // GET /:id - Get single group
 groupRoutes.get(

@@ -38,7 +38,7 @@ const files = [...productionFiles(apiSrc), ...productionFiles(join(repoRoot, 'ee
 const rel = (path: string) => relative(apiSrc, path);
 
 /** Judges device groups as execution targets: the judge itself, the shared reader that calls it, or a wrapper of either. */
-const JUDGES = /\b(resolveExecutionSafeGroupIds|judgeGroupGraph|judgeExecutionTargetGroups|readExecutionGroupMembers|readProtectiveGroupMembers|executionGroupsForDevices?|judgePartnerGroupTargets|judgeFleetFilterGroups?|resolveDeploymentTargets(WithWarnings)?)\s*\(/;
+const JUDGES = /\b(resolveExecutionSafeGroupIds|judgeGroupGraph|judgeExecutionTargetGroups|readExecutionGroupMembers|readProtectiveGroupMembers|reviewableGroupIds|executionGroupsForDevices?|judgePartnerGroupTargets|judgeFleetFilterGroups?|resolveDeploymentTargets(WithWarnings)?)\s*\(/;
 
 /** Selects from `device_group_memberships`: a query builder source or join, a table in an `sql` template, or raw SQL. */
 const SELECTS_MEMBERSHIPS = /(\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\(\s*(\w+\.)?deviceGroupMemberships\b|\$\{deviceGroupMemberships\}|\bdevice_group_memberships\b)/;
@@ -49,6 +49,9 @@ const ALLOWED: Record<string, string> = {
   'services/executionTargetGating.ts': 'the judge reads members to decide the verdict; it runs nothing',
   // The verdict endpoint for target pickers (POST /groups/execution-verdicts): counts stored members for display.
   'routes/groupsExecution.ts': 'counts stored members for a picker; runs nothing',
+  // A reviewed group's review list and a person's decisions (C6): which devices the group holds,
+  // and whether the device a person admits is a current member.
+  'services/groupAdmissions.ts': 'lists and decides admissions of current members; runs nothing',
   // Flows keep the live rule predicate for an ordinary group (C5, spec deviation 6): pins and
   // hand-added static members are part of the compiled definition; a reviewed root reads its
   // admitted devices through the shared reader.
@@ -95,7 +98,7 @@ describe('execution member reads', () => {
   it('the judge pattern catches the judge, the reader and their wrappers, not a definition', () => {
     for (const call of [
       'resolveExecutionSafeGroupIds(ids, opts)', 'judgeGroupGraph(ids, reads)', 'readExecutionGroupMembers([id], { scan })',
-      'readProtectiveGroupMembers([id], { judge })', 'executionGroupsForDevice(id, o)', 'executionGroupsForDevices(ids, o)',
+      'readProtectiveGroupMembers([id], { judge })', 'reviewableGroupIds([id])', 'executionGroupsForDevice(id, o)', 'executionGroupsForDevices(ids, o)',
       'judgePartnerGroupTargets(p, ids)', 'judgeFleetFilterGroups(org, ids, reads)', 'judgeFleetFilterGroup(org, id, reads)',
       'resolveDeploymentTargetsWithWarnings({ orgId })', 'resolveDeploymentTargets({ orgId })',
     ]) expect(JUDGES.test(call), call).toBe(true);

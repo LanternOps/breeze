@@ -99,6 +99,17 @@ export const ERROR_CODES = {
   // A device group membership request names more devices than
   // `BULK_GROUP_MEMBERSHIP_CAP`; the answer is 400 and nothing was changed.
   TOO_MANY_DEVICES: 'TOO_MANY_DEVICES',
+  // Reviewed device groups (#13824). An admission request or a review-change
+  // confirmation named a group revision that is no longer current; nothing was
+  // written, and the answer carries currentRevision.
+  GROUP_REVISION_CHANGED: 'GROUP_REVISION_CHANGED',
+  // An admission request named a group whose members a person does not review.
+  GROUP_NOT_REVIEWED: 'GROUP_NOT_REVIEWED',
+  // A group save would move a group into or out of review; the answer lists
+  // each change, and the same save with confirmReviewChange proceeds.
+  GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED',
+  // Taking a group out of review is confirmed by a person in an interactive session only.
+  REVIEW_EXIT_REQUIRES_PERSON: 'REVIEW_EXIT_REQUIRES_PERSON',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

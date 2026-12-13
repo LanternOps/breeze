@@ -187,6 +187,18 @@ export async function readExecutionGroupMembers(
   return { groups, refusedGroups };
 }
 
+/**
+ * The requested groups (lower-case ids) a person reviews: the judge refuses
+ * them only because a field the device reports decides who is in them, and
+ * nothing in their reference graph is a hard refusal. Whatever the switch: the
+ * review list and admission decisions exist before and after it.
+ */
+export async function reviewableGroupIds(groupIds: string[], options: { scan?: ExecutionTargetScan } = {}): Promise<Set<string>> {
+  if (groupIds.length === 0) return new Set();
+  const judgement = await judgeExecutionTargetGroups(groupIds, { members: { scope: 'group', ...(options.scan ? { scan: options.scan } : {}) } });
+  return new Set(judgement.reviewableGroupIds.map(key));
+}
+
 export interface ProtectiveGroupMembers {
   /** Each requested group's devices by lower-case group id, whatever its verdict. */
   members: Map<string, string[]>;
