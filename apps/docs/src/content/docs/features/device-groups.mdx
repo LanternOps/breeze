@@ -549,7 +549,7 @@ A create whose membership evaluation fails writes no group and answers the error
 | `403` | | A partner-wide group create or update by a user without access to every organization of the partner. |
 | `409` | `GROUP_REFERENCE_LIMIT` | More than 50 groups reference the saved group. |
 | `409` | `GROUP_REFERENCE_EVALUATION_FAILED` | A group that references the saved group cannot be evaluated. |
-| `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time. Nothing was saved; send the same save again. |
+| `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time, or another group's rule started or stopped referencing this group during the save. Nothing was saved; send the same save again. |
 | `409` | `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` | The save moves a group into or out of [review](#saving-a-group-into-or-out-of-review). Send it again with `confirmReviewChange`. |
 | `403` | `REVIEW_EXIT_REQUIRES_PERSON` | A review exit confirmed by an API key or automation. |
 | `403` | `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS` | The save would move a group the caller cannot edit (in another site) into or out of review. Nothing was saved. |
