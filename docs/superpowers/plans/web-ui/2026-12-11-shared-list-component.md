@@ -130,7 +130,7 @@ another. "Merges after" is a merge-order gate, not a base branch.
 | W4a | `software` projection | API | M | W1a | merged |
 | W4b | Software Inventory application drawer becomes `DeviceListView` (#13115) | web | M | W3a4, W4a | merged; S3 passes in a browser |
 | W5 | Group A device lists, one PR per page | web | M | W3a4 | each page merged |
-| W6a | `patch` projection (`policyCompliance` out, owner question 1) | API | M | W1a, W4a | merged; projection integration suites green; three `patch` benchmark cases recorded |
+| W6a | `patch` projection, one PR (`policyCompliance` is out of the feature, owner ruling 1) | API | M | W1a, W4a | merged; projection integration suites green; three `patch` benchmark cases recorded |
 | W6b | Group B pages, one PR per page; a page needing another projection gets its API PR first | web (+ API per page) | L | W3a4; W6a for `PatchComplianceView` | each page merged, or closed as deferred group B |
 | W7 | `DeviceCell` in group C tables | web | M | W2a, W2b | merged |
 
@@ -1172,8 +1172,8 @@ sort keys in `sort.ts`, projection filter fields in `filter.ts`). Evidence label
 without them a projection is accepted and ignored. Not on W3a1: C7 reads the `deviceReported` flags
 this wave declares, but W6a does not need C7 to build or test.
 
-**Scope:** one projection, `patch`. `policyCompliance` is **not** in this wave and, pending owner
-question 1, not in this feature (see "Group B pages" below and Spec deviation 5).
+**Scope:** one projection, `patch`, in one PR. `policyCompliance` is **not** in this wave and, by owner
+ruling 1 (2026-12-13), not in this feature (see "Group B pages" below and Spec deviation 5).
 
 ### Group B pages and the projection each needs
 
@@ -1314,7 +1314,7 @@ severity and `installed_at` (reported `routes/agents/patches.ts:425, :654`,
 time are device-reported. `last_checked_at` is stamped by the server when the scan arrives, so
 `lastScannedAt` is not. This marks more than the catalog does: the catalog's `patches.pending` (a
 yes/no existence test) is tier "allowed" (verified `services/filterEngine.ts:106, :355-361`). No wave
-changes the catalog; owner question 2 asks whether to keep this split. A `deviceReported` field only
+changes the catalog; owner ruling 2 (2026-12-13) keeps this split. A `deviceReported` field only
 adds the C7 confirmation note; it never blocks an action.
 
 **Exclusions and scope inherited.** The lateral and every filter leaf are correlated on the outer
@@ -1471,9 +1471,8 @@ Create `apps/api/src/services/patchInstallAttemptSql.ts` (+ `.integration.test.t
 - **Then, sequential:** Task 3 (Opus; `deviceListQuery/{projections/index,compile,run,errors}.ts`),
   then Task 4 (Opus; `projections/patch.ts`, registry line in `projections/index.ts`), then Task 5's
   fixture and run, then Task 6. Tasks 3 and 4 share `projections/index.ts`, so one agent does both.
-- **One PR.** With `policyCompliance` out there is one projection. If owner question 1 keeps
-  `policyCompliance`, it is a second, independent PR (its own file and test), and it must name its
-  consuming page first.
+- **One PR.** `policyCompliance` is out of the feature (owner ruling 1), so there is one projection
+  and no second W6a PR.
 
 **Exit criterion:** merged; the new integration files green on the test stack; whole API unit suite
 green; the three benchmark cases recorded in the PR, each met or with an owner decision per miss.
@@ -1505,7 +1504,7 @@ table. Order and treatment (amended 2026-12-12, #13867):
    `devices/time/DomainGroupView`.
 8. **Group C** (W7): `endpointMessages/EndpointMessageDetailView` (delivery rows).
 
-No group B page consumes `policyCompliance` (W6a). Each PR first states that the page is one row per
+No group B page consumes `policyCompliance`, which is not built in this feature (owner ruling 1). Each PR first states that the page is one row per
 device. A page that needs a projection the API lacks gets an API PR first (W6a shape, with its own
 tenancy table, `deviceReported` per field and a C6 case), never a browser loader for a filtered or
 sorted column (OD-5; a display-only column may use a loader).
@@ -1542,8 +1541,8 @@ mount, **Opus** for any projection PR.
 5. **`policyCompliance` is not built in this feature** (spec §3.6 names it as one of the first three
    projections). No group B page reads `automation_policy_compliance`; the one page that lists its
    rows (`configurationPolicies/ComplianceStatusTab`) is one row per device per check, group C in the
-   spec. Pending owner question 1, it moves to whichever feature adds a one-row-per-device compliance
-   view. W6a ships `patch` only; W6b loses no page.
+   spec. By owner ruling 1 (2026-12-13) it is removed from feature #13852: policy compliance device rows
+   belong to whichever later feature owns a compliance page. W6a ships `patch` only; W6b loses no page.
 6. **Projections may validate their arguments with one read** (`verifyArgs`, C2), folded into the
    existing first read, so a `patch` ring the caller cannot read is a 404 instead of an all-zero list.
    The request keeps at most three reads.
@@ -1615,25 +1614,21 @@ timeout and an `EXPLAIN` of the sorted case in the benchmark, with competing ret
   stale images device-reported). The advisor's: every field device-reported except `lastScannedAt`,
   because the device chooses which patches and severities it reports, so it can choose a count.
   Resolved on the merits toward the advisor (the cost is a confirmation note, never a block), with
-  the catalog mismatch put to the owner as question 2.
+  the catalog mismatch put to the owner and ruled the same way (owner ruling 2).
 - **Failed-install parity.** The advisor prefers, if exact parity on strings `jsonb` rejects is
   required, persisting typed per-patch outcomes when a command result is stored. The plan keeps one
   SQL builder that both the compliance page and the projection use (so they agree by construction)
   and states the one edge where it differs from the JavaScript decoder; persisting outcomes is a
   later change if that edge matters.
 
-## Open owner questions (W6a, 2026-12-12)
+## Owner rulings (2026-12-13)
 
-1. **Remove `policyCompliance` from feature #13852?** No group B page reads it; its only device-row
-   page is device × check (group C). **Recommend yes:** W6a ships `patch` only; a one-row-per-device
-   compliance view, if wanted, is specified with its page in the configuration-policy compliance work.
-   No: it becomes a second W6a PR that must first name a consuming page and its args (policy, or
-   configuration policy plus item).
-2. **C7: mark every `patch.*` filter field device-reported except `patch.lastScannedAt`?** That is
-   stricter than the catalog's `patches.pending`, which stays "allowed". **Recommend yes:** the
-   device picks which patches and severities it reports, and the flag only adds the confirmation
-   note on "select all matching". Alternative: follow the catalog (pending-derived counts not
-   flagged), which shows the note less often on the Patches page's main workflow.
+1. **`policyCompliance` is removed from feature #13852.** W6a builds only the `patch` projection, as
+   one PR. Policy compliance device rows belong to whichever later feature owns a compliance page;
+   that feature specifies its projection and consuming page then.
+2. **Every `patch.*` filter field is device-reported for C7 except `patch.lastScannedAt`.** "Select
+   all matching" on such a filter shows the confirmation note. This is stricter than the catalog's
+   `patches.pending`, which stays "allowed"; the flag only adds the note and never blocks an action.
 
 ## Owner answers
 
