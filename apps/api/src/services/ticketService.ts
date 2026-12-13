@@ -2,7 +2,7 @@ import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne
 import { nanoid } from 'nanoid';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { matchContactByEmail } from './contacts/crud';
-import { auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
+import { assistRequests, auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
 import { serviceDeliverableOccurrences } from '../db/schema/serviceDeliverables';
 import { allocateInternalTicketNumber } from './ticketNumbers';
 import { emitTicketEvent } from './ticketEvents';
@@ -1066,6 +1066,8 @@ export async function assertCategoryInPartner(categoryId: string, partnerId: str
 
 interface BaseCreateTicketInput {
   orgId: string;
+  /** Service-only. A technician starting an Assist request owes no first response. */
+  responseTarget?: 'none';
   /**
    * The canonical requester PERSON (#3258 W03). Independent of `submittedBy`,
    * which names the optional portal LOGIN: an inbound email has a contact and
@@ -1132,13 +1134,16 @@ export type TicketWorkKind = 'support' | 'deliverable' | 'project_task';
  */
 export function resolveSlaTargetsForWorkKind(
   workKind: TicketWorkKind,
-  targets: { responseMinutes: number | null; resolutionMinutes: number | null }
+  targets: { responseMinutes: number | null; resolutionMinutes: number | null },
+  responseTarget?: 'none',
 ): { responseMinutes: number | null; resolutionMinutes: number | null } {
-  return workKind === 'support' ? targets : { responseMinutes: null, resolutionMinutes: null };
+  if (workKind !== 'support') return { responseMinutes: null, resolutionMinutes: null };
+  return responseTarget === 'none' ? { ...targets, responseMinutes: null } : targets;
 }
 
 export interface ResolveEffectiveSlaTargetsInput {
   orgId: string;
+  responseTarget?: 'none';
   /** Null only for broken legacy data; the partner link of the chain is then skipped. */
   partnerId: string | null;
   priority: TicketSlaPriority;
@@ -1171,7 +1176,7 @@ export async function resolveEffectiveSlaTargetsForTicket(
     partnerResolutionMinutes: partnerSla.resolutionMinutes,
     priority: input.priority
   });
-  return resolveSlaTargetsForWorkKind(input.workKind, slaTargets);
+  return resolveSlaTargetsForWorkKind(input.workKind, slaTargets, input.responseTarget);
 }
 
 type SlaTargetField = 'responseSlaMinutes' | 'resolutionSlaMinutes';
@@ -1460,7 +1465,9 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     // SLA report counts as no_target.
     importMode
       ? Promise.resolve({ responseMinutes: null, resolutionMinutes: null })
-      : resolveEffectiveSlaTargetsForTicket({ orgId: input.orgId, partnerId: org.partnerId, priority, category, workKind }),
+      : resolveEffectiveSlaTargetsForTicket({
+          orgId: input.orgId, partnerId: org.partnerId, priority, category, workKind, responseTarget: input.responseTarget,
+        }),
     routed?.applied.statusId ? Promise.resolve(routed.applied.statusId) : getSystemStatusId(org.partnerId, initialCoreStatus),
   ]);
 
@@ -1496,6 +1503,19 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     }),
     await loadTicketCalendar(db, slaCalendarRevisionId),
   );
+
+  // Provenance keys follow the update path's field names (camelCase).
+  const fieldProvenance: NonNullable<typeof tickets.$inferSelect['fieldProvenance']> = {};
+  if (input.ticketType !== undefined) fieldProvenance.ticketType = actorProvenance(actor);
+  if (importMode) {
+    // Import: both SLA fields are stamped human-authoritative so the
+    // pre-first-response restamp skips them (§4.3).
+    fieldProvenance.responseSlaMinutes = 'service_principal';
+    fieldProvenance.resolutionSlaMinutes = 'service_principal';
+  } else if (input.responseTarget === 'none') {
+    // Keep the response target off through later category and priority changes.
+    fieldProvenance.responseSlaMinutes = 'user';
+  }
 
   const insertValues = {
     orgId: input.orgId,
@@ -1533,16 +1553,7 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     // authenticated by Breeze).
     requesterVerification: importMode ? 'none' : input.requesterVerification
       ?? derivedRequesterVerification(actor.kind, { submittedBy: resolvedSubmittedBy, requesterContactId: resolvedRequesterContactId }),
-    // Provenance keys follow the update path's field names (camelCase).
-    // Import: both SLA fields are stamped human-authoritative so the
-    // pre-first-response restamp skips them (§4.3).
-    fieldProvenance: importMode
-      ? {
-          ...(input.ticketType !== undefined ? { ticketType: actorProvenance(actor) } : {}),
-          responseSlaMinutes: 'service_principal' as const,
-          resolutionSlaMinutes: 'service_principal' as const,
-        }
-      : input.ticketType !== undefined ? { ticketType: actorProvenance(actor) } : undefined,
+    fieldProvenance: Object.keys(fieldProvenance).length ? fieldProvenance : undefined,
     tags: importMode && input.tags?.length
       ? input.tags
       : mergeRoutedTags(intake?.defaultTags ?? [], routed?.applied.tags ?? []),
@@ -2828,6 +2839,23 @@ export function countsAsFirstResponse(comment: { isPublic: boolean; originPrinci
   return comment.isPublic && comment.originPrincipalKind !== 'ai_agent';
 }
 
+export async function isTechnicianStartedTicket(tx: Pick<typeof db, 'select'>, ticketId: string): Promise<boolean> {
+  const [request] = await tx.select({ entryPoint: assistRequests.entryPoint })
+    .from(assistRequests)
+    .where(eq(assistRequests.ticketId, ticketId))
+    .limit(1);
+  return request?.entryPoint === 'technician';
+}
+
+async function shouldStampLiveFirstResponse(
+  tx: Pick<typeof db, 'select'>,
+  ticket: Pick<typeof tickets.$inferSelect, 'id' | 'source' | 'firstResponseAt'>,
+  comment: { isPublic: boolean; originPrincipalKind: string },
+): Promise<boolean> {
+  if (ticket.firstResponseAt || !countsAsFirstResponse(comment)) return false;
+  return ticket.source !== 'assist' || !(await isTechnicianStartedTicket(tx, ticket.id));
+}
+
 export interface ImportedCommentAuthorship {
   sourceId: string;
   author: { kind: 'staff' | 'requester'; name: string; email?: string | null };
@@ -3007,7 +3035,7 @@ export async function addTicketComment(
           .where(eq(tickets.id, ticketId));
         stamped = !ticket.firstResponseAt;
       }
-    } else if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && !ticket.firstResponseAt) {
+    } else if (await shouldStampLiveFirstResponse(tx, ticket, { isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind })) {
       const respondedAt = new Date();
       await tx.update(tickets)
         .set({
@@ -3785,7 +3813,7 @@ export async function sendTicketDraft(
   // Same first-PUBLIC-response stamping rule as addTicketComment (W06:
   // countsAsFirstResponse; this row is the technician's own send, so it counts).
   let firstResponseStamped = false;
-  if (countsAsFirstResponse({ isPublic: true, originPrincipalKind: comment.originPrincipalKind }) && !ticket.firstResponseAt) {
+  if (await shouldStampLiveFirstResponse(db, ticket, { isPublic: true, originPrincipalKind: comment.originPrincipalKind })) {
     const respondedAt = new Date();
     await db.update(tickets)
       .set({
