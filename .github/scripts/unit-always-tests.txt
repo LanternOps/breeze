@@ -782,6 +782,7 @@ apps/portal/src/pages/devices/index.test.ts
 apps/portal/src/pages/documents/index.test.ts
 apps/portal/src/pages/network/assets.test.ts
 apps/portal/src/pages/network/index.test.ts
+apps/portal/src/pages/quote/headRequest.test.ts
 apps/portal/src/pages/reports/index.test.ts
 apps/portal/src/pages/reports/lifecycle.test.ts
 apps/portal/src/pages/security/index.test.ts
