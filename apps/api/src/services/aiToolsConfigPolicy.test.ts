@@ -811,6 +811,82 @@ describe('configuration policy AI tools', () => {
     expect(JSON.parse(output).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
   });
 
+  describe('trigger list (#13837): the tool takes triggers with the route\'s checks', () => {
+    function triggerSettings(extra: Record<string, unknown>) {
+      return {
+        items: [{
+          name: 'Nightly alert',
+          actions: [{ type: 'create_alert', severity: 'low', message: 'nightly' }],
+          ...extra,
+        }],
+      };
+    }
+    async function addWith(inlineSettings: unknown) {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      return JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        action: 'add', configPolicyId: POLICY_ID, featureType: 'automation', inlineSettings,
+      }, makeAuth()));
+    }
+
+    it('accepts one trigger and a quiet period, and passes them to the shared write path', async () => {
+      const inlineSettings = triggerSettings({
+        triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 15,
+      });
+      expect((await addWith(inlineSettings)).success).toBe(true);
+      expect(vi.mocked(addFeatureLink).mock.calls[0]?.[3]).toEqual(inlineSettings);
+    });
+
+    it('refuses two triggers with TRIGGER_LIMIT, nothing written', async () => {
+      const out = await addWith(triggerSettings({
+        triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' }],
+      }));
+      expect(out.code).toBe('TRIGGER_LIMIT');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('refuses an invalid trigger with TRIGGER_INVALID, nothing written', async () => {
+      const out = await addWith(triggerSettings({ triggers: [{ kind: 'schedule', cron: '0 0 2 * * *', timezone: 'UTC' }] }));
+      expect(out.code).toBe('TRIGGER_INVALID');
+      expect(out.error).toMatch(/trigger/i);
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('returns a trigger refusal from the write path as a tool error with its code', async () => {
+      const { AutomationTriggerError } = await import('./configPolicyAutomationTriggers');
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      vi.mocked(addFeatureLink).mockRejectedValueOnce(new AutomationTriggerError('TRIGGER_CONFLICT', 'Automation "Nightly alert": triggers and the legacy trigger fields disagree.'));
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      const out = JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        action: 'add', configPolicyId: POLICY_ID, featureType: 'automation',
+        inlineSettings: triggerSettings({ triggerType: 'manual' }),
+      }, makeAuth()));
+      expect(out).toEqual({ error: 'Automation "Nightly alert": triggers and the legacy trigger fields disagree.', code: 'TRIGGER_CONFLICT' });
+    });
+
+    it('update refuses two triggers with TRIGGER_LIMIT, nothing written', async () => {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'automation' }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      const out = JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1',
+        inlineSettings: triggerSettings({ triggers: [
+          { kind: 'event', eventType: 'device.online' }, { kind: 'event', eventType: 'device.offline' },
+        ] }),
+      }, makeAuth()));
+      expect(out.code).toBe('TRIGGER_LIMIT');
+      expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+    });
+  });
+
   it('update of an automation link carries the tool caller\'s script authority', async () => {
     vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
     const chain: Record<string, unknown> = {};

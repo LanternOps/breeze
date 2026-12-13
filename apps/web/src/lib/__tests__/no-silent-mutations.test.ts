@@ -689,6 +689,8 @@ const TARGET_GLOBS = [
   'src/components/devices/DeviceGroupFormDialog.tsx',
   // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
   'src/components/devices/GroupEvaluationStatus.tsx',
+  // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
+  'src/lib/listPreferences.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

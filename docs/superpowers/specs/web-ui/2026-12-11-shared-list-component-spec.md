@@ -424,6 +424,8 @@ projection is a server module that adds a lateral join and returns `projections.
 fields, which then join the whitelist for that request. The first three: `software` (W4), `patch` and
 `policyCompliance` (W6).
 
+> Deviation (owner ruling, 2026-12-13): `policyCompliance` is removed from this feature; W6a builds `patch` only. Policy compliance device rows belong to a later feature that owns a compliance page.
+
 The `software` projection has to settle semantics the drawer leaves loose today (codex, citing
 `services/softwareInventoryReads.ts:169, 316`; the author did not re-read them):
 

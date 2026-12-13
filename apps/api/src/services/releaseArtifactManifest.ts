@@ -396,6 +396,98 @@ function sha256Hex(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
+/**
+ * Release artifact bytes together with the SHA-256 of those bytes, computed
+ * while they were read. Only objects returned by readHashedArtifactBytes are
+ * registered, and verifyHashedReleaseArtifact refuses any other (checked at
+ * run time; the type alone cannot prevent a hand-built object), so a digest
+ * can never be supplied by a caller instead of computed from the bytes. The
+ * buffer itself is not copied or frozen: callers must not modify it.
+ */
+export type HashedArtifactBytes = {
+  readonly buffer: Buffer;
+  readonly sha256: string;
+};
+const hashedByReader = new WeakSet<HashedArtifactBytes>();
+
+/**
+ * Reads a release artifact body into one buffer of exactly `expectedSize`
+ * bytes, hashing each chunk as it arrives (#13938), so no synchronous step is
+ * larger than one chunk of the transport (a socket or file read), whatever
+ * the size of the artifact, and the bytes are copied once, into their final
+ * buffer.
+ *
+ * Throws, and stops reading (the source is cancelled or destroyed), on the
+ * first byte past `expectedSize`; throws on a body that ends short or whose
+ * stream errors. The digest is NOT checked here; the caller passes the result
+ * to verifyHashedReleaseArtifact, which does.
+ */
+export async function readHashedArtifactBytes(
+  source: AsyncIterable<Uint8Array | string> | ReadableStream<Uint8Array>,
+  expectedSize: number,
+  assetName: string,
+): Promise<HashedArtifactBytes> {
+  if (!Number.isSafeInteger(expectedSize) || expectedSize < 0) {
+    if (isWebReadableStream(source)) await source.cancel().catch(() => {});
+    else (source as { destroy?: () => void }).destroy?.();
+    throw new Error(`Release artifact ${assetName} has an invalid expected size`);
+  }
+  const chunks = isWebReadableStream(source) ? webStreamChunks(source) : source;
+  // Allocated on the first byte, not up front: a body that stalls before
+  // delivering anything holds no artifact-sized buffer.
+  let buffer: Buffer | null = null;
+  const hash = createHash("sha256");
+  let offset = 0;
+  for await (const chunk of chunks) {
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    if (bytes.length > expectedSize - offset) {
+      // Leaving the loop by throwing cancels/destroys the source.
+      throw new Error(`Release artifact ${assetName} exceeded its signed size`);
+    }
+    if (bytes.length === 0) continue;
+    buffer ??= Buffer.allocUnsafe(expectedSize);
+    buffer.set(bytes, offset);
+    // Hash what was stored, so the digest is of exactly the bytes returned.
+    hash.update(buffer.subarray(offset, offset + bytes.length));
+    offset += bytes.length;
+  }
+  if (offset !== expectedSize) {
+    throw new Error(
+      `Release artifact size mismatch for ${assetName}: expected ${expectedSize}, got ${offset}`,
+    );
+  }
+  const result: HashedArtifactBytes = Object.freeze({
+    buffer: buffer ?? Buffer.alloc(0),
+    sha256: hash.digest("hex"),
+  });
+  hashedByReader.add(result);
+  return result;
+}
+
+function isWebReadableStream(value: unknown): value is ReadableStream<Uint8Array> {
+  return typeof (value as ReadableStream<Uint8Array> | null)?.getReader === "function";
+}
+
+async function* webStreamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  let done = false;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) {
+        done = true;
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    // A consumer that stopped early (overrun) must release the socket. Best
+    // effort: the error that stopped it is what propagates.
+    if (!done) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 function getConfiguredPublicKeyStrings(): string[] {
   return PUBLIC_KEY_ENV_NAMES.map((name) => process.env[name]?.trim())
     .filter((value): value is string => Boolean(value))
@@ -610,9 +702,8 @@ function assertSha256Equal(
   }
 }
 
-export async function verifyReleaseArtifactBuffer(args: {
+type ReleaseArtifactVerificationArgs = {
   assetName: string;
-  assetBuffer: Buffer;
   manifestBytes: Buffer;
   signatureBytes: Buffer;
   expectedRepository?: string;
@@ -620,7 +711,43 @@ export async function verifyReleaseArtifactBuffer(args: {
   expectedPlatformTrust?: string;
   expectedEdition?: string;
   requireMacosPublisher?: boolean;
-}): Promise<VerifiedReleaseArtifact> {
+};
+
+export async function verifyReleaseArtifactBuffer(
+  args: ReleaseArtifactVerificationArgs & { assetBuffer: Buffer },
+): Promise<VerifiedReleaseArtifact> {
+  // The digest is computed only after the signature and size checks pass, so
+  // a doomed input (bad signature, wrong length) is never hashed.
+  return verifyAssetDigestAgainstManifest(args, {
+    size: args.assetBuffer.length,
+    sha256: () => sha256Hex(args.assetBuffer),
+  });
+}
+
+/**
+ * verifyReleaseArtifactBuffer for bytes hashed while they were read
+ * (readHashedArtifactBytes): the same signature, entry, size and digest
+ * checks, without hashing the whole buffer again in one synchronous call.
+ */
+export async function verifyHashedReleaseArtifact(
+  args: ReleaseArtifactVerificationArgs & { asset: HashedArtifactBytes },
+): Promise<VerifiedReleaseArtifact> {
+  if (!hashedByReader.has(args.asset)) {
+    throw new Error(
+      `Release artifact ${args.assetName} was not hashed by readHashedArtifactBytes`,
+    );
+  }
+  const { sha256 } = args.asset;
+  return verifyAssetDigestAgainstManifest(args, {
+    size: args.asset.buffer.length,
+    sha256: () => sha256,
+  });
+}
+
+async function verifyAssetDigestAgainstManifest(
+  args: ReleaseArtifactVerificationArgs,
+  actual: { size: number; sha256: () => string },
+): Promise<VerifiedReleaseArtifact> {
   verifyManifestSignature(args.manifestBytes, args.signatureBytes);
   const manifest = parseManifest(args.manifestBytes);
   const entry = selectManifestAsset({
@@ -632,13 +759,13 @@ export async function verifyReleaseArtifactBuffer(args: {
     expectedEdition: args.expectedEdition,
   });
 
-  if (entry.size !== args.assetBuffer.length) {
+  if (entry.size !== actual.size) {
     throw new Error(
-      `Release artifact size mismatch for ${args.assetName}: expected ${entry.size}, got ${args.assetBuffer.length}`,
+      `Release artifact size mismatch for ${args.assetName}: expected ${entry.size}, got ${actual.size}`,
     );
   }
 
-  const actualSha256 = sha256Hex(args.assetBuffer);
+  const actualSha256 = actual.sha256();
   assertSha256Equal(actualSha256, entry.sha256, args.assetName);
   const publisher = readMacosPublisher(
     entry,
@@ -650,7 +777,7 @@ export async function verifyReleaseArtifactBuffer(args: {
   return {
     assetName: args.assetName,
     sha256: actualSha256,
-    size: args.assetBuffer.length,
+    size: actual.size,
     release: manifest.release as string,
     repository: manifest.repository as string,
     platformTrust:
@@ -1089,18 +1216,27 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
     );
   }
 
+  // streamResponse: hand back the live body instead of one buffered copy, so
+  // the digest is built chunk by chunk as the bytes arrive (#13938). maxBytes,
+  // the deadline and the signal still bound the body as it flows.
   const response = await safeFetchFollowingRedirects(args.assetUrl, {
     maxBytes: selected.size,
     deadlineMs: releaseArtifactDownloadDeadlineMs(selected.size),
+    streamResponse: true,
     ...(args.signal ? { signal: args.signal } : {}),
   });
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Failed to fetch release artifact ${args.assetName}: ${response.status}`);
   }
-  const buffer = Buffer.from(await response.arrayBuffer());
-  const verified = await verifyReleaseArtifactBuffer({
+  if (!response.body) {
+    throw new Error(`Release artifact ${args.assetName} response has no body`);
+  }
+  const asset = await readHashedArtifactBytes(response.body, selected.size, args.assetName);
+  const buffer = asset.buffer;
+  const verified = await verifyHashedReleaseArtifact({
     assetName: args.assetName,
-    assetBuffer: buffer,
+    asset,
     manifestBytes,
     signatureBytes,
     expectedRepository: args.expectedRepository,

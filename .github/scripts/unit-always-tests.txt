@@ -68,6 +68,7 @@ apps/api/src/__tests__/integration/cisBaselineScheduleAuthority.integration.test
 apps/api/src/__tests__/integration/clearAutoCreatedContractNotes.integration.test.ts
 apps/api/src/__tests__/integration/configComplianceAlertDelivery.integration.test.ts
 apps/api/src/__tests__/integration/configPolicyAutomationItemKey.integration.test.ts
+apps/api/src/__tests__/integration/configPolicyAutomationTriggers.integration.test.ts
 apps/api/src/__tests__/integration/configPolicyReferenceConcurrency.integration.test.ts
 apps/api/src/__tests__/integration/configPolicyReferenceGateConcurrency.integration.test.ts
 apps/api/src/__tests__/integration/connectionHealthEvents.integration.test.ts
@@ -823,6 +824,7 @@ apps/web/src/components/settings/orgDomains/orgDomainsGoogleDark.test.ts
 apps/web/src/components/settings/orgPortalPreviewSummary.test.ts
 apps/web/src/components/settings/partnerSettings/BadgeLegend.test.tsx
 apps/web/src/components/settings/ThemingSettings.test.tsx
+apps/web/src/components/shared/list/coreImports.test.ts
 apps/web/src/components/ticketImport/importLabels.test.ts
 apps/web/src/components/tickets/TicketWorkbench.test.tsx
 apps/web/src/components/tickets/TicketsPage.focus.test.tsx
