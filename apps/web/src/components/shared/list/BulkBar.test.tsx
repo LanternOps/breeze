@@ -146,8 +146,8 @@ describe('gateBulkAction: sameOrg, matching and visibleFor on ticked rows', () =
 
   it('a sameOrg action blocks ticked rows whose organization is unknown (no row facts)', () => {
     const rows = new Map<string, TickedRow<Fruit>>([
-      ['a', { row: { id: 'a', name: 'a', kind: 'apple' } }],
-      ['b', { row: { id: 'b', name: 'b', kind: 'apple' } }],
+      ['a', { row: { id: 'a', name: 'a', kind: 'apple' }, facts: null }],
+      ['b', { row: { id: 'b', name: 'b', kind: 'apple' }, facts: null }],
     ]);
     expect(gateBulkAction(action({ id: 'Move', sameOrg: true }), { mode: 'ids', rows }).reason).toBe(
       'The selection spans more than one organization.',
