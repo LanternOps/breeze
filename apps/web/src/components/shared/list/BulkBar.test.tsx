@@ -144,7 +144,8 @@ describe('gateBulkAction: sameOrg, matching and visibleFor on ticked rows', () =
     expect(gateBulkAction(action({ id: 'Reboot' }), { mode: 'ids', rows }).reason).toBeNull();
   });
 
-  it('a sameOrg action blocks ticked rows whose organization is unknown (no row facts)', () => {
+  it('a sameOrg action blocks ticked rows whose organization is unknown (no row facts), and warns once in development', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const rows = new Map<string, TickedRow<Fruit>>([
       ['a', { row: { id: 'a', name: 'a', kind: 'apple' }, facts: null }],
       ['b', { row: { id: 'b', name: 'b', kind: 'apple' }, facts: null }],
@@ -152,6 +153,11 @@ describe('gateBulkAction: sameOrg, matching and visibleFor on ticked rows', () =
     expect(gateBulkAction(action({ id: 'Move', sameOrg: true }), { mode: 'ids', rows }).reason).toBe(
       'The selection spans more than one organization.',
     );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('"Move" sets sameOrg');
+    gateBulkAction(action({ id: 'Move', sameOrg: true }), { mode: 'ids', rows });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
     const one = new Map([...rows].slice(0, 1));
     expect(gateBulkAction(action({ id: 'Move', sameOrg: true }), { mode: 'ids', rows: one }).reason).toBeNull();
   });

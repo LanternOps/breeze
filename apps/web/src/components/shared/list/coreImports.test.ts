@@ -26,7 +26,7 @@ function sourceFiles(dir: string): string[] {
 function importSpecifiers(source: string): string[] {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
   const specifiers: string[] = [];
-  const patterns = [/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g, /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g, /\bimport\s*['"]([^'"]+)['"]/g];
+  const patterns = [/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g, /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g, /\bimport\s*['"]([^'"]+)['"]/g];
   for (const pattern of patterns) {
     for (const match of code.matchAll(pattern)) specifiers.push(match[1]!);
   }
@@ -61,6 +61,7 @@ describe('list core imports', () => {
       "import type { DeviceRow } from '../../../lib/deviceList/types';",
       "export { x } from '@/components/devices/list/deviceColumns';",
       "const m = import('../../devices/list/legacyHash');",
+      'const n = import(`../../devices/list/legacyStorage`);',
       "// import { ignored } from '../../devices/list/commented';",
       "import { fine } from './types';",
     ].join('\n');
@@ -70,6 +71,7 @@ describe('list core imports', () => {
       '../../../lib/deviceList/types',
       '@/components/devices/list/deviceColumns',
       '../../devices/list/legacyHash',
+      '../../devices/list/legacyStorage',
     ]);
   });
 });

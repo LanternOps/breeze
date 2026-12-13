@@ -35,6 +35,9 @@ function capReason<Row, Q>(action: ObjectAction<Row, Q>, eligible: number): stri
   return null;
 }
 
+/** Action ids already warned about a `sameOrg` check without row facts (development only). */
+const warnedSameOrgWithoutFacts = new Set<string>();
+
 /**
  * Gates an action on the selected rows it applies to (spec §3.4): from the
  * facts captured at tick time in `ids` mode, from the server's preflight count
@@ -58,6 +61,10 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     }
     const selected = input.rows.size;
     if (eligible === 0) return { eligible, selected, reason: i18n.t('common:list.bulk.noneEligible', { action: action.label }) };
+    if (withoutFacts > 0 && import.meta.env.DEV && !warnedSameOrgWithoutFacts.has(action.id)) {
+      warnedSameOrgWithoutFacts.add(action.id);
+      console.warn(`[list] action "${action.id}" sets sameOrg but the list gives no row facts, so it is blocked for more than one row; pass getRowFacts.`);
+    }
     if (orgs.size + withoutFacts > 1) return { eligible, selected, reason: i18n.t('common:list.bulk.mixedOrg') };
     return { eligible, selected, reason: capReason(action, eligible) };
   }
