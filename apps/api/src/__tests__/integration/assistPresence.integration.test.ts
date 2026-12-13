@@ -286,10 +286,15 @@ describe('live claims', () => {
     const sam = randomUUID();
     const alex = randomUUID();
     const claimId = await joinWeb(ticketId, sam);
-    expect(await setAssistPresence(ticketId, alex, 'Alex', web)).toEqual({
-      code: 'presence_held', live: { name: 'Sam' },
+    await expectUnchanged([ticketKey(ticketId), userKey(sam)], async () => {
+      expect(await setAssistPresence(ticketId, alex, 'Alex', web)).toEqual({
+        code: 'presence_held', live: { name: 'Sam' },
+      });
+      expect(await getTestRedis().exists(userKey(alex))).toBe(0);
     });
-    expect(await readAssistPresence(ticketId)).toEqual({ name: 'Sam' });
+    expect(await setAssistPresence(ticketId, sam, 'Sam', { mode: 'renew', claimId })).toEqual({
+      claimId, live: { name: 'Sam' }, previous: null, expiresInMs: 45000,
+    });
     expect(await setAssistPresence(ticketId, alex, 'Alex', { ...web, takeover: true })).toEqual({
       claimId: expect.any(String), live: { name: 'Alex' }, previous: { name: 'Sam' }, expiresInMs: 45000,
     });
@@ -374,6 +379,7 @@ describe('live claims', () => {
     });
     expect(await getTestRedis().get(ticketKey(first))).toBeNull();
     expect(await getTestRedis().get(userKey(sam))).toBe(second);
+    await expectPresenceExpiry(userKey(sam));
     await expectUnchanged([ticketKey(second), userKey(sam)], async () => {
       expect(await setAssistPresence(first, sam, 'Sam', { mode: 'renew', claimId })).toEqual({
         code: 'presence_moved', live: { name: 'Samuel' },
@@ -400,6 +406,24 @@ describe('live claims', () => {
     });
   });
 
+  it('takes over one ticket and leaves another in the same join', async () => {
+    const redis = getTestRedis();
+    const sam = randomUUID();
+    const alex = randomUUID();
+    const first = randomUUID();
+    const second = randomUUID();
+    await setAssistPresence(first, alex, 'Alex', web);
+    await joinWeb(second, sam);
+    const joined = await setAssistPresence(second, alex, 'Alex', { ...web, takeover: true, switchTicket: true });
+    expect(joined).toEqual({
+      claimId: expect.any(String), live: { name: 'Alex' }, previous: { name: 'Sam' }, expiresInMs: 45000,
+    });
+    expect(await redis.get(ticketKey(first))).toBeNull();
+    expect(await readAssistPresenceHolder(second)).toEqual({ userId: alex, name: 'Alex' });
+    expect(await redis.get(userKey(alex))).toBe(second);
+    await expectPresenceExpiry(userKey(alex));
+  });
+
   it.each(['expired', 'taken over', 'invalid id', 'wrong ticket type'])(
     'removes a stale user key even on refusal (%s)', async state => {
       const redis = getTestRedis();
@@ -414,8 +438,8 @@ describe('live claims', () => {
       if (state === 'expired' || state === 'wrong ticket type') await redis.del(ticketKey(first));
       if (state === 'wrong ticket type') await redis.lpush(ticketKey(first), 'bad');
       expect(await redis.get(userKey(sam))).toBe(first);
-      await joinWeb(second, randomUUID());
-      expect(await setAssistPresence(second, sam, 'Sam', web)).toEqual({ code: 'presence_held', live: { name: 'Sam' } });
+      await setAssistPresence(second, randomUUID(), 'Alex', web);
+      expect(await setAssistPresence(second, sam, 'Sam', web)).toEqual({ code: 'presence_held', live: { name: 'Alex' } });
       expect(await redis.get(userKey(sam))).toBeNull();
       await joinWeb(randomUUID(), sam);
     },
