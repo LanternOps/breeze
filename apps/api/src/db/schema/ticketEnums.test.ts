@@ -3,8 +3,11 @@
  * pg enums in the DB schema stay in sync. A drift here means the API would
  * accept values the DB rejects (or vice-versa).
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
+  ASSIST_REQUEST_ENTRY_POINTS, TICKET_AUTHOR_ROLES, TICKET_COMMENT_CHANNELS,
+  ticketAuthorRoleSchema, ticketCommentChannelSchema,
   ticketStatusSchema, ticketPrioritySchema, ticketSourceSchema, ticketTypeSchema, TICKET_TYPES,
   ticketLinkTypeSchema, TICKET_LINK_TYPES, ticketLinkLabel,
 } from '@breeze/shared';
@@ -12,6 +15,21 @@ import { ticketStatusEnum, ticketPriorityEnum, ticketSourceEnum, ticketTypeEnum 
 import { ticketLinkTypeEnum } from './ticketLinks';
 
 describe('ticket enum parity (shared validators ↔ DB schema)', () => {
+  it('comment channel and role lists match the migration CHECK', () => {
+    const comments = readFileSync(new URL('../../../migrations/2027-02-18-100000-ticket-comment-channel-author-role.sql', import.meta.url), 'utf8');
+    const requests = readFileSync(new URL('../../../migrations/2027-02-18-100100-assist-requests-technician-entry-point.sql', import.meta.url), 'utf8');
+    function checkValues(sql: string, column: string) {
+      const match = sql.match(new RegExp(`\\b${column}\\s+IN\\s*\\(([^)]+)\\)`, 'i'));
+      expect(match, column).toBeTruthy();
+      return match![1]!.split(',').map(value => value.trim().replace(/^'|'$/g, '')).sort();
+    }
+    expect(checkValues(comments, 'channel')).toEqual([...TICKET_COMMENT_CHANNELS].sort());
+    expect(checkValues(comments, 'author_role')).toEqual([...TICKET_AUTHOR_ROLES].sort());
+    expect(checkValues(requests, 'entry_point')).toEqual([...ASSIST_REQUEST_ENTRY_POINTS].sort());
+    expect(ticketCommentChannelSchema.options).toEqual(TICKET_COMMENT_CHANNELS);
+    expect(ticketAuthorRoleSchema.options).toEqual(TICKET_AUTHOR_ROLES);
+  });
+
   it('ticketStatus: Zod options match Drizzle enumValues', () => {
     expect([...ticketStatusSchema.options].sort()).toEqual([...ticketStatusEnum.enumValues].sort());
   });

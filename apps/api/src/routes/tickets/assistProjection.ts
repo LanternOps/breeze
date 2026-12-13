@@ -1,3 +1,4 @@
+import type { AssistRequestEntryPoint } from '@breeze/shared';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, tickets as ticketsTable } from '../../db/schema';
@@ -6,7 +7,7 @@ import { requestHeadFrom } from '../../services/assistRequests/foldChain';
 
 /** Ticket-owned request fields and the conversation indicator for the caller's visible family. */
 export interface TicketAssistBlock {
-  entryPoint: 'form' | 'chat';
+  entryPoint: AssistRequestEntryPoint;
   wantsPerson: boolean;
   blocking: boolean;
   ownerDisplayName: string | null;
