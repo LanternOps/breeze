@@ -1342,6 +1342,11 @@ type Heartbeat struct {
 	// stop, proceed" rather than calling a method on a nil broker.
 	backupHelperStopIfIdle func() bool
 
+	// backupStopForRestart is an optional test seam: when non-nil, the reboot
+	// manager's backup gate calls it instead of
+	// h.sessionBroker.StopBackupRunsForRestart() (#13812). nil in production.
+	backupStopForRestart func() int
+
 	// updateStatusSender is an optional test seam: when non-nil,
 	// sendUpdateStatus calls it instead of the websocket client. nil in
 	// production.
@@ -1715,6 +1720,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// but gets a new agent id, and must not inherit the old one's restart.
 	h.rebootMgr.SetEnrollment(func() string { return h.config.AgentID })
 	flashguard.Default().SetCountdownProbe(h.rebootMgr.OSCountdownArmed)
+	// A restart the agent starts waits for, then stops, a running backup
+	// (#13812).
+	h.wireRebootBackupGate()
 	// The restart card (#10190 W05): each rung is offered to the prompt host
 	// first; a rung no session can draw goes out as above, unchanged.
 	if card := h.newRestartCard(); card != nil {

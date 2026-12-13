@@ -49,7 +49,11 @@ export type AutomationTargetValidationResult =
   | {
     ok: false;
     error: string;
-    code: 'INVALID_TARGET' | typeof ERROR_CODES.GROUP_TARGET_BROKEN | ReturnType<typeof partnerGroupTargetRefusal>['code'];
+    code:
+      | 'INVALID_TARGET'
+      | typeof ERROR_CODES.FILTER_TOO_LARGE
+      | typeof ERROR_CODES.GROUP_TARGET_BROKEN
+      | ReturnType<typeof partnerGroupTargetRefusal>['code'];
     groupIds?: string[];
     deviceIds?: string[];
   };
@@ -132,9 +136,14 @@ export async function validateAutomationTargetConditions(input: {
 
   const parsed = automationTargetConfigSchema.safeParse(conditions);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
+    // A filter over the limits is named first, with its own message and code.
+    const tooLarge = parsed.error.issues.find(
+      (i) => i.code === 'custom' && (i.params as { code?: unknown } | undefined)?.code === ERROR_CODES.FILTER_TOO_LARGE,
+    );
+    const issue = tooLarge ?? parsed.error.issues[0];
     const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
-    return invalid(`Invalid automation target: ${where}${issue?.message ?? 'unrecognised target configuration'}`);
+    const error = `Invalid automation target: ${where}${issue?.message ?? 'unrecognised target configuration'}`;
+    return tooLarge ? { ok: false, error, code: ERROR_CODES.FILTER_TOO_LARGE } : invalid(error);
   }
   const target = parsed.data;
 

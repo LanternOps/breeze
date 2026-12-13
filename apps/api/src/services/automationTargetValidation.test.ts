@@ -93,6 +93,18 @@ describe('validateAutomationTargetConditions', () => {
       .resolves.toMatchObject({ ok: false, code: 'INVALID_TARGET' });
   });
 
+  it('refuses a filter target of 501 conditions with FILTER_TOO_LARGE', async () => {
+    const filter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => ({ field: 'osType', operator: 'equals', value: 'windows' })) };
+    await expect(validateAutomationTargetConditions({ caller, owner: orgOwner, conditions: { type: 'filter', filter } }))
+      .resolves.toMatchObject({ ok: false, code: 'FILTER_TOO_LARGE', error: expect.stringContaining('at most 500 conditions') });
+  });
+
+  it('names the filter limit, not another problem, when a target has both', async () => {
+    const filter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => ({ field: 'osType', operator: 'equals', value: 'windows' })) };
+    await expect(validateAutomationTargetConditions({ caller, owner: orgOwner, conditions: { type: 'filter', deviceIds: ['not-a-uuid'], filter } }))
+      .resolves.toMatchObject({ ok: false, code: 'FILTER_TOO_LARGE', error: 'Invalid automation target: filter: A filter may hold at most 500 conditions' });
+  });
+
   it('accepts an org-owned groups target whose groups are all in the owner org', async () => {
     queueSelect([{ id: G1, orgId: O1 }, { id: G2, orgId: O1 }]);
     await expect(validateAutomationTargetConditions({ caller, owner: orgOwner, conditions: { type: 'groups', groupIds: [G1, G2] } }))

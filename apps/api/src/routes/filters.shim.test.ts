@@ -451,6 +451,44 @@ describe('/filters compatibility shim', () => {
     });
   });
 
+  describe('filter request limits', () => {
+    const leaf = { field: 'osType', operator: 'equals', value: 'windows' };
+    const tooMany = { operator: 'AND', conditions: Array.from({ length: 501 }, () => leaf) };
+    // Written as text: JSON.stringify itself overflows the stack at this depth.
+    const tooDeepText =
+      '{"operator":"OR","conditions":['.repeat(10_000) + JSON.stringify({ operator: 'AND', conditions: [leaf] }) + ']}'.repeat(10_000);
+
+    it.each([['501 conditions', JSON.stringify(tooMany)], ['10,000 nested groups', tooDeepText]])(
+      'POST /filters/preview answers 400 FILTER_TOO_LARGE for %s, before validating or evaluating',
+      async (_label, conditionsText) => {
+        const res = await app.request('/filters/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: `{"conditions":${conditionsText},"idsOnly":true}`,
+        });
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+        expect(validateFilter).not.toHaveBeenCalled();
+        expect(evaluateFilterWithPreview).not.toHaveBeenCalled();
+      },
+    );
+
+    it('POST /filters/preview still takes 500 conditions', async () => {
+      const conditions = { operator: 'AND', conditions: Array.from({ length: 500 }, () => leaf) };
+      const res = await app.request('/filters/preview', { method: 'POST', ...json({ conditions }) });
+      expect(res.status).toBe(200);
+    });
+
+    it('POST /filters answers 400 FILTER_TOO_LARGE for 501 conditions', async () => {
+      const res = await app.request('/filters', { method: 'POST', ...json({ name: 'Too many', conditions: tooMany }) });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+  });
+
   it('ad-hoc POST /filters/preview carries no Deprecation header', async () => {
     const res = await app.request('/filters/preview', { method: 'POST', ...json({ conditions: RULE }) });
 

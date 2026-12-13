@@ -198,6 +198,16 @@ describe('software deployment create routes: group target save rule', () => {
     expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP_A], { members: { scope: 'group' }, orgId: ORG_ID });
   });
 
+  it('POST /software/deployments answers 400 FILTER_TOO_LARGE for a target filter of 501 conditions and creates nothing', async () => {
+    const targetFilter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => ({ field: 'osType', operator: 'equals', value: 'windows' })) };
+
+    const res = await post(app, '/software/deployments', { ...groupsBody('filter', []), targetFilter });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+    expect(createSoftwareDeploymentFromRequest).not.toHaveBeenCalled();
+  });
+
   it('POST /software/deployments judges nothing for a devices target', async () => {
     const res = await post(app, '/software/deployments', groupsBody('devices', [DEVICE_ID]));
 

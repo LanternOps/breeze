@@ -4,6 +4,20 @@ vi.mock('../../../llm/llmEgressRecorder', () => ({ recordLlmEgressEvent: () => {
 const { recordObservedMock, clearDisprovenMock } = vi.hoisted(() => ({ recordObservedMock: vi.fn(), clearDisprovenMock: vi.fn() }));
 vi.mock('../../contextWindowObservation', () => ({ recordObservedContextWindow: recordObservedMock, clearDisprovenContextWindow: clearDisprovenMock }));
 
+// The persisted limit field, standing in for the offering row every process shares.
+const { storedFields, readFieldMock, recordFieldMock } = vi.hoisted(() => {
+  const storedFields = new Map<string, 'max_tokens' | 'max_completion_tokens'>();
+  const idOf = (k: { connectionId: string; configVersion: number; model: string }) => `${k.connectionId}:${k.configVersion}:${k.model}`;
+  return {
+    storedFields,
+    readFieldMock: vi.fn(async (k: { connectionId: string; configVersion: number; model: string }) => storedFields.get(idOf(k)) ?? null),
+    recordFieldMock: vi.fn((k: { connectionId: string; configVersion: number; model: string }, field: 'max_tokens' | 'max_completion_tokens') => {
+      storedFields.set(idOf(k), field);
+    }),
+  };
+});
+vi.mock('../../tokenLimitFieldStore', () => ({ readTokenLimitField: readFieldMock, recordTokenLimitField: recordFieldMock }));
+
 import { __resetGatewayFailureNotesForTests, takeGatewayFailure, takeGatewayFailureNote } from '../failureNotes';
 import { __setUpstreamFetchForTests } from '../forward';
 import { startModelGateway, type ModelGateway } from '../server';
@@ -17,6 +31,9 @@ let reply: (body: Record<string, unknown>) => Response;
 
 beforeEach(async () => {
   __resetLimitFieldMemoForTests();
+  storedFields.clear();
+  readFieldMock.mockClear();
+  recordFieldMock.mockClear();
   gw = await startModelGateway();
   __setUpstreamFetchForTests((async (url: string, init: { body: string; headers: Record<string, string> }) => {
     lastUpstream = { url, body: JSON.parse(init.body), headers: init.headers };
@@ -837,5 +854,132 @@ describe('the limit field is remembered per connection and model (#13774)', () =
     };
     await expect(clientFor().messages.create({ model: 'qwen', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow();
     expect(sent).toEqual(['max_tokens', 'max_completion_tokens']);
+  });
+});
+
+describe('the limit field is persisted and shared by processes (#13800)', () => {
+  const refuse = (param: string) => new Response(JSON.stringify({ error: {
+    message: `Unsupported parameter: '${param}'`, type: 'invalid_request_error', param, code: 'unsupported_parameter',
+  } }), { status: 400 });
+  const ok = () => Response.json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }],
+    usage: { prompt_tokens: 5, completion_tokens: 1 } });
+  const fieldOf = (body: Record<string, unknown>) => (body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens');
+  /** An endpoint that accepts exactly one of the two fields. */
+  const accepting = (accepted: string, sent: string[]) => (body: Record<string, unknown>) => {
+    const field = fieldOf(body);
+    sent.push(`${String(body.model)}:${field}`);
+    return field === accepted ? ok() : refuse(field);
+  };
+  const ask = (client: Anthropic, model = 'qwen') =>
+    client.messages.create({ model, max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] });
+
+  it('after a restart the first request sends the stored field, with no failed round trip', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    await ask(clientFor());
+    __resetLimitFieldMemoForTests();
+    await ask(clientFor());
+    expect(sent).toEqual(['qwen:max_tokens', 'qwen:max_completion_tokens', 'qwen:max_completion_tokens']);
+  });
+
+  it('a stored value is not used for another model or a newer connection config', async () => {
+    const sent: string[] = [];
+    storedFields.set('c:1:qwen', 'max_completion_tokens');
+    reply = (body) => { sent.push(`${String(body.model)}:${fieldOf(body)}`); return ok(); };
+    await ask(clientFor(['qwen', 'mistral']), 'mistral');
+    await ask(clientFor(['qwen'], null, 2));
+    expect(sent).toEqual(['mistral:max_tokens', 'qwen:max_tokens']);
+  });
+
+  it('a wrong stored value is corrected on the provider error, and the correction is stored', async () => {
+    const sent: string[] = [];
+    storedFields.set('c:1:qwen', 'max_completion_tokens');
+    reply = accepting('max_tokens', sent);
+    await ask(clientFor());
+    await ask(clientFor());
+    expect(sent).toEqual(['qwen:max_completion_tokens', 'qwen:max_tokens', 'qwen:max_tokens']);
+    expect(storedFields.get('c:1:qwen')).toBe('max_tokens');
+  });
+
+  it('a wrong in-process value is corrected too', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    await ask(clientFor());
+    reply = accepting('max_tokens', sent);
+    await ask(clientFor());
+    expect(sent.slice(2)).toEqual(['qwen:max_completion_tokens', 'qwen:max_tokens']);
+    expect(storedFields.get('c:1:qwen')).toBe('max_tokens');
+  });
+
+  it('an endpoint that accepts max_tokens stores nothing and reads the store once', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_tokens', sent);
+    await ask(clientFor());
+    await ask(clientFor());
+    expect(sent).toEqual(['qwen:max_tokens', 'qwen:max_tokens']);
+    expect(recordFieldMock).not.toHaveBeenCalled();
+    expect(readFieldMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('an endpoint that refuses both fields stores nothing', async () => {
+    reply = (body) => refuse(fieldOf(body));
+    await expect(ask(clientFor())).rejects.toThrow();
+    expect(recordFieldMock).not.toHaveBeenCalled();
+  });
+
+  it('a write that failed is made again on the next successful request', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    recordFieldMock.mockImplementationOnce((_k, _field, onFailure?: () => void) => { onFailure?.(); });
+    await ask(clientFor());
+    expect(storedFields.size).toBe(0);
+    await ask(clientFor());
+    await ask(clientFor());
+    expect(storedFields.get('c:1:qwen')).toBe('max_completion_tokens');
+    expect(recordFieldMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('the newer field is stored when the retry fails for an unrelated reason', async () => {
+    reply = (body) => (fieldOf(body) === 'max_tokens' ? refuse('max_tokens') : new Response('busy', { status: 429 }));
+    await expect(ask(clientFor())).rejects.toThrow();
+    expect(storedFields.get('c:1:qwen')).toBe('max_completion_tokens');
+  });
+
+  it('a remembered newer field refused as unknown_parameter is corrected', async () => {
+    const sent: string[] = [];
+    storedFields.set('c:1:qwen', 'max_completion_tokens');
+    reply = (body) => {
+      sent.push(fieldOf(body));
+      return fieldOf(body) === 'max_tokens' ? ok() : new Response(JSON.stringify({ error: {
+        message: 'Unrecognized request argument', param: 'max_completion_tokens', code: 'unknown_parameter',
+      } }), { status: 400 });
+    };
+    await ask(clientFor());
+    expect(sent).toEqual(['max_completion_tokens', 'max_tokens']);
+    expect(storedFields.get('c:1:qwen')).toBe('max_tokens');
+  });
+
+  it('the in-process value is not shared between connections', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    await ask(clientFor());
+    reply = accepting('max_tokens', sent);
+    const g = gw.grant({
+      config: { source: 'gateway', kind: 'openai_compatible', partnerId: 'p2', connectionId: 'd', configVersion: 1, baseUrl: 'https://llm.example.com/v1' },
+      credential: { secret: 'sk-upstream-secret-1' }, wireModels: ['qwen'], orgId: 'o2', aiSessionId: null, purpose: 'dispatch',
+    });
+    await ask(new Anthropic({ baseURL: g.baseUrl, apiKey: GATEWAY_PLACEHOLDER_KEY, maxRetries: 0 }));
+    expect(sent.slice(2)).toEqual(['qwen:max_tokens']);
+  });
+
+  it('a verification grant stores what it learned', async () => {
+    const sent: string[] = [];
+    reply = accepting('max_completion_tokens', sent);
+    const g = gw.grant({
+      config: { source: 'gateway', kind: 'openai_compatible', partnerId: 'p', connectionId: 'c', configVersion: 1, baseUrl: 'https://llm.example.com/v1' },
+      credential: { secret: 'sk-upstream-secret-1' }, wireModels: ['qwen'], orgId: null, aiSessionId: null, purpose: 'verification',
+    });
+    await ask(new Anthropic({ baseURL: g.baseUrl, apiKey: GATEWAY_PLACEHOLDER_KEY, maxRetries: 0 }));
+    expect(storedFields.get('c:1:qwen')).toBe('max_completion_tokens');
   });
 });

@@ -13,30 +13,15 @@ import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
-const MEMBERSHIP_MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-07-17-device-group-membership-touch.sql',
-);
-const WATERMARK_MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-07-18-partner-export-org-locks.sql',
-);
-const COMPLETION_MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-07-19-partner-export-consistency-completion.sql',
-);
-const CANONICAL_MUTATION_MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-07-21-partner-export-canonical-org-mutations.sql',
-);
-const LOCK_HARDENING_MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-07-22-partner-export-lock-upgrade-hardening.sql',
-);
-const LOCK_KEY_COLLISION_MIGRATION_FILE = join(
-  __dirname,
-  '../../../migrations/2026-07-22-z-partner-export-lock-key-collision-hardening.sql',
-);
+const MEMBERSHIP_MIGRATION = '2026-07-17-device-group-membership-touch.sql';
+const REPLAYED_MIGRATIONS = [
+  MEMBERSHIP_MIGRATION,
+  '2026-07-18-partner-export-org-locks.sql',
+  '2026-07-19-partner-export-consistency-completion.sql',
+  '2026-07-21-partner-export-canonical-org-mutations.sql',
+  '2026-07-22-partner-export-lock-upgrade-hardening.sql',
+  '2026-07-22-z-partner-export-lock-key-collision-hardening.sql',
+];
 
 async function seedDeviceAndGroup() {
   const db = getTestDb();
@@ -79,27 +64,17 @@ async function seedDeviceAndGroup() {
 
 describe('partner device membership incremental change contract', () => {
   runDb('migration is idempotent', async () => {
-    const db = getTestDb();
-    const migration = readFileSync(MEMBERSHIP_MIGRATION_FILE, 'utf8');
-    const watermarkMigration = readFileSync(WATERMARK_MIGRATION_FILE, 'utf8');
-    const completionMigration = readFileSync(COMPLETION_MIGRATION_FILE, 'utf8');
-    const canonicalMutationMigration = readFileSync(CANONICAL_MUTATION_MIGRATION_FILE, 'utf8');
-    const lockHardeningMigration = readFileSync(LOCK_HARDENING_MIGRATION_FILE, 'utf8');
-    const lockKeyCollisionMigration = readFileSync(LOCK_KEY_COLLISION_MIGRATION_FILE, 'utf8');
-    try {
-      for (let pass = 0; pass < 2; pass += 1) {
-        await expect(db.execute(sql.raw(migration))).resolves.toBeDefined();
-        await expect(db.execute(sql.raw(watermarkMigration))).resolves.toBeDefined();
-        await expect(db.execute(sql.raw(completionMigration))).resolves.toBeDefined();
-        await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
-        await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
-        await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
+    // replayMigration() also re-applies later definitions, so the shared
+    // functions and constraints end up as a fresh migrate leaves them (#12773).
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (const fileName of REPLAYED_MIGRATIONS) {
+        await expect(replayMigration(fileName)).resolves.toBeUndefined();
       }
-    } finally {
-      // The files above put functions back at superseded bodies. Replaying the
-      // oldest re-applies every later migration that redefines them (#13920).
-      await replayMigration('2026-07-17-device-group-membership-touch.sql');
     }
+    const migration = readFileSync(
+      join(__dirname, '../../../migrations', MEMBERSHIP_MIGRATION),
+      'utf8',
+    );
     expect(migration.match(/FOR EACH STATEMENT/gu)).toHaveLength(3);
     expect(migration).toMatch(/REFERENCING NEW TABLE AS new_memberships/gu);
     expect(migration).toMatch(/REFERENCING OLD TABLE AS old_memberships/gu);
