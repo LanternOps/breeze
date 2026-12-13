@@ -11,10 +11,16 @@ const pageSource = readFileSync(new URL('./[token].astro', import.meta.url), 'ut
  */
 describe('public quote page on HEAD', () => {
   it('returns before the first API call', () => {
-    const guard = pageSource.indexOf("Astro.request.method === 'HEAD'");
-    const firstApiCall = pageSource.indexOf('portalApi.getPublicQuote');
+    // Anchored to the start of a line, so a commented-out guard does not match.
+    const guard = pageSource.search(/^if \(Astro\.request\.method === 'HEAD'\) \{\s*return new Response\(null/m);
     expect(guard).toBeGreaterThan(-1);
-    expect(pageSource.slice(guard, firstApiCall)).toContain('return new Response(null');
-    expect(guard).toBeLessThan(firstApiCall);
+    expect(guard).toBeLessThan(pageSource.indexOf('portalApi.get'));
+  });
+});
+
+describe('public agreement page on HEAD', () => {
+  it('makes no server-side API call, so it needs no guard', () => {
+    const agreementSource = readFileSync(new URL('../agreement/[token].astro', import.meta.url), 'utf8');
+    expect(agreementSource).not.toContain('portalApi');
   });
 });
