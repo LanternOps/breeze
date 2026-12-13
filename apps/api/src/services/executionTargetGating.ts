@@ -32,6 +32,12 @@ import {
  */
 
 export const UNRESOLVABLE_EXECUTION_GROUP_FIELD = 'unresolvable';
+/**
+ * The `refusedFields` marker of a group whose rules changed while the shared
+ * member reader read it (`executionGroupMembers.ts`): `unavailable` for that
+ * call only. It is a refusal the caller reports, never a group not found.
+ */
+export const CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD = 'changed_while_read';
 
 export interface RefusedExecutionGroup {
   /** The requested group. */
@@ -62,7 +68,8 @@ export interface ExecutionGroupJudgement extends ExecutionSafeGroupsResult {
 
 /** No group on its own: an id the judge was not asked about. */
 export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
-  return group.reason === 'unavailable' && group.causeGroupId.toLowerCase() === group.id.toLowerCase();
+  return group.reason === 'unavailable' && group.causeGroupId.toLowerCase() === group.id.toLowerCase()
+    && !group.refusedFields.includes(CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD);
 }
 
 /**
@@ -385,6 +392,9 @@ function refusalCause(group: RefusedExecutionGroup): string {
     case 'refused_fields':
       return `${where} match on agent-reported field(s) (${group.refusedFields.join(', ')}) that the device reports about itself; a device group used as an execution target must key on server-controlled or low-risk agent-reported fields only`;
     case 'unavailable':
+      if (self && group.refusedFields.includes(CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD)) {
+        return 'its rules changed while its members were being read; it runs again at the next attempt';
+      }
       return self
         ? 'it could not be resolved (it no longer exists or is not visible here)'
         : `device group ${group.causeGroupId}, which its rules reference, could not be resolved (it no longer exists or is not in the same organization); remove the reference, or point it at a group of the same organization`;

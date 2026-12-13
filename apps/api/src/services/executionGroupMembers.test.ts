@@ -173,7 +173,7 @@ describe('readExecutionGroupMembers', () => {
     expect(judgeMock).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
       groups: [],
-      refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(1) }],
+      refusedGroups: [{ id: G(1), refusedFields: ['changed_while_read'], reason: 'unavailable', causeGroupId: G(1) }],
     });
   });
 
@@ -312,7 +312,7 @@ describe('executionGroupsForDevice', () => {
     expect(result).toEqual({
       storedGroupIds: [G(1)],
       executionGroupIds: [],
-      refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(1) }],
+      refusedGroups: [{ id: G(1), refusedFields: ['changed_while_read'], reason: 'unavailable', causeGroupId: G(1) }],
     });
   });
 
