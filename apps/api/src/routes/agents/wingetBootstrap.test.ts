@@ -123,10 +123,12 @@ function makeDevice(overrides: Record<string, unknown> = {}) {
 }
 
 function buildSelectMock(result: unknown[]) {
-  // #4673 W02 — the device auth select is now
-  // `.from(devices).innerJoin(organizations, ...).where(...).limit(1)`.
-  // `innerJoin` returns the same terminal shape, so un-joined selects that
-  // go straight from `from` to `where` keep working against this mock.
+  // #4673 W02 — the device auth select is
+  // `.from(devices).innerJoin(organizations, ...).where(...).limit(1)`, sent
+  // as a prepared statement (`.prepare(name).execute()`, #13884). The joined
+  // chain's `.limit()` returns no promise, so a lookup that skipped `.prepare`
+  // fails here instead of passing. Un-joined selects that go straight from
+  // `from` to `where` keep the plain terminal.
   const terminal = {
     where: vi.fn().mockReturnValue({
       limit: vi.fn().mockResolvedValue(result),
@@ -134,7 +136,13 @@ function buildSelectMock(result: unknown[]) {
   };
   vi.mocked(db.select).mockReturnValue({
     from: vi.fn().mockReturnValue({
-      innerJoin: vi.fn().mockReturnValue(terminal),
+      innerJoin: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockReturnValue({
+            prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(result) })),
+          }),
+        }),
+      }),
       ...terminal,
     }),
   } as any);
