@@ -4,7 +4,7 @@
  * Why this exists: the API is a single-threaded Node process, so every timer it
  * arms is really a promise about *scheduling*, not about elapsed wall-clock
  * work. postgres.js arms `connect_timeout` with a plain `setTimeout`
- * (postgres@4.2.0 `src/startup.js` `attempt()`, armed before the socket is
+ * (postgres@4.3.0 `src/startup.js` `attempt()`, armed before the socket is
  * created and cancelled only once startup settles), which means the 10s budget covers socket create → TCP → SSL →
  * auth → ReadyForQuery *and* every socket callback in between. When the main
  * thread is pegged, none of those callbacks get scheduled and the driver reports

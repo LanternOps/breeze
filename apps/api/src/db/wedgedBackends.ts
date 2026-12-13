@@ -23,7 +23,7 @@
  *     that RETURN to the idle pool. One stuck awaiting a query result never
  *     does, so its slot is lost for the life of the process.
  *
- * WHY A SIDE CONNECTION AND NOT A LOCAL SOCKET DESTROY. postgres.js 4.2.0 keeps
+ * WHY A SIDE CONNECTION AND NOT A LOCAL SOCKET DESTROY. postgres.js 4.3.0 keeps
  * its `connections` set, and every per-connection `destroy()`, in the pool's
  * closure (`src/pool.js`). The object it returns exposes only `parameters, stats,
  * largeObject, subscribe, CLOSE, END, PostgresError, options, reserve, listen,
@@ -36,8 +36,8 @@
  * incident: connect separately and `pg_terminate_backend` the wedged pid.
  *
  * That works because postgres.js `begin()` races the transaction body against
- * `new Promise((_, reject) => connection.onclose = reject)`. Terminating the
- * backend closes the socket, `onclose` fires, the abandoned transaction promise
+ * `lease.closed` (`src/index.js`). Terminating the
+ * backend closes the socket, `lease.closed` rejects, the abandoned transaction promise
  * finally rejects, and the pool slot is reconnected and returned to service.
  *
  * WHAT MAKES THE SWEEP SAFE. We cannot learn the wedged pid directly (the

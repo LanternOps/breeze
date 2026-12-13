@@ -9,7 +9,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 /**
  * A faithful stand-in for the postgres-js `Result` that `db.execute()` actually
- * resolves to. Verified against `postgres@4.2.0`:
+ * resolves to. Verified against `postgres@4.3.0`:
  *
  *   - `src/result.js`     — `class Result extends Array`, whose `count` is a
  *                           get/set accessor over a private field: writable,

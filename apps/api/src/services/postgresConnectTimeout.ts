@@ -3,7 +3,7 @@
  * `CONNECT_TIMEOUT` error (#3022).
  *
  * The driver arms `connect_timeout` with a plain `setTimeout` in
- * `attempt()` (postgres@4.2.0 `src/startup.js`) before the socket is created,
+ * `attempt()` (postgres@4.3.0 `src/startup.js`) before the socket is created,
  * and cancels it only once startup settles, after ReadyForQuery.
  * So the budget covers socket create → TCP → SSL → auth → ReadyForQuery, and
  * every one of those steps needs the event loop to run a socket callback. Two
