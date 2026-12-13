@@ -364,6 +364,22 @@ describe('executionGroupsForDevices', () => {
     expect(result.get(D(3))).toEqual({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] , notAdmittedGroupIds: [] });
   });
 
+  it('by whole group with reviewed groups on, an admitted device runs the reviewed group and a proposed one waits, not refused', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    rows.readStoredDeviceGroupRows.mockResolvedValue([
+      { deviceId: D(1), groupId: G(2), revision: 5 },
+      { deviceId: D(2), groupId: G(2), revision: 5 },
+    ]);
+    rows.readAdmittedDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(2), revision: 5 }]);
+    judgeMock.mockResolvedValue(mixed());
+
+    const result = await executionGroupsForDevices([D(1), D(2)], { scope: 'group', scan: createExecutionTargetScan() });
+
+    expect(judgeMock).toHaveBeenCalledTimes(1);
+    expect(result.get(D(1))).toEqual({ storedGroupIds: [G(2)], executionGroupIds: [G(2)], refusedGroups: [], notAdmittedGroupIds: [] });
+    expect(result.get(D(2))).toEqual({ storedGroupIds: [G(2)], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: [G(2)] });
+  });
+
   it('by device, judges each device on its own rows', async () => {
     rows.readStoredDeviceGroupRows.mockResolvedValue([
       { deviceId: D(1), groupId: G(1), revision: 3 },

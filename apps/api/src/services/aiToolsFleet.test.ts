@@ -42,7 +42,7 @@ const { mockUpdateOrgDeviceGroup, actualSave } = vi.hoisted(() => ({
   actualSave: { updateOrgDeviceGroup: undefined as unknown as (...args: unknown[]) => unknown },
 }));
 // The execution summary of manage_groups get reads the database; aiToolsFleet.deviceScope.test.ts covers it.
-vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: vi.fn(async () => new Map()) }));
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: vi.fn(async () => new Map()), UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 vi.mock('./deviceGroupSave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deviceGroupSave')>();
   actualSave.updateOrgDeviceGroup = actual.updateOrgDeviceGroup as never;

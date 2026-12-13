@@ -20,7 +20,8 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { eq, sql } from 'drizzle-orm';
 
 // publishEvent writes to a Redis stream; nothing here asserts on it.
@@ -270,6 +271,11 @@ describe('a partner-wide automation on its partner\'s group', () => {
 });
 
 describe('a partner group the execution-target gate refuses', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('resolves no devices and fails the run visibly, with the gate\'s warning and audit entry', async () => {
     const automation = await partnerWide(f.gRefused);
 

@@ -82,7 +82,12 @@ export function decideReviewChanges(
       continue;
     }
     const current = revisions.get(key(change.groupId));
-    if (current !== undefined && confirmation.revision !== current) {
+    // A confirmation binds to the revision the person saw: with none read, it binds to nothing.
+    if (current === undefined) {
+      missing = true;
+      continue;
+    }
+    if (confirmation.revision !== current) {
       return { kind: 'revision_changed', groupId: change.groupId, currentRevision: current };
     }
   }

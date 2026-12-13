@@ -80,7 +80,9 @@ export async function summarizeGroupExecution(
   const disclosure = await refusalDisclosureFor(refusedGroups, auth, perms);
   const counts = await memberCounts(ids, auth);
   const reviewed = reviewedGroupsExecute() ? ids.filter((id) => kinds.get(id) === 'admissions') : [];
-  const admissions = await admissionSummaryCounts(reviewed, callerOrgCondition(auth));
+  // A site-restricted caller counts only the devices of its sites, as its review list shows them.
+  const siteIds = perms?.allowedSiteIds ?? auth.allowedSiteIds ?? null;
+  const admissions = await admissionSummaryCounts(reviewed, callerOrgCondition(auth), siteIds);
   const reviewedSet = new Set(reviewed);
   for (const id of ids) {
     const memberCount = counts.get(id) ?? 0;

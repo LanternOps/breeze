@@ -49,7 +49,7 @@ vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: deleteSpy, transaction: vi.fn() },
 }));
 const summarizeMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Map<string, unknown>()));
-vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: summarizeMock }));
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: summarizeMock, UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 const resolverMock = vi.hoisted(() => vi.fn());
 vi.mock('./monitors/monitorResolver', () => ({ resolveMonitorsForDevice: resolverMock }));
 // Tool Catalog W06 (#5221): list/get/history carry each automation's conversion summary;

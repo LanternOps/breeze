@@ -139,13 +139,16 @@ async function seed() {
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
-async function scheduledSlot(policy: Fixture['onReviewed']) {
+async function scheduledSlot(
+  policy: Fixture['onReviewed'],
+  targets: Array<{ level: string; targetId: string }> = [{ level: 'device_group', targetId: policy.groupId }],
+) {
   queueAdds.length = 0;
   const data = {
     type: 'trigger-config-policy-schedule' as const,
     configPolicyAutomationId: policy.scheduleId,
     configPolicyAutomationName: 'scheduled',
-    assignmentTargets: [{ level: 'device_group', targetId: policy.groupId }],
+    assignmentTargets: targets,
     policyId: policy.policyId,
     policyName: 'scheduled',
     configPolicyId: policy.policyId,
@@ -191,6 +194,17 @@ describe('reviewed groups run on their admitted devices', () => {
     expect(result.skipped).toBe('no_admitted_members');
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ status: 'skipped', skipReason: 'no_admitted_members', devicesNotAdmitted: 5 });
+  });
+
+  it('a slot whose other target resolves nothing either is skipped as having no target devices, with the not-admitted count', async () => {
+    const emptySite = (await createSite({ orgId: f.orgId }))!;
+    await asSystem(() => db.insert(configPolicyAssignments).values({ configPolicyId: f.onNoneAdmitted.policyId, level: 'site', targetId: emptySite.id, priority: 3 }));
+    const { result, runs } = await scheduledSlot(f.onNoneAdmitted, [
+      { level: 'device_group', targetId: f.noneAdmitted },
+      { level: 'site', targetId: emptySite.id },
+    ]);
+    expect(result.skipped).toBe('no_target_devices');
+    expect(runs[0]).toMatchObject({ status: 'skipped', skipReason: 'no_target_devices', devicesNotAdmitted: 5 });
   });
 
   it('a script run to a reviewed group with none admitted is refused at submit', async () => {

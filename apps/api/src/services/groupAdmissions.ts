@@ -316,7 +316,11 @@ const COUNT_KEY: Record<GroupAdmissionState, keyof GroupAdmissionCounts> = {
 async function ruleMatchingDevices(group: AdmissionGroup, deviceIds: string[]): Promise<Set<string>> {
   if (deviceIds.length === 0 || group.type !== 'dynamic' || !group.filterConditions) return new Set();
   const shape = parseGroupFilterShape(group.filterConditions);
-  if (!shape.ok) return new Set();
+  if (!shape.ok) {
+    // The list still answers; its pinned and hand-added rows show as not matching the rule.
+    console.warn('[groups] a reviewed group\'s stored rule could not be read for its review list', { groupId: group.id });
+    return new Set();
+  }
   const result = await evaluateFilter(shape.filter as FilterConditionGroup, {
     orgId: group.orgId,
     allowedDeviceIds: deviceIds,
@@ -462,19 +466,22 @@ export interface GroupAdmissionSummaryCounts {
 
 /**
  * Admission counts per group (lower-case id), limited by `orgCondition` to the
- * organizations the caller may see. These counts do not evaluate the rule for
- * pinned or hand-added members (the review list does): such a member with no
- * decision counts as proposed.
+ * organizations the caller may see and, for a site-restricted caller, to the
+ * devices in `siteIds`, as the review list shows them. These counts do not
+ * evaluate the rule for pinned or hand-added members (the review list does):
+ * such a member with no decision counts as proposed.
  */
 export async function admissionSummaryCounts(
   groupIds: readonly string[],
   orgCondition: (column: SQL) => SQL | undefined,
+  siteIds: readonly string[] | null = null,
 ): Promise<Map<string, GroupAdmissionSummaryCounts>> {
   const out = new Map<string, GroupAdmissionSummaryCounts>();
   if (groupIds.length === 0) return out;
   const ids = sql.param([...groupIds]);
   const admissionOrg = orgCondition(sql`a.org_id`) ?? sql`true`;
   const memberOrg = orgCondition(sql`m.org_id`) ?? sql`true`;
+  const inSites = siteIds === null ? sql`true` : sql`d.site_id = ANY(${sql.param([...siteIds])}::uuid[])`;
   const rows = Array.from(await db.execute<{ group_id: string; admitted: number; proposed: number; removal_proposed: number }>(sql`
     SELECT g.id AS group_id,
       (SELECT count(*)::int FROM device_group_admissions a
@@ -483,15 +490,16 @@ export async function admissionSummaryCounts(
         WHERE a.group_id = g.id AND a.state = 'admitted' AND d.status <> 'decommissioned'
           AND (g.site_id IS NULL OR d.site_id = g.site_id)
           AND (g.org_id = d.org_id OR (g.org_id IS NULL AND g.partner_id = o.partner_id))
-          AND ${admissionOrg}) AS admitted,
+          AND ${admissionOrg} AND ${inSites}) AS admitted,
       (SELECT count(*)::int FROM device_group_memberships m
-        WHERE m.group_id = g.id AND ${memberOrg}
+         JOIN devices d ON d.id = m.device_id
+        WHERE m.group_id = g.id AND ${memberOrg} AND d.status <> 'decommissioned' AND ${inSites}
           AND NOT EXISTS (SELECT 1 FROM device_group_admissions a WHERE a.group_id = m.group_id AND a.device_id = m.device_id)) AS proposed,
       (SELECT count(*)::int FROM device_group_admissions a
          JOIN devices d ON d.id = a.device_id AND d.org_id = a.org_id
         WHERE a.group_id = g.id AND a.state = 'admitted' AND a.kept_at IS NULL AND d.status <> 'decommissioned'
           AND (g.site_id IS NULL OR d.site_id = g.site_id)
-          AND ${admissionOrg}
+          AND ${admissionOrg} AND ${inSites}
           AND NOT EXISTS (SELECT 1 FROM device_group_memberships m WHERE m.group_id = a.group_id AND m.device_id = a.device_id)) AS removal_proposed
       FROM device_groups g
      WHERE g.id = ANY(${ids}::uuid[])

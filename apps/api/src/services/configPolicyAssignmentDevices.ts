@@ -182,7 +182,7 @@ async function selectCandidates(
   switch (level) {
     case 'device': {
       options.onRead?.();
-    const rows = await db
+      const rows = await db
         .select(candidateColumns)
         .from(devices)
         .innerJoin(organizations, eq(devices.orgId, organizations.id))
@@ -219,7 +219,7 @@ async function selectCandidates(
       // share the device's org; a partner-owned group must belong to that
       // org's partner. Enforce the owner rule even under a system DB context.
       options.onRead?.();
-    const rows = await db
+      const rows = await db
         .select(candidateColumns)
         .from(devices)
         .innerJoin(organizations, eq(devices.orgId, organizations.id))
@@ -232,7 +232,7 @@ async function selectCandidates(
     case 'organization': {
       const targetCondition = level === 'site' ? eq(devices.siteId, targetId) : eq(devices.orgId, targetId);
       options.onRead?.();
-    const rows = await db
+      const rows = await db
         .select(candidateColumns)
         .from(devices)
         .innerJoin(organizations, eq(devices.orgId, organizations.id))

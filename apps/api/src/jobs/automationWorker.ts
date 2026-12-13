@@ -1268,8 +1268,13 @@ async function processExecuteRun(data: ExecuteRunJobData): Promise<{ runId: stri
  * branches are by-id lookups of an operator-chosen target and are left alone.
  */
 /** @internal exported for tests */
-/** Reviewed groups a schedule slot resolved, and their stored members with no admission (#13824). */
-export interface ReviewedTargetCounts { groups: number; notAdmitted: number }
+/**
+ * What a schedule slot's targets resolved through reviewed groups (#13824):
+ * the reviewed groups, their admitted devices before the device filters, their
+ * stored members no person admitted, and the targets that are not reviewed
+ * groups (any other level, an ordinary or refused group).
+ */
+export interface ReviewedTargetCounts { groups: number; admitted: number; notAdmitted: number; otherTargets: number }
 
 export async function resolveDeviceIdsForAssignment(
   assignmentLevel: string,
@@ -1291,6 +1296,7 @@ export async function resolveDeviceIdsForAssignment(
   // admitted (#13824), for the run record. Optional; the device list is the same.
   reviewed?: ReviewedTargetCounts,
 ): Promise<string[]> {
+  if (reviewed && assignmentLevel !== 'device_group') reviewed.otherTargets += 1;
   if (assignmentLevel === 'partner') {
     // A partner-wide policy (policyOrgId null, #1724) resolves EVERY device
     // under the assigned partner. A legacy org-owned policy at partner level
@@ -1362,9 +1368,11 @@ export async function resolveDeviceIdsForAssignment(
         auditRefusedExecutionGroups(policyOrgId, 'automation_schedule.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policyPartnerId });
       }
       if (reviewed) {
+        if (refusedGroups.length > 0 || groups.some((group) => group.source !== 'admissions')) reviewed.otherTargets += 1;
         for (const group of groups) {
           if (group.source !== 'admissions') continue;
           reviewed.groups += 1;
+          reviewed.admitted += group.deviceIds.length;
           reviewed.notAdmitted += group.notAdmitted;
         }
       }
@@ -1650,7 +1658,7 @@ async function processTriggerConfigPolicySchedule(
   // Resolve target devices across all assignment targets, then deduplicate.
   const allDeviceIdSet = new Set<string>();
   const scan = createExecutionTargetScan();
-  const reviewed: ReviewedTargetCounts = { groups: 0, notAdmitted: 0 };
+  const reviewed: ReviewedTargetCounts = { groups: 0, admitted: 0, notAdmitted: 0, otherTargets: 0 };
   for (const target of assignmentTargets) {
     const ids = await resolveDeviceIdsForAssignment(
       target.level,
@@ -1668,7 +1676,9 @@ async function processTriggerConfigPolicySchedule(
   // Set on every record of a slot that resolved a reviewed group; null otherwise.
   const devicesNotAdmitted = reviewed.groups > 0 ? reviewed.notAdmitted : null;
 
-  if (resolvedDeviceIds.length === 0 && devicesNotAdmitted !== null) {
+  // Only when the slot's every target is a reviewed group and none of them has
+  // an admitted device: otherwise the generic reason, with the count recorded.
+  if (resolvedDeviceIds.length === 0 && devicesNotAdmitted !== null && reviewed.admitted === 0 && reviewed.otherTargets === 0) {
     await recordSlotNotRun(
       'Skipped: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group\'s review list',
       { assignmentTargets, devicesNotAdmitted },
@@ -1681,8 +1691,9 @@ async function processTriggerConfigPolicySchedule(
   if (resolvedDeviceIds.length === 0) {
     await recordSlotNotRun(
       'Skipped: the policy\'s assignments resolve to no devices',
-      { assignmentTargets },
+      devicesNotAdmitted === null ? { assignmentTargets } : { assignmentTargets, devicesNotAdmitted },
       { status: 'skipped', skipReason: 'no_target_devices' },
+      devicesNotAdmitted,
     );
     return { skipped: 'no_target_devices' };
   }

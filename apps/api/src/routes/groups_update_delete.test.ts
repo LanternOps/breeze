@@ -188,6 +188,9 @@ vi.mock('../services/redis', async (importOriginal) => ({
 }));
 
 import { db } from '../db';
+import { summarizeGroupExecution } from '../services/groupExecutionSummary';
+
+const SAVED_EXECUTION = { source: 'admissions', fields: ['hostname'], memberCount: 4, admitted: 1, proposed: 3, removalProposed: 0 };
 import { authMiddleware } from '../middleware/auth';
 import { validateFilter } from '../services/filterEngine';
 import { evaluateGroupMembership, pruneGroupMembershipsOutsideSite } from '../services/groupMembership';
@@ -270,6 +273,7 @@ describe('groups routes', () => {
       expect(db.update).not.toHaveBeenCalled();
     });
     it('should update a group name', async () => {
+      vi.mocked(summarizeGroupExecution).mockResolvedValueOnce(new Map<string, unknown>([[GROUP_ID, SAVED_EXECUTION]]) as never);
       vi.mocked(db.select)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
@@ -304,6 +308,9 @@ describe('groups routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.name).toBe('Updated Name');
+      // The save answer carries the saved group's execution summary.
+      expect(vi.mocked(summarizeGroupExecution).mock.calls[0]![0]).toEqual([GROUP_ID]);
+      expect(body.data.execution).toEqual(SAVED_EXECUTION);
     });
 
     it('returns 400 and updates nothing when the name is only spaces', async () => {

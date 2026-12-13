@@ -52,6 +52,11 @@ describe('decideReviewChanges', () => {
       .toEqual({ kind: 'revision_changed', groupId: G, currentRevision: 4 });
   });
 
+  it('a confirmation for a group whose revision was not read is not enough', () => {
+    expect(decideReviewChanges([{ groupId: G, direction: 'enter' }], [{ groupId: G, direction: 'enter', revision: 4 }], new Map(), true))
+      .toEqual({ kind: 'confirmation_required' });
+  });
+
   it('an exit is confirmed only by a person in an interactive session; an enter by anyone', () => {
     expect(decideReviewChanges([{ groupId: G, direction: 'exit' }], [{ groupId: G, direction: 'exit', revision: 4 }], revisions, false))
       .toEqual({ kind: 'exit_requires_person' });

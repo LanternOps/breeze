@@ -323,7 +323,7 @@ describe('groups routes', () => {
 
       it('carries each group\'s execution summary, from one call over the unredacted page; a redacted group gets null', async () => {
         const reviewed = { source: 'admissions', fields: ['hostname'], causeGroupId: GROUP_ID, memberCount: 9, admitted: 2, proposed: 6, removalProposed: 1 };
-        vi.mocked(summarizeGroupExecution).mockResolvedValueOnce(new Map([[GROUP_ID, reviewed], [GROUP_ID_2, { source: 'members' }]]) as never);
+        vi.mocked(summarizeGroupExecution).mockResolvedValueOnce(new Map<string, unknown>([[GROUP_ID, reviewed], [GROUP_ID_2, { source: "members" }]]) as never);
         const byName = await listAs('user-123');
         expect(summarizeGroupExecution).toHaveBeenCalledTimes(1);
         expect(vi.mocked(summarizeGroupExecution).mock.calls[0]![0]).toEqual([GROUP_ID, GROUP_ID_2, 'dddddddd-dddd-4ddd-8ddd-dddddddddd01']);

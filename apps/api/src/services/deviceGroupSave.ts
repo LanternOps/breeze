@@ -970,7 +970,8 @@ export async function updatePartnerDeviceGroup(
   // A rule change compares whether the group is reviewed before and after the
   // write (#13824 C7), in a savepoint, so a refusal undoes the write. The
   // stored field list keeps the old rule's fields until every organization is
-  // evaluated, so the group cannot leave review in this save.
+  // evaluated, so the group cannot leave review in this save. The snapshot is
+  // read only on a rule change, after the row lock taken above.
   let saved: { updated: DeviceGroupRow | undefined; reviewChanges: AppliedReviewChange[] };
   try {
     saved = await withDbTransactionIfHeld(async () => {
@@ -983,6 +984,13 @@ export async function updatePartnerDeviceGroup(
     });
   } catch (error) {
     if (error instanceof ReviewChangeRefusedError) return { ok: false, refusal: error.refusal };
+    if (LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '')) {
+      console.warn('[groups] a partner group save lost a lock race; nothing was saved', { code: pgErrorCode(error) });
+      return refused(409, {
+        error: 'Another change to these groups\' members ran at the same time, so nothing was saved. Save again.',
+        code: ERROR_CODES.GROUP_SAVE_RETRY,
+      });
+    }
     throw error;
   }
   const updated = saved.updated;
