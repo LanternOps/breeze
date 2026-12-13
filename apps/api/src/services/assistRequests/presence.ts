@@ -64,9 +64,9 @@ const PRESENCE_HELPERS = String.raw`
 // A heartbeat by the holder refreshes the original value. A heartbeat by anyone
 // else only reads it. Both the decision and the returned name belong to this EVAL.
 const CLAIM_PRESENCE = `${PRESENCE_HELPERS}
-  local userId, mode, value, ttl, ticketId, claimId, takeover = unpack(ARGV)
+  local userId, mode, value, ttl, ticketId, takeover, switchTicket, claimId = unpack(ARGV)
   local old = holder(get(KEYS[1]))
-  local claimed = claimId ~= ''
+  local claimed = claimId ~= nil
   local other = old and old.userId ~= userId
 
   if mode == 'renew' and old then
@@ -76,7 +76,27 @@ const CLAIM_PRESENCE = `${PRESENCE_HELPERS}
     if claimed then redis.call('SET', KEYS[2], ticketId, 'EX', ttl) end
     return {'renewed', old.name}
   end
-  if claimed and other and takeover ~= '1' then return {'held', old.name} end
+  if claimed then
+    local elsewhere = get(KEYS[2])
+    local otherKey, otherHolder
+    if elsewhere and elsewhere ~= ticketId then
+      if #elsewhere == 36 and elsewhere:match('^[0-9a-fA-F%-]+$') then
+        -- Building the other ticket key from the user key requires single-node Redis.
+        otherKey = 'assist:presence:' .. elsewhere
+        otherHolder = holder(get(otherKey))
+      end
+      if not otherHolder or otherHolder.userId ~= userId then
+        redis.call('DEL', KEYS[2])
+        otherHolder = nil
+      end
+    end
+    if other and takeover ~= '1' then return {'held', old.name} end
+    if otherHolder then
+      if mode == 'renew' then return {'moved', otherHolder.name} end
+      if switchTicket ~= '1' then return {'elsewhere', elsewhere} end
+      redis.call('DEL', otherKey)
+    end
+  end
   redis.call('SET', KEYS[1], value, 'EX', ttl)
   if claimed then redis.call('SET', KEYS[2], ticketId, 'EX', ttl) end
   if other then return {'takeover', old.name} end
@@ -93,13 +113,16 @@ export async function setAssistPresence(
     const claimId = op.mode === 'renew' ? op.claimId : client ? randomUUID() : null;
     const value = JSON.stringify({ userId, name, claimId: claimId ?? undefined, client: client ?? undefined });
     const result = await redis.eval(CLAIM_PRESENCE, 2, presenceKey(ticketId), userPresenceKey(userId),
-      userId, op.mode, value, PRESENCE_TTL_SECONDS, ticketId, claimId ?? '', op.mode === 'join' && op.takeover ? '1' : '0');
+      userId, op.mode, value, PRESENCE_TTL_SECONDS, ticketId,
+      op.mode === 'join' && op.takeover ? '1' : '0', op.mode === 'join' && op.switchTicket ? '1' : '0',
+      ...(claimId === null ? [] : [claimId]));
     const expiresInMs = PRESENCE_TTL_SECONDS * 1000;
     if (!Array.isArray(result)) return null;
-    const [status, storedName] = result;
+    const [status, detail] = result;
     if (status === 'joined') return { claimId, live: { name }, previous: null, expiresInMs };
-    if (typeof storedName !== 'string') return null;
-    const holder = { name: assistStaffName(storedName) ?? '' };
+    if (typeof detail !== 'string') return null;
+    if (status === 'elsewhere') return { code: 'live_elsewhere', ticketId: detail };
+    const holder = { name: assistStaffName(detail) ?? '' };
     if (status === 'held') return { code: 'presence_held', live: holder };
     if (status === 'moved') return { code: 'presence_moved', live: holder };
     if (status === 'taken') return { code: 'presence_taken', live: holder };
@@ -114,7 +137,9 @@ export async function setAssistPresence(
 // Compare and delete in one Redis operation so a leave preserves the latest join.
 const CLEAR_IF_HOLDER = `${PRESENCE_HELPERS}
   local old = holder(get(KEYS[1]))
-  if old and old.userId == ARGV[1] and (old.claimId or '') == ARGV[2] then
+  local userId, ticketId, claimId = unpack(ARGV)
+  if old and old.userId == userId and old.claimId == claimId then
+    if get(KEYS[2]) == ticketId then redis.call('DEL', KEYS[2]) end
     return redis.call('DEL', KEYS[1])
   end
   return 0
@@ -122,18 +147,24 @@ const CLEAR_IF_HOLDER = `${PRESENCE_HELPERS}
 
 export async function clearAssistPresence(ticketId: string, userId: string, claimId: string | null): Promise<void> {
   try {
-    await getRedis()?.eval(CLEAR_IF_HOLDER, 2, presenceKey(ticketId), userPresenceKey(userId), userId, claimId ?? '');
+    await getRedis()?.eval(CLEAR_IF_HOLDER, 2, presenceKey(ticketId), userPresenceKey(userId),
+      userId, ticketId, ...(claimId === null ? [] : [claimId]));
   } catch {
     // Expiry completes the leave when the store is unavailable.
   }
 }
 
 export async function readAssistPresence(ticketId: string): Promise<{ name: string } | null> {
+  const holder = await readAssistPresenceHolder(ticketId);
+  return holder && { name: holder.name };
+}
+
+export async function readAssistPresenceHolder(ticketId: string): Promise<{ userId: string; name: string } | null> {
   try {
     const raw = await getRedis()?.get(presenceKey(ticketId));
     if (!raw) return null;
     const value = storedPresence.safeParse(JSON.parse(raw));
-    return value.success ? { name: value.data.name } : null;
+    return value.success ? { userId: value.data.userId, name: value.data.name } : null;
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { getRedis } from '../redis';
-import { clearAssistPresence, readAssistPresence, setAssistPresence } from './presence';
+import { clearAssistPresence, readAssistPresence, readAssistPresenceHolder, setAssistPresence } from './presence';
 
 vi.mock('../redis', () => ({ getRedis: vi.fn() }));
 
@@ -20,6 +20,7 @@ it.each(['client absent', 'client initialization fails', 'command fails'])(
     })).resolves.toBeNull();
     await expect(setAssistPresence(ticket, 'tech-a', 'Tess', { mode: 'renew', claimId: null })).resolves.toBeNull();
     await expect(readAssistPresence(ticket)).resolves.toBeNull();
+    await expect(readAssistPresenceHolder(ticket)).resolves.toBeNull();
     await expect(clearAssistPresence(ticket, 'tech-a', null)).resolves.toBeUndefined();
   },
 );
