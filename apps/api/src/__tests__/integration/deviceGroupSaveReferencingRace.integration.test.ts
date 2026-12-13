@@ -74,7 +74,7 @@ beforeEach(async () => {
   f = await seed();
 });
 
-type Confirm = ReviewChangeOptions['confirm'];
+type Confirm = NonNullable<ReviewChangeOptions['confirm']>;
 const person = (confirm: Confirm = []): ReviewChangeOptions => ({
   confirm, interactive: true, actor: { userId: f.user.id, email: f.user.email, request: requestLikeFromSnapshot({}), requestId: 'req-race-1' },
 });
