@@ -5669,6 +5669,9 @@
     "updateFailed": "Grup güncellenemedi"
   },
   "deviceListV2": {
+    "label": "Cihazlar",
+    "openInDevices": "Cihazlar'da aç",
+    "matchingNotAvailable": "Bu listede eşleşen tüm cihazlar üzerinde işlem yapmak henüz mümkün değil. Bunun yerine sayfadaki cihazları işaretleyin.",
     "actions": {
       "compare": "Karşılaştır",
       "reboot": "Yeniden başlat",

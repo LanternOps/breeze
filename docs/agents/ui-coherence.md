@@ -386,8 +386,9 @@ baseline and fails only on new ones:
 - no new hand-written `role="tablist"` (rule 13);
 - no retired noun from section 2 in new English copy (rule 4), in the style of
   the `aiVocabulary` guards;
-- no new component that renders its own table of devices (rule 1), once the list
-  component exists;
+- no new component that renders its own table of devices (rule 1): every device
+  list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
+  enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
