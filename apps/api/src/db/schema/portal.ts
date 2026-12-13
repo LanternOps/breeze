@@ -476,7 +476,8 @@ export const ticketComments = pgTable('ticket_comments', {
   // 'agent' — that literal means the opposite principal on action_intents),
   // plus 'system'/'unknown' for future fail-closed writers. The loop guard
   // (ticketHelpdeskSubscriber, Task 3) treats anything NOT 'user' as suspect
-  // and skips admission — see the migration header for the full rationale.
+  // and skips admission, except a run-less 'system' note (#13952) — see the
+  // migration header for the full rationale.
   originPrincipalKind: text('origin_principal_kind').notNull().default('user'),
   // The principal behind a machine-authored row when `origin_principal_kind`
   // alone cannot answer "did MY integration write this?": the partner

@@ -106,7 +106,9 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
  * ('ai_agent', 'system', 'unknown') is treated as suspect and skips
  * admission — a narrowing allowlist, not a denylist, so a future
  * origin_principal_kind value added to the CHECK constraint fails closed by
- * default rather than silently being treated as human.
+ * default rather than silently being treated as human. The loop guard makes
+ * one named exception: a run-less 'system' note is not agent activity (see
+ * `SYSTEM_ORIGIN_KIND`), but it still never admits a run.
  */
 const HUMAN_ORIGIN_KIND = 'user';
 

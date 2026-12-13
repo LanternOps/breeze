@@ -566,35 +566,27 @@ describe('W02 per-event helpdesk admissions — dedupe key, recency-ordered loop
     expect(runs[0].id).toBe(run.id);
   });
 
-  it('a newer system note does not re-admit a stale human comment the agent already answered', async () => {
+  it('ticket.commented admits a human comment followed only by a newer system note', async () => {
     const scenario = await seedTriageScenario(true);
     const ticket = await seedTicket(scenario);
-    const run = await seedTicketTriageRun(scenario, ticket.id);
-    const staleHuman = await seedTicketComment(ticket.id, { createdAt: new Date('2026-09-14T10:00:00Z') });
-    await seedTicketComment(ticket.id, {
-      content: 'AI triage note.',
-      isPublic: false,
-      originPrincipalKind: 'ai_agent',
-      agentRunId: run.id,
-      createdAt: new Date('2026-09-14T11:00:00Z'),
-    });
+    const human = await seedTicketComment(ticket.id, { createdAt: new Date('2026-09-14T10:00:00Z') });
+    // Written after the human spoke, but no agent did — must not refuse.
     await seedTicketComment(ticket.id, {
       content: 'Caller verification passed.',
       isPublic: false,
       commentType: 'system',
       originPrincipalKind: 'system',
-      createdAt: new Date('2026-09-14T12:00:00Z'),
+      createdAt: new Date('2026-09-14T11:00:00Z'),
     });
 
-    await handleTicketCommentedEvent(ticketCommentedEventFor(scenario, ticket.id, staleHuman.id));
+    await handleTicketCommentedEvent(ticketCommentedEventFor(scenario, ticket.id, human.id));
 
     const adminDb = getTestDb() as any;
     const runs = await adminDb
       .select()
       .from(aiAgentRuns)
-      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.profile, 'triage')));
+      .where(and(eq(aiAgentRuns.ticketId, ticket.id), eq(aiAgentRuns.dedupeKey, `ticket-commented:${human.id}`)));
     expect(runs).toHaveLength(1);
-    expect(runs[0].id).toBe(run.id);
   });
 
   it('the sixth human comment on one ticket admits nothing (per-ticket triage-run ceiling)', async () => {
