@@ -320,6 +320,7 @@ const TENANT_CONTEXT_SETTERS: string[] = [
   'breeze_backup_feature_settings_parity_is_valid/1',
   'breeze_backup_reservation_not_tombstoned/0',
   'breeze_backup_reservation_tombstone_on_delete/0',
+  'breeze_backup_seed_series_device_moved/0',
   'breeze_backup_snapshot_file_index_tenancy_reset/0',
   'breeze_backup_tree_checkpoints_device_moved/0',
   'breeze_check_config_policy_assignment_owner_row/0',
