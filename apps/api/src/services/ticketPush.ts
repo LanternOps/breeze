@@ -127,6 +127,7 @@ export async function loadTicketPushPrefs(userId: string): Promise<TicketPushPre
   const rows = await db
     .select({
       assignedEnabled: ticketPushPreferences.assignedEnabled,
+      repliesEnabled: ticketPushPreferences.repliesEnabled,
       slaScope: ticketPushPreferences.slaScope,
     })
     .from(ticketPushPreferences)

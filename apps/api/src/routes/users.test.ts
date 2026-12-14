@@ -199,6 +199,7 @@ vi.mock('../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: ['workstation', 'server', 'printer', 'unknown'] },
   ticketPushPreferences: {
     userId: { __column: 'ticket_push_preferences.user_id' },
+    repliesEnabled: { __column: 'ticket_push_preferences.replies_enabled' },
     assignedEnabled: { __column: 'ticket_push_preferences.assigned_enabled' },
     slaScope: { __column: 'ticket_push_preferences.sla_scope' },
     updatedAt: { __column: 'ticket_push_preferences.updated_at' },
@@ -4747,7 +4748,7 @@ describe('user routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'owned' } });
+      expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' } });
     });
 
     it('exempts PATCH /me/ticket-push-preferences for a non-all partner admin', async () => {
@@ -4756,7 +4757,7 @@ describe('user routes', () => {
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn(() => ({
           onConflictDoUpdate: vi.fn(() => ({
-            returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, slaScope: 'any' }])),
+            returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' }])),
           })),
         })),
       } as never);
@@ -4843,17 +4844,17 @@ describe('GET /me/ticket-push-preferences', () => {
     const app = new Hono().route('/users', userRoutes);
     const res = await app.request('/users/me/ticket-push-preferences');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'owned' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' } });
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
   });
 
   it('returns the stored row', async () => {
     vi.mocked(db.select).mockReturnValueOnce({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ assignedEnabled: false, slaScope: 'any' }]) }) }),
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ assignedEnabled: false, repliesEnabled: false, slaScope: 'any' }]) }) }),
     } as never);
     const app = new Hono().route('/users', userRoutes);
     const res = await app.request('/users/me/ticket-push-preferences');
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: false, slaScope: 'any' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: false, repliesEnabled: false, slaScope: 'any' } });
   });
 });
 
@@ -4874,14 +4875,28 @@ describe('PATCH /me/ticket-push-preferences', () => {
   });
   it('400 on invalid scope', async () => { expect((await patch({ slaScope: 'all' })).status).toBe(400); });
 
+  it('disables replies alone on insert and conflict', async () => {
+    const returning = vi.fn().mockResolvedValue([{ assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' }]);
+    const onConflictDoUpdate = vi.fn().mockReturnValue({ returning });
+    const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as never);
+    const res = await patch({ repliesEnabled: false });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' } });
+    const set = { repliesEnabled: false, updatedAt: expect.any(Date) };
+    expect(values).toHaveBeenCalledWith({ userId: 'user-123', ...set });
+    expect(onConflictDoUpdate).toHaveBeenCalledWith(expect.objectContaining({ set }));
+    expect(returning).toHaveBeenCalledWith(expect.objectContaining({ repliesEnabled: expect.anything() }));
+  });
+
   it('upserts only the provided fields for auth.user.id and audits', async () => {
     const valuesMock = vi.fn((_v: Record<string, unknown>) => ({
-      onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, slaScope: 'any' }])) })),
+      onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' }])) })),
     }));
     vi.mocked(db.insert).mockReturnValueOnce({ values: valuesMock } as never);
     const res = await patch({ slaScope: 'any' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'any' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'any' } });
     expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-123', slaScope: 'any' }));
     expect(valuesMock.mock.calls[0]![0]).not.toHaveProperty('assignedEnabled');
     expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({

@@ -19,6 +19,7 @@ import {
   sendEndpointChatMessage,
   type ChatDeps,
 } from '../../services/endpointMessaging/chat';
+import { attachOpenCommand, insertOpeningConversation, markOpenFailed } from '../../services/endpointMessaging/chatStore';
 import { handleChatMessageResult, handleChatOpenResult } from '../../services/endpointMessaging/chatResults';
 import { recordChatReply } from '../../services/endpointMessaging/chatReplies';
 import { findConversationForCaller, listDeviceConversations, readConversationMessages } from '../../services/endpointMessaging/chatReads';
@@ -85,19 +86,30 @@ async function seed(): Promise<Fixture> {
 
 const opened = (f: Fixture, conversationId = randomUUID(), deviceId = f.devA) => ({ conversationId, deviceId, body: 'Hi, this is IT. Got a minute?' });
 
+// Model a chat already in flight when new ticket-less opens were retired.
+async function seedOpening(f: Fixture, input: ReturnType<typeof opened>, allowUserReply = true) {
+  const result = await insertOpeningConversation({
+    id: input.conversationId, orgId: f.orgA, deviceId: input.deviceId,
+    openedBy: f.userId, allowUserReply, body: input.body,
+  });
+  if (result.kind !== 'created') throw new Error(result.kind);
+  await attachOpenCommand(input.conversationId, result.message.id, randomUUID());
+  return { conversationId: input.conversationId, chatMessageId: result.message.id };
+}
+
 async function openAndConfirm(f: Fixture, auth: AuthContext) {
-  const { deps, dispatched } = fakeDeps();
-  const outcome = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)));
-  if (!outcome.ok) throw new Error(`open failed: ${outcome.body.error}`);
-  const cmd = dispatched[0]!;
+  const payload = await seedOpening(f, opened(f));
+  expect((await asOrg(f.orgA, f.partnerId, () => findConversationForCaller({
+    auth, conversationId: payload.conversationId,
+  })))?.conversation.status).toBe('opening');
   await asOrg(f.orgA, f.partnerId, () => handleChatOpenResult({
-    command: { payload: cmd.payload } as never,
+    command: { payload } as never,
     commandId: randomUUID(),
     resolvedDeviceId: f.devA,
     result: { status: 'completed' },
     stdout: JSON.stringify({ delivered: true, surface: 'assist', username: 'alice', winSessionId: 1 }),
   } as never));
-  return outcome.conversation.id;
+  return payload.conversationId;
 }
 
 const conv = (id: string) => sys(async () => (await db.select().from(endpointConversations).where(eq(endpointConversations.id, id)))[0]);
@@ -111,59 +123,43 @@ describe('endpoint chat flow (real Postgres)', () => {
     auth = fakeAuth(f.userId, f.orgA);
   });
 
-  it('open persists an opening conversation + first message BEFORE dispatching a live, top-level-keyed chat_open', async () => {
-    let rowsAtDispatch = -1;
-    const { deps, dispatched } = fakeDeps({
-      dispatch: async (deviceId, type, payload, options) => {
-        // The rows must already be committed: a fast agent result reads them.
-        rowsAtDispatch = (await msgs(payload.conversationId as string)).length;
-        dispatched.push({ deviceId, type, payload, options });
-        return { command: { id: randomUUID() } as never, delivery: 'delivered' };
-      },
-    });
+  it('refuses a new chat without persisting a conversation, message or command', async () => {
+    const { deps, dispatched } = fakeDeps();
     const input = opened(f);
     const out = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
-    expect(out).toMatchObject({ ok: true, status: 202, conversation: { id: input.conversationId, status: 'opening', allowUserReply: true } });
-    expect(rowsAtDispatch).toBe(1);
-    expect(dispatched).toHaveLength(1);
-    const cmd = dispatched[0]!;
-    expect(cmd.type).toBe('chat_open');
-    expect(cmd.options).toMatchObject({ expectedOrgId: f.orgA, offlinePolicy: { kind: 'reject' } });
-    const [first] = await msgs(input.conversationId);
-    expect(cmd.payload).toMatchObject({
-      conversationId: input.conversationId,
-      chatMessageId: first!.id,
-      allowUserReply: true,
-      branding: { companyName: 'Acme IT' },
-      message: { messageId: first!.id, body: input.body, senderName: 'Sam Tech' },
-    });
-    expect(first).toMatchObject({ direction: 'to_user', senderUserId: f.userId, clientNonce: input.conversationId });
-    expect((await conv(input.conversationId))?.openCommandId).toBeTruthy();
+    expect(out).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
+    expect(await conv(input.conversationId)).toBeUndefined();
+    expect(await msgs(input.conversationId)).toEqual([]);
+    expect(dispatched).toHaveLength(0);
   });
 
-  it('snapshots allowUserReply=false from the device settings at open', async () => {
-    const { deps, dispatched } = fakeDeps({ chatSettings: async () => ({ enabled: true, allowUserReply: false }) });
-    const out = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)));
-    expect(out).toMatchObject({ ok: true, conversation: { allowUserReply: false } });
-    expect(dispatched[0]!.payload.allowUserReply).toBe(false);
+  it('replays a saved allowUserReply=false even when device settings now allow replies', async () => {
+    const { deps, dispatched } = fakeDeps();
+    const input = opened(f);
+    await seedOpening(f, input, false);
+    const out = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
+    expect(out).toMatchObject({ ok: true, status: 200, conversation: { allowUserReply: false } });
+    expect(dispatched).toHaveLength(0);
   });
 
   it('a retry with the same conversation id replays without a second dispatch', async () => {
     const { deps, dispatched } = fakeDeps();
     const input = opened(f);
-    await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
+    await seedOpening(f, input);
     const again = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
-    expect(again).toMatchObject({ ok: true, status: 200, replay: true });
-    expect(dispatched).toHaveLength(1);
-    expect(await msgs(input.conversationId)).toHaveLength(1);
+    expect(again).toMatchObject({ ok: true, status: 200, replay: true, messages: [{ body: input.body }] });
+    expect(dispatched).toHaveLength(0);
+    expect(await msgs(input.conversationId)).toMatchObject([{
+      direction: 'to_user', senderUserId: f.userId, clientNonce: input.conversationId,
+    }]);
+    expect((await conv(input.conversationId))?.openCommandId).toBeTruthy();
   });
 
-  it('refuses a second live chat on the same device with the existing id', async () => {
+  it('refuses a second live chat without disclosing the existing id', async () => {
     const { deps } = fakeDeps();
-    const first = opened(f);
-    await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, first));
+    await seedOpening(f, opened(f));
     const second = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)));
-    expect(second).toMatchObject({ ok: false, status: 409, body: { error: 'conversation_active', conversationId: first.conversationId } });
+    expect(second).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
   });
 
   it('another org\'s device, or a site the caller cannot reach, is device_not_found and writes nothing', async () => {
@@ -182,30 +178,30 @@ describe('endpoint chat flow (real Postgres)', () => {
   it('refuses non-Windows, old agents, offline devices and a disabled rollout flag before creating anything', async () => {
     const { deps, dispatched } = fakeDeps();
     const mac = opened(f, randomUUID(), f.devMac);
-    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, mac))).toMatchObject({ body: { error: 'platform_unsupported' } });
+    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, mac))).toMatchObject({ ok: false, status: 409, body: { error: 'chat_retired' } });
 
     await getTestDb().execute(sql`UPDATE devices SET agent_version = '0.123.0' WHERE id = ${f.devA}::uuid`);
-    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ body: { error: 'agent_unsupported' } });
+    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ ok: false, status: 409, body: { error: 'chat_retired' } });
     await getTestDb().execute(sql`UPDATE devices SET agent_version = '999.0.0', status = 'offline' WHERE id = ${f.devA}::uuid`);
-    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ body: { error: 'device_offline' } });
+    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ ok: false, status: 409, body: { error: 'chat_retired' } });
     await getTestDb().execute(sql`UPDATE devices SET status = 'online' WHERE id = ${f.devA}::uuid`);
 
     const off = fakeDeps({ chatSettings: async () => ({ enabled: false, allowUserReply: true }) });
     expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps: off.deps }, opened(f))))
-      .toMatchObject({ ok: false, status: 403, body: { error: 'feature_disabled' } });
+      .toMatchObject({ ok: false, status: 409, body: { error: 'chat_retired' } });
     expect(dispatched).toHaveLength(0);
     expect(off.dispatched).toHaveLength(0);
     expect(await sys(() => db.select().from(endpointConversations).where(eq(endpointConversations.orgId, f.orgA)))).toEqual([]);
   });
 
-  it('a refused dispatch fails the conversation and frees the device for a new chat', async () => {
-    const offline = fakeDeps({ dispatch: async () => ({ error: 'Device is offline' }) });
+  it('a failed legacy dispatch stays failed and a new chat is retired', async () => {
     const input = opened(f);
-    const out = await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps: offline.deps }, input));
-    expect(out).toMatchObject({ ok: false, status: 409, body: { error: 'device_offline' } });
+    const payload = await seedOpening(f, input);
+    await markOpenFailed(input.conversationId, payload.chatMessageId, 'device_offline');
     expect(await conv(input.conversationId)).toMatchObject({ status: 'failed', errorCode: 'device_offline' });
     const { deps } = fakeDeps();
-    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ ok: true, status: 202 });
+    expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f))))
+      .toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
   });
 
   it('a chat_open result opens the conversation with the attested user; a failure records the agent code', async () => {
@@ -215,28 +211,27 @@ describe('endpoint chat flow (real Postgres)', () => {
 
     // Another device's result for that conversation changes nothing.
     await sys(() => db.update(endpointConversations).set({ status: 'closed' }).where(eq(endpointConversations.id, id)));
-    const { deps, dispatched } = fakeDeps();
     const second = opened(f);
-    await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, second));
+    const payload = await seedOpening(f, second);
     await asOrg(f.orgA, f.partnerId, () => handleChatOpenResult({
-      command: { payload: dispatched[0]!.payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA2,
+      command: { payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA2,
       result: { status: 'completed' }, stdout: '{}',
     } as never));
     expect(await conv(second.conversationId)).toMatchObject({ status: 'opening' });
     await asOrg(f.orgA, f.partnerId, () => handleChatOpenResult({
-      command: { payload: dispatched[0]!.payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
+      command: { payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
       result: { status: 'failed', error: 'chat_requires_assist' },
     } as never));
     expect(await conv(second.conversationId)).toMatchObject({ status: 'failed', errorCode: 'chat_requires_assist' });
   });
 
   it('a technician who closed the chat while it was opening keeps it closed when the open result arrives', async () => {
-    const { deps, dispatched } = fakeDeps();
+    const { deps } = fakeDeps();
     const input = opened(f);
-    await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
+    const payload = await seedOpening(f, input);
     await asOrg(f.orgA, f.partnerId, () => closeEndpointChat({ auth, deps }, input.conversationId));
     await asOrg(f.orgA, f.partnerId, () => handleChatOpenResult({
-      command: { payload: dispatched[0]!.payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
+      command: { payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
       result: { status: 'completed' }, stdout: '{"username":"alice"}',
     } as never));
     expect(await conv(input.conversationId)).toMatchObject({ status: 'closed', closeReason: 'technician' });
@@ -245,13 +240,13 @@ describe('endpoint chat flow (real Postgres)', () => {
   it('messages: only into an open chat, idempotent per client id, delivered/failed by the chat_message result', async () => {
     const { deps, dispatched } = fakeDeps();
     const input = opened(f);
-    await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
+    const payload = await seedOpening(f, input);
     const early = await asOrg(f.orgA, f.partnerId, () => sendEndpointChatMessage({ auth, deps }, input.conversationId, { messageId: randomUUID(), body: 'too early' }));
     expect(early).toMatchObject({ ok: false, status: 409, body: { error: 'conversation_not_open' } });
 
     const id = input.conversationId;
     await asOrg(f.orgA, f.partnerId, () => handleChatOpenResult({
-      command: { payload: dispatched[0]!.payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
+      command: { payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
       result: { status: 'completed' }, stdout: '{}',
     } as never));
     const clientId = randomUUID();
@@ -363,6 +358,14 @@ describe('endpoint chat flow (real Postgres)', () => {
     const old = await insertConv(f.devA, 'closed', daysAgo(91));
     const ancient = await insertConv(f.devA, 'closed', daysAgo(400));
 
+    // A previously cleared message must not hide the remaining text.
+    await sys(() => db.insert(endpointConversationMessages).values({
+      conversationId: old, orgId: f.orgA, deviceId: f.devA, direction: 'to_user',
+      body: null, bodyLength: 7, bodyPurgedAt: daysAgo(1), createdAt: daysAgo(92), clientNonce: randomUUID(),
+    }));
+    const history = () => asOrg(f.orgA, f.partnerId, () => listDeviceConversations({ auth, deviceId: f.devA }));
+    expect(await history()).toContainEqual(expect.objectContaining({ id: old, hasText: true }));
+
     const closes: Array<{ deviceId: string; payload: Record<string, unknown>; expectedOrgId: string }> = [];
     const result = await runEndpointChatRetentionOnce(now, async (deviceId, payload, expectedOrgId) => {
       closes.push({ deviceId, payload, expectedOrgId });
@@ -373,7 +376,10 @@ describe('endpoint chat flow (real Postgres)', () => {
     expect((await conv(idle))?.closedAt).toBeInstanceOf(Date);
     expect(await conv(fresh)).toMatchObject({ status: 'open' });
     expect(await conv(stuck)).toMatchObject({ status: 'failed', errorCode: 'open_timeout' });
-    const [oldMsg] = await msgs(old);
+    const remaining = await history();
+    expect(remaining).toContainEqual(expect.objectContaining({ id: old, hasText: false }));
+    expect(remaining).toContainEqual(expect.objectContaining({ id: idle, hasText: true }));
+    const oldMsg = (await msgs(old)).find((message) => message.bodyLength === 5);
     expect(oldMsg).toMatchObject({ body: null, bodyLength: 5 });
     expect(oldMsg!.bodyPurgedAt).toBeInstanceOf(Date);
     expect(await conv(ancient)).toBeUndefined();
@@ -468,13 +474,12 @@ describe('endpoint chat flow (real Postgres)', () => {
   });
 
   it('a late chat_open success after the open timeout leaves the conversation failed', async () => {
-    const { deps, dispatched } = fakeDeps();
     const input = opened(f);
-    await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, input));
+    const payload = await seedOpening(f, input);
     await runEndpointChatRetentionOnce(new Date(Date.now() + 3 * 60_000), async () => {});
     expect(await conv(input.conversationId)).toMatchObject({ status: 'failed', errorCode: 'open_timeout' });
     await asOrg(f.orgA, f.partnerId, () => handleChatOpenResult({
-      command: { payload: dispatched[0]!.payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
+      command: { payload } as never, commandId: randomUUID(), resolvedDeviceId: f.devA,
       result: { status: 'completed' }, stdout: '{}',
     } as never));
     expect(await conv(input.conversationId)).toMatchObject({ status: 'failed', errorCode: 'open_timeout' });
