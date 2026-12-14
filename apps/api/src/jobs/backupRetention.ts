@@ -32,7 +32,7 @@ import {
   resolveBackupBaseLeaseMs,
   resolveBackupOrphanManifestMaxAgeMs,
 } from '../services/backupGcKnobs';
-import { canReleaseCheckpoint } from '../services/backupSeedRetention';
+import { checkpointRetentionReason, type SeedRetentionReason } from '../services/backupSeedRetention';
 import { backupHelperSupportsServerBase } from '../services/backupHelperCapabilities';
 import {
   GC_SUPPORTED_KEY_LAYOUTS,
@@ -258,10 +258,11 @@ export type RetentionCleanupResult = {
   // snapshot. Also counts a row left for a later run because that kept
   // snapshot changed, went, or was locked by another transaction under it.
   skippedLastRestorable: number;
+  seedRetained?: Partial<Record<SeedRetentionReason, number>>;
 };
 
 type DeleteSnapshotOutcome =
-  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable' | 'seedRetained';
+  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable' | 'notExpired' | SeedRetentionReason;
 
 /**
  * Whether the snapshot row can still be restored, by the restore gate's own
@@ -365,6 +366,7 @@ async function deleteSnapshotRow(params: {
   storageIdentity: string | null;
   backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
   reason: 'expired' | 'max_versions';
+  cutoff: Date;
   /** The row's recorded key root (#7081; immutable, so the enumeration copy is current). */
   keyRoot: SnapshotKeyRoot;
   /** The kept restore point of the row's device and configuration (`retentionKeeperId`), as enumerated. */
@@ -406,6 +408,7 @@ async function deleteSnapshotRow(params: {
       seedPromotedAt: backupSnapshots.seedPromotedAt,
       seedDroppedAt: backupSnapshots.seedDroppedAt,
       captureEndedAt: backupSnapshots.captureEndedAt,
+      expiresAt: backupSnapshots.expiresAt,
       fileIndexStatus: backupSnapshots.fileIndexStatus,
       legalHold: backupSnapshots.legalHold,
       isImmutable: backupSnapshots.isImmutable,
@@ -440,8 +443,13 @@ async function deleteSnapshotRow(params: {
   }
 
   if (usesSeedRetention(locked)) {
-    if (locked.orgId !== params.orgId || !(await canReleaseCheckpoint(locked, now, resolveGfsConfigForJob))) return 'seedRetained';
-  } else if (!(await retirementLeavesRestorableSnapshot(params.id, params.keeperId))) return 'lastRestorable';
+    if (locked.orgId !== params.orgId) return 'notDue';
+    const reason = await checkpointRetentionReason(locked, now, resolveGfsConfigForJob, row => gcRetirableKeyRoot(row) !== null);
+    if (reason) return reason;
+  } else {
+    if (params.reason === 'expired' && (!locked.expiresAt || locked.expiresAt >= params.cutoff)) return 'notExpired';
+    if (!(await retirementLeavesRestorableSnapshot(params.id, params.keeperId))) return 'lastRestorable';
+  }
 
   if (!params.storageIdentity) return 'unresolved';
   const storageIdentity = params.storageIdentity;
@@ -579,6 +587,7 @@ async function tryDeleteSnapshotRow(snap: {
   storageIdentity: string | null;
   backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
   reason: 'expired' | 'max_versions';
+  cutoff: Date;
   keyRoot: SnapshotKeyRoot;
   keeperId: string | null;
 }): Promise<DeleteSnapshotOutcome | 'failed'> {
@@ -615,7 +624,18 @@ async function tryDeleteSnapshotRow(snap: {
 function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnapshotOutcome | 'failed'): void {
   switch (outcome) {
     case 'deleted': result.deleted++; break;
-    case 'seedRetained': break; // Not due for retirement. Only real pins count below.
+    case 'notExpired': break;
+    case 'olderCheckpoint':
+    case 'droppedPointer':
+    case 'indexMismatch':
+    case 'indexTimeout':
+    case 'indexError':
+    case 'notDue': {
+      result.seedRetained ??= {};
+      const counts = result.seedRetained;
+      counts[outcome] = (counts[outcome] ?? 0) + 1;
+      break;
+    }
     case 'pinned': result.skippedPinned++; break;
     case 'chainBase': result.skippedChainBase++; break;
     case 'legalHold': result.skippedLegalHold++; break;
@@ -772,8 +792,8 @@ function usesSeedRetention(row: {
   seedPromotedAt: Date | null;
   seedDroppedAt: Date | null;
 }): boolean {
-  return row.coverageKind === 'seed_checkpoint' || row.jobStatus === 'checkpointed' ||
-    (row.coverageKind === 'selection_complete' && (!row.seedPromotedAt || !!row.seedDroppedAt));
+  return !!row.seedDroppedAt || row.coverageKind === 'seed_checkpoint' || row.jobStatus === 'checkpointed' ||
+    (row.coverageKind === 'selection_complete' && !row.seedPromotedAt);
 }
 
 function groupRetentionRows(
@@ -985,6 +1005,7 @@ export async function cleanupExpiredSnapshots(
           )
         )
       )
+      .orderBy(backupSnapshots.seedSeriesId, backupSnapshots.seedOrdinal)
   );
 
   // Read only when something has expired: each group's keeper.
@@ -1015,6 +1036,7 @@ export async function cleanupExpiredSnapshots(
       storageIdentity: snap.storageIdentity,
       backupType: snap.backupType,
       reason: 'expired',
+      cutoff,
       keyRoot,
       keeperId,
     });
@@ -1047,6 +1069,7 @@ export async function cleanupExpiredSnapshots(
         storageIdentity: snap.storageIdentity,
         backupType: snap.backupType,
         reason: 'max_versions',
+        cutoff,
         keyRoot,
         keeperId: group.keeperId,
       });
@@ -1059,7 +1082,7 @@ export async function cleanupExpiredSnapshots(
     result.deleted > 0 || result.skippedLegalHold > 0 || result.skippedImmutable > 0 ||
     result.skippedPinned > 0 || result.skippedUnresolved > 0 || result.skippedChainBase > 0 ||
     result.prunedByMaxVersions > 0 || result.failed > 0 || result.skippedUnsupportedLayout > 0 ||
-    result.skippedLastRestorable > 0
+    result.skippedLastRestorable > 0 || result.seedRetained
   ) {
     console.log(
       `[BackupRetention] Org ${orgId}: deleted ${result.deleted}, ` +
@@ -1068,6 +1091,7 @@ export async function cleanupExpiredSnapshots(
       `${result.skippedChainBase} (active chain base), ` +
       `${result.skippedLastRestorable} (kept restore point), ` +
       `pruned ${result.prunedByMaxVersions} by maxVersions` +
+      (result.seedRetained ? `, retained checkpoints ${JSON.stringify(result.seedRetained)}` : '') +
       (result.skippedUnsupportedLayout > 0
         ? `, kept ${result.skippedUnsupportedLayout} written in a key layout this server cannot read`
         : '') +

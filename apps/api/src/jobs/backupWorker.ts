@@ -1259,12 +1259,14 @@ async function stampDispatchPinAndIdentity(params: {
       .select({
         integrityVersion: devices.backupIntegrityProtocolVersion,
         incarnationStartedAt: devices.incarnationStartedAt,
-        seedSeriesId: sql<string | null>`(SELECT seed_series_id FROM backup_jobs WHERE id = ${params.jobId})`,
       })
       .from(devices)
       .where(eq(devices.id, params.deviceId))
       .limit(1);
-    const seriesId = deviceRow?.seedSeriesId;
+    const [job] = await tx.select({ seedSeriesId: backupJobs.seedSeriesId })
+      .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
+    if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
+    const seriesId = job.seedSeriesId;
     const [series] = seriesId ? await tx.select({
       base: backupSeedSeries.baseSnapshotDbId,
       ordinal: backupSeedSeries.nextOrdinal,

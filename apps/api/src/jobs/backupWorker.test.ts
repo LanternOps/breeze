@@ -1062,7 +1062,9 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         // #6351: stampDispatchPinAndIdentity's fallback-reason probe — runs
         // only when no base was selected, and only feeds the log line.
         rows = [];
-      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt' && keys[2] === 'seedSeriesId') {
+      } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
+        rows = [{ seedSeriesId: null }];
+      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
         rows = []; // helper-capability read: an older helper (legacy base selection)
       } else {
         throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);
@@ -1784,7 +1786,7 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
   // base-candidate lookup (`id`+`snapshotId`, ends in `.limit()`), (6) the
   // FOR SHARE lock on backup_snapshots ALONE (`id`, ends in `.for()`), (7)
   // the retirement-existence check (`id`, ends in `.limit()`).
-  function wireSelectsWithCandidate(candidateRows: unknown[], retirementRows: unknown[] = []) {
+  function wireSelectsWithCandidate(candidateRows: unknown[], retirementRows: unknown[] = [], jobRows: unknown[] = [{ seedSeriesId: null }]) {
     mockDb.select.mockImplementation(((cols?: Record<string, unknown>) => {
       const keys = cols ? Object.keys(cols) : [];
       if (keys.length === 1 && keys[0] === 'orgId') return { from: () => ({ where: () => ({ limit: async () => [{ orgId: 'org-1' }] }) }) };
@@ -1794,6 +1796,7 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
       else if (keys[0] === 'agentId') rows = [{ agentId: 'agent-1', ...REPORTED_OLD_HELPER }];
       else if (keys.includes('featureLinkId')) rows = [{ featureLinkId: null, backupMode: 'file', modeTargets: { paths: ['/data'] } }];
       else if (keys.length === 2 && keys.includes('id') && keys.includes('snapshotId')) rows = candidateRows;
+      else if (keys.length === 1 && keys[0] === 'seedSeriesId') rows = jobRows;
       else if (keys.length === 1 && keys[0] === 'id') rows = candidateRows; // locked row mirrors the candidate (same row, just re-selected under FOR SHARE)
       return {
         from: vi.fn().mockReturnValue({
@@ -1851,6 +1854,17 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
     expect(capturedCommand?.payload?.baseSnapshotId).toBe('');
     expect(typeof capturedCommand?.payload?.publishLeaseExpiresAt).toBe('string');
   });
+
+  it.each([[], [{ seedSeriesId: 'series' }]].map(jobRows => ({ jobRows })))(
+    'fails closed without a readable job or series when the device read is empty ($jobRows)', async ({ jobRows }) => {
+      wireSelectsWithCandidate([], [], jobRows);
+      await expect(__testOnly.stampDispatchPinAndIdentity({
+        deviceId: 'device-1', configId: 'config-1', jobId: 'job-1', mode: 'file',
+        provider: 'local', providerConfig: { path: '/tmp/gc-test' },
+      })).rejects.toThrow('base_unavailable');
+      expect(updateLog).toEqual([]);
+    },
+  );
 
   it('stamps storage_identity (but no lease/pin) directly via stampDispatchPinAndIdentity when mode is null (hyperv/mssql)', async () => {
     await (__testOnly as any).stampDispatchPinAndIdentity({
@@ -2037,7 +2051,9 @@ describe('processDispatchBackup — approval_generation mismatch (site-ceiling g
         rows = [];
       } else if (keys.length === 1 && keys[0] === 'id') {
         rows = [];
-      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt' && keys[2] === 'seedSeriesId') {
+      } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
+        rows = [{ seedSeriesId: null }];
+      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
         rows = []; // helper-capability read: an older helper (legacy base selection)
       } else {
         throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);
