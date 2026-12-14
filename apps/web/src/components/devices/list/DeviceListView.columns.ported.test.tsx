@@ -358,6 +358,9 @@ describe('Attention column requests (old attention)', () => {
     const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: {}, messagingEnabled: false };
     const { rerender } = render(<DeviceListView {...props} />);
     await findRow('host-1');
+    // The first page shows the column; let its debounced request go out, or it can
+    // land after the mockClear below on a slow runner.
+    await waitFor(() => expect(attentionCalls()).toHaveLength(1));
     fireEvent.click(screen.getByTestId(`${LIST}-columns-trigger`));
     fireEvent.click(within(screen.getByTestId(`${LIST}-columns-option-attention`)).getByRole('checkbox'));
     expect(headers()).not.toContain('Attention');

@@ -527,31 +527,19 @@
       "leaveHint": "La máquina sigue ejecutando el agente, pero no se puede administrar.",
       "confirm": "Quitar"
     },
-    "runScript": "Ejecutar secuencia de comandos",
     "runScriptQueuedLabel": "Ejecutar script cuando esté en línea",
     "runScriptQueuedHint": "{{reason}}. El script queda en cola y se ejecuta la próxima vez que el dispositivo se conecte.",
     "remoteTools": "Herramientas remotas",
     "reRunAgentInventoryCollectorsSo": "Recopilar inventario ahora",
     "refresh": "Actualizar",
-    "reboot": "Reiniciar",
     "forceRebootNow": "Forzar reinicio ahora",
     "forceRebootHint": "Reinicia de inmediato y cierra las apps en ejecución. Se pierde el trabajo no guardado.",
     "forceRebootAgentUpgradeRequired": "Se requiere actualizar el agente: el reinicio forzado necesita el agente {{version}} o posterior",
     "forceRebootQueued": "Reinicio forzado en cola para {{hostname}}. Se ejecuta en cuanto no haya nada más en ejecución en el dispositivo.",
-    "wake": "Despertar",
-    "rebootToSafeMode": "Reiniciar en modo seguro",
-    "deploySoftware": "Implementar software",
     "clearSessions": "Borrar sesiones",
-    "changeSite": "Cambiar sitio",
     "moveOrg": "Mover a organización",
-    "exitMaintenance": "Salir de mantenimiento",
-    "enterMaintenance": "Ingresar a Mantenimiento",
-    "decommission": "Quitar",
-    "restore": "Restaurar",
-    "permanentlyDelete": "Eliminar permanentemente",
     "sendAWakeOnLanPacket": "Enviar un paquete Wake-on-LAN a través de un agente par en línea en el LAN del dispositivo",
     "power": "Energía",
-    "shutdown": "Apagar",
     "editDetails": "Editar detalles",
     "installHomebrew": "Instalar Homebrew",
     "restartAgent": "Reiniciar agente",
@@ -5761,6 +5749,11 @@
     "live": {
       "changed": "La lista cambió.",
       "refresh": "Actualizar"
+    },
+    "deploy": {
+      "handoffFailed": "No se pudo llevar la selección a Software. Selecciona menos dispositivos o vuelve a intentarlo.",
+      "selectionGone": "La selección de dispositivos ya no está disponible. Vuelve a seleccionar los dispositivos en la página Dispositivos.",
+      "unavailable": "Tu cuenta no puede implementar software."
     }
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_BULK_ACTIONS,
   type DeviceBulkActionId,
@@ -18,7 +18,9 @@ import {
 import {
   DEVICE_ACTION_IDS,
   DEVICE_ACTION_PERMISSIONS,
+  DEVICE_RECORD_ACTION_IDS,
   buildDeviceActions,
+  deviceActionFor,
   deviceActionPermission,
   deviceListPermissions,
   deviceRowFacts,
@@ -28,6 +30,11 @@ import {
   type DeviceActionHandler,
   type DeviceActionId,
 } from './deviceActions';
+import { takeSelection } from '../../../lib/selectionHandoff';
+
+const nav = vi.hoisted(() => ({ navigateTo: vi.fn(async (_path: string) => 'spa' as const), showToast: vi.fn() }));
+vi.mock('../../../lib/navigation', () => ({ navigateTo: nav.navigateTo }));
+vi.mock('../../shared/Toast', () => ({ showToast: nav.showToast }));
 
 const t = i18n.getFixedT('en', 'devices');
 
@@ -404,6 +411,111 @@ describe('run', () => {
   it('leaves out an action the page has no handler for', () => {
     const actions = build({ handlers: handlersFor(['reboot', 'connect']) });
     expect(actions.map((a) => a.id).sort()).toEqual(['connect', 'reboot']);
+  });
+});
+
+describe('deploy-software hand-off', () => {
+  const QUERY: DeviceListQuery = {
+    scope: { orgIds: ['org-1'] },
+    class: 'all',
+    filter: { operator: 'AND', conditions: [{ field: 'software.installed', operator: 'contains', value: 'chrome' }] },
+    page: 2,
+    pageSize: 50,
+  };
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    nav.navigateTo.mockClear();
+    nav.showToast.mockClear();
+  });
+
+  const nonceOf = (path: string): string => {
+    const match = /^\/software#deploy=@([0-9a-f]{32})$/.exec(path);
+    if (!match) throw new Error(`not a hand-off path: ${path}`);
+    return match[1]!;
+  };
+
+  it('writes the ticked agents under a nonce and opens the deploy wizard on #deploy=@<nonce>, never calling the page handler', async () => {
+    const handlers = handlersFor(DEVICE_ACTION_IDS);
+    const deploy = action('deploy-software', build({ handlers }));
+    const agents = Array.from({ length: 3 }, (_, i) => row({ id: `dev-${i}` }));
+    const network = row({ id: 'net-1', class: 'network' });
+    const rows = [...agents, network];
+    await deploy.run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+
+    expect(handlers['deploy-software']).not.toHaveBeenCalled();
+    expect(nav.navigateTo).toHaveBeenCalledTimes(1);
+    const nonce = nonceOf(nav.navigateTo.mock.calls[0]![0] as string);
+    // Device ids, not row ids, and the network asset is not a deploy target.
+    expect(takeSelection(nonce)).toEqual({ mode: 'ids', ids: ['dev-0', 'dev-1', 'dev-2'] });
+  });
+
+  it('says nothing applies and stays put when no ticked row is an agent', async () => {
+    const rows = [row({ id: 'net-1', class: 'network' })];
+    await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(nav.showToast).toHaveBeenCalledWith({
+      type: 'error',
+      message: i18n.t('common:list.bulk.noneEligible', { action: t('deviceListV2.actions.deploySoftware') }),
+    });
+  });
+
+  it('carries 600 ticked agents as 600', async () => {
+    const rows = Array.from({ length: 600 }, (_, i) => row({ id: `dev-${i}` }));
+    await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+    const taken = takeSelection(nonceOf(nav.navigateTo.mock.calls[0]![0] as string));
+    expect(taken?.mode === 'ids' ? taken.ids.length : -1).toBe(600);
+  });
+
+  it('carries an "all matching" selection as its captured query and exclusions, for the wizard to resolve', async () => {
+    await action('deploy-software').run({ mode: 'matching', query: QUERY, excluded: ['agent:dev-9'] });
+    const taken = takeSelection<DeviceListQuery>(nonceOf(nav.navigateTo.mock.calls[0]![0] as string));
+    expect(taken).toEqual({ mode: 'matching', query: QUERY, excluded: ['agent:dev-9'] });
+  });
+
+  it('falls back to the ids in the hash when the browser refuses storage and the selection fits an old link', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    try {
+      const rows = [row({ id: 'dev-a' }), row({ id: 'dev-b' })];
+      await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+      expect(nav.navigateTo).toHaveBeenCalledWith('/software#deploy=dev-a,dev-b');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('says so and stays put when storage is refused for a selection an old link cannot carry', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    try {
+      await action('deploy-software').run({ mode: 'matching', query: QUERY, excluded: [] });
+      const rows = Array.from({ length: 201 }, (_, i) => row({ id: `dev-${i}` }));
+      await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+      expect(nav.navigateTo).not.toHaveBeenCalled();
+      expect(nav.showToast).toHaveBeenCalledTimes(2);
+      expect(nav.showToast).toHaveBeenCalledWith({ type: 'error', message: t('deviceListV2.deploy.handoffFailed') });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('deviceActionFor', () => {
+  it('is the registry action this user is offered, or null without its permission', () => {
+    const deploy = deviceActionFor('deploy-software', { t, can: allowAll });
+    expect(deploy?.label).toBe(action('deploy-software').label);
+    expect(deploy?.maxTargets).toBe(DEVICE_BULK_ACTIONS['deploy-software'].maxTargets);
+    expect(deviceActionFor('deploy-software', { t, can: () => false })).toBeNull();
+  });
+});
+
+describe('record surface', () => {
+  it('offers exactly the actions the device record page reads on the record surface', () => {
+    const onRecord = build().filter((a) => a.surfaces.includes('record')).map((a) => a.id).sort();
+    expect(onRecord).toEqual([...DEVICE_RECORD_ACTION_IDS].sort());
   });
 });
 
