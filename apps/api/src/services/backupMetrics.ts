@@ -143,6 +143,7 @@ export type StorageSessionScope = 'snapshot_read' | 'snapshot_write';
 /** Agent-facing storage-session operations (routes/agents/storageSessions.ts). */
 export type StorageSessionOp =
   | 'resolve'
+  | 'head'
   | 'renew'
   | 'object'
   | 'resume'
@@ -152,8 +153,8 @@ export type StorageSessionOp =
   | 'list'
   | 'delete';
 
-/** How a presigned storage-session object URL may be used. */
-export type StorageSessionObjectMethod = 'GET' | 'PUT' | 'UPLOAD_PART';
+/** Method for a returned object URL or metadata result. */
+export type StorageSessionObjectMethod = 'GET' | 'PUT' | 'UPLOAD_PART' | 'HEAD';
 
 /**
  * One agent call to a storage-session endpoint, by the HTTP status it was
@@ -164,7 +165,7 @@ export function recordStorageSessionCall(scope: StorageSessionScope, op: Storage
   recorder.onStorageSessionCall(scope, op, status, count);
 }
 
-/** Presigned object URLs handed out by storage-session calls. */
+/** Presigned URLs and HEAD metadata returned by storage-session calls. */
 export function recordStorageSessionObjects(
   scope: StorageSessionScope,
   method: StorageSessionObjectMethod,
